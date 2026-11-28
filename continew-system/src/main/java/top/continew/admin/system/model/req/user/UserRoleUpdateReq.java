@@ -41,6 +41,6 @@ public class UserRoleUpdateReq implements Serializable {
      * 角色 ID 列表
      */
     @Schema(description = "所属角色", example = "1,2")
-    @NotEmpty(message = "所属角色不能为空")
+    @NotEmpty(message = "{validation.user.roles.required}")
     private List<Long> roleIds;
 }

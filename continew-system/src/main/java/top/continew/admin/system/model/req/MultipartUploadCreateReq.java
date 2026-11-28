@@ -43,22 +43,22 @@ public class MultipartUploadCreateReq implements Serializable {
      * 文件名
      */
     @Schema(description = "文件名", example = "example.zip")
-    @NotBlank(message = "文件名不能为空")
+    @NotBlank(message = "{validation.file.name.required}")
     private String fileName;
 
     /**
      * 文件大小（字节）
      */
     @Schema(description = "文件大小", example = "1048576")
-    @NotNull(message = "文件大小不能为空")
-    @Min(value = 1, message = "文件大小必须大于0")
+    @NotNull(message = "{validation.file.size.required}")
+    @Min(value = 1, message = "{validation.file.size.positive}")
     private Long fileSize;
 
     /**
      * 文件MD5值
      */
     @Schema(description = "文件MD5值", example = "5d41402abc4b2a76b9719d911017c592")
-    @NotBlank(message = "文件MD5值不能为空")
+    @NotBlank(message = "{validation.file.md5.required}")
     private String fileMd5;
 
     /**

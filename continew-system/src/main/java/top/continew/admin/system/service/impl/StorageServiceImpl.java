@@ -17,12 +17,14 @@
 package top.continew.admin.system.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
+import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.model.req.CommonStatusUpdateReq;
 import top.continew.admin.common.util.SecureUtils;
 import top.continew.admin.system.enums.StorageTypeEnum;
@@ -35,8 +37,6 @@ import top.continew.admin.system.model.resp.file.FileUploadConfigResp;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.StorageService;
 import top.continew.starter.core.util.ExceptionUtils;
-import top.continew.starter.core.util.validation.CheckUtils;
-import top.continew.starter.core.util.validation.ValidationUtils;
 import top.continew.starter.storage.autoconfigure.properties.LocalStorageConfig;
 import top.continew.starter.storage.autoconfigure.properties.OssStorageConfig;
 import top.continew.starter.storage.autoconfigure.properties.StorageProperties;
@@ -69,7 +69,8 @@ public class StorageServiceImpl extends
     public void beforeCreate(StorageReq req) {
         // 解密密钥
         if (StorageTypeEnum.OSS.equals(req.getType())) {
-            ValidationUtils.throwIfBlank(req.getSecretKey(), "Secret Key不能为空");
+            AdminMessages.reject(StrUtil.isBlank(req.getSecretKey()),
+                "system.storage.secretRequired");
             req.setSecretKey(this.decryptSecretKey(req.getSecretKey(), null));
         }
         // 指定配置参数校验及预处理
@@ -94,17 +95,20 @@ public class StorageServiceImpl extends
             req.setSecretKey(this.decryptSecretKey(req.getSecretKey(), oldStorage));
         }
         // 校验存储类型、存储编码、回收站配置、状态
-        CheckUtils.throwIfNotEqual(req.getType(), oldStorage.getType(), "不允许修改存储类型");
-        CheckUtils.throwIfNotEqual(req.getCode(), oldStorage.getCode(), "不允许修改存储编码");
-        CheckUtils.throwIfNotEqual(req.getRecycleBinEnabled(),
-            oldStorage.getRecycleBinEnabled(),
-            "不允许修改回收站配置");
-        CheckUtils.throwIfNotEqual(req.getRecycleBinPath(), oldStorage.getRecycleBinPath(),
-            "不允许修改回收站配置");
+        AdminMessages.check(ObjectUtil.notEqual(req.getType(), oldStorage.getType()),
+            "system.storage.typeImmutable");
+        AdminMessages.check(ObjectUtil.notEqual(req.getCode(), oldStorage.getCode()),
+            "system.storage.codeImmutable");
+        AdminMessages.check(
+            ObjectUtil.notEqual(req.getRecycleBinEnabled(), oldStorage.getRecycleBinEnabled()),
+            "system.storage.recycleImmutable");
+        AdminMessages.check(
+            ObjectUtil.notEqual(req.getRecycleBinPath(), oldStorage.getRecycleBinPath()),
+            "system.storage.recycleImmutable");
         DisEnableStatusEnum newStatus = req.getStatus();
-        CheckUtils
-            .throwIf(Boolean.TRUE.equals(oldStorage.getIsDefault()) && DisEnableStatusEnum.DISABLE
-                .equals(newStatus), "[{}] 是默认存储，不允许禁用", oldStorage.getName());
+        AdminMessages
+            .check(Boolean.TRUE.equals(oldStorage.getIsDefault()) && DisEnableStatusEnum.DISABLE
+                .equals(newStatus), "system.storage.defaultDisable", oldStorage.getName());
         // 指定配置参数校验及预处理
         StorageTypeEnum storageType = req.getType();
         storageType.validate(req);
@@ -120,11 +124,11 @@ public class StorageServiceImpl extends
 
     @Override
     public void beforeDelete(List<Long> ids) {
-        CheckUtils.throwIf(fileService.countByStorageIds(ids) > 0, "所选存储存在文件或文件夹关联，请删除后重试");
+        AdminMessages.check(fileService.countByStorageIds(ids) > 0, "system.storage.hasFiles");
         List<StorageDO> storages = baseMapper.lambdaQuery().in(StorageDO::getId, ids).list();
         storages.forEach(storage -> {
-            CheckUtils.throwIfEqual(Boolean.TRUE, storage.getIsDefault(), "[{}] 是默认存储，不允许删除",
-                storage.getName());
+            AdminMessages.check(ObjectUtil.equal(Boolean.TRUE, storage.getIsDefault()),
+                "system.storage.defaultDelete", storage.getName());
             // 卸载存储引擎
             this.unload(storage);
         });
@@ -148,8 +152,8 @@ public class StorageServiceImpl extends
                 this.load(storage);
                 break;
             case DISABLE:
-                CheckUtils.throwIfEqual(Boolean.TRUE, storage.getIsDefault(), "[{}] 是默认存储，不允许禁用",
-                    storage.getName());
+                AdminMessages.check(ObjectUtil.equal(Boolean.TRUE, storage.getIsDefault()),
+                    "system.storage.defaultDisable", storage.getName());
                 this.unload(storage);
                 break;
             default:
@@ -165,7 +169,8 @@ public class StorageServiceImpl extends
             return;
         }
         // 启用状态才能设为默认存储
-        CheckUtils.throwIfEqual(DisEnableStatusEnum.DISABLE, storage.getStatus(), "请先启用所选存储");
+        AdminMessages.check(ObjectUtil.equal(DisEnableStatusEnum.DISABLE, storage.getStatus()),
+            "system.storage.enableSelected");
         baseMapper.lambdaUpdate().eq(StorageDO::getIsDefault, true)
             .set(StorageDO::getIsDefault, false).update();
         baseMapper.lambdaUpdate().eq(StorageDO::getId, id).set(StorageDO::getIsDefault, true)
@@ -176,7 +181,7 @@ public class StorageServiceImpl extends
     @Override
     public StorageDO getDefaultStorage() {
         StorageDO storage = baseMapper.lambdaQuery().eq(StorageDO::getIsDefault, true).one();
-        CheckUtils.throwIfNull(storage, "请先指定默认存储");
+        AdminMessages.check(storage == null, "system.storage.defaultRequired");
         return storage;
     }
 
@@ -186,7 +191,7 @@ public class StorageServiceImpl extends
             return this.getDefaultStorage();
         }
         StorageDO storage = baseMapper.lambdaQuery().eq(StorageDO::getCode, code).one();
-        CheckUtils.throwIfNotExists(storage, "存储", "code", code);
+        AdminMessages.check(storage == null, "system.storage.notFound", code);
         return storage;
     }
 
@@ -399,8 +404,8 @@ public class StorageServiceImpl extends
         // 解密
         String secretKey =
             ExceptionUtils.exToNull(() -> SecureUtils.decryptByRsaPrivateKey(encryptSecretKey));
-        ValidationUtils.throwIfNull(secretKey, "私有密钥解密失败");
-        ValidationUtils.throwIf(secretKey.length() > 255, "私有密钥长度不能超过 255 个字符");
+        AdminMessages.reject(secretKey == null, "system.storage.secretDecryptFailed");
+        AdminMessages.reject(secretKey.length() > 255, "system.storage.secretTooLong");
         return secretKey;
     }
 
@@ -411,9 +416,9 @@ public class StorageServiceImpl extends
      * @param id   ID
      */
     private void checkCodeRepeat(String code, Long id) {
-        CheckUtils.throwIf(baseMapper.lambdaQuery()
+        AdminMessages.check(baseMapper.lambdaQuery()
             .eq(StorageDO::getCode, code)
             .ne(id != null, StorageDO::getId, id)
-            .exists(), "编码为 [{}] 的存储配置已存在", code);
+            .exists(), "system.storage.codeDuplicate", code);
     }
 }

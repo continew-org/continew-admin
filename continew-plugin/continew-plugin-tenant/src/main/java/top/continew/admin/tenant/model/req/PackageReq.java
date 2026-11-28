@@ -45,8 +45,8 @@ public class PackageReq implements Serializable {
      * 名称
      */
     @Schema(description = "名称", example = "初级套餐")
-    @NotBlank(message = "名称不能为空")
-    @Length(max = 30, message = "名称长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.name.required}")
+    @Length(max = 30, message = "{validation.name.maxLength}")
     private String name;
 
     /**
@@ -65,7 +65,7 @@ public class PackageReq implements Serializable {
      * 描述
      */
     @Schema(description = "描述", example = "初级套餐描述")
-    @Length(max = 200, message = "描述长度不能超过 {max} 个字符")
+    @Length(max = 200, message = "{validation.description.maxLength}")
     private String description;
 
     /**
@@ -78,6 +78,6 @@ public class PackageReq implements Serializable {
      * 关联的菜单 ID 列表
      */
     @Schema(description = "关联的菜单 ID 列表", example = "[1000, 1010, 1011]")
-    @NotEmpty(message = "关联菜单不能为空")
+    @NotEmpty(message = "{validation.package.menus.required}")
     private List<Long> menuIds;
 }

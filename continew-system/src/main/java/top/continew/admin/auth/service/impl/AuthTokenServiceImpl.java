@@ -22,6 +22,7 @@ import static top.continew.admin.system.enums.PasswordPolicyEnum.PASSWORD_EXPIRA
 import cn.dev33.satoken.stp.StpUtil;
 import cn.dev33.satoken.stp.parameter.SaLoginParameter;
 import cn.hutool.core.bean.BeanUtil;
+import cn.hutool.core.util.ObjectUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -37,6 +38,7 @@ import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.context.UserExtraContext;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.model.entity.DeptDO;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.resp.ClientResp;
@@ -54,7 +56,6 @@ import top.continew.starter.auth.refresh.token.model.RefreshSession;
 import top.continew.starter.auth.refresh.token.service.RefreshTokenService;
 import top.continew.starter.auth.refresh.token.service.RefreshTokenService.LoginAttempt;
 import top.continew.starter.core.exception.BusinessException;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
@@ -289,25 +290,26 @@ public class AuthTokenServiceImpl implements AuthTokenService {
      * @param refreshRequest 是否为刷新令牌请求
      */
     private void checkUserStatus(UserDO user, boolean refreshRequest) {
-        this.requireUserState(user != null, "用户不存在", refreshRequest);
+        this.requireUserState(user != null, "system.user.notFound", refreshRequest);
         this.requireUserState(!DisEnableStatusEnum.DISABLE.equals(user.getStatus()),
-            "此账号已被禁用，如有疑问，请联系管理员", refreshRequest);
+            "auth.account.disabled", refreshRequest);
         DeptDO dept = deptService.getById(user.getDeptId());
-        this.requireUserState(dept != null, "此账号所属部门不存在", refreshRequest);
+        this.requireUserState(dept != null, "auth.account.deptMissing", refreshRequest);
         this.requireUserState(!DisEnableStatusEnum.DISABLE.equals(dept.getStatus()),
-            "此账号所属部门已被禁用，如有疑问，请联系管理员", refreshRequest);
+            "auth.account.deptDisabled", refreshRequest);
     }
 
     private LoginState reloadLoginState(UserDO authenticatedUser, ClientResp authenticatedClient,
         Long tenantId) {
         ClientResp currentClient = clientService.getByClientId(authenticatedClient.getClientId());
         if (currentClient == null) {
-            throw new BusinessException("客户端不存在");
+            throw AdminMessages.business("auth.client.notFound");
         }
-        CheckUtils.throwIfEqual(DisEnableStatusEnum.DISABLE, currentClient.getStatus(),
-            "客户端已禁用");
+        AdminMessages.check(
+            ObjectUtil.equal(DisEnableStatusEnum.DISABLE, currentClient.getStatus()),
+            "auth.client.disabled");
         if (!this.isSameSecurityPolicy(authenticatedClient, currentClient)) {
-            throw new BusinessException("客户端认证配置已变更，请重新登录");
+            throw AdminMessages.business("auth.client.policyChanged");
         }
 
         AtomicReference<UserDO> currentUser = new AtomicReference<>();
@@ -317,7 +319,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         });
         if (!Objects.equals(authenticatedUser.getPwdResetTime(),
             currentUser.get().getPwdResetTime())) {
-            throw new BusinessException("账号凭证已变更，请重新登录");
+            throw AdminMessages.business("auth.login.credentialsChanged");
         }
         return new LoginState(currentUser.get(), currentClient);
     }
@@ -337,7 +339,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
 
     private long getEffectiveAccessTokenTimeout(Long configuredTimeout, long sessionTimeout) {
         if (configuredTimeout == null) {
-            throw new BusinessException("Access Token 有效期未配置");
+            throw AdminMessages.business("auth.token.ttlMissing");
         }
         if (configuredTimeout == -1 || configuredTimeout > sessionTimeout) {
             return sessionTimeout;
@@ -348,19 +350,21 @@ public class AuthTokenServiceImpl implements AuthTokenService {
     private long remainingSeconds(long expiresAt) {
         long remainingMillis = expiresAt - System.currentTimeMillis();
         if (remainingMillis <= 0) {
-            throw RefreshTokenException.unauthorized("登录状态已失效，请重新登录");
+            throw AdminMessages.wrap(RefreshTokenException::unauthorized,
+                AdminMessages.business("auth.session.LOGOUT"));
         }
         return remainingMillis / 1000 + (remainingMillis % 1000 == 0 ? 0 : 1);
     }
 
-    private void requireUserState(boolean valid, String message, boolean refreshRequest) {
+    private void requireUserState(boolean valid, String messageKey, boolean refreshRequest) {
         if (valid) {
             return;
         }
+        BusinessException error = AdminMessages.business(messageKey);
         if (refreshRequest) {
-            throw RefreshTokenException.unauthorized(message);
+            throw AdminMessages.wrap(RefreshTokenException::unauthorized, error);
         }
-        throw new BusinessException(message);
+        throw error;
     }
 
     private <T> T executeInTenant(Long tenantId, Supplier<T> action) {

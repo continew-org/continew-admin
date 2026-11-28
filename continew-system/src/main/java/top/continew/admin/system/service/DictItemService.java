@@ -25,6 +25,7 @@ import top.continew.starter.data.service.IService;
 import top.continew.starter.extension.crud.model.resp.LabelValueResp;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 字典项业务接口
@@ -36,12 +37,22 @@ public interface DictItemService extends
     BaseService<DictItemResp, DictItemResp, DictItemQuery, DictItemReq>, IService<DictItemDO> {
 
     /**
-     * 根据字典编码查询字典项列表
+     * 根据字典编码查询主语言字典项，供 Excel 导入导出等非本地化调用。
      *
      * @param dictCode 字典编码
      * @return 字典项列表
      */
     List<LabelValueResp> listByDictCode(String dictCode);
+
+    /**
+     * 按当前请求语言查询展示标签，不改变选项的值、颜色或顺序。
+     *
+     * @param dictCode 字典编码
+     * @param locale   协商后的请求语言
+     * @return 字典项列表
+     * @since 5.0.0
+     */
+    List<LabelValueResp> listByDictCode(String dictCode, Locale locale);
 
     /**
      * 根据字典 ID 列表删除

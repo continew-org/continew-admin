@@ -42,4 +42,10 @@ public class RefreshTokenReq implements Serializable {
      */
     @Schema(description = "Refresh Token（浏览器 Cookie 模式不填写）")
     private String refreshToken;
+
+    /**
+     * 浏览器持有的 Access Token 会话 ID，仅作为使用共享 Cookie 的前置条件。
+     */
+    @Schema(description = "预期会话 ID（可选，不是认证凭据）")
+    private String expectedSessionId;
 }

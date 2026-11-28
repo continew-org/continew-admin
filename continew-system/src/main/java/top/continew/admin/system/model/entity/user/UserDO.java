@@ -55,6 +55,12 @@ public class UserDO extends BaseDO {
     private String nickname;
 
     /**
+     * 本人语言偏好，仅允许通过个人设置单独更新。
+     */
+    @TableField(insertStrategy = FieldStrategy.NEVER, updateStrategy = FieldStrategy.NEVER)
+    private String locale;
+
+    /**
      * 密码
      */
     @FieldEncrypt(encryptor = PasswordEncoderEncryptor.class)

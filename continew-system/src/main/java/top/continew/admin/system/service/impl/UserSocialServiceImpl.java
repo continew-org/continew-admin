@@ -22,12 +22,12 @@ import lombok.RequiredArgsConstructor;
 import me.zhyd.oauth.model.AuthUser;
 import org.springframework.stereotype.Service;
 import top.continew.admin.common.constant.GlobalConstants;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.SocialSourceEnum;
 import top.continew.admin.system.mapper.user.UserSocialMapper;
 import top.continew.admin.system.model.entity.user.UserSocialDO;
 import top.continew.admin.system.service.UserSocialService;
 import top.continew.starter.core.util.CollUtils;
-import top.continew.starter.core.util.validation.CheckUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -75,11 +75,17 @@ public class UserSocialServiceImpl implements UserSocialService {
         String openId = authUser.getUuid();
         List<UserSocialDO> socialBinds = this.listByUserId(userId);
         Set<String> boundSources = CollUtils.mapToSet(socialBinds, UserSocialDO::getSource);
-        String description = SocialSourceEnum.valueOf(source).getDescription();
-        CheckUtils.throwIf(boundSources.contains(source), "您已经绑定过了 [{}] 平台，请先解绑", description);
+        SocialSourceEnum platform = SocialSourceEnum.valueOf(source);
+        if (boundSources.contains(source)) {
+            throw AdminMessages.business("auth.social.alreadyLinked",
+                AdminMessages.enumLabel("social_source_enum", platform, platform.getDescription()));
+        }
         UserSocialDO userSocial = this.getBySourceAndOpenId(source, openId);
-        CheckUtils.throwIfNotNull(userSocial, "[{}] 平台账号 [{}] 已被其他用户绑定", description,
-            authUser.getUsername());
+        if (userSocial != null) {
+            throw AdminMessages.business("auth.social.accountInUse",
+                AdminMessages.enumLabel("social_source_enum", platform, platform.getDescription()),
+                authUser.getUsername());
+        }
         userSocial = new UserSocialDO();
         userSocial.setUserId(userId);
         userSocial.setSource(source);

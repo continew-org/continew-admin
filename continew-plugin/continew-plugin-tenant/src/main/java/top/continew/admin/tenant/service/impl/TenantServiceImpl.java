@@ -18,6 +18,7 @@ package top.continew.admin.tenant.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.extra.spring.SpringUtil;
 import lombok.RequiredArgsConstructor;
 import me.ahoo.cosid.provider.IdGeneratorProvider;
@@ -32,6 +33,7 @@ import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.enums.RoleCodeEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.model.dto.TenantDTO;
 import top.continew.admin.tenant.constant.TenantCacheConstants;
 import top.continew.admin.tenant.constant.TenantConstants;
@@ -48,7 +50,6 @@ import top.continew.starter.auth.refresh.token.support.TenantArgumentPolicyLockT
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.constant.StringConstants;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import java.time.LocalDateTime;
@@ -109,8 +110,8 @@ public class TenantServiceImpl extends
     public void delete(List<Long> ids) {
         // 默认租户承载平台内置用户与角色等种子数据，清除后平台侧失去管理入口
         Long defaultTenantId = tenantExtensionProperties.getDefaultTenantId();
-        CheckUtils.throwIf(defaultTenantId != null && CollUtil.isNotEmpty(ids)
-            && ids.contains(defaultTenantId), "默认租户不允许删除");
+        AdminMessages.check(defaultTenantId != null && CollUtil.isNotEmpty(ids)
+            && ids.contains(defaultTenantId), "tenant.account.defaultDelete");
         super.delete(ids);
     }
 
@@ -203,10 +204,12 @@ public class TenantServiceImpl extends
             return;
         }
         TenantDO tenant = this.getById(id);
-        CheckUtils.throwIfNull(tenant, "租户不存在");
-        CheckUtils.throwIfEqual(DisEnableStatusEnum.DISABLE, tenant.getStatus(), "租户已被禁用");
-        CheckUtils.throwIf(tenant.getExpireTime() != null && tenant.getExpireTime()
-            .isBefore(LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID)), "租户已过期");
+        AdminMessages.check(tenant == null, "tenant.account.notFound");
+        AdminMessages.check(ObjectUtil.equal(DisEnableStatusEnum.DISABLE, tenant.getStatus()),
+            "tenant.account.disabled");
+        AdminMessages.check(tenant.getExpireTime() != null && tenant.getExpireTime()
+            .isBefore(LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID)),
+            "tenant.account.expired");
         // 检查套餐
         packageService.checkStatus(tenant.getPackageId());
     }
@@ -254,10 +257,10 @@ public class TenantServiceImpl extends
      * @param id   ID
      */
     private void checkNameRepeat(String name, Long id) {
-        CheckUtils.throwIf(baseMapper.lambdaQuery()
+        AdminMessages.check(baseMapper.lambdaQuery()
             .eq(TenantDO::getName, name)
             .ne(id != null, TenantDO::getId, id)
-            .exists(), "名称为 [{}] 的租户已存在", name);
+            .exists(), "tenant.account.nameDuplicate", name);
     }
 
     /**
@@ -267,10 +270,10 @@ public class TenantServiceImpl extends
      * @param id     ID
      */
     private void checkDomainRepeat(String domain, Long id) {
-        CheckUtils.throwIf(baseMapper.lambdaQuery()
+        AdminMessages.check(baseMapper.lambdaQuery()
             .eq(TenantDO::getDomain, domain)
             .ne(id != null, TenantDO::getId, id)
-            .exists(), "域名为 [{}] 的租户已存在", domain);
+            .exists(), "tenant.account.domainDuplicate", domain);
     }
 
     /**

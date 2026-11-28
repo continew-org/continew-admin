@@ -21,6 +21,9 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.baomidou.mybatisplus.core.plugins.IgnoreStrategy;
@@ -47,6 +50,7 @@ import top.continew.admin.system.mapper.StorageMapper;
 import top.continew.admin.system.mapper.UserRoleMapper;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.mapper.user.UserSocialMapper;
+import top.continew.admin.system.service.DictItemCache;
 import top.continew.admin.tenant.mapper.PackageMapper;
 import top.continew.admin.tenant.mapper.PackageMenuMapper;
 import top.continew.admin.tenant.mapper.TenantMapper;
@@ -65,6 +69,7 @@ import top.continew.starter.data.mapper.BaseMapper;
 class DemoEnvironmentJobTest {
 
     private static final Long NON_ZERO_COUNT = 3L;
+    private final DictItemCache dictCache = mock(DictItemCache.class);
 
     @Test
     void shouldSkipCleaningAndCacheEvictionWhenNoRemovableData() {
@@ -78,7 +83,7 @@ class DemoEnvironmentJobTest {
             zeroCountMapper(MenuMapper.class), zeroCountMapper(DeptMapper.class),
             zeroCountMapper(AppMapper.class), zeroCountMapper(ClientMapper.class),
             zeroCountMapper(TenantMapper.class), zeroCountMapper(PackageMapper.class),
-            removableMapper(PackageMenuMapper.class));
+            removableMapper(PackageMenuMapper.class), dictCache);
 
         try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class);
             MockedStatic<InterceptorIgnoreHelper> ignoreHelper =
@@ -87,6 +92,7 @@ class DemoEnvironmentJobTest {
 
             ignoreHelper.verify(InterceptorIgnoreHelper::clearIgnoreStrategy);
             cacheUtils.verifyNoInteractions();
+            verifyNoInteractions(dictCache);
         }
     }
 
@@ -102,7 +108,7 @@ class DemoEnvironmentJobTest {
             cleanableMapper(MenuMapper.class), cleanableMapper(DeptMapper.class),
             cleanableMapper(AppMapper.class), cleanableMapper(ClientMapper.class),
             cleanableMapper(TenantMapper.class), cleanableMapper(PackageMapper.class),
-            removableMapper(PackageMenuMapper.class));
+            removableMapper(PackageMenuMapper.class), dictCache);
 
         try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class);
             MockedStatic<InterceptorIgnoreHelper> ignoreHelper =
@@ -111,7 +117,7 @@ class DemoEnvironmentJobTest {
 
             ignoreHelper.verify(() -> InterceptorIgnoreHelper.handle(any(IgnoreStrategy.class)));
             ignoreHelper.verify(InterceptorIgnoreHelper::clearIgnoreStrategy);
-            cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.DICT_KEY_PREFIX));
+            verify(dictCache, times(2)).clear();
             cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
         }
     }
@@ -129,7 +135,7 @@ class DemoEnvironmentJobTest {
             zeroCountMapper(MenuMapper.class), zeroCountMapper(DeptMapper.class),
             zeroCountMapper(AppMapper.class), zeroCountMapper(ClientMapper.class),
             zeroCountMapper(TenantMapper.class), zeroCountMapper(PackageMapper.class),
-            removableMapper(PackageMenuMapper.class));
+            removableMapper(PackageMenuMapper.class), dictCache);
 
         try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class);
             MockedStatic<InterceptorIgnoreHelper> ignoreHelper =
@@ -138,6 +144,7 @@ class DemoEnvironmentJobTest {
 
             ignoreHelper.verify(InterceptorIgnoreHelper::clearIgnoreStrategy);
             cacheUtils.verifyNoInteractions();
+            verifyNoInteractions(dictCache);
         }
     }
 

@@ -16,6 +16,8 @@
 
 package top.continew.admin.system.model.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 import top.continew.admin.common.base.model.entity.BaseDO;
@@ -41,6 +43,12 @@ public class MenuDO extends BaseDO {
      * 标题
      */
     private String title;
+
+    /**
+     * 英文标题
+     */
+    @TableField(insertStrategy = FieldStrategy.NOT_EMPTY, updateStrategy = FieldStrategy.NEVER)
+    private String titleEn;
 
     /**
      * 上级菜单 ID

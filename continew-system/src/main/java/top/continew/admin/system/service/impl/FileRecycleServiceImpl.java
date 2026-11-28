@@ -29,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.FileTypeEnum;
 import top.continew.admin.system.mapper.FileMapper;
 import top.continew.admin.system.model.entity.FileDO;
@@ -39,7 +40,6 @@ import top.continew.admin.system.service.FileRecycleService;
 import top.continew.admin.system.service.StorageService;
 import top.continew.admin.system.util.StoragePathUtils;
 import top.continew.starter.core.constant.StringConstants;
-import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.data.util.QueryWrapperHelper;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
@@ -403,7 +403,7 @@ public class FileRecycleServiceImpl implements FileRecycleService {
     private FileDO getById(Long id) {
         FileDO file = fileMapper.selectByIdInRecycleBin(id);
         if (file == null) {
-            throw new BusinessException("ID 为 [%s] 的文件已不存在".formatted(id));
+            throw AdminMessages.business("system.file.notFound", id);
         }
         return file;
     }

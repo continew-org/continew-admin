@@ -20,13 +20,13 @@ import cn.hutool.core.collection.CollUtil;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.base.controller.BaseController;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.NoticeMethodEnum;
 import top.continew.admin.system.model.query.NoticeQuery;
 import top.continew.admin.system.model.req.NoticeReq;
 import top.continew.admin.system.model.resp.notice.NoticeDetailResp;
 import top.continew.admin.system.model.resp.notice.NoticeResp;
 import top.continew.admin.system.service.NoticeService;
-import top.continew.starter.core.util.validation.ValidationUtils;
 import top.continew.starter.extension.crud.annotation.CrudApi;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 import top.continew.starter.extension.crud.enums.Api;
@@ -63,8 +63,8 @@ public class NoticeController
             List<Integer> validMethods = Arrays.stream(NoticeMethodEnum.values())
                 .map(NoticeMethodEnum::getValue)
                 .toList();
-            noticeMethods.forEach(method -> ValidationUtils.throwIf(!validMethods
-                .contains(method), "通知方式 [{}] 不正确", method));
+            noticeMethods.forEach(method -> AdminMessages.reject(!validMethods
+                .contains(method), "system.notice.methodInvalid", method));
         }
     }
 }

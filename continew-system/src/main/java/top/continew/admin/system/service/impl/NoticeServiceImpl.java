@@ -17,6 +17,7 @@
 package top.continew.admin.system.service.impl;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.ObjectUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Service;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.MessageTemplateEnum;
 import top.continew.admin.system.enums.MessageTypeEnum;
 import top.continew.admin.system.enums.NoticeMethodEnum;
@@ -40,7 +42,6 @@ import top.continew.admin.system.model.resp.notice.NoticeResp;
 import top.continew.admin.system.service.MessageService;
 import top.continew.admin.system.service.NoticeLogService;
 import top.continew.admin.system.service.NoticeService;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
 
@@ -99,23 +100,26 @@ public class NoticeServiceImpl extends
         NoticeDO oldNotice = super.getById(id);
         switch (oldNotice.getStatus()) {
             case PUBLISHED -> {
-                CheckUtils.throwIfNotEqual(req.getStatus(), oldNotice.getStatus(),
-                    "公告已发布，不允许修改状态");
-                CheckUtils.throwIfNotEqual(req.getIsTiming(), oldNotice.getIsTiming(),
-                    "公告已发布，不允许修改定时发布信息");
-                CheckUtils.throwIfNotEqual(req.getNoticeScope(), oldNotice.getNoticeScope(),
-                    "公告已发布，不允许修改通知范围");
+                AdminMessages.check(ObjectUtil.notEqual(req.getStatus(), oldNotice.getStatus()),
+                    "system.notice.publishedStatus");
+                AdminMessages.check(ObjectUtil.notEqual(req.getIsTiming(), oldNotice.getIsTiming()),
+                    "system.notice.publishedSchedule");
+                AdminMessages.check(
+                    ObjectUtil.notEqual(req.getNoticeScope(), oldNotice.getNoticeScope()),
+                    "system.notice.publishedScope");
                 if (NoticeScopeEnum.USER.equals(oldNotice.getNoticeScope())) {
-                    CheckUtils
-                        .throwIfNotEmpty(CollUtil.disjunction(req.getNoticeUsers(), oldNotice
-                            .getNoticeUsers()), "公告已发布，不允许修改通知用户");
+                    AdminMessages.check(
+                        ObjectUtil.isNotEmpty(CollUtil.disjunction(req.getNoticeUsers(), oldNotice
+                            .getNoticeUsers())),
+                        "system.notice.publishedUsers");
                 }
-                CheckUtils.throwIf(!CollUtil.isEqualList(req.getNoticeMethods(), oldNotice
-                    .getNoticeMethods()), "公告已发布，不允许修改通知方式");
+                AdminMessages.check(!CollUtil.isEqualList(req.getNoticeMethods(), oldNotice
+                    .getNoticeMethods()), "system.notice.publishedMethods");
                 // 修正定时发布信息
                 if (Boolean.TRUE.equals(oldNotice.getIsTiming())) {
-                    CheckUtils.throwIfNotEqual(req.getPublishTime(), oldNotice.getPublishTime(),
-                        "公告已发布，不允许修改定时发布信息");
+                    AdminMessages.check(
+                        ObjectUtil.notEqual(req.getPublishTime(), oldNotice.getPublishTime()),
+                        "system.notice.publishedSchedule");
                 }
                 req.setPublishTime(oldNotice.getPublishTime());
             }

@@ -44,46 +44,46 @@ public class SmsConfigReq implements Serializable {
      * 名称
      */
     @Schema(description = "名称", example = "短信配置1")
-    @NotBlank(message = "名称不能为空")
-    @Length(max = 100, message = "名称长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.name.required}")
+    @Length(max = 100, message = "{validation.name.maxLength}")
     private String name;
 
     /**
      * 厂商
      */
     @Schema(description = "厂商", example = "cloopen")
-    @NotNull(message = "厂商无效")
+    @NotNull(message = "{validation.sms.provider.invalid}")
     private String supplier;
 
     /**
      * Access Key
      */
     @Schema(description = "Access Key", example = "7aaf0708674db3ee05676ecbc2f31b7b")
-    @NotBlank(message = "Access Key 不能为空")
-    @Length(max = 255, message = "Access Key 长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.sms.accessKey.required}")
+    @Length(max = 255, message = "{validation.sms.accessKey.maxLength}")
     private String accessKey;
 
     /**
      * Secret Key
      */
     @Schema(description = "Secret Key", example = "7fd47ade9ae54cddb222222sdsdss57be")
-    @NotBlank(message = "Secret Key 不能为空")
-    @Length(max = 255, message = "Secret Key 长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.sms.secretKey.required}")
+    @Length(max = 255, message = "{validation.sms.secretKey.maxLength}")
     private String secretKey;
 
     /**
      * 短信签名
      */
     @Schema(description = "短信签名", example = "")
-    @Length(max = 100, message = "短信签名长度不能超过 {max} 个字符")
+    @Length(max = 100, message = "{validation.sms.signature.maxLength}")
     private String signature;
 
     /**
      * 模板 ID
      */
     @Schema(description = "模板 ID", example = "1")
-    @NotBlank(message = "模板 ID 不能为空")
-    @Length(max = 50, message = "模板 ID 长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.sms.templateId.required}")
+    @Length(max = 50, message = "{validation.sms.templateId.maxLength}")
     private String templateId;
 
     /**
@@ -114,7 +114,7 @@ public class SmsConfigReq implements Serializable {
      * 各个厂商独立配置
      */
     @Schema(description = "各个厂商独立配置", example = "")
-    @Length(max = 65535, message = "各个厂商独立配置长度不能超过 {max} 个字符")
+    @Length(max = 65535, message = "{validation.sms.providerConfig.maxLength}")
     private String supplierConfig;
 
     /**

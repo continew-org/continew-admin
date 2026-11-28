@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.base.controller.BaseController;
 import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.model.query.MenuQuery;
 import top.continew.admin.system.model.req.MenuReq;
 import top.continew.admin.system.model.resp.MenuResp;
@@ -33,7 +34,6 @@ import top.continew.admin.system.service.MenuService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.constant.StringConstants;
 import top.continew.starter.core.util.UrlUtils;
-import top.continew.starter.core.util.validation.ValidationUtils;
 import top.continew.starter.extension.crud.annotation.CrudApi;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 import top.continew.starter.extension.crud.enums.Api;
@@ -73,11 +73,11 @@ public class MenuController
         MenuReq req = (MenuReq) args[0];
         Boolean isExternal = ObjectUtil.defaultIfNull(req.getIsExternal(), false);
         String path = req.getPath();
-        ValidationUtils.throwIf(Boolean.TRUE.equals(isExternal) && !UrlUtils
-            .isHttpUrl(path), "路由地址格式不正确，请以 http:// 或 https:// 开头");
+        AdminMessages.reject(Boolean.TRUE.equals(isExternal) && !UrlUtils
+            .isHttpUrl(path), "system.menu.externalRouteInvalid");
         // 非外链菜单参数修正
         if (Boolean.FALSE.equals(isExternal)) {
-            ValidationUtils.throwIf(UrlUtils.isHttpUrl(path), "路由地址格式不正确");
+            AdminMessages.reject(UrlUtils.isHttpUrl(path), "system.menu.routeInvalid");
             req.setPath(StrUtil.isBlank(path) ? path
                 : StrUtil.prependIfMissing(path, StringConstants.SLASH));
             req.setName(StrUtil.removePrefix(req.getName(), StringConstants.SLASH));

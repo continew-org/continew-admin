@@ -36,6 +36,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.mapper.OptionMapper;
 import top.continew.admin.system.model.entity.OptionDO;
 import top.continew.admin.system.model.req.OptionReq;
@@ -164,8 +165,9 @@ class OptionServiceImplTest {
         BadRequestException exception =
             assertThrows(BadRequestException.class, () -> optionService.update(policyUpdates));
 
-        // Validator.throwIf 的占位符为 {} 风格，%s 模板不会替换
+        // 诊断保留原始模板，响应才插入本次输入的参数编码。
         assertEquals("参数 [%s] 的值必须为数字", exception.getMessage());
+        assertEquals("参数 [PASSWORD_EXPIRATION_DAYS] 的值必须为数字", AdminMessages.response(exception));
     }
 
     @Test

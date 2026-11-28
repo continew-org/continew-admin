@@ -17,8 +17,8 @@
 package top.continew.admin.system.util;
 
 import cn.hutool.core.util.StrUtil;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.starter.core.constant.StringConstants;
-import top.continew.starter.core.exception.BadRequestException;
 
 import java.util.regex.Pattern;
 
@@ -83,13 +83,14 @@ public class StoragePathValidator {
         // TODO 尚未限制 parentPath 长度及其与名称的组合长度（sys_file.path 为 varchar(512)），
         // 超深目录 + 长名称仍可能在落库时触发 DataTooLong
         String normalized = parentPath.replace(StringConstants.BACKSLASH, StringConstants.SLASH);
-        throwIf(containsControlChar(normalized), "非法的目录路径：不允许包含控制字符");
-        throwIf(OS_ABSOLUTE_PATH_PATTERN.matcher(normalized).matches(),
-            "非法的目录路径：不允许使用操作系统绝对路径");
+        AdminMessages.reject(containsControlChar(normalized), "system.file.pathControlChar");
+        AdminMessages.reject(OS_ABSOLUTE_PATH_PATTERN.matcher(normalized).matches(),
+            "system.file.pathAbsolute");
         // 连续斜杠会产生空路径段，去掉前导斜杠后仍是绝对路径，需拒绝
-        throwIf(normalized.contains(StringConstants.DOUBLE_SLASH), "非法的目录路径：不允许包含连续的 /");
+        AdminMessages.reject(normalized.contains(StringConstants.DOUBLE_SLASH),
+            "system.file.pathDoubleSlash");
         for (String segment : normalized.split(StringConstants.SLASH)) {
-            throwIf(isDotSegment(segment), "非法的目录路径：不允许包含 . 或 .. 路径段");
+            AdminMessages.reject(isDotSegment(segment), "system.file.pathDotSegment");
         }
     }
 
@@ -104,14 +105,17 @@ public class StoragePathValidator {
      * @param name 文件或文件夹名称
      */
     public static void validateName(String name) {
-        throwIf(StrUtil.isBlank(name), "名称不能为空");
-        throwIf(name.length() > MAX_NAME_LENGTH, "名称长度不能超过 " + MAX_NAME_LENGTH + " 个字符");
-        throwIf(containsControlChar(name), "非法的名称：不允许包含控制字符");
-        throwIf(StrUtil.containsAny(name, StringConstants.SLASH, StringConstants.BACKSLASH),
-            "非法的名称：不允许包含路径分隔符");
+        AdminMessages.reject(StrUtil.isBlank(name), "validation.name.required");
+        AdminMessages.reject(name.length() > MAX_NAME_LENGTH, "system.file.nameMaxLength",
+            MAX_NAME_LENGTH);
+        AdminMessages.reject(containsControlChar(name), "system.file.nameControlChar");
+        AdminMessages.reject(
+            StrUtil.containsAny(name, StringConstants.SLASH, StringConstants.BACKSLASH),
+            "system.file.nameSeparator");
         // 拒绝盘符与 NTFS 数据流形式，如 C:evil、file.txt:evil
-        throwIf(StrUtil.contains(name, StringConstants.COLON), "非法的名称：不允许包含 :");
-        throwIf(isDotSegment(name), "非法的名称：不允许为 . 或 .. 形式");
+        AdminMessages.reject(StrUtil.contains(name, StringConstants.COLON),
+            "system.file.nameColon");
+        AdminMessages.reject(isDotSegment(name), "system.file.nameDotSegment");
     }
 
     /**
@@ -150,23 +154,6 @@ public class StoragePathValidator {
      */
     public static boolean isSameParentPath(String left, String right) {
         return StrUtil.equals(normalizeParentPath(left), normalizeParentPath(right));
-    }
-
-    /**
-     * 条件成立时抛出 400 异常
-     *
-     * <p>
-     * 不使用 {@code ValidationUtils}：其静态初始化依赖运行中的 Spring 容器，
-     * 会让本工具类无法脱离容器使用与测试。
-     * </p>
-     *
-     * @param condition 条件
-     * @param message   异常信息
-     */
-    private static void throwIf(boolean condition, String message) {
-        if (condition) {
-            throw new BadRequestException(message);
-        }
     }
 
     /**

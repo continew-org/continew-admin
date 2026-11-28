@@ -45,58 +45,66 @@ public class MenuReq implements Serializable {
      * 类型
      */
     @Schema(description = "类型", example = "2")
-    @NotNull(message = "类型无效")
+    @NotNull(message = "{validation.type.invalid}")
     private MenuTypeEnum type;
 
     /**
      * 图标
      */
     @Schema(description = "图标", example = "user")
-    @Length(max = 50, message = "图标长度不能超过 {max} 个字符")
+    @Length(max = 50, message = "{validation.menu.icon.maxLength}")
     private String icon;
 
     /**
      * 标题
      */
     @Schema(description = "标题", example = "用户管理")
-    @NotBlank(message = "标题不能为空")
-    @Length(max = 30, message = "标题长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.title.required}")
+    @Length(max = 30, message = "{validation.title.maxLength}")
     private String title;
+
+    /**
+     * 英文标题
+     */
+    @Schema(description = "英文标题（更新时省略或 null 保留原值，空串清除）", example = "User Management",
+        nullable = true)
+    @Length(max = 100, message = "{validation.menu.titleEn.maxLength}")
+    private String titleEn;
 
     /**
      * 排序
      */
     @Schema(description = "排序", example = "1")
-    @NotNull(message = "排序不能为空")
-    @Min(value = 1, message = "排序最小值为 {value}")
+    @NotNull(message = "{validation.sort.required}")
+    @Min(value = 1, message = "{validation.sort.min}")
     private Integer sort;
 
     /**
      * 权限标识
      */
     @Schema(description = "权限标识", example = "system:user:list")
-    @Length(max = 100, message = "权限标识长度不能超过 {max} 个字符")
+    @Length(max = 100, message = "{validation.menu.permission.maxLength}")
     private String permission;
 
     /**
      * 路由地址
      */
     @Schema(description = "路由地址", example = "/system/user")
-    @Length(max = 255, message = "路由地址长度不能超过 {max} 个字符")
+    @Length(max = 255, message = "{validation.menu.route.maxLength}")
     private String path;
 
     /**
      * 组件名称
      */
     @Schema(description = "组件名称", example = "User")
-    @Length(max = 50, message = "组件名称长度不能超过 {max} 个字符")
+    @Length(max = 50, message = "{validation.menu.componentName.maxLength}")
     private String name;
 
     /**
      * 组件路径
      */
     @Schema(description = "组件路径", example = "/system/user/index")
-    @Length(max = 255, message = "组件路径长度不能超过 {max} 个字符")
+    @Length(max = 255, message = "{validation.menu.componentPath.maxLength}")
     private String component;
 
     /**
@@ -133,6 +141,16 @@ public class MenuReq implements Serializable {
      * 状态
      */
     @Schema(description = "状态", example = "1")
-    @NotNull(message = "状态无效")
+    @NotNull(message = "{validation.status.invalid}")
     private DisEnableStatusEnum status;
+
+    /**
+     * 去除译文首尾空白，保留 null（未提交）与空串（清除）的区别。
+     *
+     * @param titleEn 英文标题
+     * @since 5.0.0
+     */
+    public void setTitleEn(String titleEn) {
+        this.titleEn = titleEn == null ? null : titleEn.strip();
+    }
 }

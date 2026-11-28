@@ -38,8 +38,13 @@ import top.continew.admin.auth.LoginHandlerFactory;
 import top.continew.admin.auth.enums.AuthTypeEnum;
 import top.continew.admin.auth.model.req.LoginReq;
 import top.continew.admin.auth.model.resp.LoginResp;
+import top.continew.admin.auth.model.resp.RouteResp;
+import top.continew.admin.common.context.RoleContext;
+import top.continew.admin.common.enums.DataScopeEnum;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.system.enums.MenuTypeEnum;
 import top.continew.admin.system.model.resp.ClientResp;
+import top.continew.admin.system.model.resp.MenuResp;
 import top.continew.admin.system.service.ClientService;
 import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleService;
@@ -48,6 +53,9 @@ import top.continew.starter.extension.crud.autoconfigure.CrudProperties;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * 认证业务流程测试。
@@ -100,6 +108,42 @@ class AuthServiceImplTest {
         LoginReq req = new LoginReq();
         req.setAuthType(AuthTypeEnum.ACCOUNT);
         return req;
+    }
+
+    @Test
+    void routeProjectionNeverChangesTheCachedRoleMenus() {
+        MenuResp menu = new MenuResp();
+        menu.setId(20L);
+        menu.setParentId(0L);
+        menu.setType(MenuTypeEnum.MENU);
+        menu.setSort(1);
+        menu.setTitle("自定义标题");
+        menu.setTitleEn("enum.auth_type_enum.EMAIL");
+        menu.setPath("/custom");
+        menu.setPermission("test:menu:list");
+        MenuResp button = new MenuResp();
+        button.setType(MenuTypeEnum.BUTTON);
+        MenuService menus = mock(MenuService.class);
+        RoleService roles = mock(RoleService.class);
+        when(roles.listByUserId(8L))
+            .thenReturn(Set.of(new RoleContext(9L, "test", DataScopeEnum.SELF)));
+        when(menus.listByRoleId(9L)).thenReturn(List.of(menu, button));
+        AuthServiceImpl service =
+            new AuthServiceImpl(loginHandlerFactory, clientService, roles, menus,
+                new CrudProperties());
+        for (Locale locale : List.of(Locale.US, Locale.SIMPLIFIED_CHINESE, Locale.US)) {
+            List<RouteResp> routes = service.buildRouteTree(8L, locale);
+            assertEquals(1, routes.size());
+            RouteResp route = routes.get(0);
+            assertEquals(Locale.US.equals(locale) ? "enum.auth_type_enum.EMAIL" : "自定义标题",
+                route.getTitle());
+            assertEquals(20L, route.getId());
+            assertEquals("/custom", route.getPath());
+            assertEquals("test:menu:list", route.getPermission());
+            assertEquals("自定义标题", menu.getTitle());
+        }
+        menu.setTitleEn(null);
+        assertEquals("自定义标题", service.buildRouteTree(8L, Locale.US).get(0).getTitle());
     }
 
     @Test

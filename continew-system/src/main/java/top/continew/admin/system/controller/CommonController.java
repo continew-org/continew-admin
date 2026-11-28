@@ -34,13 +34,13 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.OptionCategoryEnum;
 import top.continew.admin.system.model.query.OptionQuery;
 import top.continew.admin.system.model.resp.file.FileUploadResp;
 import top.continew.admin.system.service.DictItemService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
-import top.continew.starter.core.util.validation.ValidationUtils;
 import top.continew.starter.extension.crud.model.resp.LabelValueResp;
 import top.continew.starter.extension.tenant.annotation.TenantIgnore;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
@@ -50,6 +50,7 @@ import top.continew.starter.storage.domain.model.resp.FileInfo;
 import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 公共 API
@@ -79,9 +80,10 @@ public class CommonController {
     @Operation(summary = "上传文件", description = "上传文件")
     @Parameter(name = "parentPath", description = "上级目录", example = "/", in = ParameterIn.QUERY)
     @PostMapping("/file")
-    public FileUploadResp upload(@RequestPart @NotNull(message = "文件不能为空") MultipartFile file,
+    public FileUploadResp upload(
+        @RequestPart @NotNull(message = "{validation.file.required}") MultipartFile file,
         @RequestParam(required = false) String parentPath) throws IOException {
-        ValidationUtils.throwIf(file::isEmpty, "文件不能为空");
+        AdminMessages.reject(file.isEmpty(), "validation.file.required");
         FileInfo fileInfo = fileService.upload(file, parentPath);
         return FileUploadResp.builder()
             .id(fileInfo.getFileId())
@@ -94,8 +96,8 @@ public class CommonController {
     @Operation(summary = "查询字典", description = "查询字典列表")
     @Parameter(name = "code", description = "字典编码", example = "notice_type", in = ParameterIn.PATH)
     @GetMapping("/dict/{code}")
-    public List<LabelValueResp> listDict(@PathVariable String code) {
-        return dictItemService.listByDictCode(code);
+    public List<LabelValueResp> listDict(@PathVariable String code, Locale locale) {
+        return dictItemService.listByDictCode(code, locale);
     }
 
     /**

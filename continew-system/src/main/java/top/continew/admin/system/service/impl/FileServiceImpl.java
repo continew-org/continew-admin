@@ -18,6 +18,7 @@ package top.continew.admin.system.service.impl;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.io.file.FileNameUtil;
+import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.core.util.URLUtil;
 import cn.hutool.crypto.digest.DigestUtil;
@@ -33,6 +34,7 @@ import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.FileTypeEnum;
 import top.continew.admin.system.enums.FileUploadProgressStatusEnum;
 import top.continew.admin.system.mapper.FileMapper;
@@ -53,8 +55,6 @@ import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.constant.StringConstants;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.core.util.StrUtils;
-import top.continew.starter.core.util.validation.CheckUtils;
-import top.continew.starter.core.util.validation.ValidationUtils;
 import top.continew.starter.storage.core.FileStorageService;
 import top.continew.starter.storage.core.UploadPretreatment;
 import top.continew.starter.storage.domain.file.EnhancedMultipartFile;
@@ -176,7 +176,7 @@ public class FileServiceImpl
             .eq(FileDO::getName, req.getOriginalName())
             .eq(FileDO::getType, FileTypeEnum.DIR)
             .one();
-        CheckUtils.throwIfNotNull(file, "文件夹已存在");
+        AdminMessages.check(file != null, "system.file.folderExists");
         // 存储引擎需要一致
         StorageDO storage = storageService.getDefaultStorage();
         if (!StringConstants.SLASH.equals(parentPath)) {
@@ -184,9 +184,9 @@ public class FileServiceImpl
                 .eq(FileDO::getPath, parentPath)
                 .eq(FileDO::getType, FileTypeEnum.DIR)
                 .one();
-            CheckUtils.throwIfNull(parentFile, "父级文件夹不存在");
-            CheckUtils.throwIfNotEqual(parentFile.getStorageId(), storage.getId(),
-                "文件夹和父级文件夹存储引擎不一致");
+            AdminMessages.check(parentFile == null, "system.file.parentMissing");
+            AdminMessages.check(ObjectUtil.notEqual(parentFile.getStorageId(), storage.getId()),
+                "system.file.parentStorageMismatch");
         }
         // 创建文件夹
         FileDO dirFile = new FileDO();
@@ -213,9 +213,9 @@ public class FileServiceImpl
             // TODO 此处与基类 update 各查一次 getById，如后续基类支持回传实体可合并为一次
             FileDO existFile = this.getById(id);
             if (existFile != null) {
-                CheckUtils
-                    .throwIf(!StoragePathValidator.isSameParentPath(targetParentPath, existFile
-                        .getParentPath()), "暂不支持移动文件或文件夹");
+                AdminMessages
+                    .check(!StoragePathValidator.isSameParentPath(targetParentPath, existFile
+                        .getParentPath()), "system.file.moveUnsupported");
             }
             // 统一根目录表示，避免空白值被写入记录后又按另一种形式拼出路径
             req.setParentPath(targetParentPath);
@@ -247,8 +247,8 @@ public class FileServiceImpl
     @Override
     public Long calcDirSize(Long id) {
         FileDO dirFile = super.getById(id);
-        ValidationUtils.throwIfNotEqual(dirFile.getType(), FileTypeEnum.DIR,
-            "ID 为 [{}] 的不是文件夹，不支持计算大小", id);
+        AdminMessages.reject(ObjectUtil.notEqual(dirFile.getType(), FileTypeEnum.DIR),
+            "system.file.notFolder", id);
         // 查询当前文件夹下的所有子文件和子文件夹
         List<FileDO> children =
             baseMapper.lambdaQuery().eq(FileDO::getParentPath, dirFile.getPath()).list();
@@ -268,7 +268,7 @@ public class FileServiceImpl
 
     @Override
     public FileUploadProgressResp getUploadProgress(String uploadTaskId) {
-        ValidationUtils.throwIfBlank(uploadTaskId, "上传任务 ID 不能为空");
+        AdminMessages.reject(StrUtil.isBlank(uploadTaskId), "system.file.uploadTaskRequired");
         String key = FILE_UPLOAD_PROGRESS_PREFIX + uploadTaskId;
         Object value = RedisUtils.get(key);
         if (value == null) {
@@ -602,12 +602,14 @@ public class FileServiceImpl
         // 按扩展名归类一次（内部大小写不敏感），白名单与缩略图判定共用
         FileTypeEnum fileType = FileTypeEnum.getByExtension(extName);
         List<String> allExtensions = FileTypeEnum.getAllExtensions();
-        CheckUtils.throwIf(fileType == FileTypeEnum.UNKNOWN, "不支持的文件类型，仅支持 {} 格式的文件", String
-            .join(StringConstants.COMMA, allExtensions));
+        if (fileType == FileTypeEnum.UNKNOWN) {
+            throw AdminMessages.business("system.file.unsupportedType", String
+                .join(StringConstants.COMMA, allExtensions));
+        }
         // 构建上传预处理对象
         StorageDO storage = storageService.getByCode(storageCode);
-        CheckUtils.throwIf(DisEnableStatusEnum.DISABLE.equals(storage.getStatus()), "请先启用存储 [{}]",
-            storage.getCode());
+        AdminMessages.check(DisEnableStatusEnum.DISABLE.equals(storage.getStatus()),
+            "system.storage.enableFirst", storage.getCode());
 
         // 创建父级目录
         this.createParentDir(parentPath, storage);
@@ -774,8 +776,9 @@ public class FileServiceImpl
                     .eq(FileDO::getType, FileTypeEnum.DIR)
                     .one();
                 if (dirFile != null) {
-                    CheckUtils.throwIfNotEqual(dirFile.getStorageId(), storage.getId(),
-                        "文件夹和上传文件存储引擎不一致");
+                    AdminMessages.check(
+                        ObjectUtil.notEqual(dirFile.getStorageId(), storage.getId()),
+                        "system.file.uploadStorageMismatch");
                     continue;
                 }
                 FileDO file = new FileDO();
@@ -851,7 +854,7 @@ public class FileServiceImpl
                 .eq(FileDO::getParentPath, file.getPath())
                 .eq(FileDO::getStorageId, storageId)
                 .exists();
-            CheckUtils.throwIf(exists, "文件夹 [{}] 不为空，请先删除文件夹下的内容", file.getName());
+            AdminMessages.check(exists, "system.file.folderNotEmpty", file.getName());
             return;
         }
         String dbPath = file.getPath();

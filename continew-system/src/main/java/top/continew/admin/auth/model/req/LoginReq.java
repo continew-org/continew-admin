@@ -51,14 +51,14 @@ public class LoginReq implements Serializable {
      * 客户端 ID
      */
     @Schema(description = "客户端 ID", example = "ef51c9a3e9046c4f2ea45142c8a8344a")
-    @NotBlank(message = "客户端ID不能为空")
+    @NotBlank(message = "{validation.client.id.required}")
     private String clientId;
 
     /**
      * 认证类型
      */
     @Schema(description = "认证类型", example = "ACCOUNT")
-    @NotNull(message = "认证类型无效")
+    @NotNull(message = "{validation.auth.type.invalid}")
     private AuthTypeEnum authType;
 
 }

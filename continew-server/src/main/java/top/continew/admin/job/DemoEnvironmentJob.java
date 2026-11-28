@@ -16,7 +16,6 @@
 
 package top.continew.admin.job;
 
-import cn.hutool.core.util.StrUtil;
 import com.aizuda.snailjob.client.job.core.annotation.JobExecutor;
 import com.aizuda.snailjob.common.log.SnailJobLog;
 import com.baomidou.mybatisplus.core.plugins.IgnoreStrategy;
@@ -58,6 +57,7 @@ import top.continew.admin.system.model.entity.RoleMenuDO;
 import top.continew.admin.system.model.entity.StorageDO;
 import top.continew.admin.system.model.entity.UserRoleDO;
 import top.continew.admin.system.model.entity.user.UserDO;
+import top.continew.admin.system.service.DictItemCache;
 import top.continew.admin.tenant.mapper.PackageMapper;
 import top.continew.admin.tenant.mapper.PackageMenuMapper;
 import top.continew.admin.tenant.mapper.TenantMapper;
@@ -97,6 +97,7 @@ public class DemoEnvironmentJob {
     private final TenantMapper tenantMapper;
     private final PackageMapper packageMapper;
     private final PackageMenuMapper packageMenuMapper;
+    private final DictItemCache dictCache;
 
     private static final Long DELETE_FLAG = 10000L;
     private static final Long MESSAGE_FLAG = 0L;
@@ -161,10 +162,10 @@ public class DemoEnvironmentJob {
             packageMenuMapper.lambdaUpdate().remove();
             SnailJobLog.REMOTE.info("关联表数据项清理完成。");
             // 清理具体数据
-            this.clean(dictItemCount, "字典项", null, () -> dictItemMapper.lambdaUpdate()
+            this.clean(dictItemCount, "字典项", dictCache::clear, () -> dictItemMapper.lambdaUpdate()
                 .gt(DictItemDO::getId, DELETE_FLAG)
                 .remove());
-            this.clean(dictCount, "字典", CacheConstants.DICT_KEY_PREFIX,
+            this.clean(dictCount, "字典", dictCache::clear,
                 () -> dictMapper.lambdaUpdate()
                     .gt(DictDO::getId, DELETE_FLAG)
                     .remove());
@@ -181,7 +182,8 @@ public class DemoEnvironmentJob {
                 () -> userMapper.lambdaUpdate().notIn(UserDO::getId, USER_FLAG).remove());
             this.clean(roleCount, "角色", null,
                 () -> roleMapper.lambdaUpdate().notIn(RoleDO::getId, ROLE_FLAG).remove());
-            this.clean(menuCount, "菜单", CacheConstants.ROLE_MENU_KEY_PREFIX,
+            this.clean(menuCount, "菜单",
+                () -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX),
                 () -> menuMapper.lambdaUpdate()
                     .gt(MenuDO::getId, DELETE_FLAG)
                     .remove());
@@ -218,14 +220,14 @@ public class DemoEnvironmentJob {
      *
      * @param count    待清理数据项数量
      * @param resource 资源名称
-     * @param cacheName 待清空的缓存名称（cacheName）
+     * @param invalidate 缓存失效动作
      * @param supplier 清理数据项函数
      */
-    private void clean(Long count, String resource, String cacheName, BooleanSupplier supplier) {
+    private void clean(Long count, String resource, Runnable invalidate, BooleanSupplier supplier) {
         if (count > 0 && supplier.getAsBoolean()) {
             SnailJobLog.REMOTE.info("[{}] 数据项清理完成。", resource);
-            if (StrUtil.isNotBlank(cacheName)) {
-                CacheUtils.evictAll(cacheName);
+            if (invalidate != null) {
+                invalidate.run();
                 SnailJobLog.REMOTE.info("[{}] 数据项缓存清理完成。", resource);
             }
         }

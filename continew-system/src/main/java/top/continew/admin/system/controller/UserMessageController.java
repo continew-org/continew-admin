@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.NoticeMethodEnum;
 import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.model.query.MessageQuery;
@@ -43,7 +44,6 @@ import top.continew.admin.system.model.resp.notice.NoticeResp;
 import top.continew.admin.system.model.resp.notice.NoticeUnreadCountResp;
 import top.continew.admin.system.service.MessageService;
 import top.continew.admin.system.service.NoticeService;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.req.IdsReq;
 import top.continew.starter.extension.crud.model.resp.BasePageResp;
@@ -89,11 +89,10 @@ public class UserMessageController {
     @GetMapping("/{id}")
     public MessageDetailResp getMessage(@PathVariable Long id) {
         MessageDetailResp detail = messageService.get(id);
-        CheckUtils.throwIfNull(detail, "消息不存在或无权限访问");
-        CheckUtils.throwIf(
-            NoticeScopeEnum.USER.equals(detail.getScope()) && !CollUtil
-                .contains(detail.getUsers(), UserContextHolder.getUserId().toString()),
-            "消息不存在或无权限访问");
+        AdminMessages.check(detail == null, "system.message.unavailable");
+        AdminMessages.check(NoticeScopeEnum.USER.equals(detail.getScope()) && !CollUtil
+            .contains(detail.getUsers(), UserContextHolder.getUserId().toString()),
+            "system.message.unavailable");
         messageService.readMessage(Collections.singletonList(id), UserContextHolder.getUserId());
         detail.setIsRead(true);
         return detail;
@@ -148,11 +147,12 @@ public class UserMessageController {
     @GetMapping("/notice/{id}")
     public NoticeDetailResp getNotice(@PathVariable Long id) {
         NoticeDetailResp detail = noticeService.get(id);
-        CheckUtils.throwIf(
-            detail == null || (NoticeScopeEnum.USER.equals(detail.getNoticeScope()) && !detail
-                .getNoticeUsers()
-                .contains(UserContextHolder.getUserId().toString())),
-            "公告不存在或无权限访问");
+        AdminMessages
+            .check(
+                detail == null || (NoticeScopeEnum.USER.equals(detail.getNoticeScope()) && !detail
+                    .getNoticeUsers()
+                    .contains(UserContextHolder.getUserId().toString())),
+                "system.notice.unavailable");
         noticeService.readNotice(id, UserContextHolder.getUserId());
         return detail;
     }

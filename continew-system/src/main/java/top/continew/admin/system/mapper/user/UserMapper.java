@@ -21,6 +21,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Constants;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 import top.continew.admin.common.base.mapper.DataPermissionMapper;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.resp.user.UserDetailResp;
@@ -93,4 +94,25 @@ public interface UserMapper extends DataPermissionMapper<UserDO> {
      */
     @Select("SELECT nickname FROM sys_user WHERE id = #{id} AND deleted = 0")
     String selectNicknameById(@Param("id") Long id);
+
+    /**
+     * 在当前租户读取未删除账号的语言偏好。
+     *
+     * @param id 用户 ID
+     * @return 语言偏好，未设置或账号不存在时为空
+     * @since 5.0.0
+     */
+    @Select("SELECT locale FROM sys_user WHERE id = #{id} AND deleted = 0")
+    String selectLocale(@Param("id") long id);
+
+    /**
+     * 仅更新当前租户中未删除账号的语言偏好。
+     *
+     * @param id 用户 ID
+     * @param locale 规范语言标记
+     * @return 更新行数
+     * @since 5.0.0
+     */
+    @Update("UPDATE sys_user SET locale = #{locale} WHERE id = #{id} AND deleted = 0")
+    int updateLocale(@Param("id") long id, @Param("locale") String locale);
 }

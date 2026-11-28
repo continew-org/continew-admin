@@ -26,6 +26,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.LogStatusEnum;
 import top.continew.admin.system.mapper.LogMapper;
 import top.continew.admin.system.model.entity.LogDO;
@@ -35,7 +36,6 @@ import top.continew.admin.system.model.resp.log.LogResp;
 import top.continew.admin.system.model.resp.log.LoginLogExportResp;
 import top.continew.admin.system.model.resp.log.OperationLogExportResp;
 import top.continew.admin.system.service.LogService;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.data.util.QueryWrapperHelper;
 import top.continew.starter.excel.util.ExcelUtils;
 import top.continew.starter.extension.crud.model.query.PageQuery;
@@ -72,7 +72,7 @@ public class LogServiceImpl implements LogService {
     @AutoOperate(type = LogDetailResp.class)
     public LogDetailResp get(Long id) {
         LogDO logEntity = baseMapper.selectById(id);
-        CheckUtils.throwIfNotExists(logEntity, "LogDO", "ID", id);
+        AdminMessages.check(logEntity == null, "system.log.notFound", id);
         return BeanUtil.copyProperties(logEntity, LogDetailResp.class);
     }
 

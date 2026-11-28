@@ -23,11 +23,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.it.BaseIntegrationTest;
 import top.continew.admin.system.enums.MenuTypeEnum;
+import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.req.MenuReq;
 import top.continew.admin.system.service.MenuService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
@@ -65,6 +67,9 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private TransactionTemplate transactions;
 
     @AfterEach
     void removeProbeData() {
@@ -138,6 +143,44 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
                     "it_update_probe_key");
                 assertThat(cached).as("更新菜单后 ROLE_MENU 缓存应整簇失效").isNull();
             });
+    }
+
+    @Test
+    void rollbackKeepsTheWarmMenuCacheAndOldSnapshotsCannotRestoreTranslations() {
+        String name = "ItMenuLocale" + System.nanoTime();
+        Long id = insertProbeMenu("双语菜单", name, 0L, MenuTypeEnum.MENU);
+        jdbcTemplate.update("UPDATE sys_menu SET title_en = ? WHERE id = ?", "Original", id);
+        String key = "it_menu_locale_" + id;
+        CacheUtils.put(CacheConstants.ROLE_MENU_KEY_PREFIX, key, "warm");
+        PlatformTranslationFixture.run(DEFAULT_TENANT_ID, "system:menu:update", () -> {
+            MenuDO stale = menuService.getById(id);
+            assertThat(stale.getTitleEn()).isEqualTo("Original");
+            MenuReq req = new MenuReq();
+            req.setTitle(stale.getTitle());
+            req.setType(stale.getType());
+            req.setParentId(stale.getParentId());
+            req.setName(name);
+            req.setSort(stale.getSort());
+            req.setStatus(stale.getStatus());
+            req.setTitleEn("  New title  ");
+            transactions.executeWithoutResult(status -> {
+                menuService.update(req, id);
+                assertThat(menuService.getById(id).getTitleEn()).isEqualTo("New title");
+                assertThat(CacheUtils.<String>get(CacheConstants.ROLE_MENU_KEY_PREFIX, key))
+                    .isEqualTo("warm");
+                status.setRollbackOnly();
+            });
+            assertThat(menuService.getById(id).getTitleEn()).isEqualTo("Original");
+            assertThat(CacheUtils.<String>get(CacheConstants.ROLE_MENU_KEY_PREFIX, key))
+                .isEqualTo("warm");
+            menuService.update(req, id);
+            stale.setSort(8);
+            menuService.updateById(stale);
+            assertThat(menuService.getById(id).getTitleEn()).isEqualTo("New title");
+            req.setTitleEn("");
+            menuService.update(req, id);
+            assertThat(menuService.getById(id).getTitleEn()).isNull();
+        });
     }
 
     /**

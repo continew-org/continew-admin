@@ -19,6 +19,7 @@ package top.continew.admin.auth.controller;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.convert.Convert;
+import cn.hutool.core.util.ObjectUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -33,11 +34,11 @@ import top.continew.admin.auth.model.query.OnlineUserQuery;
 import top.continew.admin.auth.model.resp.OnlineUserResp;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.starter.auth.refresh.token.api.AuthSessionConstants;
 import top.continew.starter.auth.refresh.token.model.SessionView;
 import top.continew.starter.auth.refresh.token.service.SessionInvalidationService;
 import top.continew.starter.auth.refresh.token.service.SessionQueryService;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
@@ -89,14 +90,14 @@ public class OnlineUserController {
     public void kickout(@PathVariable String sessionId) {
         String currentSessionId = Convert.toStr(StpUtil.getExtra(StpUtil.getTokenValue(),
             AuthSessionConstants.SESSION_ID_CLAIM));
-        CheckUtils.throwIfEqual(sessionId, currentSessionId, "不能强退自己");
+        AdminMessages.check(ObjectUtil.equal(sessionId, currentSessionId), "auth.session.selfKick");
         SessionView targetSession = sessionQueryService.getSession(sessionId);
-        CheckUtils.throwIfNull(targetSession, "登录会话不存在");
+        AdminMessages.check(targetSession == null, "auth.session.notFound");
         // 超级管理员可以跨租户管理在线用户；其他管理员只能操作当前租户，避免仅凭
         // 一个 Access Token 就跨租户撤销会话。
         if (TenantContextHolder.isTenantEnabled() && !UserContextHolder.isSuperAdmin()) {
-            CheckUtils.throwIf(() -> !Objects.equals(TenantContextHolder.getTenantId(),
-                targetSession.getTenantId()), "您当前没有操作该租户登录会话的权限");
+            AdminMessages.check(!Objects.equals(TenantContextHolder.getTenantId(),
+                targetSession.getTenantId()), "auth.session.manageForbidden");
         }
         // Session 是登录态的权威记录；删除后该设备的全部 Access/Refresh Token 都失效。
         sessionInvalidationService.revokeSession(sessionId);

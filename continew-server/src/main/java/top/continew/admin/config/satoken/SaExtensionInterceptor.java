@@ -20,7 +20,10 @@ import cn.dev33.satoken.fun.SaParamFunction;
 import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.router.SaRouter;
 import cn.dev33.satoken.stp.StpUtil;
+import cn.hutool.core.convert.Convert;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
 import org.springframework.lang.Nullable;
 import top.continew.admin.auth.constant.AuthConstants;
@@ -28,9 +31,12 @@ import top.continew.admin.auth.service.SessionActivityService;
 import top.continew.admin.auth.support.ClientPolicyCache;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
-import top.continew.admin.common.context.UserExtraContext;
+import top.continew.admin.config.i18n.AdminLocaleResolver;
 import top.continew.admin.open.util.OpenApiUtils;
+import top.continew.admin.system.service.UserLocalePreferenceService;
+import top.continew.admin.system.service.UserLocalePreferenceService.Account;
 import top.continew.starter.auth.refresh.token.api.AccessSessionValidator;
+import top.continew.starter.auth.refresh.token.enums.LogoutReasonEnum;
 import top.continew.starter.auth.refresh.token.support.AccessTokenClaimsReader;
 import top.continew.starter.core.util.ServletUtils;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
@@ -60,17 +66,23 @@ public class SaExtensionInterceptor extends SaInterceptor {
     private final SessionActivityService sessionActivityService;
     private final ClientPolicyCache clientPolicyCache;
     private final LoginPasswordProperties loginPasswordProperties;
+    private final UserLocalePreferenceService localePreferences;
+    private final MessageSource messages;
 
     public SaExtensionInterceptor(SaParamFunction<Object> auth,
         AccessSessionValidator accessSessionValidator,
         SessionActivityService sessionActivityService,
         ClientPolicyCache clientPolicyCache,
-        LoginPasswordProperties loginPasswordProperties) {
+        LoginPasswordProperties loginPasswordProperties,
+        UserLocalePreferenceService localePreferences,
+        MessageSource messages) {
         super(auth);
         this.accessSessionValidator = accessSessionValidator;
         this.sessionActivityService = sessionActivityService;
         this.clientPolicyCache = clientPolicyCache;
         this.loginPasswordProperties = loginPasswordProperties;
+        this.localePreferences = localePreferences;
+        this.messages = messages;
     }
 
     @Override
@@ -111,7 +123,8 @@ public class SaExtensionInterceptor extends SaInterceptor {
                 // 拦截器回调），若不在此清除，上一请求写入的 UserContext 线程本地会残留
                 // 在 Tomcat 池化线程上，被下一请求复用造成跨用户上下文串用。
                 UserContextHolder.clearContext();
-                R r = R.fail(String.valueOf(HttpStatus.UNAUTHORIZED.value()), invalidReason);
+                R r = R.fail(String.valueOf(HttpStatus.UNAUTHORIZED.value()),
+                    localizeInvalidReason(invalidReason));
                 response.setStatus(HttpStatus.UNAUTHORIZED.value());
                 this.writeShortCircuitResponse(response, r);
                 return false;
@@ -129,7 +142,8 @@ public class SaExtensionInterceptor extends SaInterceptor {
                 .isIdleExpired(sessionId, idleTimeoutSeconds)) {
                 // 只拒绝本次请求，会话撤销统一由刷新路径完成。
                 UserContextHolder.clearContext();
-                R r = R.fail(String.valueOf(HttpStatus.UNAUTHORIZED.value()), "长时间未操作，请重新登录");
+                R r = R.fail(String.valueOf(HttpStatus.UNAUTHORIZED.value()),
+                    message("auth.session.idle", "长时间未操作，请重新登录"));
                 response.setStatus(HttpStatus.UNAUTHORIZED.value());
                 this.writeShortCircuitResponse(response, r);
                 // 闲置用户可能停在某个页面持续轮询，仅记 DEBUG，避免刷满日志。
@@ -145,22 +159,58 @@ public class SaExtensionInterceptor extends SaInterceptor {
             return true;
         }
         // 检查用户租户权限
+        Long userTenantId = null;
         if (TenantContextHolder.isTenantEnabled()) {
             // UserContext 保存在用户级 SaSession，同一用户多租户并发登录时会被后一次
             // 登录覆盖；租户边界必须使用当前 Access Token 自身的额外上下文。
-            UserExtraContext extraContext = UserContextHolder.getExtraContext();
-            Long userTenantId = extraContext.getTenantId();
+            userTenantId = currentTokenTenant();
             Long tenantId = TenantContextHolder.getTenantId();
             if (!Objects.equals(userTenantId, tenantId)) {
                 // 见上方 401 短路的注释：必须在此清除线程本地，避免残留上下文复用。
                 UserContextHolder.clearContext();
-                R r = R.fail(String.valueOf(HttpStatus.FORBIDDEN.value()), "您当前没有访问该租户的权限");
+                R r = R.fail(String.valueOf(HttpStatus.FORBIDDEN.value()),
+                    message("auth.session.tenantForbidden", "您当前没有访问该租户的权限"));
                 response.setStatus(HttpStatus.FORBIDDEN.value());
                 this.writeShortCircuitResponse(response, r);
                 return false;
             }
+            if (userTenantId == null) {
+                return true;
+            }
         }
+        bindAccount(request, userTenantId);
         return true;
+    }
+
+    private Long currentTokenTenant() {
+        return Convert.toLong(StpUtil.getExtra(StpUtil.getTokenValue(), "tenantId"));
+    }
+
+    private void bindAccount(HttpServletRequest request, Long tenantId) {
+        Long userId = Convert.toLong(StpUtil.getLoginIdDefaultNull());
+        if (userId == null) {
+            return;
+        }
+        Account account = new Account(userId, tenantId);
+        request.setAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE, account);
+        if (!AdminLocaleResolver.hasExplicitLocale(request)) {
+            request.setAttribute(AdminLocaleResolver.PREFERENCE_ATTRIBUTE,
+                localePreferences.find(account));
+        }
+    }
+
+    private String localizeInvalidReason(String original) {
+        // Starter 的校验接口返回原文，仅其已知注销原因有对应资源。
+        for (LogoutReasonEnum reason : LogoutReasonEnum.values()) {
+            if (reason.getMessage().equals(original)) {
+                return message("auth.session." + reason.name(), original);
+            }
+        }
+        return original;
+    }
+
+    private String message(String key, String fallback) {
+        return messages.getMessage(key, null, fallback, LocaleContextHolder.getLocale());
     }
 
     private boolean isAuthRequest(HttpServletRequest request) {

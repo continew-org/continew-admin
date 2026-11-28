@@ -45,6 +45,12 @@ public class DictItemResp extends BaseDetailResp {
     private String label;
 
     /**
+     * 英文标签
+     */
+    @Schema(description = "英文标签", example = "Notification", nullable = true)
+    private String labelEn;
+
+    /**
      * 值
      */
     @Schema(description = "值", example = "1")
