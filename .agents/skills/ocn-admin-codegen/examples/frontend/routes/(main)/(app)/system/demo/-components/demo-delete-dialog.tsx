@@ -1,6 +1,7 @@
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
 import { deleteDemo, demoKeys, type DemoResp } from '@/lib/api/demo'
+import { useI18n } from '@/lib/i18n'
 
 interface DemoDeleteDialogProps {
   /** The demo being deleted, or `null` before the first one is picked. */
@@ -10,16 +11,15 @@ interface DemoDeleteDialogProps {
 }
 
 export function DemoDeleteDialog({ demo, open, onClose }: DemoDeleteDialogProps) {
+  const { t } = useI18n()
   const shownDemo = useLastRecord(demo)
 
   return (
     <DeleteConfirmDialog
       open={open}
       onClose={onClose}
-      title="删除示例"
-      description={
-        shownDemo ? `是否确定删除示例「${shownDemo.name}」？删除后不可恢复` : '是否确定删除该示例？删除后不可恢复'
-      }
+      title={t('demo.delete')}
+      description={shownDemo ? t('demo.deleteNamed', { name: shownDemo.name }) : t('crud.confirmDelete')}
       disabled={!demo}
       action={async () => {
         if (demo) await deleteDemo(demo.id)

@@ -7,14 +7,16 @@ description: 讲解字典数据的后端缓存机制、前端查询键组织与 
 
 ## 后端机制
 
-数据落在两张表：`sys_dict`（字典定义，含编码 `code`）和 `sys_dict_item`（字典项，含 `label`/`value`/`color`）。
+数据落在两张表：`sys_dict` 保存编码 `code`，`sys_dict_item` 保存主标签 `label`、英文标签 `label_en`、值 `value` 和颜色 `color`。
 
-业务查询走 `GET /system/common/dict/{code}`（`CommonController.listDict`，委托 `DictItemServiceImpl.listByDictCode`），返回 `LabelValueResp` 数组，每项含 `label`、`value`、`disabled` 与 `extra`（字典项颜色：数据库字典取 `color` 列，SQL 里 `t1.color AS extra`）。查询只返回启用状态的字典项。这个接口有两级加速（`DictItemServiceImpl`）。
+业务查询走 `GET /system/common/dict/{code}`（`CommonController.listDict`），返回 `LabelValueResp` 数组。自 5.0.0 起，`DictItemServiceImpl.listByDictCode` 在返回前按本次语言选择 `label`，不改变 `value` 的类型、顺序或 `extra` 颜色。
 
-- **枚举字典优先**：启动时扫描实现了 `BaseEnum` 的枚举类，按「类名转下划线小写」生成字典编码（如 `NoticeStatusEnum` → `notice_status_enum`），缓存在内存 Map。查询先查这个 Map，命中就不查数据库。
-- **数据库字典走多级缓存**：经 `CacheUtils.get(DICT_KEY_PREFIX, dictCode, ...)` 编程式缓存，结果同时进 Caffeine（L1）与 Redis（L2）。
+- **枚举字典优先**：启动时扫描 `BaseEnum`，按类名生成编码（如 `NoticeStatusEnum` → `notice_status_enum`）。命中时按请求语言渲染常量描述，不查库。
+- **数据库字典按编码缓存双语原值**：`DictItemCache` 从 Redisson 的本地视图取启用项，热命中不加锁，也不访问 Redis 或数据库。本地未命中时，读取 Redis、回源数据库和回填都在字典专用的跨实例锁内；提交后失效使用同一把锁。这样较早读到的标签不能在失效后重新填入缓存。事务内的读取走当前数据库快照，不回填。
 
-字典项增删改时按缓存名前缀整体清空（`CacheUtils.evictAll`），L1 与 L2 一并失效并向集群广播。改了枚举类或者想强制刷新某个字典，调 `DELETE /system/dict/cache/{code}`（需要 `system:dict:clearCache` 权限，`DictController`）。
+字典项增删改在提交后失效缓存。如果此时 Redis 操作失败，数据库写入仍然成功，不要重复提交。写入节点会记录「字典写入已提交，缓存失效待重试」，在补偿期间直接查库，每 30 秒尝试清除数据库字典缓存；其他节点在失效通知到达前仍可能读到旧值。日志出现「字典缓存补失效已完成」后恢复正常缓存读取。
+
+需要重读某个数据库字典时可调 `DELETE /system/dict/cache/{code}`（`system:dict:clearCache`）。这项显式操作失败会直接报错，待 Redis 恢复后可重试。清数据库字典缓存不影响枚举。
 
 <Callout type="info">
 数据库字典与枚举字典编码冲突时枚举优先。自定义枚举想暴露成字典，实现 `BaseEnum` 接口即可，启动时自动注册，编码规则是类名转下划线小写。
@@ -22,23 +24,26 @@ description: 讲解字典数据的后端缓存机制、前端查询键组织与 
 
 ## 前端消费
 
-前端没有专门的字典 store，字典就是一个普通的 TanStack Query 查询：请求函数 `listDict(code)` 在 `src/lib/api/common.ts`，查询键用 `src/lib/query-keys.ts` 的 `dictKeys.code(code)`。查询缓存遵循全局默认（5 分钟新鲜期），同一编码的多个组件共享同一条缓存，天然去重并发请求。
-
-两个现成的消费模式：
+`listDict(code, locale, signal)` 在 `src/lib/api/common.ts`。把显示语言同时传给查询键和请求：同一编码的中文和英文响应互不覆盖，切换时组件订阅到另一条查询。下面的 Hook 可以直接用于已配置 TanStack Query 的页面：
 
 ```tsx
-// 模式一：useDictOptions（摘自 system/config/-components/use-dict-options.ts）
-// 字典为空时回退到内置预设，适合「有兜底选项」的场景
-const options = useDictOptions('goods_type', FALLBACK_PRESETS)
+import { useQuery } from '@tanstack/react-query'
+import { listDict } from '@/lib/api/common'
+import { useI18n } from '@/lib/i18n'
+import { dictKeys } from '@/lib/query-keys'
 
-// 模式二：一页多字典各自 useQuery（摘自 system/notice/-components/use-notice-dicts.ts）
-const typeQuery = useQuery({
-    queryKey: dictKeys.code('notice_type'),
-    queryFn: ({ signal }) => listDict('notice_type', signal)
-})
+export function useNoticeTypes() {
+  const { locale } = useI18n()
+  return useQuery({
+    queryKey: dictKeys.code('notice_type', locale),
+    queryFn: ({ signal }) => listDict('notice_type', locale, signal)
+  })
+}
 ```
 
-取到的选项直接喂给 `FilterSelect`、shadcn 的 `Select` 等控件的 `options`，或经 `toLabelMap` 转成「值到文案」的映射给表格单元格用。字典项在「字典管理」里改动后，调用 `DELETE /system/dict/cache/{code}` 清后端缓存，再 `queryClient.invalidateQueries({ queryKey: dictKeys.code(code) })` 让前端重新拉取。
+控件原样显示返回的 `label`，提交 `value`；不要把标签再送进 `t()`。有预设选项的组件可参考 `useDictOptions(code, presets)`，其中 `presets(t)` 在当前语言生成兜底标签。编辑字典项后，用 `dictKeys.items()` 失效管理列表，用 `dictKeys.displays()` 失效所有语言的展示查询。
+
+编辑时从 `/system/dict/item` 或 `/system/dict/item/{id}` 读取 `label` 和 `labelEn`；菜单编辑从 `/system/menu/tree` 或 `/system/menu/{id}` 读取 `title` 和 `titleEn`。不要拿选项或 `/auth/user/route` 已翻译的展示值回填主字段。原有 PUT 更新中，省略英文或发 `null` 会保留原译名，主动传空串才清除。
 
 ## 渲染与配色
 

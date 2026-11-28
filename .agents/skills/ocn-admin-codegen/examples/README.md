@@ -27,15 +27,23 @@
 | `frontend/routes/(main)/(app)/system/demo/-components/demo-form-drawer.tsx` | `continew-ui/src/routes/(main)/(app)/system/demo/-components/demo-form-drawer.tsx` |
 | `frontend/routes/(main)/(app)/system/demo/-components/demo-delete-dialog.tsx` | `continew-ui/src/routes/(main)/(app)/system/demo/-components/demo-delete-dialog.tsx` |
 | `frontend/api/demo.ts` | `continew-ui/src/lib/api/demo.ts` |
+| `frontend/i18n/resources/demo.ts` | `continew-ui/src/lib/i18n/resources/demo.ts`，含页面文案与本地字段校验 |
+| `backend/resources/ValidationMessages.properties` 和 `ValidationMessages_en_US.properties` | 将示例中的条目分别**追加**到 `continew-common/src/main/resources/` 下对应的同名包，保留原有内容 |
 | `db/mysql/demo/biz_demo.sql` | `continew-server/src/main/resources/db/changelog/mysql/demo/biz_demo.sql` |
 | `db/postgresql/demo/biz_demo.sql` | `continew-server/src/main/resources/db/changelog/postgresql/demo/biz_demo.sql` |
-| `db/menu/biz_demo_menu.sql` | `continew-server/src/main/resources/db/changelog/mysql/demo/biz_demo_menu.sql`（MySQL 语法；PostgreSQL 环境按 `postgresql/main_data.sql` 的既有风格把 `b'0'` 改为 `false` 后另存一份，两份必须同步提供） |
+| `db/menu/biz_demo_menu.sql` | 同一份 INSERT 分别放入 `continew-server/src/main/resources/db/changelog/{mysql,postgresql}/demo/biz_demo_menu.sql`，在本方言的 `i18n.sql` 之后执行 |
+
+## 登记双语资源
+
+在 `continew-ui/src/lib/i18n/messages.ts` 加 `import { demo } from './resources/demo'`，再在导出的 `messages` 对象中展开 `...demo`。`demo.deleteNamed` 的 `{name}` 是业务数据，两种语言都直接插入所选记录的名称。字段校验示例中 `DemoReq.name` 复用仓内两条 `validation.name.*`，`quantity` 用映射表中追加的示例键；前端 Zod 则用 `LocalFieldError` 渲染 `validation.demo*`。
 
 ## query-keys 追加
 
 `api/demo.ts` 末尾 re-export `demoKeys`，需在 `continew-ui/src/lib/query-keys.ts` 追加（import 与既有类型导入合并，导出块放在 `noticeKeys` 附近）：
 
 ```typescript
+import type { DemoPageQuery } from './api/demo'
+
 export const demoKeys = {
   all: ['system', 'demo'] as const,
   lists: () => [...demoKeys.all, 'list'] as const,
@@ -47,16 +55,20 @@ export const demoKeys = {
 
 ## master.yaml 登记
 
-在 `continew-server/src/main/resources/db/changelog/db.changelog-master.yaml` 追加 include 两行：MySQL 行真实生效，PostgreSQL 段当前整段处于注释状态，保持注释风格示例。
+在 `continew-server/src/main/resources/db/changelog/db.changelog-master.yaml` 对应方言的 `i18n.sql` 之后追加示例表与菜单。MySQL 行生效，PostgreSQL 段保持项目的注释风格。
 
 ```yaml
   - include:
       file: db/changelog/mysql/demo/biz_demo.sql
+  - include:
+      file: db/changelog/mysql/demo/biz_demo_menu.sql
 #  - include:
 #      file: db/changelog/postgresql/demo/biz_demo.sql
+#  - include:
+#      file: db/changelog/postgresql/demo/biz_demo_menu.sql
 ```
 
-MySQL 行插在 `db/changelog/mysql/plugin/` 目录的最后一个 include 之后；PostgreSQL 行插在注释段对应位置。菜单 SQL 若作为独立变更集文件，按同法各追加一行；**只新增变更集，不改任何已有变更集**（checksum 会失配）。
+只新增变更集，不修改已经执行的文件。
 
 ## 菜单 ID 段位说明
 
@@ -64,11 +76,11 @@ MySQL 行插在 `db/changelog/mysql/plugin/` 目录的最后一个 include 之�
 
 ## 复现步骤
 
-1. 按映射表把文件放回真实路径（后端 Java 9 个 + 前端 6 个 + SQL 3 份），并在 `continew-ui/src/lib/query-keys.ts` 追加上方的 `demoKeys`；
+1. 按映射表放置模块文件，登记 `demoKeys`、前端 `demo` 文案域和后端字段校验资源；
 2. 按「master.yaml 登记」一节追加 include；
 3. 后端：`./mvnw verify`——四道静态门禁 + 单测；被 Spotless 拦时先 `./mvnw compile -Pformat` 自动修复再重跑；
 4. 前端：`cd continew-ui && pnpm fmt && pnpm build && pnpm check`——新路由先由 build 写入 `src/routeTree.gen.ts` 再跑 check（typecheck 依赖该文件）；check 含 fmt:check/lint/typecheck/test/build；不要手改 `routeTree.gen.ts`；
-5. 起后端 + 前端，确认菜单已入树（菜单 SQL 已由 Liquibase 执行，或手工执行后授权 admin），列表可打开、新增/修改/删除走得通，`ext_config` 保存后重新打开详情值不丢。
+5. 在测试环境给自有账号授予示例菜单及按钮权限，两种语言各打开一次页面。用同一个名称新增、修改、查看、删除，确认名称和 JSON 属性原样；验证译名 `Examples`、英文表单错误及 `?locale=en-US` 下缺少数量时的 `Quantity is required.`。
 
 ## 样例要点（与常见失败清单对照）
 

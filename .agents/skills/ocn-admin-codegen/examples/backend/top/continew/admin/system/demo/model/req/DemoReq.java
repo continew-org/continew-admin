@@ -44,15 +44,15 @@ public class DemoReq implements Serializable {
      * 名称
      */
     @Schema(description = "名称", example = "这是示例名称")
-    @NotBlank(message = "名称不能为空")
-    @Length(max = 64, message = "名称长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.name.required}")
+    @Length(max = 64, message = "{validation.name.maxLength}")
     private String name;
 
     /**
      * 数量
      */
     @Schema(description = "数量", example = "10")
-    @NotNull(message = "数量不能为空")
+    @NotNull(message = "{validation.demo.quantity.required}")
     private Integer quantity;
 
     /**

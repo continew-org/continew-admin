@@ -164,6 +164,53 @@ MySQL 与 Redis 配了健康检查，后端会等两者就绪后启动。首次�
 
 不使用任务调度时把 `application-prod.yml` 的 `snail-job.enabled` 改为 `false`；prod 默认为 `true`，未部署调度服务端会让任务相关功能报错。
 
+## 跨双语版本升级与回滚
+
+从不含菜单、字典译名的版本切换到 5.0.0 双语版本，或从双语版本回退，均需维护窗口。两代应用读写不同的缓存；编辑角色、套餐或菜单时，一代应用的失效通知不会清掉另一代的角色菜单。不要让两代实例同时接流量。
+
+1. 暂停菜单、角色授权、套餐、字典及字典项编辑，停止可能改写它们的任务（含演示重置任务）。从负载均衡摘除全部实例，等在途请求和事务结束后停掉进程，清掉各节点内存中的旧菜单和字典。升级和回滚都按这个顺序做。
+2. 核对目标 Redis 地址、库号和命名空间。仓库的单机配置用 `spring.data.redis.database`（环境变量 `REDIS_DB`，默认 `0`）。下表适用于未定制前缀的部署。多个应用共享同库同名键时，单靠应用名无法判断归属；先协调这些应用，不能确认归属就不要失效。
+
+| 内容 | 原版 Redis 数据键 | 双语版 Redis 数据键 |
+|:-----|:-----------------|:-------------------|
+| 角色菜单 | `ROLE_MENU:::<角色 ID>` | `ROLE_MENU_V2:::<角色 ID>` |
+| 数据库字典 | `DICT:::<字典编码>` | `DICT_V2:`，一个 Redis Hash，每个字段对应一个编码 |
+
+菜单和旧字典经 Starter 3.0.0 的 `MultiLevelCacheManager` 创建 `RedisCache`。缓存名自带结尾的 `:`，Spring Data 默认再拼 `::`，所以实际有三个冒号。双语字典用 Redisson，默认直接使用表中的 Hash 名；若设置了 `spring.data.redisson.key-prefix`，先核对 `NameMapperHandler` 映射后的实键。替换过 `RedisCacheConfiguration`、Redis 连接或使用集群的部署，要按实际前缀和各主节点分别核对，不能照搬下面的单机命令。
+
+3. 在维护窗口先**只读列出**两代缓存。以下 Bash 示例需要 `redis-cli`、正确的连接参数和部署已有的鉴权方式（如从密钥管理器注入 `REDISCLI_AUTH`）；不把密码写进命令行。
+
+```bash
+: "${REDIS_HOST:?}" "${REDIS_PORT:?}" "${REDIS_DB:?}"
+r=(redis-cli -e --raw -h "$REDIS_HOST" -p "$REDIS_PORT" -n "$REDIS_DB")
+for pattern in 'ROLE_MENU:::*' 'ROLE_MENU_V2:::*' 'DICT:::*'; do
+  "${r[@]}" --scan --pattern "$pattern" || exit 1
+done
+"${r[@]}" TYPE 'DICT_V2:'
+"${r[@]}" EXISTS 'DICT_V2:fill-lock'
+```
+
+`TYPE` 应为 `hash` 或 `none`。如果字典锁仍存在，先确认所有写入者已停并等锁释放。将扫描结果逐项与部署所属的角色、字典编码核对，把获准失效的**完整实键**写到文本文件，每行一个；`TYPE` 为 `hash` 时把 `DICT_V2:` 也列进去。不要加入锁、会话、验证码、个人偏好或其他业务键。
+
+4. 对确认后的清单逐键失效。下面先检查全部键的范围与类型，再开始操作；`UNLINK` 只接收完整实键，不执行通配符删除。保持全部应用停机，再重复第 3 步：扫描应为空，`TYPE` 应为 `none`。任一项不符就保持停机核对，不清空整个 Redis。
+
+```bash
+: "${APPROVED_KEYS_FILE:?请指定已经核对的实键清单}"
+mapfile -t keys < "$APPROVED_KEYS_FILE" || exit 1
+for key in "${keys[@]}"; do
+  case "$key" in
+    ROLE_MENU:::*|ROLE_MENU_V2:::*|DICT:::*) expected=string ;;
+    DICT_V2:) expected=hash ;;
+    *) printf '停止：不在维护范围的键 %s\n' "$key" >&2; exit 1 ;;
+  esac
+  actual=$("${r[@]}" TYPE "$key") || exit 1
+  [[ $actual == "$expected" || $actual == none ]] || exit 1
+done
+for key in "${keys[@]}"; do "${r[@]}" UNLINK "$key" || exit 1; done
+```
+
+5. 只启动目标版本的后端并部署同版前端。升级时等 Liquibase 完成，再用有权限的账号只读检查 `/auth/user/route` 和 `/system/common/dict/{code}`：双语版选英语时已有译文的项显示英文，路径和字典值不变；回滚后旧版仍能读取主标题和主标签。确认各节点一致后恢复流量、任务与编辑。回滚应用保留新增的可空列及已存译文和个人偏好，不回退表结构，也不删除 Liquibase 记录。
+
 ## Nginx 配置
 
 `docker/nginx/conf/nginx.conf` 采用双站点结构，前后端各一个 server 块，共用一套 SSL 证书。

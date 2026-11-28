@@ -21,11 +21,25 @@
 - 类型字段与后端 Resp/Req 对齐；`datetime` 字段前端表单用 `datetime-local`，
   提交时补秒并把 `T` 换为空格，与后端 `LocalDateTime` 的 `yyyy-MM-dd HH:mm:ss` 序列化格式对齐
 
+## 中英文案与表单
+
+把 `examples/frontend/i18n/resources/demo.ts` 这样的业务包放到 `src/lib/i18n/resources/`，在 `src/lib/i18n/messages.ts` 导入并展开到 `messages`。同一个键放 `[中文, English]`；已有操作复用 `crud.save` 等公共键。
+
+```tsx
+// 组件或 Hook 内读语言；参数 name 保留用户填写的原文。
+const { t } = useI18n()
+const title = t('demo.deleteNamed', { name: record.name })
+```
+
+列工厂接收 `Translator`，把 `t` 放入构建列的依赖；异步操作完成时再取当前语言。Zod 存 `validation.*` 键，`LocalFieldError` 渲染字段错误。表头、按钮、placeholder、ARIA 名称都按此取文案。字典选项使用 `dictKeys.code(code, locale)` 和 `listDict(code, locale, signal)`；服务端 `msg`、动态菜单标题、用户文本直接展示，不充当翻译键。
+
 ## query-keys 登记
 
 `src/lib/query-keys.ts` 追加（import 与既有类型导入合并，导出块放 `noticeKeys` 附近）：
 
 ```typescript
+import type { DemoPageQuery } from './api/demo'
+
 export const demoKeys = {
   all: ['system', 'demo'] as const,
   lists: () => [...demoKeys.all, 'list'] as const,

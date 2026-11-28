@@ -40,6 +40,12 @@
    extends `BaseController<<X>Service, <X>Resp, <X>DetailResp, <X>Query, <X>Req>`
    **只写空类体**：CRUD 接口由基类生成，不要在子类里重复声明
 
+## 字段校验与业务提示
+
+`DemoReq` 的名称复用已有 `@NotBlank(message = "{validation.name.required}")` 和 `@Length(max = 64, message = "{validation.name.maxLength}")`。数量新增 `validation.demo.quantity.required`：把 `examples/backend/resources/` 的两份增量分别追加到 `continew-common/src/main/resources/ValidationMessages.properties`、`ValidationMessages_en_US.properties`。保留 `{max}` 等校验属性，不覆盖整份文件。
+
+有业务拒绝条件才在 Service 补提示。参照 `MenuServiceImpl` 的 `AdminMessages.check(exists, "system.menu.titleDuplicate", title)`：模块自有键成对放入 `i18n/business.properties` 和 `i18n/business_en_US.properties`，两边保留相同的 `{0}` 参数。参数错误用 `AdminMessages.reject`；普通 CRUD 成功响应沿用 `i18n/messages` 的 `0`，不另包一层响应。
+
 ## 署名、注释与 License
 
 全局硬规则见 SKILL.md §6（`@author`/`@since`/注释纪律/License Header，Spotless 会拦缺头的文件）。
