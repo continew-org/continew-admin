@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { cn } from 'cn'
@@ -61,17 +62,20 @@ interface HeaderMenuProps {
 
 /** Horizontal menu in the header for the header and mixed layouts. */
 export const HeaderMenu = React.memo(function HeaderMenu({ roots, mode, selectedId, onSelect }: HeaderMenuProps) {
+  const { t } = useI18n()
   const pathname = usePathname()
 
   return (
-    <nav aria-label="顶部菜单" className="flex min-w-0 scrollbar-none items-center gap-1 overflow-x-auto">
+    <nav aria-label={t('shell.topMenu')} className="flex min-w-0 scrollbar-none items-center gap-1 overflow-x-auto">
       {roots.map(root => {
         const Icon = root.icon
         const active = mode === 'select' ? root.id === selectedId : isMenuRootActive(root, pathname)
         const label = (
           <>
             {Icon && <Icon />}
-            <span>{root.title}</span>
+            <span title={root.title} className="max-w-48 truncate">
+              {root.title}
+            </span>
           </>
         )
 

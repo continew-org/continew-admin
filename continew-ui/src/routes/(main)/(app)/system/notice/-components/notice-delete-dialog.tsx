@@ -1,5 +1,6 @@
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
 import { deleteNotice, noticeKeys, type NoticeResp } from '@/lib/api/notice'
 
 interface NoticeDeleteDialogProps {
@@ -10,15 +11,16 @@ interface NoticeDeleteDialogProps {
 }
 
 export function NoticeDeleteDialog({ notice, open, onClose }: NoticeDeleteDialogProps) {
+  const { t } = useI18n()
   const shownNotice = useLastRecord(notice)
 
   return (
     <DeleteConfirmDialog
       open={open}
       onClose={onClose}
-      title="删除公告"
+      title={t('notice.delete')}
       description={
-        shownNotice ? `是否确定删除公告「${shownNotice.title}」？删除后不可恢复` : '是否确定删除该公告？删除后不可恢复'
+        shownNotice ? t('notice.confirmDelete', { title: shownNotice.title }) : t('notice.confirmDeleteUnknown')
       }
       disabled={!notice}
       action={async () => {

@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 import { cn } from 'cn'
 import { ChevronDown, Search, X } from 'lucide-react'
@@ -38,26 +39,31 @@ export function TreeSelect<T = Record<string, unknown>>({
   data,
   value,
   onChange,
-  placeholder = '请选择',
+  placeholder: placeholderProp,
   disabled = false,
   invalid = false,
   loading = false,
   clearable = true,
   searchable = true,
-  searchPlaceholder = '搜索节点',
+  searchPlaceholder: searchPlaceholderProp,
   showExpandActions = true,
   showIcons = true,
   showPathInTrigger = false,
   pathSeparator = ' / ',
   className,
   popupClassName,
-  emptyText = '暂无匹配节点',
+  emptyText: emptyTextProp,
   size = 'default',
   triggerPrefix,
   showAllOption = false,
-  allOptionLabel = '全部',
+  allOptionLabel: allOptionLabelProp,
   placeholderColor = 'muted'
 }: TreeSelectProps<T>) {
+  const { t } = useI18n()
+  const searchPlaceholder = searchPlaceholderProp ?? t('crud.searchNodes')
+  const emptyText = emptyTextProp ?? t('crud.noMatchingNodes')
+  const allOptionLabel = allOptionLabelProp ?? t('crud.all')
+  const placeholder = placeholderProp ?? t('crud.choose')
   const [open, setOpen] = React.useState(false)
   const [searchKeyword, setSearchKeyword] = React.useState('')
 
@@ -145,7 +151,7 @@ export function TreeSelect<T = Record<string, unknown>>({
               !hasValue && placeholderColor === 'muted' ? 'text-muted-foreground' : 'text-foreground'
             )}
           >
-            {loading ? '加载中…' : hasValue ? displayText : placeholder}
+            {loading ? t('shell.loading') : hasValue ? displayText : placeholder}
           </span>
         </div>
 
@@ -193,6 +199,7 @@ export function TreeSelect<T = Record<string, unknown>>({
                     size="icon-xs"
                     tabIndex={-1}
                     className="absolute right-1.5 size-4 text-muted-foreground hover:text-foreground"
+                    aria-label={t('crud.clearSearch')}
                     onClick={() => setSearchKeyword('')}
                   >
                     <X className="size-3" />

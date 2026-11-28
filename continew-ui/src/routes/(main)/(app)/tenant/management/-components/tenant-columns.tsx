@@ -7,6 +7,9 @@ import { StatusCell } from '@/components/status-cell'
 import { TextCell } from '@/components/text-cell'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import type { TenantResp } from '@/lib/api/tenant'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 
@@ -39,13 +42,20 @@ function textColumn(key: TextColumnKey, header: string): ColumnDef<DataTableFeat
   return {
     accessorKey: key,
     header,
-    cell: ({ row }) => <TextCell value={row.original[key]} />
+    cell: ({ row }) => (
+      <TextCell
+        value={
+          key === 'createTime' || key === 'updateTime' ? formatLocalDateTime(row.original[key]) : row.original[key]
+        }
+      />
+    )
   }
 }
 
 type RowActionsProps = Omit<TenantColumnOptions, 'rowOffset'> & { readonly tenant: TenantResp }
 
 function RowActions({ tenant, canGet, canUpdate, canUpdateAdminPassword, canDelete, onAction }: RowActionsProps) {
+  const { t } = useI18n()
   const hasGroup = canUpdate
   const hasSecondary = canUpdateAdminPassword || canDelete
 
@@ -58,8 +68,8 @@ function RowActions({ tenant, canGet, canUpdate, canUpdateAdminPassword, canDele
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="租户详情"
-              title="租户详情"
+              aria-label={t('tenant.details')}
+              title={t('tenant.details')}
               onClick={() => onAction('detail', tenant)}
             >
               <Eye />
@@ -71,7 +81,7 @@ function RowActions({ tenant, canGet, canUpdate, canUpdateAdminPassword, canDele
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => onAction('edit', tenant)}>
               <Pen />
-              修改租户
+              {t('tenant.edit')}
             </DropdownMenuItem>
           </DropdownMenuGroup>
         ) : null}
@@ -81,7 +91,7 @@ function RowActions({ tenant, canGet, canUpdate, canUpdateAdminPassword, canDele
             {canUpdateAdminPassword ? (
               <DropdownMenuItem onClick={() => onAction('adminPassword', tenant)}>
                 <KeyRound />
-                修改管理员密码
+                {t('tenant.adminPassword')}
               </DropdownMenuItem>
             ) : null}
             {canDelete ? (
@@ -91,7 +101,7 @@ function RowActions({ tenant, canGet, canUpdate, canUpdateAdminPassword, canDele
                 onClick={() => onAction('delete', tenant)}
               >
                 <Trash2 />
-                删除
+                {t('crud.delete')}
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuGroup>
@@ -102,55 +112,51 @@ function RowActions({ tenant, canGet, canUpdate, canUpdateAdminPassword, canDele
 }
 
 /** Builds the column set of the tenant table, in the order of the Vue client's page. */
-export function createTenantColumns({
-  rowOffset,
-  canGet,
-  canUpdate,
-  canUpdateAdminPassword,
-  canDelete,
-  onAction
-}: TenantColumnOptions) {
+export function createTenantColumns(
+  { rowOffset, canGet, canUpdate, canUpdateAdminPassword, canDelete, onAction }: TenantColumnOptions,
+  t: Translator
+) {
   const columns: ColumnDef<DataTableFeatures, TenantResp>[] = [
     {
       id: 'index',
-      header: '序号',
+      header: t('crud.index'),
       enableHiding: false,
       cell: ({ row }) => <div>{rowOffset + row.index + 1}</div>
     },
     {
       accessorKey: 'code',
-      header: '编码',
+      header: t('crud.code'),
       cell: ({ row }) => <CopyableText value={row.original.code} />
     },
-    textColumn('name', '名称'),
-    textColumn('packageName', '套餐'),
+    textColumn('name', t('crud.name')),
+    textColumn('packageName', t('tenant.package')),
     {
       accessorKey: 'domain',
-      header: '域名',
+      header: t('crud.domain'),
       cell: ({ row }) => <DomainCell domain={row.original.domain} />
     },
     {
       accessorKey: 'expireTime',
-      header: '过期时间',
+      header: t('tenant.expires'),
       cell: ({ row }) => <ExpireTimeCell value={row.original.expireTime} />
     },
-    textColumn('adminUsername', '管理员用户'),
+    textColumn('adminUsername', t('tenant.admin')),
     {
       accessorKey: 'status',
-      header: () => <div>状态</div>,
+      header: () => <div>{t('crud.status')}</div>,
       cell: ({ row }) => <StatusCell status={row.original.status} />
     },
-    textColumn('description', '描述'),
-    textColumn('createUserString', '创建人'),
-    textColumn('createTime', '创建时间'),
-    textColumn('updateUserString', '修改人'),
-    textColumn('updateTime', '修改时间')
+    textColumn('description', t('crud.description')),
+    textColumn('createUserString', t('crud.createdBy')),
+    textColumn('createTime', t('crud.createdAt')),
+    textColumn('updateUserString', t('crud.updatedBy')),
+    textColumn('updateTime', t('crud.updatedAt'))
   ]
 
   if (canGet || canUpdate || canUpdateAdminPassword || canDelete) {
     columns.push({
       id: 'actions',
-      header: () => <div className="text-center">操作</div>,
+      header: () => <div className="text-center">{t('crud.actions')}</div>,
       enableHiding: false,
       cell: ({ row }) => (
         <RowActions

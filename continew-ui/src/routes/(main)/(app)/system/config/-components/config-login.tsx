@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { useI18n } from '@/lib/i18n'
 import { usePermission } from '@/hooks/use-permission'
 
 import { ConfigPanelError, ConfigPanelSkeleton } from './config-panel-states'
@@ -21,6 +22,7 @@ function toForm(optionMap: OptionMap): LoginFormState {
 }
 
 export function ConfigLogin() {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const canUpdate = hasPermission('system:loginConfig:update')
 
@@ -53,8 +55,8 @@ export function ConfigLogin() {
   return (
     <form {...formProps} className="flex flex-col gap-6">
       <ConfigPanelHeader
-        title="登录配置"
-        description="配置图形验证码与登录行为策略"
+        title={t('config.login')}
+        description={t('config.loginDescription')}
         canUpdate={canUpdate}
         isEdit={isEdit}
         isSubmitting={isSubmitting}
@@ -70,7 +72,7 @@ export function ConfigLogin() {
             <SwitchField
               field={field}
               label={optionMap.LOGIN_CAPTCHA_ENABLED?.name}
-              description="开启后，用户在后台登录时需要输入图形验证码以防止暴力破解"
+              description={t('config.captchaHint')}
               disabled={!isEdit}
             />
           )}
@@ -82,7 +84,7 @@ export function ConfigLogin() {
         onOpenChange={setResetDialogOpen}
         onConfirm={resetToDefault}
         isResetting={isResetting}
-        description="确认恢复登录配置为系统默认值吗？该操作不可撤销。"
+        description={t('config.resetLogin')}
       />
     </form>
   )

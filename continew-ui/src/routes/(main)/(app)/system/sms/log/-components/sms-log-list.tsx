@@ -14,6 +14,8 @@ import { useExport } from '@/hooks/use-export'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { useListTable } from '@/hooks/use-list-table'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import {
   exportSmsLogs,
   listSmsLogs,
@@ -25,20 +27,23 @@ import {
 } from '@/lib/api/sms-log'
 import type { PageResp } from '@/lib/api/types'
 
-import { createSmsLogColumns, SMS_LOG_COLUMN_LABELS } from './sms-log-columns'
+import { createSmsLogColumns, getSmsLogColumnLabels } from './sms-log-columns'
 import { SmsLogDeleteDialog } from './sms-log-delete-dialog'
 import { SmsLogTable } from './sms-log-table'
 
 /** Newest first; the log table has no alias in its queries, so the plain column works. */
 const DEFAULT_SORT = 'id,desc'
 
-const STATUS_OPTIONS = [
-  { value: 'all', label: '全部' },
-  { value: '1', label: '成功' },
-  { value: '2', label: '失败' }
-]
+function getStatusOptions(t: Translator) {
+  return [
+    { value: 'all', label: t('crud.all') },
+    { value: '1', label: t('crud.success') },
+    { value: '2', label: t('crud.failed') }
+  ]
+}
 
 export function SmsLogList() {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const canDelete = hasPermission('system:smsLog:delete')
   const canExport = hasPermission('system:smsLog:export')
@@ -72,8 +77,8 @@ export function SmsLogList() {
   )
 
   const buildColumns = React.useCallback(
-    (rowOffset: number) => createSmsLogColumns({ rowOffset, canDelete, onDelete: handleDelete }),
-    [canDelete, handleDelete]
+    (rowOffset: number) => createSmsLogColumns({ rowOffset, canDelete, onDelete: handleDelete }, t),
+    [canDelete, handleDelete, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<SmsLogResp, PageResp<SmsLogResp>>({
@@ -109,18 +114,18 @@ export function SmsLogList() {
       <TableSearch
         className="col-span-2 h-8 w-full md:w-44"
         clearable
-        placeholder="搜索配置 ID"
+        placeholder={t('sms.searchId')}
         onSearch={handleConfigIdSearch}
       />
       <TableSearch
         className="col-span-2 h-8 w-full md:w-48"
         clearable
-        placeholder="搜索手机号"
+        placeholder={t('sms.searchPhone')}
         onSearch={handlePhoneSearch}
       />
       <FilterSelect
-        label="状态"
-        options={STATUS_OPTIONS}
+        label={t('crud.status')}
+        options={getStatusOptions(t)}
         value={status === undefined ? 'all' : String(status)}
         onValueChange={handleStatusChange}
         className="w-full sm:w-32"
@@ -137,12 +142,12 @@ export function SmsLogList() {
       onRefresh={() => void query.refetch()}
       onToggleFullscreen={fullscreen.toggleFullscreen}
       onResetColumns={resetColumns}
-      columnLabels={SMS_LOG_COLUMN_LABELS}
+      columnLabels={getSmsLogColumnLabels(t)}
       actions={
         canExport ? (
           <Button variant="outline" disabled={isExporting} onClick={() => void exportData(queryFilters)}>
             {isExporting ? <Spinner /> : <Download />}
-            导出
+            {t('crud.export')}
           </Button>
         ) : null
       }
@@ -152,8 +157,8 @@ export function SmsLogList() {
   return (
     <>
       <ListPageCard
-        title="短信日志"
-        description="查看和管理短信发送记录"
+        title={t('sms.log')}
+        description={t('sms.logDescription')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

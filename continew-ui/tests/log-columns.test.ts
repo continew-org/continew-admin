@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import { useTable } from '@tanstack/react-table'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -29,12 +30,13 @@ const log: LogResp = {
 
 function renderRow(login: boolean, overrides: Partial<LogResp> = {}, canViewDetail = false) {
   function LogRow() {
+    const { t } = useI18n()
     const table = useTable({
       features: dataTableFeatures,
       data: [{ ...log, ...overrides }],
       columns: login
-        ? createLoginLogColumns(0)
-        : createOperationLogColumns({ rowOffset: 0, canViewDetail, onDetail: vi.fn() })
+        ? createLoginLogColumns(0, t)
+        : createOperationLogColumns({ rowOffset: 0, canViewDetail, onDetail: vi.fn() }, t)
     })
     return table
       .getRowModel()

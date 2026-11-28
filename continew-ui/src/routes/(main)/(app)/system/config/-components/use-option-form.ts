@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type StandardSchemaV1, useForm, useSelector } from '@tanstack/react-form'
 
 import { toast } from '@/components/ui/toast'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { listOption, type OptionReq, type OptionResp, resetOptionValue, updateOption } from '@/lib/api/option'
 import { reportError } from '@/lib/http'
 import { optionKeys, siteOptionKeys } from '@/lib/query-keys'
@@ -74,12 +75,12 @@ export function useOptionForm<TForm extends object>({ category, toForm, schema }
     onSubmit: async ({ value }) => {
       try {
         await updateOption(buildPayload(value, optionMap))
-        toast.add({ title: '保存成功', type: 'success' })
+        toast.add({ title: translateNow('crud.saved'), type: 'success' })
         setIsEdit(false)
         void queryClient.invalidateQueries({ queryKey: optionKeys.list(category) })
         refreshSiteOptions()
       } catch (err) {
-        reportError(err, '保存失败')
+        reportError(err, translateNow('crud.saveFailed'))
       }
     }
   })
@@ -96,13 +97,13 @@ export function useOptionForm<TForm extends object>({ category, toForm, schema }
   const resetMutation = useMutation({
     mutationFn: () => resetOptionValue({ category }),
     onSuccess: () => {
-      toast.add({ title: '恢复成功', type: 'success' })
+      toast.add({ title: translateNow('config.restored'), type: 'success' })
       setResetDialogOpen(false)
       setIsEdit(false)
       void queryClient.invalidateQueries({ queryKey: optionKeys.list(category) })
       refreshSiteOptions()
     },
-    onError: err => reportError(err, '恢复失败')
+    onError: err => reportError(err, translateNow('config.restoreFailed'))
   })
 
   const resetForm = () => form.reset(toForm(optionMap), { keepDefaultValues: true })

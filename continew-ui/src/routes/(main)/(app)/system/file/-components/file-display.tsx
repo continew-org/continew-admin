@@ -1,21 +1,22 @@
 import { File, FileAudio, FileImage, FileText, FileVideo, Folder, LayoutGrid, type LucideIcon } from 'lucide-react'
 
-import { FILE_TYPE_LABELS, type FileFilterType, type FileType } from '@/lib/api/file'
+import type { LabelKey, Translator } from '@/lib/i18n/messages'
+import { FILE_TYPE_KEYS, type FileFilterType, type FileType } from '@/lib/api/file'
 
 export interface FileTypeFilter {
   readonly value: 'all' | FileFilterType
-  readonly label: string
+  readonly labelKey: LabelKey
   readonly icon: LucideIcon
 }
 
 /** The sidebar order of the Vue client: 全部、图片、文档、视频、音频、其他。 */
 export const FILE_TYPE_FILTERS: FileTypeFilter[] = [
-  { value: 'all', label: '全部', icon: LayoutGrid },
-  { value: 2, label: '图片', icon: FileImage },
-  { value: 3, label: '文档', icon: FileText },
-  { value: 4, label: '视频', icon: FileVideo },
-  { value: 5, label: '音频', icon: FileAudio },
-  { value: 1, label: '其他', icon: File }
+  { value: 'all', labelKey: 'crud.all', icon: LayoutGrid },
+  { value: 2, labelKey: 'file.image', icon: FileImage },
+  { value: 3, labelKey: 'file.document', icon: FileText },
+  { value: 4, labelKey: 'file.video', icon: FileVideo },
+  { value: 5, labelKey: 'file.audio', icon: FileAudio },
+  { value: 1, labelKey: 'shell.other', icon: File }
 ]
 
 export function FileTypeIcon({ type, className }: { type?: FileType | null; className?: string }) {
@@ -35,8 +36,8 @@ export function FileTypeIcon({ type, className }: { type?: FileType | null; clas
   }
 }
 
-export function fileTypeLabel(type?: number | null) {
-  return type === null || type === undefined ? '其他' : (FILE_TYPE_LABELS[type as FileType] ?? '其他')
+export function fileTypeLabel(type: FileType | null | undefined, t: Translator) {
+  return t(type == null ? 'shell.other' : (FILE_TYPE_KEYS[type] ?? 'shell.other'))
 }
 
 export function isImageFile(type?: number | null) {

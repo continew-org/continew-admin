@@ -1,6 +1,6 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 
+import { t } from '@/lib/i18n/messages'
 import { toast } from '@/components/ui/toast'
 import { endSession } from '@/lib/end-session'
 import { LOCK_SCREEN_KEY } from '@/lib/constants'
@@ -13,7 +13,6 @@ interface LogoutOptions {
 
 export function useLogout() {
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const logout = useAuthStore(state => state.logout)
   const clearLocalSession = useAuthStore(state => state.clearLocalSession)
   const resetTabs = useTabsStore(state => state.resetTabs)
@@ -24,12 +23,11 @@ export function useLogout() {
     try {
       await endSession({
         clearAuthSession: revokeOnServer ? logout : clearLocalSession,
-        queryClient,
         resetTabs,
         navigate
       })
     } finally {
-      if (revokeOnServer) toast.add({ title: '已退出登录', type: 'success' })
+      if (revokeOnServer) toast.add({ title: t('login.signedOut'), type: 'success' })
     }
   }
 }

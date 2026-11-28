@@ -1,9 +1,17 @@
 import type { LucideIcon } from 'lucide-react'
 
+import { getLocale, type Locale } from '@/lib/i18n/locale'
 import type { RouteResp } from '@/lib/api/types'
 
 import { resolveMenuIcon } from './menu-icons'
-import { ANALYSIS_PATH, DASHBOARD_PATH, HOME_PATH, STATIC_ROUTE_ICONS, STATIC_ROUTE_TITLES } from './route-titles'
+import {
+  ANALYSIS_PATH,
+  DASHBOARD_PATH,
+  HOME_PATH,
+  STATIC_ROUTE_ICONS,
+  STATIC_ROUTE_KEYS,
+  staticRouteTitle
+} from './route-titles'
 
 export interface MenuItem {
   id: string
@@ -73,16 +81,18 @@ function toMenuSubItems(nodes: readonly RouteResp[]): MenuItem[] {
 }
 
 /** The dashboard is a top-level directory for every signed-in user, independent of `sys_menu`. */
-const DASHBOARD_GROUP: MenuGroup = {
-  id: 'app-dashboard',
-  label: STATIC_ROUTE_TITLES[DASHBOARD_PATH],
-  icon: resolveMenuIcon(STATIC_ROUTE_ICONS[DASHBOARD_PATH]),
-  items: [HOME_PATH, ANALYSIS_PATH].map(url => ({
-    id: 'app' + url.replaceAll('/', '-'),
-    title: STATIC_ROUTE_TITLES[url],
-    url,
-    icon: resolveMenuIcon(STATIC_ROUTE_ICONS[url])
-  }))
+function dashboardGroup(locale: Locale): MenuGroup {
+  return {
+    id: 'app-dashboard',
+    label: staticRouteTitle(DASHBOARD_PATH, locale),
+    icon: resolveMenuIcon(STATIC_ROUTE_ICONS[DASHBOARD_PATH]),
+    items: [HOME_PATH, ANALYSIS_PATH].map(url => ({
+      id: 'app' + url.replaceAll('/', '-'),
+      title: staticRouteTitle(url, locale)!,
+      url,
+      icon: resolveMenuIcon(STATIC_ROUTE_ICONS[url])
+    }))
+  }
 }
 
 /**
@@ -92,7 +102,7 @@ const DASHBOARD_GROUP: MenuGroup = {
  * directory nested inside a group becomes a collapsible parent item. Menus that sit
  * at the top level are collected into an unlabelled group before the backend directories.
  */
-export function toMenuGroups(nodes: readonly RouteResp[]): MenuGroup[] {
+export function toMenuGroups(nodes: readonly RouteResp[], locale = getLocale()): MenuGroup[] {
   const groups: MenuGroup[] = []
   const looseItems: MenuItem[] = []
 
@@ -119,7 +129,7 @@ export function toMenuGroups(nodes: readonly RouteResp[]): MenuGroup[] {
     groups.unshift({ id: 'root', items: looseItems })
   }
 
-  return [DASHBOARD_GROUP, ...groups]
+  return [dashboardGroup(locale), ...groups]
 }
 
 /** Finds the full trail of menu entries leading to a pathname, for breadcrumb navigation. */
@@ -160,7 +170,7 @@ function normalizePathname(pathname: string) {
  */
 export function isPathAllowed(nodes: readonly RouteResp[], pathname: string) {
   const path = normalizePathname(pathname)
-  return path in STATIC_ROUTE_TITLES || Boolean(findMenuByPath(nodes, path))
+  return Object.hasOwn(STATIC_ROUTE_KEYS, path) || Boolean(findMenuByPath(nodes, path))
 }
 
 /**

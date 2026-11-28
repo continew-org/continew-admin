@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import type { ComponentProps, ReactNode } from 'react'
 import { MoreHorizontal } from 'lucide-react'
 
@@ -30,9 +31,12 @@ export function RowActionsMenu({
   triggerVariant = 'ghost',
   triggerSize = 'icon-sm'
 }: RowActionsMenuProps) {
+  const { t } = useI18n()
   const menu = (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant={triggerVariant} size={triggerSize} />}>
+      <DropdownMenuTrigger
+        render={<Button aria-label={t('crud.moreActions')} variant={triggerVariant} size={triggerSize} />}
+      >
         <MoreHorizontal className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} className={contentClassName}>

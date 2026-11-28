@@ -39,6 +39,7 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: BASE_URL,
+    locale: 'zh-CN',
     // 固定桌面视口：深层路由刷新的断言依赖默认布局（header-sidebar-nav）下的侧栏
     viewport: { width: 1440, height: 900 },
     trace: 'retain-on-failure',

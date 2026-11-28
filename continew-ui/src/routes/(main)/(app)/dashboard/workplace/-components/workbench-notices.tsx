@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { useQuery } from '@tanstack/react-query'
@@ -11,6 +12,7 @@ import { dashboardKeys, getDashboardNotices } from '@/lib/api/dashboard'
 import { NoticeViewDrawer } from '@/routes/(main)/(app)/system/notice/-components/notice-view-drawer'
 
 export function WorkbenchNotices() {
+  const { t } = useI18n()
   const query = useQuery({
     queryKey: dashboardKeys.notices(),
     queryFn: ({ signal }) => getDashboardNotices(signal)
@@ -25,9 +27,9 @@ export function WorkbenchNotices() {
       <Card>
         <CardHeader>
           <CardTitle>
-            <h2>最新公告</h2>
+            <h2>{t('workplace.notices')}</h2>
           </CardTitle>
-          <CardDescription>查看最新发布的系统公告</CardDescription>
+          <CardDescription>{t('workplace.noticeDescription')}</CardDescription>
         </CardHeader>
         <CardContent>
           {query.isPending ? (
@@ -38,7 +40,7 @@ export function WorkbenchNotices() {
           ) : query.isError ? (
             <QueryState state="error" onRetry={() => void query.refetch()} />
           ) : !notices.length ? (
-            <QueryState state="empty" title="暂无公告" />
+            <QueryState state="empty" title={t('shell.noNotices')} />
           ) : (
             <ul className="flex flex-col">
               {notices.map(notice => (
@@ -54,7 +56,7 @@ export function WorkbenchNotices() {
                     </span>
                     {notice.isTop ? (
                       <Badge variant="secondary" className="shrink-0">
-                        置顶
+                        {t('shell.pinned')}
                       </Badge>
                     ) : null}
                   </button>

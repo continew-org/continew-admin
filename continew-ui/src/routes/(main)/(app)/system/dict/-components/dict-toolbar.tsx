@@ -1,5 +1,6 @@
 import { Maximize, Minimize, RefreshCw, Trash2 } from 'lucide-react'
 
+import { useI18n } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 
@@ -23,6 +24,7 @@ export function DictToolbar({
   onRefresh,
   onToggleFullscreen
 }: DictToolbarProps) {
+  const { t } = useI18n()
   return (
     <>
       {canClearCache && (
@@ -33,18 +35,18 @@ export function DictToolbar({
           className="text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
         >
           {isClearingCache ? <Spinner /> : <Trash2 />}
-          清除缓存
+          {t('crud.clearCache')}
         </Button>
       )}
 
       <Button variant="outline" disabled={isRefreshing} onClick={onRefresh}>
         {isRefreshing ? <Spinner /> : <RefreshCw />}
-        刷新
+        {t('tabs.refresh')}
       </Button>
 
       <Button variant="outline" onClick={onToggleFullscreen}>
         {isFullscreen ? <Minimize /> : <Maximize />}
-        表格全屏
+        {isFullscreen ? t('shell.exitFullscreen') : t('crud.tableFullscreen')}
       </Button>
     </>
   )

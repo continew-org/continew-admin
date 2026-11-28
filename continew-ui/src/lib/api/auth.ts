@@ -1,3 +1,5 @@
+import { getAccessToken, getSessionId, ownsBrowserSession } from '@/lib/auth-session'
+import type { Locale } from '@/lib/i18n/locale'
 import { http } from '@/lib/http'
 
 import type {
@@ -39,17 +41,25 @@ export function socialLogin(req: SocialLoginReq) {
   })
 }
 
-/** Clears the server session and the HttpOnly refresh cookie. */
+/** When the shared cookie is not ours, address only the session bound to this tab's bearer. */
 export function logout() {
-  return http.post<void>('/auth/logout', undefined, { skipAuthRefresh: true, silent: true })
+  if (!getAccessToken()) return Promise.resolve()
+  const expectedSessionId = getSessionId()
+  // Without a cross-tab lock a late Set-Cookie deletion could outlive the next login.
+  const useCookie = expectedSessionId !== null && ownsBrowserSession() && Boolean(navigator.locks)
+  return http.post<void>('/auth/logout', useCookie ? { expectedSessionId } : undefined, {
+    credentials: useCookie ? 'include' : 'omit',
+    skipAuthRefresh: true,
+    silent: true
+  })
 }
 
 /** Returns the current user with its permissions, roles and department. */
-export function getUserInfo() {
-  return http.get<UserInfoResp>('/auth/user/info')
+export function getUserInfo(silent = false) {
+  return http.get<UserInfoResp>('/auth/user/info', { silent })
 }
 
 /** Returns the menu tree the current user is allowed to see. */
-export function getUserRoutes(signal?: AbortSignal) {
-  return http.get<RouteResp[]>('/auth/user/route', { signal })
+export function getUserRoutes(locale: Locale, signal?: AbortSignal) {
+  return http.get<RouteResp[]>('/auth/user/route', { signal, query: { locale }, silent: true })
 }

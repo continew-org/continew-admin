@@ -12,6 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { useListTable } from '@/hooks/use-list-table'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
 import { listOnlineUsers, onlineUserKeys, type OnlineUserPageQuery, type OnlineUserResp } from '@/lib/api/online'
 import type { PageResp } from '@/lib/api/types'
 import { getSessionId } from '@/lib/auth-session'
@@ -22,6 +23,7 @@ import { OnlineUserKickoutDialog } from './online-user-kickout-dialog'
 import { OnlineUserTable } from './online-user-table'
 
 export function OnlineUserList() {
+  const { t } = useI18n()
   const [view, setView] = React.useState<'online' | 'all'>('online')
   const [keyword, setKeyword] = React.useState('')
   const [loginTime, setLoginTime] = React.useState<DateRange | undefined>(createRecentDateRange)
@@ -61,14 +63,17 @@ export function OnlineUserList() {
 
   const buildColumns = React.useCallback(
     (rowOffset: number) =>
-      createOnlineUserColumns({
-        rowOffset,
-        showStatus: view === 'all',
-        canKickout,
-        isCurrentSession,
-        onKickout: handleKickout
-      }),
-    [canKickout, isCurrentSession, handleKickout, view]
+      createOnlineUserColumns(
+        {
+          rowOffset,
+          showStatus: view === 'all',
+          canKickout,
+          isCurrentSession,
+          onKickout: handleKickout
+        },
+        t
+      ),
+    [canKickout, isCurrentSession, handleKickout, view, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<OnlineUserResp, PageResp<OnlineUserResp>>({
@@ -91,7 +96,7 @@ export function OnlineUserList() {
   const filters = (
     <>
       <ToggleGroup
-        aria-label="会话范围"
+        aria-label={t('monitor.sessionScope')}
         className="col-span-2"
         variant="outline"
         size="sm"
@@ -104,19 +109,19 @@ export function OnlineUserList() {
           }
         }}
       >
-        <ToggleGroupItem value="online">仅看在线</ToggleGroupItem>
-        <ToggleGroupItem value="all">全部会话</ToggleGroupItem>
+        <ToggleGroupItem value="online">{t('monitor.onlineOnly')}</ToggleGroupItem>
+        <ToggleGroupItem value="all">{t('monitor.allSessions')}</ToggleGroupItem>
       </ToggleGroup>
       <TableSearch
         className="col-span-2 h-8 w-full sm:w-64"
         clearable
-        placeholder="搜索用户名、昵称"
+        placeholder={t('monitor.searchUser')}
         onSearch={handleSearch}
       />
       <DateRangeFilter
         value={loginTime}
         onChange={handleLoginTimeChange}
-        placeholder="登录时间"
+        placeholder={t('workplace.time')}
         className="col-span-2"
       />
     </>
@@ -137,8 +142,8 @@ export function OnlineUserList() {
   return (
     <>
       <ListPageCard
-        title="在线用户"
-        description="管理当前系统登录的会话"
+        title={t('monitor.onlineUsers')}
+        description={t('monitor.onlineDescription')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

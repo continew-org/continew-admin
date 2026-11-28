@@ -1,13 +1,16 @@
 import { toast } from '@/components/ui/toast'
 
+import { getLocale } from './i18n/locale'
+import { t, type MessageKey } from './i18n/messages'
 import type { ApiResponse, LoginResp } from './api/types'
 import {
   clearSession,
   getAccessToken,
   getAuthGeneration,
+  getSessionId,
   getTenantId,
-  setAccessToken,
-  setTenantId
+  ownsBrowserSession,
+  setAccessToken
 } from './auth-session'
 
 /** Base used for the WebSocket endpoint, which does not share the `http` client. */
@@ -23,24 +26,25 @@ const REFRESH_PATH = '/auth/refresh'
 const LOGOUT_PATH = '/auth/logout'
 const TENANT_FREE_PATHS = new Set([LOGIN_PATH, REFRESH_PATH, LOGOUT_PATH])
 
-const SESSION_EXPIRED_MESSAGE = '登录状态已失效，请重新登录'
-const SESSION_CHANGED_MESSAGE = '登录状态已变更，请重试'
-const NETWORK_ERROR_MESSAGE = '网络连接失败，请检查您的网络'
+const STATUS_MESSAGE = {
+  400: 'http.badRequest',
+  401: 'http.expired',
+  403: 'http.forbidden',
+  404: 'http.notFound',
+  408: 'http.timeout',
+  500: 'http.server',
+  502: 'http.gateway',
+  503: 'http.unavailable',
+  504: 'http.gatewayTimeout'
+} as const satisfies Record<number, MessageKey>
 
-const STATUS_MESSAGE: Partial<Record<number, string>> = {
-  400: '请求错误（400）',
-  401: SESSION_EXPIRED_MESSAGE,
-  403: '拒绝访问（403）',
-  404: '请求出错（404）',
-  408: '请求超时（408）',
-  500: '服务器错误（500）',
-  502: '网络错误（502）',
-  503: '服务不可用（503）',
-  504: '网络超时（504）'
+function statusMessage(status: number) {
+  const key = STATUS_MESSAGE[status as keyof typeof STATUS_MESSAGE]
+  return key ? t(key) : undefined
 }
 
 export type Query = Record<string, string | number | boolean | null | undefined>
-type ErrorDetails = { code?: string; status?: number }
+type ErrorDetails = { code?: string; status?: number; serverMessage?: string; unconfirmed?: boolean }
 type MessagePayload = { msg?: string; message?: string }
 type RefreshState = { generation: number; promise: Promise<string> }
 type SessionExpiredHandler = (message: string) => void
@@ -49,6 +53,8 @@ type ForbiddenHandler = () => void
 export class ApiError extends Error {
   readonly code?: string
   readonly status?: number
+  readonly serverMessage?: string
+  readonly unconfirmed: boolean
   notified = false
 
   constructor(message: string, options: ErrorDetails = {}) {
@@ -56,6 +62,8 @@ export class ApiError extends Error {
     this.name = 'ApiError'
     this.code = options.code
     this.status = options.status
+    this.serverMessage = options.serverMessage
+    this.unconfirmed = options.unconfirmed ?? false
   }
 }
 
@@ -63,6 +71,8 @@ export interface RequestOptions extends Omit<RequestInit, 'body' | 'method'> {
   body?: unknown
   query?: Query
   skipAuthRefresh?: boolean
+  /** Keep in-place editors open when their own operation is denied. */
+  redirectOnForbidden?: boolean
   silent?: boolean
 }
 
@@ -72,6 +82,13 @@ let sessionExpiredNotified = false
 let refreshState: RefreshState | null = null
 
 const timeoutSignal = () => AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+
+/** Cookie-writing responses from this SPA must reach the browser in request order across tabs. */
+function fetchSessionChange(url: string, init: RequestInit): Promise<Response> {
+  return navigator.locks && init.credentials === 'include'
+    ? navigator.locks.request('continew.session-cookie', { signal: init.signal ?? undefined }, () => fetch(url, init))
+    : fetch(url, init)
+}
 
 export function setSessionExpiredHandler(handler: SessionExpiredHandler | null) {
   sessionExpiredHandler = handler
@@ -96,7 +113,7 @@ function fail(message: string, options: ErrorDetails = {}, silent = false) {
   return error
 }
 
-export function reportError(error: unknown, fallback = '操作失败，请重试') {
+export function reportError(error: unknown, fallback = t('http.operation')) {
   if (error instanceof ApiError && error.notified) {
     return
   }
@@ -105,7 +122,7 @@ export function reportError(error: unknown, fallback = '操作失败，请重试
 }
 
 function sessionChangedError() {
-  return new ApiError(SESSION_CHANGED_MESSAGE, { code: 'SESSION_CHANGED', status: 401 })
+  return new ApiError(t('http.changed'), { code: 'SESSION_CHANGED', status: 401 })
 }
 
 function assertGeneration(generation: number) {
@@ -135,6 +152,7 @@ function buildUrl(path: string, query?: Query, base = BASE_URL) {
 
 function buildHeaders(path: string, body?: unknown, extra?: HeadersInit) {
   const headers = new Headers(extra)
+  if (!headers.has('Accept-Language')) headers.set('Accept-Language', getLocale())
 
   if (body !== undefined && !(body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
@@ -166,22 +184,41 @@ function toRequestBody(body: unknown): BodyInit | undefined {
 }
 
 async function performRefresh(generation: number): Promise<string> {
-  const response = await fetch(buildUrl(REFRESH_PATH), {
-    method: 'POST',
-    credentials: 'include',
-    headers: buildHeaders(REFRESH_PATH),
-    signal: timeoutSignal()
-  })
+  const expectedSessionId = getSessionId()
+  if (!expectedSessionId || !ownsBrowserSession()) throw sessionChangedError()
+  // A refresh can rotate the shared cookie before JavaScript sees the response.
+  if (!navigator.locks) throw new ApiError(t('http.expired'), { code: 'REFRESH_UNAVAILABLE', status: 401 })
+  const body = { expectedSessionId }
+  let response: Response
+  try {
+    response = await fetchSessionChange(buildUrl(REFRESH_PATH), {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildHeaders(REFRESH_PATH, body),
+      body: JSON.stringify(body),
+      signal: timeoutSignal()
+    })
+  } catch {
+    throw new ApiError(t('http.network'))
+  }
   const payload = await readPayload<LoginResp>(response)
+  assertGeneration(generation)
+  if (!ownsBrowserSession()) throw sessionChangedError()
   const accessToken = payload?.data?.accessToken
 
   if (!response.ok || !payload?.success || !accessToken) {
-    throw new ApiError(messageOf(payload, SESSION_EXPIRED_MESSAGE), { status: response.status })
+    throw new ApiError(messageOf(payload, statusMessage(response.status) ?? t('http.operation')), {
+      status: response.status
+    })
   }
 
-  assertGeneration(generation)
+  if (
+    expectedSessionId !== getSessionId(accessToken) ||
+    String(payload.data.tenantId ?? '') !== String(getTenantId() ?? '')
+  ) {
+    throw sessionChangedError()
+  }
   setAccessToken(accessToken)
-  setTenantId(payload.data.tenantId ?? null)
   return accessToken
 }
 
@@ -204,26 +241,11 @@ function refreshAccessToken(generation: number): Promise<string> {
 }
 
 function handleSessionExpired(generation: number, message: string) {
-  if (generation !== getAuthGeneration()) {
-    throw sessionChangedError()
-  }
-
-  if (sessionExpiredNotified) {
-    return
-  }
-
+  assertGeneration(generation)
+  if (sessionExpiredNotified && !getAccessToken()) return
   sessionExpiredNotified = true
-  clearSession()
-
-  void fetch(buildUrl(LOGOUT_PATH), {
-    method: 'POST',
-    credentials: 'include',
-    headers: buildHeaders(LOGOUT_PATH),
-    signal: timeoutSignal(),
-    keepalive: true
-  }).catch(() => undefined)
-
-  sessionExpiredHandler?.(message)
+  if (sessionExpiredHandler) sessionExpiredHandler(message)
+  else clearSession()
 }
 
 async function renewSession(generation: number) {
@@ -234,8 +256,10 @@ async function renewSession(generation: number) {
   } catch (error) {
     assertGeneration(generation)
 
-    const message = error instanceof ApiError ? error.message : SESSION_EXPIRED_MESSAGE
-    handleSessionExpired(generation, message)
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      handleSessionExpired(generation, error.message)
+      error.notified = true
+    }
     throw error
   }
 
@@ -246,7 +270,7 @@ async function throwSessionExpired(response: Response, generation: number): Prom
   assertGeneration(generation)
 
   const payload = await readPayload<unknown>(response)
-  const message = messageOf(payload, SESSION_EXPIRED_MESSAGE)
+  const message = messageOf(payload, t('http.expired'))
 
   // The session-expired handler already toasts once; the thrown error is pre-marked
   // `notified` so fail()/reportError() suppress the second toast downstream.
@@ -288,10 +312,10 @@ export async function getRaw<T>(path: string, options: RawRequestOptions): Promi
     }
 
     if (timeout.aborted) {
-      throw fail(STATUS_MESSAGE[408] ?? NETWORK_ERROR_MESSAGE, { status: 408 }, true)
+      throw fail(t('http.timeout'), { status: 408 }, true)
     }
 
-    throw fail(NETWORK_ERROR_MESSAGE, {}, true)
+    throw fail(t('http.network'), {}, true)
   }
 
   onResponse?.(response)
@@ -299,7 +323,11 @@ export async function getRaw<T>(path: string, options: RawRequestOptions): Promi
   // A failing response is reported by status: an HTML 502 or an empty 403 has no JSON body, and
   // reading it first would turn a clear HTTP error into a parse error.
   if (!response.ok) {
-    throw fail(STATUS_MESSAGE[response.status] ?? `请求失败（${response.status}）`, { status: response.status }, true)
+    throw fail(
+      statusMessage(response.status) ?? t('http.request', { status: response.status }),
+      { status: response.status },
+      true
+    )
   }
 
   // Reading the body is still cancellable: an abort or a timeout during the read must surface as
@@ -312,15 +340,15 @@ export async function getRaw<T>(path: string, options: RawRequestOptions): Promi
     }
 
     if (timeout.aborted) {
-      throw fail(STATUS_MESSAGE[408] ?? NETWORK_ERROR_MESSAGE, { status: 408 }, true)
+      throw fail(t('http.timeout'), { status: 408 }, true)
     }
 
     // A truncated stream rejects with a TypeError too; only a real parse failure is a format error.
     if (error instanceof SyntaxError) {
-      throw fail(`响应格式异常（${response.status}）`, { status: response.status }, true)
+      throw fail(t('http.invalidResponse', { status: response.status }), { status: response.status }, true)
     }
 
-    throw fail(NETWORK_ERROR_MESSAGE, { status: response.status }, true)
+    throw fail(t('http.network'), { status: response.status }, true)
   }
 }
 
@@ -333,17 +361,18 @@ async function send<T>(
 ): Promise<T> {
   assertGeneration(generation)
 
-  const { body, query, skipAuthRefresh, silent, headers, ...init } = options
+  const { body, query, skipAuthRefresh, redirectOnForbidden = true, silent, headers, ...init } = options
   const timeout = timeoutSignal()
   // A caller-provided signal cancels the request too, but the request timeout still applies.
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout
 
   let response: Response
   try {
-    response = await fetch(buildUrl(path, query), {
+    const request = path === LOGIN_PATH || path === LOGOUT_PATH ? fetchSessionChange : fetch
+    response = await request(buildUrl(path, query), {
       ...init,
       method,
-      credentials: 'include',
+      credentials: init.credentials ?? 'include',
       headers: buildHeaders(path, body, headers),
       body: toRequestBody(body),
       signal
@@ -355,9 +384,11 @@ async function send<T>(
       throw error
     }
 
-    throw fail(NETWORK_ERROR_MESSAGE, {}, silent)
+    assertGeneration(generation)
+    throw fail(t('http.network'), { unconfirmed: true }, silent)
   }
 
+  assertGeneration(generation)
   if (response.status === 401) {
     if (skipAuthRefresh || path === REFRESH_PATH || isRetry || !getAccessToken()) {
       return throwSessionExpired(response, generation)
@@ -367,19 +398,24 @@ async function send<T>(
     return send<T>(method, path, options, true, generation)
   }
 
-  if (response.status === 403) {
+  if (response.status === 403 && redirectOnForbidden) {
     forbiddenHandler?.()
   }
 
   const payload = await readPayload<T>(response)
-  const message = messageOf(payload, STATUS_MESSAGE[response.status] ?? `请求失败（${response.status}）`)
+  assertGeneration(generation)
+  const message = messageOf(payload, statusMessage(response.status) ?? t('http.request', { status: response.status }))
 
   if (!payload) {
-    throw fail(message, { status: response.status }, silent)
+    throw fail(
+      message,
+      { status: response.status, unconfirmed: response.ok || response.status >= 500 || response.status === 408 },
+      silent
+    )
   }
 
   if (!payload.success) {
-    throw fail(message, { code: payload.code, status: response.status }, silent)
+    throw fail(message, { code: payload.code, status: response.status, serverMessage: payload.msg }, silent)
   }
 
   if (path === LOGIN_PATH) {
@@ -415,7 +451,7 @@ async function fetchDownload(path: string, query?: Query) {
       signal: timeoutSignal()
     })
   } catch {
-    throw fail(NETWORK_ERROR_MESSAGE)
+    throw fail(t('http.network'))
   }
 }
 
@@ -437,12 +473,14 @@ export async function downloadFile(path: string, query?: Query) {
   }
 
   if (!response.ok) {
-    throw fail(STATUS_MESSAGE[response.status] ?? `下载失败（${response.status}）`, { status: response.status })
+    throw fail(statusMessage(response.status) ?? t('http.download', { status: response.status }), {
+      status: response.status
+    })
   }
 
   if (response.headers.get('Content-Type')?.includes('application/json')) {
     const payload = await readPayload<unknown>(response)
-    throw fail(messageOf(payload, '导出失败'), { code: payload?.code, status: response.status })
+    throw fail(messageOf(payload, t('http.export')), { code: payload?.code, status: response.status })
   }
 
   const url = URL.createObjectURL(await response.blob())

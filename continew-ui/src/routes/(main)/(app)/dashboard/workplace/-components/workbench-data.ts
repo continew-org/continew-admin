@@ -1,3 +1,6 @@
+import { formatLocalDate, formatLocalMinute } from '@/lib/display-date'
+import { getLocale } from '@/lib/i18n/locale'
+import { translate } from '@/lib/i18n/messages'
 import type {
   WorkbenchAuthor,
   WorkbenchChartMeta,
@@ -44,17 +47,23 @@ export interface Leaderboard {
 }
 
 /** `YYYY-MM-DD` → `M/d`; slicing keeps this independent of the browser time zone. */
-export function monthDay(periodStart: string) {
+export function monthDay(periodStart: string, locale = getLocale()) {
+  if (locale === 'en-US') return formatLocalDate(periodStart, locale, true)
   return `${Number(periodStart.slice(5, 7))}/${Number(periodStart.slice(8, 10))}`
 }
 
 /** `YYYY-MM-DD` (a month bucket's first day) → `M 月`. */
-export function monthLabel(periodStart: string) {
-  return `${Number(periodStart.slice(5, 7))} 月`
+export function monthLabel(periodStart: string, locale = getLocale()) {
+  const month = Number(periodStart.slice(5, 7))
+  const label =
+    locale === 'zh-CN'
+      ? month
+      : new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(Date.UTC(2000, month - 1, 1))
+  return translate(locale, 'workplace.month', { month: label })
 }
 
-export function bucketLabel(periodStart: string, range: WorkbenchRange) {
-  return range === '6m' ? monthLabel(periodStart) : monthDay(periodStart)
+export function bucketLabel(periodStart: string, range: WorkbenchRange, locale = getLocale()) {
+  return range === '6m' ? monthLabel(periodStart, locale) : monthDay(periodStart, locale)
 }
 
 /** Only a canonical Hub identity, never a display name or avatar URL, identifies a GitHub profile. */
@@ -131,10 +140,14 @@ export function bucketTotal(authors: readonly WorkbenchAuthor[] | null) {
  * `authors: []` is a complete bucket with no commits, so only a missing detail — a null array or
  * membership in `partialBuckets` — marks a bar as partial.
  */
-export function toCommitBars(meta: WorkbenchChartMeta, buckets: readonly WorkbenchCommitBucket[]): CommitBar[] {
+export function toCommitBars(
+  meta: WorkbenchChartMeta,
+  buckets: readonly WorkbenchCommitBucket[],
+  locale = getLocale()
+): CommitBar[] {
   return buckets.map(bucket => ({
     periodStart: bucket.periodStart,
-    label: bucketLabel(bucket.periodStart, meta.range),
+    label: bucketLabel(bucket.periodStart, meta.range, locale),
     total: bucketTotal(bucket.authors),
     authors: bucket.authors ?? [],
     partial: meta.partialBuckets.includes(bucket.periodStart) || bucket.authors === null
@@ -142,10 +155,17 @@ export function toCommitBars(meta: WorkbenchChartMeta, buckets: readonly Workben
 }
 
 /** Projects the star buckets; nulls stay null so the line breaks instead of guessing a value. */
-export function toStarPoints(meta: WorkbenchChartMeta, buckets: readonly WorkbenchStarBucket[]): StarPoint[] {
+export function toStarPoints(
+  meta: WorkbenchChartMeta,
+  buckets: readonly WorkbenchStarBucket[],
+  locale = getLocale()
+): StarPoint[] {
   return buckets.map(bucket => ({
     periodStart: bucket.periodStart,
-    label: meta.granularity === 'month' ? `${bucket.periodStart.slice(0, 7)} 月末` : `${bucket.periodStart} 日末`,
+    label:
+      meta.granularity === 'month'
+        ? translate(locale, 'workplace.monthEnd', { date: bucket.periodStart.slice(0, 7) })
+        : translate(locale, 'workplace.dayEnd', { date: bucket.periodStart }),
     totalStars: bucket.totalStars,
     partial: meta.partialBuckets.includes(bucket.periodStart)
   }))
@@ -160,7 +180,7 @@ function starBucketEnd(date: string, monthly: boolean) {
   return end.getTime() + DAY_MS
 }
 
-export function starTimeline(meta: WorkbenchStarsResp, points: readonly StarPoint[]) {
+export function starTimeline(meta: WorkbenchStarsResp, points: readonly StarPoint[], locale = getLocale()) {
   const rows = points.map(point => ({
     ...point,
     time: starBucketEnd(point.periodStart, meta.granularity === 'month'),
@@ -173,7 +193,10 @@ export function starTimeline(meta: WorkbenchStarsResp, points: readonly StarPoin
 
   const local = new Date(time + shanghaiOffset).toISOString()
   const date = local.slice(0, 10)
-  const label = `${monthDay(date)} ${local.slice(11, 16)}`
+  const label =
+    locale === 'zh-CN'
+      ? `${monthDay(date, locale)} ${local.slice(11, 16)}`
+      : formatLocalMinute(local.slice(0, 16), locale, true)
   // Hub's midnight collection supplies the preceding period close and the latest observation
   // together. Only a near-midnight sample qualifies: a later intraday sample with an unchanged
   // count is a separate observation, not the period close (which keeps its midnight label).
@@ -326,6 +349,6 @@ export function safeOptionalHttpUrl(url: unknown) {
 }
 
 /** `2026-10-11` from a release timestamp. */
-export function releaseDate(publishedAt: string) {
-  return publishedAt.slice(0, 10)
+export function releaseDate(publishedAt: string, locale = getLocale()) {
+  return formatLocalDate(publishedAt.slice(0, 10), locale)
 }

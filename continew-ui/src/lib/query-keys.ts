@@ -1,3 +1,4 @@
+import type { Locale } from '@/lib/i18n/locale'
 import type { AppPageQuery } from '@/lib/api/app'
 import type { ClientQuery } from '@/lib/api/client'
 import type { DictItemQuery, DictQuery } from '@/lib/api/dict'
@@ -139,7 +140,8 @@ export const clientKeys = {
 
 export const dictKeys = {
   all: ['system', 'dict'] as const,
-  code: (code: string) => [...dictKeys.all, code] as const,
+  displays: () => [...dictKeys.all, 'display'] as const,
+  code: (code: string, locale: Locale) => [...dictKeys.displays(), code, locale] as const,
   lists: () => [...dictKeys.all, 'list'] as const,
   list: (query?: DictQuery) => [...dictKeys.lists(), query] as const,
   items: () => [...dictKeys.all, 'items'] as const,

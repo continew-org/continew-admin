@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_API_BASE_URL: string
   /** Client id registered in the backend sys_client table. */
   readonly VITE_CLIENT_ID: string
+  /** Public demo login sample; an ordinary build leaves the password input empty. */
+  readonly VITE_PUBLIC_DEMO_PASSWORD?: string
   /** RSA public key matching the backend password-encryption key pair. */
   readonly VITE_APP_RSA_PUBLIC_KEY: string
   /** Dev server port; build and `vite preview` ignore it. */

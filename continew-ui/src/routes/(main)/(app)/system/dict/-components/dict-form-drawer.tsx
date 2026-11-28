@@ -9,21 +9,24 @@ import { EntityDrawer } from '@/components/entity-drawer'
 import { RequiredMark } from '@/components/required-mark'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter } from '@/components/ui/drawer'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toast'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
+import { LocalFieldError } from '@/components/local-field-error'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { createDict, dictKeys, updateDict, type DictResp } from '@/lib/api/dict'
 
 const NAME_PATTERN = /^[\u4e00-\u9fa5a-zA-Z0-9_-]{2,30}$/
 const CODE_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{1,29}$/
 
 const formSchema = z.object({
-  name: z.string().trim().regex(NAME_PATTERN, '名称长度为 2-30 个字符，支持中文、字母、数字、下划线、短横线'),
-  code: z.string().trim().regex(CODE_PATTERN, '编码长度为 2-30 个字符，以字母开头，支持字母、数字、下划线'),
-  description: z.string().trim().max(200, '描述长度不能超过 200 个字符')
+  name: z.string().trim().regex(NAME_PATTERN, 'validation.dictName'),
+  code: z.string().trim().regex(CODE_PATTERN, 'validation.dictCode'),
+  description: z.string().trim().max(200, 'validation.descriptionLength')
 })
 
 type DictFormValues = z.infer<typeof formSchema>
@@ -43,9 +46,10 @@ interface DictFormDrawerProps {
 
 /** Creates a dictionary or edits its name and description; the code cannot change after creation. */
 export function DictFormDrawer({ dict, open, onClose }: DictFormDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const isEdit = dict !== null
-  const submitLabel = isEdit ? '保存' : '创建'
+  const submitLabel = isEdit ? t('crud.save') : t('crud.create')
 
   const form = useForm({
     defaultValues: EMPTY_FORM,
@@ -65,7 +69,7 @@ export function DictFormDrawer({ dict, open, onClose }: DictFormDrawerProps) {
           await createDict(body)
         }
 
-        toast.add({ title: dict ? '修改成功' : '新增成功', type: 'success' })
+        toast.add({ title: dict ? translateNow('crud.updated') : translateNow('crud.created'), type: 'success' })
         void queryClient.invalidateQueries({ queryKey: dictKeys.lists() })
         onClose()
       } catch {
@@ -89,7 +93,7 @@ export function DictFormDrawer({ dict, open, onClose }: DictFormDrawerProps) {
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isEdit ? '修改字典' : '新增字典'}
+      title={isEdit ? t('dict.edit') : t('dict.create')}
       icon={<Bookmark className="size-4" />}
       width={32}
       canClose={() => !form.state.isSubmitting}
@@ -111,7 +115,7 @@ export function DictFormDrawer({ dict, open, onClose }: DictFormDrawerProps) {
                 return (
                   <Field className="gap-1.5" data-invalid={invalid}>
                     <FieldLabel>
-                      名称
+                      {t('crud.name')}
                       <RequiredMark />
                     </FieldLabel>
                     <Input
@@ -119,12 +123,12 @@ export function DictFormDrawer({ dict, open, onClose }: DictFormDrawerProps) {
                       value={field.state.value}
                       maxLength={30}
                       autoComplete="off"
-                      placeholder="请输入字典名称"
+                      placeholder={t('dict.enterName')}
                       aria-invalid={invalid}
                       onChange={event => field.handleChange(event.target.value)}
                       onBlur={field.handleBlur}
                     />
-                    <FieldError errors={field.state.meta.errors} />
+                    <LocalFieldError errors={field.state.meta.errors} />
                   </Field>
                 )
               }}
@@ -137,7 +141,7 @@ export function DictFormDrawer({ dict, open, onClose }: DictFormDrawerProps) {
                 return (
                   <Field className="gap-1.5" data-invalid={invalid}>
                     <FieldLabel>
-                      编码
+                      {t('crud.code')}
                       <RequiredMark />
                     </FieldLabel>
                     <Input
@@ -146,13 +150,13 @@ export function DictFormDrawer({ dict, open, onClose }: DictFormDrawerProps) {
                       maxLength={30}
                       autoComplete="off"
                       disabled={isEdit}
-                      placeholder="请输入字典编码"
+                      placeholder={t('dict.enterCode')}
                       aria-invalid={invalid}
                       onChange={event => field.handleChange(event.target.value)}
                       onBlur={field.handleBlur}
                     />
-                    {isEdit ? <FieldDescription>编码创建后不可修改</FieldDescription> : null}
-                    <FieldError errors={field.state.meta.errors} />
+                    {isEdit ? <FieldDescription>{t('crud.codeLocked')}</FieldDescription> : null}
+                    <LocalFieldError errors={field.state.meta.errors} />
                   </Field>
                 )
               }}
@@ -164,18 +168,18 @@ export function DictFormDrawer({ dict, open, onClose }: DictFormDrawerProps) {
 
                 return (
                   <Field className="gap-1.5 sm:col-span-2" data-invalid={invalid}>
-                    <FieldLabel>描述</FieldLabel>
+                    <FieldLabel>{t('crud.description')}</FieldLabel>
                     <Textarea
                       name="description"
                       value={field.state.value}
                       rows={3}
                       maxLength={200}
-                      placeholder="请输入描述"
+                      placeholder={t('crud.enterDescription')}
                       aria-invalid={invalid}
                       onChange={event => field.handleChange(event.target.value)}
                       onBlur={field.handleBlur}
                     />
-                    <FieldError errors={field.state.meta.errors} />
+                    <LocalFieldError errors={field.state.meta.errors} />
                   </Field>
                 )
               }}
@@ -188,13 +192,13 @@ export function DictFormDrawer({ dict, open, onClose }: DictFormDrawerProps) {
             {isSubmitting => (
               <>
                 <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-                  取消
+                  {t('crud.cancel')}
                 </Button>
                 <Button type="submit" disabled={isSubmitting}>
                   {isSubmitting ? (
                     <>
                       <Spinner />
-                      {submitLabel}中
+                      {isEdit ? t('crud.saving') : t('crud.creating')}
                     </>
                   ) : (
                     submitLabel

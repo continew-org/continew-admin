@@ -2,6 +2,8 @@ import * as React from 'react'
 
 import { Check, Copy } from 'lucide-react'
 
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -19,7 +21,9 @@ interface CopyButtonProps {
 }
 
 /** Copies a value and shows a short check mark; shared by ids, keys and credentials. */
-export function CopyButton({ value, label = '复制', successMessage, size = 'icon-xs', className }: CopyButtonProps) {
+export function CopyButton({ value, label: labelProp, successMessage, size = 'icon-xs', className }: CopyButtonProps) {
+  const { t } = useI18n()
+  const label = labelProp ?? t('crud.copy')
   const [copied, setCopied] = React.useState(false)
   const timer = React.useRef<ReturnType<typeof setTimeout>>(undefined)
 
@@ -36,7 +40,7 @@ export function CopyButton({ value, label = '复制', successMessage, size = 'ic
       }
     } catch {
       // `navigator.clipboard` only exists in a secure context, so this can fail outright.
-      toast.add({ title: '复制失败，请手动选择', type: 'error' })
+      toast.add({ title: translateNow('crud.copyError'), type: 'error' })
     }
   }
 
@@ -48,6 +52,7 @@ export function CopyButton({ value, label = '复制', successMessage, size = 'ic
             type="button"
             variant="ghost"
             size={size}
+            aria-label={copied ? t('crud.copied') : label}
             className={className}
             onClick={event => {
               // Copy buttons often sit inside clickable rows; keep the row from reacting.
@@ -59,7 +64,7 @@ export function CopyButton({ value, label = '复制', successMessage, size = 'ic
       >
         {copied ? <Check className="size-3.5 text-green-600" /> : <Copy className="size-3.5" />}
       </TooltipTrigger>
-      <TooltipContent side="top">{copied ? '已复制' : label}</TooltipContent>
+      <TooltipContent side="top">{copied ? t('crud.copied') : label}</TooltipContent>
     </Tooltip>
   )
 }

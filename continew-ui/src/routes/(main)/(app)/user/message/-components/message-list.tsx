@@ -18,6 +18,9 @@ import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/co
 import { toast } from '@/components/ui/toast'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { useListTable } from '@/hooks/use-list-table'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import { type Translator, t as translateNow } from '@/lib/i18n/messages'
 import {
   deleteMessages,
   listMessages,
@@ -32,22 +35,26 @@ import type { DataTableFeatures } from '@/lib/data-table-features'
 import { reportError } from '@/lib/http'
 import { messageKeys } from '@/lib/query-keys'
 
-import { MESSAGE_TYPE_LABELS, MessageTypeBadge, UnreadDot } from './message-display'
+import { messageTypeLabel, MessageTypeBadge, UnreadDot } from './message-display'
 import { MessageDetailDrawer } from './message-detail-drawer'
 import { useUnreadCounts } from './use-messages'
 
 const DEFAULT_SORT = 'createTime,desc'
 
-const TYPE_OPTIONS = [
-  { value: 'all', label: '全部' },
-  { value: '1', label: MESSAGE_TYPE_LABELS[1] },
-  { value: '2', label: MESSAGE_TYPE_LABELS[2] }
-]
-const READ_OPTIONS = [
-  { value: 'all', label: '全部' },
-  { value: 'unread', label: '未读' },
-  { value: 'read', label: '已读' }
-]
+function getTypeOptions(t: Translator) {
+  return [
+    { value: 'all', label: t('crud.all') },
+    { value: '1', label: messageTypeLabel(1, t) },
+    { value: '2', label: messageTypeLabel(2, t) }
+  ]
+}
+function getReadOptions(t: Translator) {
+  return [
+    { value: 'all', label: t('crud.all') },
+    { value: 'unread', label: t('message.unread') },
+    { value: 'read', label: t('message.read') }
+  ]
+}
 
 type MessageColumn = ColumnDef<DataTableFeatures, MessageResp>
 
@@ -76,14 +83,10 @@ function SelectAll({ selected, pageIds, onSelect }: Pick<MessageColumnOptions, '
   )
 }
 
-function createMessageColumns({
-  selected,
-  pageIds,
-  onSelect,
-  onView,
-  onRead,
-  onDelete
-}: MessageColumnOptions): MessageColumn[] {
+function createMessageColumns(
+  { selected, pageIds, onSelect, onView, onRead, onDelete }: MessageColumnOptions,
+  t: Translator
+): MessageColumn[] {
   return [
     {
       id: 'select',
@@ -100,7 +103,7 @@ function createMessageColumns({
     },
     {
       accessorKey: 'title',
-      header: '标题',
+      header: t('crud.title'),
       cell: ({ row }) => (
         <button
           type="button"
@@ -116,22 +119,26 @@ function createMessageColumns({
     },
     {
       accessorKey: 'type',
-      header: '类型',
+      header: t('crud.type'),
       cell: ({ row }) => <MessageTypeBadge type={row.original.type} />
     },
     {
       accessorKey: 'isRead',
-      header: '状态',
+      header: t('crud.status'),
       cell: ({ row }) => (
         <span className={row.original.isRead ? 'text-muted-foreground' : 'text-destructive'}>
-          {row.original.isRead ? '已读' : '未读'}
+          {row.original.isRead ? t('message.read') : t('message.unread')}
         </span>
       )
     },
-    { accessorKey: 'createTime', header: '时间' },
+    {
+      accessorKey: 'createTime',
+      header: t('date.time'),
+      cell: ({ row }) => formatLocalDateTime(row.original.createTime)
+    },
     {
       id: 'actions',
-      header: () => <div className="text-center">操作</div>,
+      header: () => <div className="text-center">{t('crud.actions')}</div>,
       enableHiding: false,
       cell: ({ row }) => (
         <div className="flex items-center justify-center">
@@ -139,17 +146,17 @@ function createMessageColumns({
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={() => onView(row.original)}>
                 <Eye />
-                查看
+                {t('crud.view')}
               </DropdownMenuItem>
               <DropdownMenuItem disabled={row.original.isRead} onClick={() => onRead(row.original)}>
                 <MailCheck />
-                标记已读
+                {t('message.markRead')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={() => onDelete(row.original)}>
               <Trash2 />
-              删除
+              {t('crud.delete')}
             </DropdownMenuItem>
           </RowActionsMenu>
         </div>
@@ -158,9 +165,12 @@ function createMessageColumns({
   ]
 }
 
-const COLUMN_LABELS: Record<string, string> = { select: '选择', actions: '操作' }
+function getColumnLabels(t: Translator): Record<string, string> {
+  return { select: t('message.select'), actions: t('crud.actions') }
+}
 
 export function MessageList() {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const { messageCount } = useUnreadCounts()
   const fullscreen = useFullscreenTransition()
@@ -199,7 +209,10 @@ export function MessageList() {
       setIsReading(true)
       try {
         await (ids ? readMessages(ids) : readAllMessages())
-        toast.add({ title: ids ? '已标记为已读' : '全部消息已读', type: 'success' })
+        toast.add({
+          title: ids ? translateNow('message.markedRead') : translateNow('message.allMarked'),
+          type: 'success'
+        })
         setSelected(new Set())
         refresh()
       } catch (error) {
@@ -227,15 +240,18 @@ export function MessageList() {
 
   const buildColumns = React.useCallback(
     () =>
-      createMessageColumns({
-        selected,
-        pageIds,
-        onSelect,
-        onView: message => setViewId(message.id),
-        onRead: message => void markRead([String(message.id)]),
-        onDelete: message => setDeleteIds([String(message.id)])
-      }),
-    [selected, onSelect, markRead, setViewId, setDeleteIds]
+      createMessageColumns(
+        {
+          selected,
+          pageIds,
+          onSelect,
+          onView: message => setViewId(message.id),
+          onRead: message => void markRead([String(message.id)]),
+          onDelete: message => setDeleteIds([String(message.id)])
+        },
+        t
+      ),
+    [selected, onSelect, markRead, setViewId, setDeleteIds, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<MessageResp, PageResp<MessageResp>>({
@@ -266,17 +282,22 @@ export function MessageList() {
 
   const filters = (
     <>
-      <TableSearch className="col-span-2 h-8 w-full md:w-56" clearable placeholder="搜索标题" onSearch={handleSearch} />
+      <TableSearch
+        className="col-span-2 h-8 w-full md:w-56"
+        clearable
+        placeholder={t('message.searchTitle')}
+        onSearch={handleSearch}
+      />
       <FilterSelect
-        label="类型"
-        options={TYPE_OPTIONS}
+        label={t('crud.type')}
+        options={getTypeOptions(t)}
         value={type === undefined ? 'all' : String(type)}
         onValueChange={handleTypeChange}
         className="w-full sm:w-36"
       />
       <FilterSelect
-        label="状态"
-        options={READ_OPTIONS}
+        label={t('crud.status')}
+        options={getReadOptions(t)}
         value={isRead === true ? 'read' : isRead === false ? 'unread' : 'all'}
         onValueChange={handleReadChange}
         className="w-full sm:w-32"
@@ -296,20 +317,22 @@ export function MessageList() {
       onRefresh={() => void query.refetch()}
       onToggleFullscreen={fullscreen.toggleFullscreen}
       onResetColumns={resetColumns}
-      columnLabels={COLUMN_LABELS}
+      columnLabels={getColumnLabels(t)}
       actions={
         <>
           <Button variant="outline" disabled={ids.length === 0 || isReading} onClick={() => void markRead(ids)}>
             <MailCheck />
-            标记已读{suffix}
+            {t('message.markRead')}
+            {suffix}
           </Button>
           <Button variant="outline" disabled={ids.length === 0} onClick={() => setDeleteIds(ids)}>
             <Trash2 />
-            删除{suffix}
+            {t('crud.delete')}
+            {suffix}
           </Button>
           <Button disabled={messageCount === 0 || isReading} onClick={() => void markRead(null)}>
             <CheckCheck />
-            全部已读
+            {t('shell.markRead')}
           </Button>
         </>
       }
@@ -319,8 +342,8 @@ export function MessageList() {
   return (
     <>
       <ListPageCard
-        title="我的消息"
-        description="系统推送的消息，阅读即标记为已读"
+        title={t('message.inbox')}
+        description={t('message.description')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}
@@ -332,7 +355,7 @@ export function MessageList() {
             isError={query.isError}
             isShowingPreviousRows={query.isPlaceholderData}
             onRetry={() => void query.refetch()}
-            emptyTitle="暂无消息"
+            emptyTitle={t('shell.noMessages')}
             fillHeight
           />
         </TableFillArea>
@@ -342,9 +365,11 @@ export function MessageList() {
       <DeleteConfirmDialog
         open={deleteIds !== null}
         onClose={() => setDeleteIds(null)}
-        title="删除消息"
+        title={t('message.delete')}
         description={
-          deleteIds && deleteIds.length > 1 ? `确定删除选中的 ${deleteIds.length} 条消息吗？` : '确定删除这条消息吗？'
+          deleteIds && deleteIds.length > 1
+            ? t('message.deleteSelected', { count: deleteIds.length })
+            : t('message.deleteOne')
         }
         action={async () => {
           await deleteMessages(deleteIds ?? [])

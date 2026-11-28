@@ -12,6 +12,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
+import { useI18n } from '@/lib/i18n'
 import { listUsers, userKeys, type UserResp } from '@/lib/api/user'
 import { getInitials } from '@/lib/utils'
 
@@ -76,10 +77,14 @@ export function UserPicker({
   selectedIds,
   onToggle,
   isDisabled,
-  disabledBadge = '已选择',
-  searchPlaceholder = '搜索用户名、昵称或部门',
-  emptyText = '未找到用户'
+  disabledBadge: disabledBadgeProp,
+  searchPlaceholder: searchPlaceholderProp,
+  emptyText: emptyTextProp
 }: UserPickerProps) {
+  const { t } = useI18n()
+  const disabledBadge = disabledBadgeProp ?? t('crud.selected')
+  const searchPlaceholder = searchPlaceholderProp ?? t('crud.searchUsers')
+  const emptyText = emptyTextProp ?? t('crud.noUsers')
   const [search, setSearch] = React.useState('')
   const { query, users } = useUserPickerQuery(search, open)
 
@@ -106,7 +111,12 @@ export function UserPicker({
         {query.isPending ? (
           <UserPickerSkeleton />
         ) : query.isError ? (
-          <QueryState state="error" title="用户列表加载失败" onRetry={() => void query.refetch()} className="h-36" />
+          <QueryState
+            state="error"
+            title={t('crud.usersError')}
+            onRetry={() => void query.refetch()}
+            className="h-36"
+          />
         ) : users.length === 0 ? (
           <div className="flex h-36 items-center justify-center text-xs text-muted-foreground">{emptyText}</div>
         ) : (
@@ -170,7 +180,7 @@ export function UserPicker({
                   disabled={query.isFetchingNextPage}
                   onClick={() => void query.fetchNextPage()}
                 >
-                  {query.isFetchingNextPage ? '加载中…' : '加载更多'}
+                  {query.isFetchingNextPage ? t('shell.loading') : t('crud.loadMore')}
                 </Button>
               </div>
             ) : null}

@@ -18,6 +18,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { toast } from '@/components/ui/toast'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { listRoleUsers, roleKeys, type RoleResp, type RoleUserResp, unassignRoleFromUsers } from '@/lib/api/role'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 import { dataTableFeatures, type DataTableFeatures } from '@/lib/data-table-features'
@@ -32,6 +34,8 @@ interface RoleUserDrawerProps {
   readonly onClose: () => void
 }
 
+import type { Translator } from '@/lib/i18n/messages'
+
 interface MemberColumnOptions {
   readonly isUnassigning: boolean
   readonly onUnassign: (member: RoleUserResp) => void
@@ -39,11 +43,10 @@ interface MemberColumnOptions {
   readonly rowOffset: number
 }
 
-function createMemberColumns({
-  isUnassigning,
-  onUnassign,
-  rowOffset
-}: MemberColumnOptions): ColumnDef<DataTableFeatures, RoleUserResp>[] {
+function createMemberColumns(
+  { isUnassigning, onUnassign, rowOffset }: MemberColumnOptions,
+  t: Translator
+): ColumnDef<DataTableFeatures, RoleUserResp>[] {
   return [
     {
       id: 'select',
@@ -54,6 +57,7 @@ function createMemberColumns({
         return (
           <div className="flex items-center justify-center">
             <Checkbox
+              aria-label={t('crud.selectPage')}
               checked={isAll}
               indeterminate={!isAll && isSome}
               onCheckedChange={value => table.toggleAllPageRowsSelected(Boolean(value))}
@@ -63,7 +67,11 @@ function createMemberColumns({
       },
       cell: ({ row }) => (
         <div className="flex items-center justify-center">
-          <Checkbox checked={row.getIsSelected()} onCheckedChange={value => row.toggleSelected(Boolean(value))} />
+          <Checkbox
+            aria-label={row.original.nickname || row.original.username}
+            checked={row.getIsSelected()}
+            onCheckedChange={value => row.toggleSelected(Boolean(value))}
+          />
         </div>
       ),
       enableSorting: false,
@@ -71,37 +79,37 @@ function createMemberColumns({
     },
     {
       id: 'index',
-      header: '序号',
+      header: t('crud.index'),
       enableSorting: false,
       cell: ({ row }) => <span className="tabular-nums">{rowOffset + row.index + 1}</span>
     },
     {
       accessorKey: 'nickname',
-      header: '昵称',
+      header: t('profile.nickname'),
       cell: ({ row }) => <span>{row.original.nickname || EMPTY_PLACEHOLDER}</span>
     },
     {
       accessorKey: 'username',
-      header: '用户名',
+      header: t('login.username'),
       cell: ({ row }) => <span>{row.original.username || EMPTY_PLACEHOLDER}</span>
     },
     {
       accessorKey: 'deptName',
-      header: '所属部门',
+      header: t('user.department'),
       cell: ({ row }) => <span>{row.original.deptName || EMPTY_PLACEHOLDER}</span>
     },
     {
       accessorKey: 'status',
-      header: '状态',
+      header: t('crud.status'),
       cell: ({ row }) => <StatusCell status={row.original.status} />
     },
     {
       id: 'actions',
-      header: () => <div className="text-center">操作</div>,
+      header: () => <div className="text-center">{t('crud.actions')}</div>,
       cell: ({ row }) => (
         <div className="flex items-center justify-center">
           <Button variant="destructive" disabled={isUnassigning} onClick={() => onUnassign(row.original)}>
-            取消授权
+            {t('role.unassign')}
           </Button>
         </div>
       )
@@ -110,6 +118,7 @@ function createMemberColumns({
 }
 
 export function RoleUserDrawer({ role, open, onClose }: RoleUserDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const shownRole = useLastRecord(role)
   const roleId = shownRole?.id ?? null
@@ -159,7 +168,7 @@ export function RoleUserDrawer({ role, open, onClose }: RoleUserDrawerProps) {
       setIsUnassigning(true)
       try {
         await unassignRoleFromUsers([member.id])
-        toast.add({ title: '已取消成员角色授权', type: 'success' })
+        toast.add({ title: translateNow('role.unassigned'), type: 'success' })
         refreshMembers()
       } catch {
         // The HTTP layer already reported the failure.
@@ -177,7 +186,7 @@ export function RoleUserDrawer({ role, open, onClose }: RoleUserDrawerProps) {
     setIsUnassigning(true)
     try {
       await unassignRoleFromUsers(selectedIds)
-      toast.add({ title: `已批量取消 ${selectedIds.length} 名成员授权`, type: 'success' })
+      toast.add({ title: translateNow('role.unassignedCount', { count: selectedIds.length }), type: 'success' })
       setRowSelection({})
       refreshMembers()
     } catch {
@@ -194,12 +203,15 @@ export function RoleUserDrawer({ role, open, onClose }: RoleUserDrawerProps) {
 
   const columns = React.useMemo(
     () =>
-      createMemberColumns({
-        isUnassigning,
-        onUnassign: handleUnassignSingle,
-        rowOffset: pagination.pageIndex * pagination.pageSize
-      }),
-    [isUnassigning, handleUnassignSingle, pagination.pageIndex, pagination.pageSize]
+      createMemberColumns(
+        {
+          isUnassigning,
+          onUnassign: handleUnassignSingle,
+          rowOffset: pagination.pageIndex * pagination.pageSize
+        },
+        t
+      ),
+    [isUnassigning, handleUnassignSingle, pagination.pageIndex, pagination.pageSize, t]
   )
 
   const table = useTable({
@@ -227,7 +239,7 @@ export function RoleUserDrawer({ role, open, onClose }: RoleUserDrawerProps) {
       <EntityDrawer
         open={open}
         onClose={onClose}
-        title="角色成员管理"
+        title={t('role.members')}
         icon={<Users className="size-4" />}
         badge={shownRole ? <Badge variant="secondary">{shownRole.name}</Badge> : undefined}
         contentClassName="data-[swipe-axis=x]:[--drawer-content-width:90%] data-[swipe-axis=x]:sm:[--drawer-content-width:90%] data-[swipe-axis=x]:md:[--drawer-content-width:48rem]"
@@ -235,13 +247,13 @@ export function RoleUserDrawer({ role, open, onClose }: RoleUserDrawerProps) {
         <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="w-56">
-              <TableSearch className="h-8 md:w-full" placeholder="搜索用户名" onSearch={handleSearch} />
+              <TableSearch className="h-8 md:w-full" placeholder={t('role.searchUsername')} onSearch={handleSearch} />
             </div>
 
             <div className="flex items-center gap-2">
               <Button onClick={() => setIsAddOpen(true)}>
                 <Plus />
-                添加成员
+                {t('role.addMembers')}
               </Button>
               <Button
                 variant="destructive"
@@ -249,7 +261,7 @@ export function RoleUserDrawer({ role, open, onClose }: RoleUserDrawerProps) {
                 onClick={handleUnassignBatch}
               >
                 <Trash2 />
-                {selectedCount > 0 ? `批量取消 ${selectedCount} 个授权` : '批量取消授权'}
+                {selectedCount > 0 ? t('role.removeCount', { count: selectedCount }) : t('role.removeSelected')}
               </Button>
             </div>
           </div>
@@ -296,7 +308,7 @@ export function RoleUserDrawer({ role, open, onClose }: RoleUserDrawerProps) {
                 ) : (
                   <TableRow>
                     <TableCell colSpan={columns.length} className="h-32">
-                      <QueryState state="empty" title="暂无成员数据" />
+                      <QueryState state="empty" title={t('role.noMembers')} />
                     </TableCell>
                   </TableRow>
                 )}
@@ -309,7 +321,7 @@ export function RoleUserDrawer({ role, open, onClose }: RoleUserDrawerProps) {
 
         <DrawerFooter>
           <Button variant="outline" onClick={onClose}>
-            关闭
+            {t('crud.close')}
           </Button>
         </DrawerFooter>
 

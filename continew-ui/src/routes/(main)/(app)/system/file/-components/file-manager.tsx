@@ -25,6 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
 import {
   fileKeys,
   getFileStatistics,
@@ -82,6 +83,7 @@ function FileListSkeleton({ view }: { view: 'grid' | 'list' }) {
 }
 
 export function FileManager() {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const { hasPermission } = usePermission()
   const canUpload = hasPermission('system:file:upload')
@@ -263,7 +265,7 @@ export function FileManager() {
     })
   }, [currentPath, pathNames])
 
-  const activeTypeLabel = FILE_TYPE_FILTERS.find(item => item.value === activeType)?.label
+  const activeTypeKey = FILE_TYPE_FILTERS.find(item => item.value === activeType)?.labelKey
 
   const fileContent = query.isError ? (
     <QueryState state="error" className="min-h-64" onRetry={() => void query.refetch()} />
@@ -275,9 +277,9 @@ export function FileManager() {
         <EmptyMedia variant="icon">
           <FolderOpen />
         </EmptyMedia>
-        <EmptyTitle>{keyword ? '没有匹配的文件' : '暂无文件'}</EmptyTitle>
+        <EmptyTitle>{keyword ? t('file.noMatches') : t('file.empty')}</EmptyTitle>
         <EmptyDescription>
-          {keyword ? '试试其他关键词' : activeType === 'all' ? '上传文件或新建文件夹开始整理' : '该分类下还没有文件'}
+          {keyword ? t('file.trySearch') : activeType === 'all' ? t('file.emptyHint') : t('file.categoryEmpty')}
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
@@ -305,24 +307,22 @@ export function FileManager() {
 
   const pagination = (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-sm text-muted-foreground">
-      <span>共 {total} 项</span>
+      <span>{t('crud.itemCount', { count: total })}</span>
       <Pagination className="mx-0 w-auto">
         <PaginationContent>
           <PaginationItem>
             <PaginationArrow
               direction="previous"
-              text="上一页"
+              text={t('crud.previousPage')}
               disabled={page <= 1 || query.isFetching}
               onClick={() => setPage(current => Math.max(1, current - 1))}
             />
           </PaginationItem>
-          <span className="px-2 text-sm tabular-nums">
-            第 {page} / {pageCount} 页
-          </span>
+          <span className="px-2 text-sm tabular-nums">{t('file.pageOf', { page, pages: pageCount })}</span>
           <PaginationItem>
             <PaginationArrow
               direction="next"
-              text="下一页"
+              text={t('crud.nextPage')}
               disabled={page >= pageCount || query.isFetching}
               onClick={() => setPage(current => Math.min(pageCount, current + 1))}
             />
@@ -349,13 +349,13 @@ export function FileManager() {
 
         <Card className="min-w-0 flex-1 pb-0">
           <CardHeader className="border-b has-data-[slot=card-action]:grid-cols-1 md:has-data-[slot=card-action]:grid-cols-[1fr_auto]">
-            <CardTitle className="text-xl">文件管理</CardTitle>
-            <CardDescription>管理存储文件与文件夹</CardDescription>
+            <CardTitle className="text-xl">{t('file.page')}</CardTitle>
+            <CardDescription>{t('file.description')}</CardDescription>
             <CardAction className="col-start-1 row-start-auto flex w-full flex-wrap justify-start gap-2 justify-self-stretch md:col-start-2 md:row-span-2 md:row-start-1 md:w-auto md:flex-nowrap md:justify-end md:justify-self-end">
               <TableSearch
                 clearable
                 className="h-8 w-full sm:w-64"
-                placeholder="搜索文件名称"
+                placeholder={t('file.search')}
                 onSearch={handleSearch}
               />
             </CardAction>
@@ -367,14 +367,14 @@ export function FileManager() {
                 <BreadcrumbList>
                   <BreadcrumbItem>
                     {activeType === 'all' && crumbs.length === 0 ? (
-                      <BreadcrumbPage>全部文件</BreadcrumbPage>
+                      <BreadcrumbPage>{t('file.allFiles')}</BreadcrumbPage>
                     ) : (
                       <BreadcrumbLink
                         className="cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         render={<button type="button" />}
                         onClick={() => handleTypeChange('all')}
                       >
-                        全部文件
+                        {t('file.allFiles')}
                       </BreadcrumbLink>
                     )}
                   </BreadcrumbItem>
@@ -382,7 +382,7 @@ export function FileManager() {
                     <>
                       <BreadcrumbSeparator />
                       <BreadcrumbItem>
-                        <BreadcrumbPage>{activeTypeLabel}</BreadcrumbPage>
+                        <BreadcrumbPage>{activeTypeKey && t(activeTypeKey)}</BreadcrumbPage>
                       </BreadcrumbItem>
                     </>
                   ) : (
@@ -410,7 +410,7 @@ export function FileManager() {
               {activeType === 'all' && currentPath && currentPath !== '/' ? (
                 <Button type="button" variant="ghost" onClick={goParent}>
                   <ArrowLeft />
-                  返回上级
+                  {t('file.parent')}
                 </Button>
               ) : null}
             </div>
@@ -420,7 +420,7 @@ export function FileManager() {
                 {canUpload ? (
                   <Button type="button" onClick={() => setUploadOpen(true)}>
                     <Upload />
-                    上传文件
+                    {t('file.upload')}
                   </Button>
                 ) : null}
                 {canCreateDir ? (
@@ -431,7 +431,7 @@ export function FileManager() {
                     onClick={() => setCreateDirOpen(true)}
                   >
                     <FolderPlus />
-                    新建文件夹
+                    {t('file.createFolder')}
                   </Button>
                 ) : null}
               </div>
@@ -439,12 +439,12 @@ export function FileManager() {
               <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" variant="outline" disabled={query.isFetching} onClick={refreshFiles}>
                   {query.isFetching ? <Spinner /> : <RefreshCw />}
-                  刷新
+                  {t('tabs.refresh')}
                 </Button>
                 {canListRecycle ? (
                   <Button type="button" variant="outline" onClick={() => setRecycleOpen(true)}>
                     <Trash2 />
-                    回收站
+                    {t('file.recycleBin')}
                   </Button>
                 ) : null}
                 <ToggleGroup
@@ -460,11 +460,11 @@ export function FileManager() {
                 >
                   <ToggleGroupItem value="grid">
                     <LayoutGrid />
-                    网格
+                    {t('file.grid')}
                   </ToggleGroupItem>
                   <ToggleGroupItem value="list">
                     <List />
-                    列表
+                    {t('file.list')}
                   </ToggleGroupItem>
                 </ToggleGroup>
               </div>

@@ -1,3 +1,4 @@
+import { invalidateMenuRoutes } from '@/hooks/use-menu'
 import * as React from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -15,6 +16,8 @@ import { toast } from '@/components/ui/toast'
 import { useAvailableHeight } from '@/hooks/use-available-height'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { clearMenuCache, getMenuTree, menuKeys, type MenuResp } from '@/lib/api/menu'
 import { dataTableFeatures } from '@/lib/data-table-features'
 import { reportError } from '@/lib/http'
@@ -36,6 +39,7 @@ function filterMenuTree(nodes: MenuResp[], keyword: string): MenuResp[] {
   function filterNode(node: MenuResp): MenuResp | null {
     const matches =
       node.title.toLowerCase().includes(q) ||
+      Boolean(node.titleEn?.toLowerCase().includes(q)) ||
       Boolean(node.path?.toLowerCase().includes(q)) ||
       Boolean(node.permission?.toLowerCase().includes(q))
     const children = (node.children ?? []).flatMap(child => filterNode(child) ?? [])
@@ -52,6 +56,7 @@ interface FormTarget {
 }
 
 export function MenuList() {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const { hasPermission } = usePermission()
 
@@ -104,7 +109,7 @@ export function MenuList() {
     }
   }, [])
 
-  const columns = React.useMemo(() => createMenuColumns(handleRowAction), [handleRowAction])
+  const columns = React.useMemo(() => createMenuColumns(handleRowAction, t), [handleRowAction, t])
 
   const table = useTable({
     features: dataTableFeatures,
@@ -133,10 +138,11 @@ export function MenuList() {
   const clearCacheMutation = useMutation({
     mutationFn: () => clearMenuCache(),
     onSuccess: () => {
-      toast.add({ title: '菜单缓存已成功清除', type: 'success' })
-      void queryClient.invalidateQueries({ queryKey: menuKeys.trees() })
+      toast.add({ title: translateNow('menu.cacheCleared'), type: 'success' })
+      void queryClient.invalidateQueries({ queryKey: menuKeys.all })
+      void invalidateMenuRoutes()
     },
-    onError: error => reportError(error, '清除缓存失败，请重试')
+    onError: error => reportError(error, translateNow('crud.cacheError'))
   })
 
   const isAllExpanded = expanded === true || (typeof expanded === 'object' && Object.keys(expanded).length > 0)
@@ -149,13 +155,19 @@ export function MenuList() {
       </InputGroupAddon>
       <InputGroupInput
         className="text-sm"
-        placeholder="搜索名称、路由、权限"
+        placeholder={t('menu.search')}
         value={searchInput}
         onChange={event => setSearchInput(event.target.value)}
       />
       {searchInput ? (
         <InputGroupAddon align="inline-end">
-          <Button type="button" variant="ghost" size="icon-xs" onClick={() => setSearchInput('')}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t('crud.clearSearch')}
+            onClick={() => setSearchInput('')}
+          >
             <X className="size-3" />
           </Button>
         </InputGroupAddon>
@@ -176,7 +188,7 @@ export function MenuList() {
           {hasCreatePermission && (
             <Button onClick={() => setFormTarget({ menuId: null, parentId: null })}>
               <Plus />
-              新增菜单
+              {t('menu.create')}
             </Button>
           )}
 
@@ -188,11 +200,16 @@ export function MenuList() {
               className="text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
             >
               {clearCacheMutation.isPending ? <Spinner /> : <Trash2 />}
-              清除缓存
+              {t('crud.clearCache')}
             </Button>
           )}
 
-          <Button variant="outline" onClick={handleToggleExpandAll} size="icon">
+          <Button
+            aria-label={isAllExpanded ? t('crud.collapseAll') : t('crud.expandAll')}
+            variant="outline"
+            onClick={handleToggleExpandAll}
+            size="icon"
+          >
             {isAllExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
           </Button>
         </>
@@ -203,8 +220,8 @@ export function MenuList() {
   return (
     <>
       <ListPageCard
-        title="菜单管理"
-        description="配置系统目录、路由页面与按钮权限"
+        title={t('menu.page')}
+        description={t('menu.description')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}
@@ -218,7 +235,7 @@ export function MenuList() {
             onRetry={() => void query.refetch()}
             stickyHeader
             showPagination={false}
-            skeletonWidths={['w-48', 'w-12', 'w-20']}
+            skeletonWidths={['w-48', 'w-32', 'w-12', 'w-20']}
             containerClassName={cn(
               // The table fills the measured height, so it does not need the footer stand-in padding.
               'pb-0',

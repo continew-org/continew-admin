@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import { type MouseEvent, useState } from 'react'
 
 import type { ReactTable, RowData } from '@tanstack/react-table'
@@ -47,6 +48,7 @@ interface TablePaginationProps<TRow extends RowData> {
 
 /** The pagination footer shared by the table screens: page size, row count and the page links. */
 export function TablePagination<TRow extends RowData>({ table, showTopBorder = true }: TablePaginationProps<TRow>) {
+  const { t, locale } = useI18n()
   const [jumpValue, setJumpValue] = useState('')
   const rowCount = table.getRowCount()
 
@@ -71,12 +73,12 @@ export function TablePagination<TRow extends RowData>({ table, showTopBorder = t
     <div className={cn('flex flex-wrap items-center justify-between gap-3 px-4 py-4', showTopBorder && 'border-t')}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
         <div className="flex shrink-0 items-center gap-2">
-          <span>每页</span>
+          <span>{t('crud.perPage')}</span>
           <Select
             value={`${table.state.pagination.pageSize}`}
             onValueChange={value => table.setPageSize(Number(value))}
           >
-            <SelectTrigger size="sm" className="w-20">
+            <SelectTrigger aria-label={t('crud.perPage')} size="sm" className="w-20">
               <SelectValue />
             </SelectTrigger>
             <SelectContent side="top">
@@ -91,10 +93,10 @@ export function TablePagination<TRow extends RowData>({ table, showTopBorder = t
           </Select>
         </div>
         <span className="shrink-0 tabular-nums">
-          共 {rowCount} 条，第 {currentPage} / {pageCount} 页
+          {t('crud.pageSummary', { count: rowCount, page: currentPage, pages: pageCount })}
         </span>
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-          <span>跳至</span>
+          <span>{t('crud.jump')}</span>
           <Input
             value={jumpValue}
             onChange={event => setJumpValue(event.target.value.replace(/\D/g, ''))}
@@ -105,16 +107,16 @@ export function TablePagination<TRow extends RowData>({ table, showTopBorder = t
             }}
             onBlur={commitJump}
             inputMode="numeric"
-            aria-label="跳转到页码"
+            aria-label={t('crud.jumpLabel')}
             className="h-7 w-14 px-2 text-center text-sm tabular-nums"
           />
-          <span>页</span>
+          {locale === 'zh-CN' && <span>{t('crud.pageUnit')}</span>}
         </div>
       </div>
 
       <AnimatePagination
         role="navigation"
-        aria-label="pagination"
+        aria-label={t('crud.pagination')}
         className="mx-0 flex w-auto justify-start md:justify-end"
       >
         <PaginationContent>

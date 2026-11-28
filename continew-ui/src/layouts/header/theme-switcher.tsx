@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import { ThemeToggler } from '@animate-ui/react/primitives/effects/theme-toggler'
 import { Moon, Sun } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
@@ -7,6 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { usePreferencesStore } from '@/stores/preferences/preferences-provider'
 
 export function ThemeSwitcher({ showTooltip = true }: { readonly showTooltip?: boolean }) {
+  const { t } = useI18n()
   const { themeMode, resolvedThemeMode, setPreference } = usePreferencesStore(
     useShallow(state => ({
       themeMode: state.values.theme_mode,
@@ -26,7 +28,7 @@ export function ThemeSwitcher({ showTooltip = true }: { readonly showTooltip?: b
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="切换主题"
+            aria-label={t('shell.toggleTheme')}
             onClick={() => toggleTheme(resolved === 'dark' ? 'light' : 'dark')}
           >
             {resolved === 'dark' ? <Sun /> : <Moon />}
@@ -41,7 +43,7 @@ export function ThemeSwitcher({ showTooltip = true }: { readonly showTooltip?: b
           <Tooltip>
             <TooltipTrigger render={trigger} />
             <TooltipContent side="bottom" sideOffset={8}>
-              切换主题
+              {t('shell.toggleTheme')}
             </TooltipContent>
           </Tooltip>
         )

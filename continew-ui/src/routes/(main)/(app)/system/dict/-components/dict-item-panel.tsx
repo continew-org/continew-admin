@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { useListTable } from '@/hooks/use-list-table'
+import { useI18n } from '@/lib/i18n'
 import { dictKeys, listDictItems, type DictItemQuery, type DictItemResp, type DictResp } from '@/lib/api/dict'
 import type { PageResp } from '@/lib/api/types'
 
@@ -41,6 +42,7 @@ export function DictItemPanel({
   onDeleteItem,
   onDeleteDict
 }: DictItemPanelProps) {
+  const { t } = useI18n()
   const handleAction = React.useCallback(
     (action: DictItemAction, item: DictItemResp) => {
       if (action === 'update') {
@@ -68,8 +70,12 @@ export function DictItemPanel({
 
   const buildColumns = React.useCallback(
     (rowOffset: number) =>
-      createDictItemColumns({ canUpdate: canUpdateItem, canDelete: canDeleteItem, onAction: handleAction }, rowOffset),
-    [canUpdateItem, canDeleteItem, handleAction]
+      createDictItemColumns(
+        { canUpdate: canUpdateItem, canDelete: canDeleteItem, onAction: handleAction },
+        rowOffset,
+        t
+      ),
+    [canUpdateItem, canDeleteItem, handleAction, t]
   )
 
   const { query, table } = useListTable<DictItemResp, PageResp<DictItemResp>>({
@@ -88,7 +94,7 @@ export function DictItemPanel({
           <span className="shrink-0 text-sm text-muted-foreground">({dict.code})</span>
           {dict.isSystem && (
             <Badge variant="outline" className="shrink-0 px-1 py-0 text-[10px] font-normal">
-              内置
+              {t('crud.builtIn')}
             </Badge>
           )}
           {dict.description ? (
@@ -100,7 +106,7 @@ export function DictItemPanel({
           {canCreateItem && (
             <Button onClick={() => onCreateItem(dict)}>
               <Plus />
-              新增字典项
+              {t('dict.createItem')}
             </Button>
           )}
 
@@ -108,7 +114,7 @@ export function DictItemPanel({
             <RowActionsMenu triggerVariant="outline" triggerSize="icon">
               <DropdownMenuItem variant="destructive" onClick={() => onDeleteDict(dict)}>
                 <Trash2 />
-                删除字典
+                {t('dict.delete')}
               </DropdownMenuItem>
             </RowActionsMenu>
           )}
@@ -121,11 +127,12 @@ export function DictItemPanel({
         isError={query.isError}
         isShowingPreviousRows={query.isPlaceholderData}
         onRetry={() => void query.refetch()}
-        emptyTitle="暂无字典项"
+        emptyTitle={t('dict.itemsEmpty')}
         fillHeight
         skeletonWidths={[
           'mx-auto w-6',
           'w-16',
+          'w-24',
           'w-20',
           'mx-auto w-12 rounded-full',
           'mx-auto w-8',

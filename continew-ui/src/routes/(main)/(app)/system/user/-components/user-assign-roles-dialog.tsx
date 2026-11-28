@@ -16,11 +16,14 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { LocalFieldError } from '@/components/local-field-error'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { assignUserRoles, userKeys, type UserResp } from '@/lib/api/user'
 
 import { userLabel } from './user-display'
@@ -28,10 +31,11 @@ import { useUserDetail } from './use-user-detail'
 import { UserRoleSelect } from './user-role-select'
 
 const formSchema = z.object({
-  roleIds: z.array(z.string()).min(1, '请至少选择一个角色')
+  roleIds: z.array(z.string()).min(1, 'validation.selectRole')
 })
 
 function UserAssignRolesSkeleton({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n()
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
@@ -41,9 +45,9 @@ function UserAssignRolesSkeleton({ onClose }: { onClose: () => void }) {
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
-          取消
+          {t('crud.cancel')}
         </Button>
-        <Button disabled>保存</Button>
+        <Button disabled>{t('crud.save')}</Button>
       </DialogFooter>
     </div>
   )
@@ -57,6 +61,7 @@ interface UserAssignRolesFormProps {
 }
 
 function UserAssignRolesForm({ userId, initialRoleIds, onClose, onSubmittingChange }: UserAssignRolesFormProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
 
   const form = useForm({
@@ -73,7 +78,7 @@ function UserAssignRolesForm({ userId, initialRoleIds, onClose, onSubmittingChan
 
       onClose()
       void queryClient.invalidateQueries({ queryKey: userKeys.all })
-      toast.add({ title: '分配角色成功', type: 'success' })
+      toast.add({ title: translateNow('user.rolesAssigned'), type: 'success' })
     }
   })
 
@@ -104,14 +109,14 @@ function UserAssignRolesForm({ userId, initialRoleIds, onClose, onSubmittingChan
 
           return (
             <Field data-invalid={invalid}>
-              <FieldLabel>角色</FieldLabel>
+              <FieldLabel>{t('user.roles')}</FieldLabel>
               <UserRoleSelect
                 value={field.state.value}
                 onChange={field.handleChange}
                 disabled={isSubmitting}
                 invalid={invalid}
               />
-              <FieldError errors={field.state.meta.errors} />
+              <LocalFieldError errors={field.state.meta.errors} />
             </Field>
           )
         }}
@@ -119,16 +124,16 @@ function UserAssignRolesForm({ userId, initialRoleIds, onClose, onSubmittingChan
 
       <DialogFooter>
         <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-          取消
+          {t('crud.cancel')}
         </Button>
         <Button type="submit" disabled={isSubmitting}>
           {isSubmitting ? (
             <>
               <Spinner />
-              保存中
+              {t('crud.saving')}
             </>
           ) : (
-            '保存'
+            t('crud.save')
           )}
         </Button>
       </DialogFooter>
@@ -145,6 +150,7 @@ interface UserAssignRolesDialogProps {
 
 /** Replaces one user's roles; the current set is fetched when the dialog opens. */
 export function UserAssignRolesDialog({ user, open, onClose }: UserAssignRolesDialogProps) {
+  const { t } = useI18n()
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const userId = user?.id ?? null
   const shownUser = useLastRecord(user)
@@ -176,18 +182,20 @@ export function UserAssignRolesDialog({ user, open, onClose }: UserAssignRolesDi
         <DialogHeader>
           <div className="flex items-center gap-2">
             <ShieldCheck className="size-4" />
-            <DialogTitle>分配角色</DialogTitle>
+            <DialogTitle>{t('user.assignRoles')}</DialogTitle>
           </div>
-          <DialogDescription>{shownUser ? `为用户「${shownLabel}」分配角色` : '为该用户分配角色'}</DialogDescription>
+          <DialogDescription>
+            {shownUser ? t('user.assignRolesTo', { name: shownLabel }) : t('user.assignRolesHint')}
+          </DialogDescription>
         </DialogHeader>
 
         <DetailGate
           query={detail}
-          errorTitle="用户角色加载失败"
+          errorTitle={t('user.rolesError')}
           errorFooter={
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>
-                取消
+                {t('crud.cancel')}
               </Button>
             </DialogFooter>
           }

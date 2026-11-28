@@ -8,6 +8,8 @@ import { JsonViewer, type JsonValue } from '@/components/json-viewer/json-viewer
 import { QueryState } from '@/components/query-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { getLog, logKeys } from '@/lib/api/log'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 import { DETAIL_STALE_TIME_MS } from '@/lib/query-client'
@@ -37,10 +39,11 @@ function parsePayload(raw: string | null): ParsedPayload | null {
 }
 
 function Payload({ value, statusCode }: { value: string | null; statusCode?: number | null }) {
+  const { t } = useI18n()
   const payload = parsePayload(value)
 
   if (!payload) {
-    return <span className="text-sm text-muted-foreground">无</span>
+    return <span className="text-sm text-muted-foreground">{t('crud.none')}</span>
   }
 
   if (payload.kind === 'text') {
@@ -114,6 +117,7 @@ interface LogDetailDrawerProps {
 
 /** Read-only detail panel for one operation log. */
 export function LogDetailDrawer({ logId, open, onClose }: LogDetailDrawerProps) {
+  const { t } = useI18n()
   const query = useQuery({
     queryKey: logKeys.detail(logId),
     queryFn: logId === null ? skipToken : ({ signal }) => getLog(logId, signal),
@@ -124,7 +128,13 @@ export function LogDetailDrawer({ logId, open, onClose }: LogDetailDrawerProps) 
   const detail = query.data
 
   return (
-    <EntityDrawer open={open} onClose={onClose} title="日志详情" icon={<ScrollText className="size-4" />} width={40}>
+    <EntityDrawer
+      open={open}
+      onClose={onClose}
+      title={t('monitor.logDetails')}
+      icon={<ScrollText className="size-4" />}
+      width={40}
+    >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
         {query.isPending ? (
           <LogDetailSkeleton />
@@ -133,52 +143,52 @@ export function LogDetailDrawer({ logId, open, onClose }: LogDetailDrawerProps) 
         ) : (
           <div className="flex flex-col gap-6">
             <section className="flex flex-col gap-3">
-              <h3 className="text-sm font-medium text-foreground">基本信息</h3>
+              <h3 className="text-sm font-medium text-foreground">{t('monitor.basicInfo')}</h3>
               <DetailGrid>
-                <DetailField label="日志 ID">
+                <DetailField label={t('monitor.logId')}>
                   <span className="break-all">{detail.id}</span>
                 </DetailField>
                 <DetailField label="Trace ID">
                   <span className="break-all">{detail.traceId || EMPTY_PLACEHOLDER}</span>
                 </DetailField>
-                <TextDetail label="操作人" value={detail.createUserString} />
-                <TextDetail label="操作时间" value={detail.createTime} />
-                <TextDetail label="操作内容" value={detail.description} />
-                <TextDetail label="所属模块" value={detail.module} />
-                <TextDetail label="操作 IP" value={detail.ip} />
-                <TextDetail label="IP 归属地" value={detail.address} />
-                <TextDetail label="浏览器" value={detail.browser} />
-                <TextDetail label="终端系统" value={detail.os} />
-                <DetailField label="状态">
+                <TextDetail label={t('monitor.operator')} value={detail.createUserString} />
+                <TextDetail label={t('monitor.operationTime')} value={formatLocalDateTime(detail.createTime)} />
+                <TextDetail label={t('monitor.operation')} value={detail.description} />
+                <TextDetail label={t('monitor.module')} value={detail.module} />
+                <TextDetail label={t('monitor.operationIp')} value={detail.ip} />
+                <TextDetail label={t('monitor.location')} value={detail.address} />
+                <TextDetail label={t('monitor.browser')} value={detail.browser} />
+                <TextDetail label={t('monitor.os')} value={detail.os} />
+                <DetailField label={t('crud.status')}>
                   <LogStatusCell status={detail.status} errorMsg={detail.errorMsg} />
                 </DetailField>
-                <DetailField label="耗时">
+                <DetailField label={t('monitor.duration')}>
                   <TimeTakenCell timeTaken={detail.timeTaken} />
                 </DetailField>
-                <DetailField label="请求 URI" className="sm:col-span-2">
+                <DetailField label={t('monitor.uri')} className="sm:col-span-2">
                   <span className="break-all">{detail.requestUrl || EMPTY_PLACEHOLDER}</span>
                 </DetailField>
               </DetailGrid>
             </section>
 
             <section className="flex flex-col gap-3">
-              <h3 className="text-sm font-medium text-foreground">响应信息</h3>
+              <h3 className="text-sm font-medium text-foreground">{t('monitor.response')}</h3>
               <PayloadTabs
                 headers={detail.responseHeaders}
                 body={detail.responseBody}
-                headersLabel="响应头"
-                bodyLabel="响应体"
+                headersLabel={t('monitor.responseHeaders')}
+                bodyLabel={t('monitor.responseBody')}
                 statusCode={detail.statusCode}
               />
             </section>
 
             <section className="flex flex-col gap-3">
-              <h3 className="text-sm font-medium text-foreground">请求信息</h3>
+              <h3 className="text-sm font-medium text-foreground">{t('monitor.request')}</h3>
               <PayloadTabs
                 headers={detail.requestHeaders}
                 body={detail.requestBody}
-                headersLabel="请求头"
-                bodyLabel="请求体"
+                headersLabel={t('monitor.requestHeaders')}
+                bodyLabel={t('monitor.requestBody')}
                 statusCode={detail.statusCode}
               />
             </section>

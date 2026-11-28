@@ -1,3 +1,6 @@
+import { getLocale, type Locale } from '@/lib/i18n/locale'
+import { translate, type MessageKey } from '@/lib/i18n/messages'
+
 /** Where signing in lands, and the tab the shell keeps pinned. */
 export const HOME_PATH = '/dashboard/workplace'
 
@@ -25,12 +28,17 @@ export const PROJECT_LINKS = {
 } as const
 
 /** Titles for the app's static dashboard routes, shared by the header tabs and the breadcrumb. */
-export const STATIC_ROUTE_TITLES: Record<string, string> = {
-  [DASHBOARD_PATH]: '仪表盘',
-  [HOME_PATH]: '工作台',
-  [ANALYSIS_PATH]: '分析页',
-  '/dashboard/profile': '个人中心',
-  '/user/message': '消息中心'
+export const STATIC_ROUTE_KEYS = {
+  [DASHBOARD_PATH]: 'nav.dashboard',
+  [HOME_PATH]: 'nav.workplace',
+  [ANALYSIS_PATH]: 'nav.analysis',
+  '/dashboard/profile': 'nav.profile',
+  '/user/message': 'nav.messages'
+} as const satisfies Record<string, MessageKey>
+
+export function staticRouteTitle(path: string, locale: Locale = getLocale()) {
+  if (!Object.hasOwn(STATIC_ROUTE_KEYS, path)) return undefined
+  return translate(locale, STATIC_ROUTE_KEYS[path as keyof typeof STATIC_ROUTE_KEYS])
 }
 
 /** Menu icon names for the same static routes, used by the header tabs. */

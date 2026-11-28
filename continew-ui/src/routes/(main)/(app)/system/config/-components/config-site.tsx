@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { useI18n } from '@/lib/i18n'
 import { usePermission } from '@/hooks/use-permission'
 
 import { ConfigPanelHeader } from './config-panel-header'
@@ -15,10 +16,10 @@ const nonBlank = (message: string) => z.string().trim().min(1, message)
 const schema = z.object({
   SITE_LOGO: z.string(),
   SITE_FAVICON: z.string(),
-  SITE_TITLE: nonBlank('请输入系统名称').max(18, '系统名称最多 18 个字符'),
-  SITE_DESCRIPTION: nonBlank('请输入系统描述'),
-  SITE_COPYRIGHT: nonBlank('请输入版权声明'),
-  SITE_BEIAN: z.string().max(30, '备案号最多 30 个字符')
+  SITE_TITLE: nonBlank('validation.siteName').max(18, 'validation.siteNameLength'),
+  SITE_DESCRIPTION: nonBlank('validation.siteDescription'),
+  SITE_COPYRIGHT: nonBlank('validation.siteCopyright'),
+  SITE_BEIAN: z.string().max(30, 'validation.siteRegistration')
 })
 
 type SiteFormState = z.infer<typeof schema>
@@ -37,6 +38,7 @@ function toForm(optionMap: OptionMap): SiteFormState {
 const isRequired = (field: keyof SiteFormState) => !schema.shape[field].safeParse('').success
 
 export function ConfigSite() {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const canUpdate = hasPermission('system:siteConfig:update')
 
@@ -71,8 +73,8 @@ export function ConfigSite() {
       <form {...formProps} className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <div className="flex flex-col gap-4 rounded-xl border bg-card p-4 sm:p-5">
           <ConfigPanelHeader
-            title="网站基础配置"
-            description="设置系统的名称、Logo、图标与版权等基础信息"
+            title={t('config.siteBasics')}
+            description={t('config.siteDescription')}
             canUpdate={canUpdate}
             isEdit={isEdit}
             isSubmitting={isSubmitting}
@@ -104,7 +106,7 @@ export function ConfigSite() {
                     description={optionMap.SITE_FAVICON?.description}
                     accept="image/*,.ico"
                     previewClassName="size-7 object-contain"
-                    invalidFileMessage="请选择有效的图标文件"
+                    invalidFileMessage={t('config.invalidIcon')}
                     value={field.state.value}
                     onChange={field.handleChange}
                     disabled={!isEdit}
@@ -120,7 +122,7 @@ export function ConfigSite() {
                     field={field}
                     label={optionMap.SITE_TITLE?.name}
                     description={optionMap.SITE_TITLE?.description}
-                    placeholder="请输入系统名称"
+                    placeholder={t('validation.siteName')}
                     maxLength={18}
                     required={isRequired('SITE_TITLE')}
                     disabled={!isEdit}
@@ -134,7 +136,7 @@ export function ConfigSite() {
                     field={field}
                     label={optionMap.SITE_BEIAN?.name}
                     description={optionMap.SITE_BEIAN?.description}
-                    placeholder="请输入备案号"
+                    placeholder={t('config.registrationNumber')}
                     maxLength={30}
                     required={isRequired('SITE_BEIAN')}
                     disabled={!isEdit}
@@ -149,7 +151,7 @@ export function ConfigSite() {
                   field={field}
                   label={optionMap.SITE_COPYRIGHT?.name}
                   description={optionMap.SITE_COPYRIGHT?.description}
-                  placeholder="请输入版权声明"
+                  placeholder={t('validation.siteCopyright')}
                   required={isRequired('SITE_COPYRIGHT')}
                   disabled={!isEdit}
                 />
@@ -162,7 +164,7 @@ export function ConfigSite() {
                   field={field}
                   label={optionMap.SITE_DESCRIPTION?.name}
                   description={optionMap.SITE_DESCRIPTION?.description}
-                  placeholder="请输入系统描述"
+                  placeholder={t('validation.siteDescription')}
                   multiline
                   rows={2}
                   required={isRequired('SITE_DESCRIPTION')}
@@ -181,7 +183,7 @@ export function ConfigSite() {
         onOpenChange={setResetDialogOpen}
         onConfirm={resetToDefault}
         isResetting={isResetting}
-        description="确认恢复基础配置为系统默认值吗？该操作不可撤销。"
+        description={t('config.resetSite')}
       />
     </>
   )

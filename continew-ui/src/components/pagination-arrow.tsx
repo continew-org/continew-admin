@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 
+import { useI18n } from '@/lib/i18n'
 import { PaginationLink, PaginationNext, PaginationPrevious } from '@/components/ui/pagination'
 
 interface PaginationArrowProps {
@@ -16,8 +17,9 @@ interface PaginationArrowProps {
  * but it leaves the tab order, reports `aria-disabled` and ignores activation.
  */
 export function PaginationArrow({ direction, disabled, onClick, text }: PaginationArrowProps) {
+  const { t } = useI18n()
   const isPrevious = direction === 'previous'
-  const label = isPrevious ? '上一页' : '下一页'
+  const label = isPrevious ? t('crud.previousPage') : t('crud.nextPage')
 
   const linkProps = {
     href: '#',

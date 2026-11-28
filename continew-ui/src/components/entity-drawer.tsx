@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 
 import { cn } from 'cn'
 
+import { useI18n } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Drawer, DrawerClose, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
 
@@ -59,6 +60,7 @@ export function EntityDrawer({
   canClose,
   children
 }: EntityDrawerProps) {
+  const { t } = useI18n()
   return (
     <Drawer
       open={open}
@@ -87,7 +89,7 @@ export function EntityDrawer({
 
           <DrawerClose render={<Button variant="ghost" size="icon-sm" disabled={closeDisabled} />}>
             <X />
-            <span className="sr-only">关闭</span>
+            <span className="sr-only">{t('crud.close')}</span>
           </DrawerClose>
         </DrawerHeader>
 

@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { useNavigate } from '@tanstack/react-router'
@@ -31,7 +32,7 @@ interface SearchItem {
   external?: boolean
 }
 
-function toSearchItems(groups: readonly MenuGroup[]): SearchItem[] {
+function toSearchItems(groups: readonly MenuGroup[], other: string): SearchItem[] {
   return groups.flatMap(group =>
     group.items.flatMap(item => {
       if (item.subItems?.length) {
@@ -48,7 +49,7 @@ function toSearchItems(groups: readonly MenuGroup[]): SearchItem[] {
       return [
         {
           id: item.id,
-          group: group.label ?? '其他',
+          group: group.label ?? other,
           label: item.title,
           url: item.url,
           icon: item.icon,
@@ -82,6 +83,7 @@ function FadingCommandList({ children }: { children: React.ReactNode }) {
 
 /** Header trigger; the dialog itself is mounted once by the layout and opened through the shell store. */
 export function SearchTrigger() {
+  const { t } = useI18n()
   const setOpen = useShellStore(state => state.setSearchOpen)
   const shortcut = usePreferencesStore(state => state.values.shortcut_enable && state.values.shortcut_search)
 
@@ -92,9 +94,9 @@ export function SearchTrigger() {
       className="px-0! font-normal text-muted-foreground hover:no-underline"
     >
       <Search data-icon="inline-start" />
-      搜索
+      <span className="max-sm:sr-only">{t('shell.search')}</span>
       {shortcut && (
-        <kbd className="inline-flex h-5 items-center gap-1 rounded border bg-muted px-1.5 text-[10px] font-medium select-none">
+        <kbd className="hidden h-5 items-center gap-1 rounded border bg-muted px-1.5 text-[10px] font-medium select-none sm:inline-flex">
           <span className="text-xs">⌘</span>J
         </kbd>
       )}
@@ -103,12 +105,13 @@ export function SearchTrigger() {
 }
 
 export function SearchDialog() {
+  const { t } = useI18n()
   const open = useShellStore(state => state.searchOpen)
   const setOpen = useShellStore(state => state.setSearchOpen)
   const [query, setQuery] = React.useState('')
   const navigate = useNavigate()
   const { groups } = useMenuGroups()
-  const searchItems = React.useMemo(() => toSearchItems(groups), [groups])
+  const searchItems = React.useMemo(() => toSearchItems(groups, t('shell.other')), [groups, t])
 
   const handleOpenChange = (value: boolean) => {
     setOpen(value)
@@ -152,9 +155,9 @@ export function SearchDialog() {
     <>
       <CommandDialog open={open} onOpenChange={handleOpenChange}>
         <Command>
-          <CommandInput placeholder="搜索目录" value={query} onValueChange={setQuery} />
+          <CommandInput placeholder={t('shell.searchDirectory')} value={query} onValueChange={setQuery} />
           <FadingCommandList>
-            <CommandEmpty>没有找到结果</CommandEmpty>
+            <CommandEmpty>{t('shell.searchEmpty')}</CommandEmpty>
             {renderGroups(searchItems)}
           </FadingCommandList>
         </Command>

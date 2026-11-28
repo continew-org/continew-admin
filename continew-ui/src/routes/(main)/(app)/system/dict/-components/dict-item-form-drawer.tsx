@@ -1,4 +1,7 @@
-import { revalidateLogic, useForm } from '@tanstack/react-form'
+import { LocalFieldError } from '@/components/local-field-error'
+import { t as translateNow } from '@/lib/i18n/messages'
+import { useI18n } from '@/lib/i18n'
+import { revalidateLogic, useForm, useSelector } from '@tanstack/react-form'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { ListChecks } from 'lucide-react'
@@ -7,11 +10,13 @@ import { z } from 'zod'
 
 import { cn } from 'cn'
 
+import { EnglishNameField } from '@/components/english-name-field'
+import { dictNameFields, englishNameSchema, dictNamePatch, submittedText } from '@/lib/translated-name'
 import { EntityDrawer } from '@/components/entity-drawer'
 import { RequiredMark } from '@/components/required-mark'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter } from '@/components/ui/drawer'
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
@@ -24,21 +29,22 @@ import { createDictItem, dictKeys, updateDictItem, type DictItemReq, type DictIt
 import { DICT_COLOR_DOT_CLASSES, DICT_COLOR_OPTIONS } from './dict-display'
 
 const formSchema = z.object({
-  label: z.string().trim().min(1, '请输入标签').max(30, '标签长度不能超过 30 个字符'),
-  value: z.string().trim().min(1, '请输入值').max(30, '值长度不能超过 30 个字符'),
+  labelEn: englishNameSchema,
+  label: z.string().trim().min(1, 'validation.dictLabelRequired').max(30, 'validation.dictLabelLength'),
+  value: z.string().trim().min(1, 'validation.dictValueRequired').max(30, 'validation.dictValueLength'),
   color: z.string(),
   sort: z
     .string()
     .trim()
-    .regex(/^[1-9]\d*$/, '排序必须是不小于 1 的整数'),
-  description: z.string().trim().max(200, '描述长度不能超过 200 个字符'),
+    .regex(/^[1-9]\d*$/, 'validation.sortInteger'),
+  description: z.string().trim().max(200, 'validation.descriptionLength'),
   status: z.union([z.literal(1), z.literal(2)])
 })
 
 type DictItemFormValues = z.infer<typeof formSchema>
 
 const EMPTY_FORM: DictItemFormValues = {
-  label: '',
+  ...dictNameFields(),
   value: '',
   color: 'none',
   sort: '999',
@@ -56,21 +62,25 @@ interface DictItemFormDrawerProps {
 
 /** Creates or edits an item of the selected dictionary. */
 export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemFormDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const isEdit = item !== null
-  const submitLabel = isEdit ? '保存' : '创建'
+  const colorOptions = DICT_COLOR_OPTIONS.map(option => ({ value: option.value, label: t(option.labelKey) }))
+  const submitLabel = isEdit ? t('crud.save') : t('crud.create')
 
   const form = useForm({
     defaultValues: EMPTY_FORM,
     validators: { onDynamic: formSchema },
     validationLogic: revalidateLogic(),
-    onSubmit: async ({ value }) => {
+    onSubmit: async ({ value, formApi }) => {
       const body: DictItemReq = {
-        label: value.label.trim(),
-        value: value.value.trim(),
+        ...dictNamePatch(value, formApi.getFieldMeta('labelEn')?.isDirty, item ?? undefined),
         color: value.color === 'none' ? undefined : value.color,
         sort: Number(value.sort),
-        description: value.description.trim(),
+        description:
+          item?.description === null && value.description === ''
+            ? undefined
+            : submittedText(value.description, item?.description),
         status: value.status,
         dictId: item?.dictId ?? dictId
       }
@@ -82,8 +92,9 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
           await createDictItem(body)
         }
 
-        toast.add({ title: item ? '修改成功' : '新增成功', type: 'success' })
+        toast.add({ title: item ? translateNow('crud.updated') : translateNow('crud.created'), type: 'success' })
         void queryClient.invalidateQueries({ queryKey: dictKeys.items() })
+        void queryClient.invalidateQueries({ queryKey: dictKeys.displays() })
         onClose()
       } catch {
         // The HTTP layer already reported the failure.
@@ -91,6 +102,7 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
     }
   })
 
+  const isSaving = useSelector(form.store, state => state.isSubmitting)
   useFillFormOnce({
     open,
     isEdit,
@@ -100,7 +112,7 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
     buildValues: ({ isEdit: editing, record }) =>
       editing && record
         ? {
-            label: record.label,
+            ...dictNameFields(record),
             value: record.value,
             color: record.color ?? 'none',
             sort: String(record.sort),
@@ -116,7 +128,7 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isEdit ? '修改字典项' : '新增字典项'}
+      title={isEdit ? t('dict.editItem') : t('dict.createItem')}
       icon={<ListChecks className="size-4" />}
       width={32}
       canClose={() => !form.state.isSubmitting}
@@ -137,24 +149,38 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
 
                 return (
                   <Field className="gap-1.5" data-invalid={invalid}>
-                    <FieldLabel>
-                      标签
+                    <FieldLabel htmlFor="dict-default-label">
+                      {t('dict.defaultLabel')}
                       <RequiredMark />
                     </FieldLabel>
                     <Input
+                      id="dict-default-label"
                       name="label"
                       value={field.state.value}
                       maxLength={30}
                       autoComplete="off"
-                      placeholder="请输入标签"
+                      placeholder={t('validation.dictLabelRequired')}
                       aria-invalid={invalid}
                       onChange={event => field.handleChange(event.target.value)}
                       onBlur={field.handleBlur}
                     />
-                    <FieldError errors={field.state.meta.errors} />
+                    <LocalFieldError errors={field.state.meta.errors} />
                   </Field>
                 )
               }}
+            </form.Field>
+
+            <form.Field name="labelEn">
+              {field => (
+                <EnglishNameField
+                  name="labelEn"
+                  value={field.state.value}
+                  errors={field.state.meta.errors}
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                  disabled={isSaving}
+                />
+              )}
             </form.Field>
 
             <form.Field name="value">
@@ -164,7 +190,7 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
                 return (
                   <Field className="gap-1.5" data-invalid={invalid}>
                     <FieldLabel>
-                      值
+                      {t('dict.value')}
                       <RequiredMark />
                     </FieldLabel>
                     <Input
@@ -172,12 +198,12 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
                       value={field.state.value}
                       maxLength={30}
                       autoComplete="off"
-                      placeholder="请输入值"
+                      placeholder={t('validation.dictValueRequired')}
                       aria-invalid={invalid}
                       onChange={event => field.handleChange(event.target.value)}
                       onBlur={field.handleBlur}
                     />
-                    <FieldError errors={field.state.meta.errors} />
+                    <LocalFieldError errors={field.state.meta.errors} />
                   </Field>
                 )
               }}
@@ -186,18 +212,18 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
             <form.Field name="color">
               {field => (
                 <Field className="gap-1.5">
-                  <FieldLabel>颜色</FieldLabel>
+                  <FieldLabel>{t('dict.colorLabel')}</FieldLabel>
                   <Select
-                    items={DICT_COLOR_OPTIONS}
+                    items={colorOptions}
                     value={field.state.value}
                     onValueChange={value => field.handleChange(value ?? 'none')}
                   >
                     <SelectTrigger className="w-full">
-                      <SelectValue placeholder="请选择颜色" />
+                      <SelectValue placeholder={t('dict.chooseColor')} />
                     </SelectTrigger>
                     <SelectContent alignItemWithTrigger={false}>
                       <SelectGroup>
-                        {DICT_COLOR_OPTIONS.map(option => (
+                        {colorOptions.map(option => (
                           <SelectItem key={option.value} value={option.value}>
                             {option.value === 'none' ? (
                               option.label
@@ -212,7 +238,7 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
                       </SelectGroup>
                     </SelectContent>
                   </Select>
-                  <FieldDescription>仅影响列表里标签的展示颜色</FieldDescription>
+                  <FieldDescription>{t('dict.colorHint')}</FieldDescription>
                 </Field>
               )}
             </form.Field>
@@ -224,7 +250,7 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
                 return (
                   <Field className="gap-1.5" data-invalid={invalid}>
                     <FieldLabel>
-                      排序
+                      {t('crud.sort')}
                       <RequiredMark />
                     </FieldLabel>
                     <Input
@@ -237,7 +263,7 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
                       onChange={event => field.handleChange(event.target.value)}
                       onBlur={field.handleBlur}
                     />
-                    <FieldError errors={field.state.meta.errors} />
+                    <LocalFieldError errors={field.state.meta.errors} />
                   </Field>
                 )
               }}
@@ -249,18 +275,18 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
 
                 return (
                   <Field className="gap-1.5 sm:col-span-2" data-invalid={invalid}>
-                    <FieldLabel>描述</FieldLabel>
+                    <FieldLabel>{t('crud.description')}</FieldLabel>
                     <Textarea
                       name="description"
                       value={field.state.value}
                       rows={3}
                       maxLength={200}
-                      placeholder="请输入描述"
+                      placeholder={t('crud.enterDescription')}
                       aria-invalid={invalid}
                       onChange={event => field.handleChange(event.target.value)}
                       onBlur={field.handleBlur}
                     />
-                    <FieldError errors={field.state.meta.errors} />
+                    <LocalFieldError errors={field.state.meta.errors} />
                   </Field>
                 )
               }}
@@ -273,9 +299,9 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
                 return (
                   <Field className="gap-1.5 sm:col-span-2" orientation="horizontal" data-invalid={invalid}>
                     <FieldContent>
-                      <FieldLabel>状态</FieldLabel>
+                      <FieldLabel>{t('crud.status')}</FieldLabel>
                       <FieldDescription>
-                        {field.state.value === 1 ? '启用后该字典项会返回给前端' : '禁用后该字典项不会返回给前端'}
+                        {field.state.value === 1 ? t('dict.enabledHint') : t('dict.disabledHint')}
                       </FieldDescription>
                     </FieldContent>
                     <Switch
@@ -295,13 +321,13 @@ export function DictItemFormDrawer({ item, dictId, open, onClose }: DictItemForm
             {isSubmitting => (
               <>
                 <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-                  取消
+                  {t('crud.cancel')}
                 </Button>
                 <Button type="submit" disabled={isSubmitting}>
                   {isSubmitting ? (
                     <>
                       <Spinner />
-                      {submitLabel}中
+                      {isEdit ? t('crud.saving') : t('crud.creating')}
                     </>
                   ) : (
                     submitLabel

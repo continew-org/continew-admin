@@ -4,6 +4,9 @@ import { LogOut } from 'lucide-react'
 import { TextCell } from '@/components/text-cell'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { formatLocalDateTime, formatLocalMinute } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import type { OnlineUserResp } from '@/lib/api/online'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 import type { DataTableFeatures } from '@/lib/data-table-features'
@@ -32,35 +35,41 @@ function textColumn(key: TextColumnKey, header: string): OnlineUserColumn {
 }
 
 function TimeCell({ value, estimated = false }: { value: string | null; estimated?: boolean }) {
+  const { t, locale } = useI18n()
   if (!value) return <span>{EMPTY_PLACEHOLDER}</span>
-  const prefix = estimated ? '约 ' : ''
-  const compact = value.replace(/^\d{4}-(\d{2}-\d{2})[T ](\d{2}:\d{2}):\d{2}$/, '$1 $2')
+  const prefix = estimated ? t('monitor.approx') : ''
+  const formatted = formatLocalDateTime(value, locale)
+  const compact = formatLocalMinute(value, locale, true)
   return (
-    <span className="whitespace-nowrap tabular-nums" title={prefix + value}>
+    <span className="whitespace-nowrap tabular-nums" title={prefix + formatted}>
       {prefix + compact}
     </span>
   )
 }
 
 function StatusCell({ user }: { user: OnlineUserResp }) {
+  const { t, locale } = useI18n()
   const { idleExpired, online, idleExpireTime, sessionExpireTime } = user
   const expiry = [
-    idleExpireTime && `闲置到期：${idleExpireTime}`,
-    sessionExpireTime && `绝对到期：${sessionExpireTime}`
+    idleExpireTime && t('monitor.idleExpiry', { time: formatLocalDateTime(idleExpireTime, locale) }),
+    sessionExpireTime && t('monitor.absoluteExpiry', { time: formatLocalDateTime(sessionExpireTime, locale) })
   ]
     .filter(Boolean)
-    .join('；')
+    .join(locale === 'en-US' ? '; ' : '；')
   if (idleExpired) {
     return (
-      <Badge variant="destructive" title={['已闲置超时，待失效', expiry].filter(Boolean).join('；')}>
-        闲置超时
+      <Badge
+        variant="destructive"
+        title={[t('monitor.idlePending'), expiry].filter(Boolean).join(locale === 'en-US' ? '; ' : '；')}
+      >
+        {t('monitor.idleTimeout')}
       </Badge>
     )
   }
   if (online === null || online === undefined) return <span>{EMPTY_PLACEHOLDER}</span>
   return (
     <Badge variant={online ? 'default' : 'secondary'} title={expiry || undefined}>
-      {online ? '在线' : '闲置'}
+      {online ? t('monitor.online') : t('monitor.idle')}
     </Badge>
   )
 }
@@ -74,17 +83,18 @@ function KickoutCell({
   isCurrentSession: (sessionId: string) => boolean
   onKickout: (user: OnlineUserResp) => void
 }) {
+  const { t } = useI18n()
   return (
     <div className="flex items-center justify-center">
       {isCurrentSession(user.sessionId) ? (
-        <Badge variant="secondary">当前会话</Badge>
+        <Badge variant="secondary">{t('monitor.currentSession')}</Badge>
       ) : (
         <Button
           variant="ghost"
           size="icon-sm"
           className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-          aria-label="强退"
-          title="强退"
+          aria-label={t('monitor.forceSignOut')}
+          title={t('monitor.forceSignOut')}
           onClick={() => onKickout(user)}
         >
           <LogOut />
@@ -94,40 +104,37 @@ function KickoutCell({
   )
 }
 
-export function createOnlineUserColumns({
-  rowOffset,
-  showStatus,
-  canKickout,
-  isCurrentSession,
-  onKickout
-}: OnlineUserColumnOptions) {
+export function createOnlineUserColumns(
+  { rowOffset, showStatus, canKickout, isCurrentSession, onKickout }: OnlineUserColumnOptions,
+  t: Translator
+) {
   const columns: OnlineUserColumn[] = [
     {
       id: 'index',
-      header: '序号',
+      header: t('crud.index'),
       enableHiding: false,
       cell: ({ row }) => <div>{rowOffset + row.index + 1}</div>
     },
     {
       id: 'user',
-      header: '用户',
+      header: t('monitor.user'),
       cell: ({ row: { original: user } }) => <UserCell nickname={user.nickname} username={user.username} />
     },
-    textColumn('ip', '登录 IP'),
-    textColumn('address', 'IP 归属地'),
+    textColumn('ip', t('workplace.ip')),
+    textColumn('address', t('monitor.location')),
     {
       id: 'device',
-      header: '浏览器 / 系统',
+      header: t('monitor.device'),
       cell: ({ row: { original: user } }) => <DeviceCell browser={user.browser} os={user.os} />
     },
     {
       accessorKey: 'loginTime',
-      header: '登录时间',
+      header: t('workplace.time'),
       cell: ({ row }) => <TimeCell value={row.original.loginTime} />
     },
     {
       accessorKey: 'lastActiveTime',
-      header: '最近活跃',
+      header: t('monitor.lastActive'),
       cell: ({ row }) => (
         <TimeCell value={row.original.lastActiveTime} estimated={row.original.activeTimeExact === false} />
       )
@@ -137,7 +144,7 @@ export function createOnlineUserColumns({
   if (showStatus) {
     columns.push({
       id: 'status',
-      header: '状态',
+      header: t('crud.status'),
       cell: ({ row }) => <StatusCell user={row.original} />
     })
   }
@@ -145,7 +152,7 @@ export function createOnlineUserColumns({
   if (canKickout) {
     columns.push({
       id: 'actions',
-      header: () => <div className="text-center">操作</div>,
+      header: () => <div className="text-center">{t('crud.actions')}</div>,
       enableHiding: false,
       cell: ({ row }) => <KickoutCell user={row.original} isCurrentSession={isCurrentSession} onKickout={onKickout} />
     })

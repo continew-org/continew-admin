@@ -1,5 +1,6 @@
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
 import { deleteTenant, tenantKeys, type TenantResp } from '@/lib/api/tenant'
 
 interface TenantDeleteDialogProps {
@@ -11,17 +12,18 @@ interface TenantDeleteDialogProps {
 
 /** Confirms deleting one tenant; the request also clears every row it owns. */
 export function TenantDeleteDialog({ tenant, open, onClose }: TenantDeleteDialogProps) {
+  const { t } = useI18n()
   const shownTenant = useLastRecord(tenant)
 
   return (
     <DeleteConfirmDialog
       open={open}
       onClose={onClose}
-      title="删除租户"
+      title={t('tenant.delete')}
       description={
         shownTenant
-          ? `是否确定删除租户「${shownTenant.name}（${shownTenant.code}）」？该租户的数据会一并清除，删除后不可恢复`
-          : '是否确定删除该租户？删除后不可恢复'
+          ? t('tenant.deleteNamed', { name: shownTenant.name, code: shownTenant.code })
+          : t('tenant.confirmDelete')
       }
       disabled={!tenant}
       action={async () => {

@@ -1,5 +1,7 @@
+import { invalidateMenuRoutes } from '@/hooks/use-menu'
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
 import { deleteMenu, menuKeys, type MenuResp } from '@/lib/api/menu'
 
 interface MenuDeleteDialogProps {
@@ -9,6 +11,7 @@ interface MenuDeleteDialogProps {
 }
 
 export function MenuDeleteDialog({ menu, open, onClose }: MenuDeleteDialogProps) {
+  const { t } = useI18n()
   const shownMenu = useLastRecord(menu)
 
   const childCount = shownMenu?.children?.length ?? 0
@@ -17,30 +20,29 @@ export function MenuDeleteDialog({ menu, open, onClose }: MenuDeleteDialogProps)
   const description = hasChildren ? (
     <span className="block space-y-1">
       <span className="font-medium text-destructive">
-        菜单「{shownMenu?.title}」下包含 {childCount} 个子菜单或按钮，无法直接删除。
+        {t('menu.hasChildren', { name: shownMenu?.title ?? '', count: childCount })}
       </span>
-      <span className="block text-xs text-muted-foreground">
-        请先删除或转移其所有下级菜单和按钮节点后，再执行删除操作。
-      </span>
+      <span className="block text-xs text-muted-foreground">{t('menu.moveChildren')}</span>
     </span>
   ) : (
-    `确定要删除菜单「${shownMenu?.title ?? ''}」吗？删除后配置将立即失效，此操作不可撤回。`
+    t('menu.confirmDelete', { name: shownMenu?.title ?? '' })
   )
 
   return (
     <DeleteConfirmDialog
       open={open}
       onClose={onClose}
-      title="删除菜单"
+      title={t('menu.delete')}
       description={description}
       disabled={!menu}
       showConfirm={!hasChildren}
       action={async () => {
         if (menu && !hasChildren) await deleteMenu(menu.id)
       }}
-      invalidateKeys={[menuKeys.trees()]}
-      errorMessage="删除失败，请重试"
-      successMessage={menu ? `菜单「${menu.title}」已删除` : null}
+      invalidateKeys={[menuKeys.all]}
+      onSuccess={() => void invalidateMenuRoutes()}
+      errorMessage={t('crud.deleteRetry')}
+      successMessage={menu ? t('menu.deleted', { name: menu.title }) : null}
     />
   )
 }

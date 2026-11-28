@@ -1,3 +1,5 @@
+import { t as translateNow } from '@/lib/i18n/messages'
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -53,6 +55,7 @@ interface FormTarget {
 }
 
 export function DeptList() {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
 
   const hasCreatePermission = hasPermission('system:dept:create')
@@ -116,7 +119,7 @@ export function DeptList() {
     }
   }, [])
 
-  const columns = React.useMemo(() => createDeptColumns(handleRowAction), [handleRowAction])
+  const columns = React.useMemo(() => createDeptColumns(handleRowAction, t), [handleRowAction, t])
 
   const table = useTable({
     features: dataTableFeatures,
@@ -149,9 +152,9 @@ export function DeptList() {
   const exportMutation = useMutation({
     mutationFn: () => exportDept({ description: keyword || undefined }),
     onSuccess: () => {
-      toast.add({ title: '部门数据导出成功', type: 'success' })
+      toast.add({ title: translateNow('dept.exported'), type: 'success' })
     },
-    onError: error => reportError(error, '导出失败，请重试')
+    onError: error => reportError(error, translateNow('crud.exportError'))
   })
 
   const isAllExpanded = table.getIsAllRowsExpanded()
@@ -164,13 +167,19 @@ export function DeptList() {
       </InputGroupAddon>
       <InputGroupInput
         className="text-sm"
-        placeholder="搜索部门名称或描述"
+        placeholder={t('dept.search')}
         value={searchInput}
         onChange={event => setSearchInput(event.target.value)}
       />
       {searchInput && (
         <InputGroupAddon align="inline-end">
-          <Button type="button" variant="ghost" size="icon-xs" onClick={() => setSearchInput('')}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t('crud.clearSearch')}
+            onClick={() => setSearchInput('')}
+          >
             <X className="size-3.5" />
           </Button>
         </InputGroupAddon>
@@ -191,7 +200,7 @@ export function DeptList() {
           {hasCreatePermission && (
             <Button onClick={() => setFormTarget({ deptId: null, parentId: null })}>
               <Plus />
-              新增部门
+              {t('dept.create')}
             </Button>
           )}
 
@@ -199,6 +208,7 @@ export function DeptList() {
             <Button
               variant="outline"
               size="icon"
+              aria-label={t('crud.export')}
               disabled={exportMutation.isPending}
               onClick={() => exportMutation.mutate()}
             >
@@ -206,7 +216,12 @@ export function DeptList() {
             </Button>
           )}
 
-          <Button variant="outline" size="icon" onClick={handleToggleExpandAll}>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={isAllExpanded ? t('crud.collapseAll') : t('crud.expandAll')}
+            onClick={handleToggleExpandAll}
+          >
             {isAllExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
           </Button>
         </>
@@ -217,8 +232,8 @@ export function DeptList() {
   return (
     <>
       <ListPageCard
-        title="部门管理"
-        description="管理系统组织架构及部门层级"
+        title={t('dept.page')}
+        description={t('dept.description')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

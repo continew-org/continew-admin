@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
+import { type Translator, t as translateNow } from '@/lib/i18n/messages'
 import {
   listStorage,
   setDefaultStorage,
@@ -39,17 +41,21 @@ const DEFAULT_SORT = ['sort,asc']
 /** Stable empty array, so a failed query does not rebuild the group rows on every render. */
 const EMPTY_STORAGES: StorageResp[] = []
 
-const TYPE_OPTIONS = [
-  { value: 'all', label: '全部' },
-  { value: '1', label: '本地存储' },
-  { value: '2', label: '对象存储' }
-]
+function getTypeOptions(t: Translator) {
+  return [
+    { value: 'all', label: t('crud.all') },
+    { value: '1', label: t('storage.local') },
+    { value: '2', label: t('storage.object') }
+  ]
+}
 
-const STATUS_OPTIONS = [
-  { value: 'all', label: '全部' },
-  { value: '1', label: '启用' },
-  { value: '2', label: '禁用' }
-]
+function getStatusOptions(t: Translator) {
+  return [
+    { value: 'all', label: t('crud.all') },
+    { value: '1', label: t('crud.enabled') },
+    { value: '2', label: t('crud.disabled') }
+  ]
+}
 
 interface StorageFormTarget {
   readonly type: StorageType
@@ -58,6 +64,7 @@ interface StorageFormTarget {
 }
 
 export function ConfigStorage() {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const { hasPermission } = usePermission()
   const fullscreen = useFullscreenTransition()
@@ -87,7 +94,7 @@ export function ConfigStorage() {
     mutationFn: (id: string | number) => setDefaultStorage(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: storageKeys.all })
-      toast.add({ title: '设置默认存储成功', type: 'success' })
+      toast.add({ title: translateNow('storage.defaultSaved'), type: 'success' })
     }
   })
 
@@ -96,7 +103,7 @@ export function ConfigStorage() {
       updateStorageStatus(id, nextStatus),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: storageKeys.all })
-      toast.add({ title: '状态更新成功', type: 'success' })
+      toast.add({ title: translateNow('crud.statusUpdated'), type: 'success' })
     }
   })
 
@@ -122,8 +129,14 @@ export function ConfigStorage() {
     [setDefaultMutation, statusMutation]
   )
 
-  const localColumns = React.useMemo(() => createLocalStorageColumns({ onAction: handleRowAction }), [handleRowAction])
-  const ossColumns = React.useMemo(() => createOssStorageColumns({ onAction: handleRowAction }), [handleRowAction])
+  const localColumns = React.useMemo(
+    () => createLocalStorageColumns({ onAction: handleRowAction }, t),
+    [handleRowAction, t]
+  )
+  const ossColumns = React.useMemo(
+    () => createOssStorageColumns({ onAction: handleRowAction }, t),
+    [handleRowAction, t]
+  )
 
   const hasActiveFilters = keyword !== '' || type !== undefined || status !== undefined
 
@@ -141,18 +154,18 @@ export function ConfigStorage() {
         value={searchInput}
         onValueChange={setSearchInput}
         onSearch={setKeyword}
-        placeholder="搜索名称、编码、描述"
+        placeholder={t('storage.search')}
       />
       <FilterSelect
-        label="类型"
-        options={TYPE_OPTIONS}
+        label={t('crud.type')}
+        options={getTypeOptions(t)}
         value={type === undefined ? 'all' : String(type)}
         onValueChange={value => setType(!value || value === 'all' ? undefined : (Number(value) as StorageType))}
         className="w-full sm:w-32"
       />
       <FilterSelect
-        label="状态"
-        options={STATUS_OPTIONS}
+        label={t('crud.status')}
+        options={getStatusOptions(t)}
         value={status === undefined ? 'all' : String(status)}
         onValueChange={value => setStatus(!value || value === 'all' ? undefined : (Number(value) as StorageStatus))}
         className="w-full sm:w-32"
@@ -160,7 +173,7 @@ export function ConfigStorage() {
       {hasActiveFilters && (
         <Button type="button" variant="ghost" onClick={handleResetFilters}>
           <RefreshCw />
-          重置
+          {t('crud.reset')}
         </Button>
       )}
     </>
@@ -180,8 +193,8 @@ export function ConfigStorage() {
   return (
     <>
       <ListPageCard
-        title="存储配置"
-        description="维护本地与对象存储，文件上传与下载都经由默认存储"
+        title={t('storage.settings')}
+        description={t('storage.description')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}
@@ -189,7 +202,7 @@ export function ConfigStorage() {
         <div className="flex flex-col">
           {type !== 2 && (
             <StorageGroupPanel
-              title="本地存储"
+              title={t('storage.local')}
               icon={<HardDrive className="size-4 text-muted-foreground" />}
               minWidth={LOCAL_TABLE_MIN_WIDTH}
               items={localStorages}
@@ -200,7 +213,7 @@ export function ConfigStorage() {
 
           {type !== 1 && (
             <StorageGroupPanel
-              title="对象存储"
+              title={t('storage.object')}
               icon={<Cloud className="size-4 text-muted-foreground" />}
               minWidth={OSS_TABLE_MIN_WIDTH}
               items={ossStorages}

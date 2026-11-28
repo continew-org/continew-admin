@@ -4,76 +4,82 @@ import { CancelledError, queryOptions, useQuery } from '@tanstack/react-query'
 
 import { getUserRoutes } from '@/lib/api/auth'
 import type { RouteResp } from '@/lib/api/types'
+import { getAuthGeneration } from '@/lib/auth-session'
 import { ApiError } from '@/lib/http'
-import { getAccessToken } from '@/lib/auth-session'
-import { getCachedMenu, setCachedMenu } from '@/lib/menu-cache'
+import { useI18n } from '@/lib/i18n'
+import { getLocaleState, type LocaleScope } from '@/lib/i18n/locale'
+import { clearCachedMenu, getCachedMenu, MENU_QUERY_KEY, menuQueryKey, setCachedMenu } from '@/lib/menu-cache'
 import { DEFAULT_STALE_TIME_MS, queryClient } from '@/lib/query-client'
 import { toMenuGroups } from '@/navigation/menu'
-import { useAuthStore } from '@/stores/auth/auth-provider'
+import { getAuthStore } from '@/stores/auth/auth-store'
 
-/** Shared menu data for sidebar rendering and navigation permission checks. */
-export const MENU_QUERY_KEY = ['auth', 'menu'] as const
+export { MENU_QUERY_KEY }
 
-export const menuQueryOptions = queryOptions({
-  queryKey: MENU_QUERY_KEY,
-  queryFn: async ({ signal }) => {
-    const routes = await getUserRoutes(signal)
-    setCachedMenu(routes)
-    return routes
-  },
-  staleTime: DEFAULT_STALE_TIME_MS,
-  initialData: () => getCachedMenu() ?? undefined,
-  initialDataUpdatedAt: 0
-})
-
-export function useMenuRoutes() {
-  const status = useAuthStore(state => state.status)
-  return useQuery({
-    ...menuQueryOptions,
-    enabled: status === 'authenticated' && Boolean(getAccessToken())
+function menuQueryOptions(scope: LocaleScope | null) {
+  const generation = getAuthGeneration()
+  return queryOptions({
+    queryKey: menuQueryKey(scope),
+    enabled: scope !== null,
+    queryFn: async ({ signal }) => {
+      if (!scope || scope !== getLocaleState().scope || generation !== getAuthGeneration()) throw new CancelledError()
+      const routes = await getUserRoutes(scope.locale, signal)
+      if (signal.aborted || scope !== getLocaleState().scope || generation !== getAuthGeneration())
+        throw new CancelledError()
+      setCachedMenu(scope, routes)
+      return routes
+    },
+    staleTime: DEFAULT_STALE_TIME_MS,
+    initialData: () => getCachedMenu(scope) ?? undefined,
+    initialDataUpdatedAt: 0,
+    retry: (failures, error) => !(error instanceof CancelledError) && failures < 1,
+    refetchOnMount: true
   })
 }
 
-/**
- * Ensures menu data is present before the shell renders and returns it.
- *
- * If cached menu data already exists (from memory or localStorage), this resolves
- * immediately so the shell mounts without delay. Stale data revalidates in the
- * background; fresh in-memory data is reused without another request.
- *
- * Only when there is no cached data at all (first login/cold start) will it await
- * the network request to prevent flashing empty static menus.
- */
-export async function ensureMenuLoaded(): Promise<RouteResp[]> {
-  const cached = queryClient.getQueryData<RouteResp[]>(MENU_QUERY_KEY) ?? getCachedMenu()
-  if (cached) {
-    if (!queryClient.getQueryData(MENU_QUERY_KEY)) {
-      queryClient.setQueryData(MENU_QUERY_KEY, cached, { updatedAt: 0 })
-    }
-    void queryClient.query(menuQueryOptions).catch(() => {})
-    return cached
-  }
+/** Menu mutations must invalidate both display languages, including the on-disk copy. */
+export async function invalidateMenuRoutes() {
+  await queryClient.cancelQueries({ queryKey: MENU_QUERY_KEY })
+  clearCachedMenu()
+  return queryClient.invalidateQueries({ queryKey: MENU_QUERY_KEY })
+}
 
+export function useMenuRoutes() {
+  const { scope } = useI18n()
+  return useQuery(menuQueryOptions(scope))
+}
+
+/** Restore the authenticated owner and their saved language before consulting either menu cache. */
+export async function ensureMenuLoaded(): Promise<RouteResp[]> {
+  const generation = getAuthGeneration()
   try {
-    return await queryClient.query(menuQueryOptions)
-  } catch (error) {
-    if (!(error instanceof ApiError) && !(error instanceof CancelledError)) {
-      throw error
+    if (!getLocaleState().scope) await getAuthStore().getState().loadUser()
+    const scope = getLocaleState().scope
+    if (!scope || generation !== getAuthGeneration()) return []
+    const options = menuQueryOptions(scope)
+    const cached = queryClient.getQueryData<RouteResp[]>(options.queryKey) ?? getCachedMenu(scope)
+    if (cached) {
+      void queryClient.query(options).catch(() => undefined)
+      return cached
     }
-    return queryClient.getQueryData<RouteResp[]>(MENU_QUERY_KEY) ?? []
+    const routes = await queryClient.query(options)
+    return generation === getAuthGeneration() && getLocaleState().scope === scope ? routes : []
+  } catch (error) {
+    if (error instanceof ApiError || error instanceof CancelledError) return []
+    throw error
   }
 }
 
-/**
- * Sidebar groups: the app's own static routes first, then the menu the backend allows
- * this user to see. The static entries do not wait for the request, so `/dashboard`
- * stays reachable even when the menu call fails or the user has no roles.
- */
-export function useMenuGroups() {
-  const { data, isPending } = useMenuRoutes()
-
-  return {
-    groups: useMemo(() => toMenuGroups(data ?? []), [data]),
-    isPending
+/** Even a memory-cache hit crosses an await. Consume permission data in the same generation as the read. */
+export async function withCurrentMenu<T>(read: (routes: RouteResp[]) => T): Promise<T> {
+  for (;;) {
+    const generation = getAuthGeneration()
+    const routes = await ensureMenuLoaded()
+    if (generation === getAuthGeneration()) return read(routes)
   }
+}
+
+export function useMenuGroups() {
+  const { data, isPending, isError, refetch } = useMenuRoutes()
+  const { locale } = useI18n()
+  return { groups: useMemo(() => toMenuGroups(data ?? [], locale), [data, locale]), isPending, isError, refetch }
 }

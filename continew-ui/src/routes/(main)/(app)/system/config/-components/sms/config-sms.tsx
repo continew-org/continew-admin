@@ -15,6 +15,8 @@ import { toast } from '@/components/ui/toast'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { useListTable } from '@/hooks/use-list-table'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
+import { type Translator, t as translateNow } from '@/lib/i18n/messages'
 import { listSmsConfig, setDefaultSmsConfig, type SmsConfigResp } from '@/lib/api/sms'
 import type { PageResp } from '@/lib/api/types'
 import { reportError } from '@/lib/http'
@@ -25,18 +27,20 @@ import { createSmsColumns, type SmsAction } from './columns'
 import { SmsDeleteDialog } from './delete-dialog'
 import { SmsFormDrawer } from './form-drawer'
 
-const SUPPLIER_PRESETS: DictOption[] = [
-  { label: '阿里云', value: 'alibaba' },
-  { label: '腾讯云', value: 'tencent' },
-  { label: '华为云', value: 'huawei' },
-  { label: '容联云', value: 'cloopen' },
-  { label: '网易云信', value: 'netease' },
-  { label: '亿美软通', value: 'emay' },
-  { label: '助通科技', value: 'zhutong' },
-  { label: '鼎佑科技', value: 'dingyou' },
-  { label: '联麓信息', value: 'lianlu' },
-  { label: '螺丝帽', value: 'luosimao' }
-]
+function getSupplierPresets(t: Translator): DictOption[] {
+  return [
+    { label: t('sms.provider.aliyun'), value: 'alibaba' },
+    { label: t('sms.provider.tencent'), value: 'tencent' },
+    { label: t('sms.provider.huawei'), value: 'huawei' },
+    { label: t('sms.provider.yuntongxun'), value: 'cloopen' },
+    { label: t('sms.provider.netease'), value: 'netease' },
+    { label: t('sms.provider.emay'), value: 'emay' },
+    { label: t('sms.provider.zhutong'), value: 'zhutong' },
+    { label: t('sms.provider.dingyou'), value: 'dingyou' },
+    { label: t('sms.provider.lianlu'), value: 'lianlu' },
+    { label: t('sms.provider.luosimao'), value: 'luosimao' }
+  ]
+}
 
 const HIDDEN_BY_DEFAULT: ColumnVisibilityState = {
   updateTime: false,
@@ -44,6 +48,7 @@ const HIDDEN_BY_DEFAULT: ColumnVisibilityState = {
 }
 
 export function ConfigSms() {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const { hasPermission } = usePermission()
   const fullscreen = useFullscreenTransition()
@@ -57,16 +62,16 @@ export function ConfigSms() {
   const [formTarget, setFormTarget] = React.useState<{ smsId: string | number | null } | null>(null)
   const [deleteTarget, setDeleteTarget] = React.useState<SmsConfigResp | null>(null)
 
-  const supplierOptions = useDictOptions('sms_supplier', SUPPLIER_PRESETS)
+  const supplierOptions = useDictOptions('sms_supplier', getSupplierPresets)
   const supplierMap = React.useMemo(() => toLabelMap(supplierOptions), [supplierOptions])
 
   const setDefaultMutation = useMutation({
     mutationFn: (id: string | number) => setDefaultSmsConfig(id),
     onSuccess: () => {
-      toast.add({ title: '设置默认成功', type: 'success' })
+      toast.add({ title: translateNow('crud.defaultSaved'), type: 'success' })
       void queryClient.invalidateQueries({ queryKey: smsKeys.all })
     },
-    onError: err => reportError(err, '设置失败')
+    onError: err => reportError(err, translateNow('crud.setFailed'))
   })
 
   const handleRowAction = React.useCallback(
@@ -95,8 +100,8 @@ export function ConfigSms() {
   )
 
   const buildColumns = React.useCallback(
-    (rowOffset: number) => createSmsColumns({ supplierMap, onAction: handleRowAction }, rowOffset),
-    [supplierMap, handleRowAction]
+    (rowOffset: number) => createSmsColumns({ supplierMap, onAction: handleRowAction }, rowOffset, t),
+    [supplierMap, handleRowAction, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<SmsConfigResp, PageResp<SmsConfigResp>>({
@@ -128,11 +133,11 @@ export function ConfigSms() {
         value={searchInput}
         onValueChange={setSearchInput}
         onSearch={handleSearch}
-        placeholder="搜索配置名称"
+        placeholder={t('sms.searchName')}
       />
       <FilterSelect
-        label="厂商"
-        options={[{ value: 'all', label: '全部' }, ...supplierOptions]}
+        label={t('sms.provider')}
+        options={[{ value: 'all', label: t('crud.all') }, ...supplierOptions]}
         value={supplier ?? 'all'}
         onValueChange={value => {
           setSupplier(!value || value === 'all' ? undefined : value)
@@ -143,7 +148,7 @@ export function ConfigSms() {
       {(keyword !== '' || supplier !== undefined) && (
         <Button type="button" variant="ghost" onClick={handleResetFilters}>
           <RefreshCw />
-          重置
+          {t('crud.reset')}
         </Button>
       )}
     </>
@@ -161,7 +166,7 @@ export function ConfigSms() {
         hasPermission('system:smsConfig:create') && (
           <Button className="w-full sm:w-auto" onClick={() => setFormTarget({ smsId: null })}>
             <Plus />
-            新增配置
+            {t('config.add')}
           </Button>
         )
       }
@@ -171,8 +176,8 @@ export function ConfigSms() {
   return (
     <>
       <ListPageCard
-        title="短信配置"
-        description="维护短信服务厂商的接入凭据与默认发送通道"
+        title={t('sms.settings')}
+        description={t('sms.description')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

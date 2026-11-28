@@ -1,3 +1,4 @@
+import type { LabelKey, Translator } from '@/lib/i18n/messages'
 import { http } from '@/lib/http'
 import type { PageResp } from '@/lib/api/types'
 
@@ -78,64 +79,78 @@ export type JobStatusReq = {
   jobStatus: JobStatus
 }
 
-export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
-  0: '禁用',
-  1: '启用'
+const JOB_STATUS_KEYS = {
+  0: 'crud.disabled',
+  1: 'crud.enabled'
+} as const satisfies Record<JobStatus, LabelKey>
+
+export function getJobStatusOptions(t: Translator) {
+  return [
+    { value: 'all', label: t('crud.all') },
+    { value: '1', label: t(JOB_STATUS_KEYS[1]) },
+    { value: '0', label: t(JOB_STATUS_KEYS[0]) }
+  ]
 }
 
-export const JOB_STATUS_OPTIONS = [
-  { value: 'all', label: '全部' },
-  { value: '1', label: '启用' },
-  { value: '0', label: '禁用' }
-]
+const JOB_TRIGGER_TYPE_KEYS = {
+  2: 'job.fixedInterval',
+  3: 'job.cronType'
+} as const satisfies Record<JobTriggerType, LabelKey>
 
-export const JOB_TRIGGER_TYPE_LABELS: Record<JobTriggerType, string> = {
-  2: '固定时间',
-  3: 'CRON'
+export function getJobTriggerTypeLabel(value: JobTriggerType, t: Translator) {
+  const key = JOB_TRIGGER_TYPE_KEYS[value]
+  return key ? t(key) : undefined
 }
 
-export const JOB_TRIGGER_TYPE_OPTIONS = [
-  { value: '2', label: '固定时间' },
-  { value: '3', label: 'CRON' }
-]
-
-export const JOB_TASK_TYPE_LABELS: Record<JobTaskType, string> = {
-  1: '集群',
-  2: '广播',
-  3: '静态切片'
+export function getJobTriggerTypeOptions(t: Translator) {
+  return Object.entries(JOB_TRIGGER_TYPE_KEYS).map(([value, key]) => ({ value, label: t(key) }))
 }
 
-export const JOB_TASK_TYPE_OPTIONS = [
-  { value: '1', label: '集群' },
-  { value: '2', label: '广播' },
-  { value: '3', label: '静态切片' }
-]
+const JOB_TASK_TYPE_KEYS = {
+  1: 'job.cluster',
+  2: 'job.broadcast',
+  3: 'job.staticShard'
+} as const satisfies Record<JobTaskType, LabelKey>
 
-export const JOB_ROUTE_KEY_LABELS: Record<JobRouteKey, string> = {
-  1: '一致性哈希',
-  2: '随机',
-  3: 'LRU',
-  4: '轮询'
+export function getJobTaskTypeLabel(value: JobTaskType, t: Translator) {
+  const key = JOB_TASK_TYPE_KEYS[value]
+  return key ? t(key) : undefined
 }
 
-export const JOB_ROUTE_KEY_OPTIONS = [
-  { value: '1', label: '一致性哈希' },
-  { value: '2', label: '随机' },
-  { value: '3', label: 'LRU' },
-  { value: '4', label: '轮询' }
-]
-
-export const JOB_BLOCK_STRATEGY_LABELS: Record<JobBlockStrategy, string> = {
-  1: '丢弃',
-  2: '覆盖',
-  3: '并行'
+export function getJobTaskTypeOptions(t: Translator) {
+  return Object.entries(JOB_TASK_TYPE_KEYS).map(([value, key]) => ({ value, label: t(key) }))
 }
 
-export const JOB_BLOCK_STRATEGY_OPTIONS = [
-  { value: '1', label: '丢弃' },
-  { value: '2', label: '覆盖' },
-  { value: '3', label: '并行' }
-]
+const JOB_ROUTING_KEYS = {
+  1: 'job.hash',
+  2: 'job.random',
+  3: 'job.lru',
+  4: 'job.roundRobin'
+} as const satisfies Record<JobRouteKey, LabelKey>
+
+export function getJobRouteKeyLabel(value: JobRouteKey, t: Translator) {
+  const key = JOB_ROUTING_KEYS[value]
+  return key ? t(key) : undefined
+}
+
+export function getJobRouteKeyOptions(t: Translator) {
+  return Object.entries(JOB_ROUTING_KEYS).map(([value, key]) => ({ value, label: t(key) }))
+}
+
+const JOB_BLOCK_STRATEGY_KEYS = {
+  1: 'job.discard',
+  2: 'job.replace',
+  3: 'job.parallel'
+} as const satisfies Record<JobBlockStrategy, LabelKey>
+
+export function getJobBlockStrategyLabel(value: JobBlockStrategy, t: Translator) {
+  const key = JOB_BLOCK_STRATEGY_KEYS[value]
+  return key ? t(key) : undefined
+}
+
+export function getJobBlockStrategyOptions(t: Translator) {
+  return Object.entries(JOB_BLOCK_STRATEGY_KEYS).map(([value, key]) => ({ value, label: t(key) }))
+}
 
 /** One page of jobs. */
 export function listJobs(query: JobQuery, signal?: AbortSignal) {

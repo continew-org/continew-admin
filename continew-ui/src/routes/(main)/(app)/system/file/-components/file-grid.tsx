@@ -1,3 +1,5 @@
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { FileResp } from '@/lib/api/file'
 
@@ -14,6 +16,7 @@ interface FileGridProps {
 
 /** The card grid of the Vue page's grid mode, with thumbnails for images and type icons for the rest. */
 export function FileGrid({ files, canDownload, canUpdate, canDelete, handlers }: FileGridProps) {
+  const { t } = useI18n()
   return (
     <div className="grid gap-3 px-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
       {files.map(file => {
@@ -43,8 +46,8 @@ export function FileGrid({ files, canDownload, canUpdate, canDelete, handlers }:
                 </button>
               </CardTitle>
               <CardDescription className="truncate text-xs">
-                {file.type === 0 ? '文件夹' : `${fileTypeLabel(file.type)} · ${formatFileSize(file.size)}`}
-                {file.updateTime ? ` · ${file.updateTime}` : ''}
+                {file.type === 0 ? t('file.folder') : `${fileTypeLabel(file.type, t)} · ${formatFileSize(file.size)}`}
+                {formatLocalDateTime(file.updateTime) ? ` · ${formatLocalDateTime(file.updateTime)}` : ''}
               </CardDescription>
               <CardAction>
                 <FileActions

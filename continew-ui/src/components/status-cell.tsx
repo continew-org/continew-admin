@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { cn } from 'cn'
 import { Star } from 'lucide-react'
 
+import { useI18n } from '@/lib/i18n'
 import { Badge } from '@/components/ui/badge'
 
 export type StatusTone = 'success' | 'warning' | 'caution' | 'danger' | 'info' | 'neutral' | 'primary'
@@ -56,23 +57,30 @@ export function StatusBadge({ tone, label, className }: StatusBadgeProps) {
 }
 
 export function StatusCell({ status }: { status?: number | null }) {
+  const { t } = useI18n()
   const isEnabled = status === 1
 
-  return <StatusBadge tone={isEnabled ? 'success' : 'danger'} label={isEnabled ? '启用' : '禁用'} />
+  return (
+    <StatusBadge tone={isEnabled ? 'success' : 'danger'} label={isEnabled ? t('crud.enabled') : t('crud.disabled')} />
+  )
 }
 
 export function SuccessFailureCell({ status }: { status?: number | null }) {
+  const { t } = useI18n()
   const isSuccess = status === 1
 
-  return <StatusBadge tone={isSuccess ? 'success' : 'danger'} label={isSuccess ? '成功' : '失败'} />
+  return (
+    <StatusBadge tone={isSuccess ? 'success' : 'danger'} label={isSuccess ? t('crud.success') : t('crud.failed')} />
+  )
 }
 
 /** The 默认 marker, drawn like the 内置 badge of the role screen: an outline badge with its icon. */
 export function DefaultBadge() {
+  const { t } = useI18n()
   return (
     <Badge variant="outline">
       <Star />
-      默认
+      {t('crud.default')}
     </Badge>
   )
 }

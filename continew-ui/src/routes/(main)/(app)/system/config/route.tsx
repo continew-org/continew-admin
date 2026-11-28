@@ -5,6 +5,8 @@ import { Globe, HardDrive, Lock, Mail, MessageSquare, ShieldCheck, Smartphone } 
 import { z } from 'zod'
 
 import { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import { usePermission } from '@/hooks/use-permission'
 
 import { ConfigClient } from './-components/client/config-client'
@@ -32,64 +34,70 @@ interface ConfigTabItem {
   component: React.ComponentType
 }
 
-const ALL_TABS: ConfigTabItem[] = [
-  {
-    key: 'site',
-    name: '网站配置',
-    icon: <Globe className="size-4" />,
-    permission: 'system:siteConfig:get',
-    component: ConfigSite
-  },
-  {
-    key: 'security',
-    name: '安全配置',
-    icon: <ShieldCheck className="size-4" />,
-    permission: 'system:securityConfig:get',
-    component: ConfigSecurity
-  },
-  {
-    key: 'login',
-    name: '登录配置',
-    icon: <Lock className="size-4" />,
-    permission: 'system:loginConfig:get',
-    component: ConfigLogin
-  },
-  {
-    key: 'mail',
-    name: '邮件配置',
-    icon: <Mail className="size-4" />,
-    permission: 'system:mailConfig:get',
-    component: ConfigMail
-  },
-  {
-    key: 'sms',
-    name: '短信配置',
-    icon: <MessageSquare className="size-4" />,
-    permission: 'system:smsConfig:list',
-    component: ConfigSms
-  },
-  {
-    key: 'storage',
-    name: '存储配置',
-    icon: <HardDrive className="size-4" />,
-    permission: 'system:storage:list',
-    component: ConfigStorage
-  },
-  {
-    key: 'client',
-    name: '客户端配置',
-    icon: <Smartphone className="size-4" />,
-    permission: 'system:client:list',
-    component: ConfigClient
-  }
-]
+function getAllTabs(t: Translator): ConfigTabItem[] {
+  return [
+    {
+      key: 'site',
+      name: t('config.siteTab'),
+      icon: <Globe className="size-4" />,
+      permission: 'system:siteConfig:get',
+      component: ConfigSite
+    },
+    {
+      key: 'security',
+      name: t('config.securityTab'),
+      icon: <ShieldCheck className="size-4" />,
+      permission: 'system:securityConfig:get',
+      component: ConfigSecurity
+    },
+    {
+      key: 'login',
+      name: t('config.login'),
+      icon: <Lock className="size-4" />,
+      permission: 'system:loginConfig:get',
+      component: ConfigLogin
+    },
+    {
+      key: 'mail',
+      name: t('config.mailTab'),
+      icon: <Mail className="size-4" />,
+      permission: 'system:mailConfig:get',
+      component: ConfigMail
+    },
+    {
+      key: 'sms',
+      name: t('sms.settings'),
+      icon: <MessageSquare className="size-4" />,
+      permission: 'system:smsConfig:list',
+      component: ConfigSms
+    },
+    {
+      key: 'storage',
+      name: t('storage.settings'),
+      icon: <HardDrive className="size-4" />,
+      permission: 'system:storage:list',
+      component: ConfigStorage
+    },
+    {
+      key: 'client',
+      name: t('client.config'),
+      icon: <Smartphone className="size-4" />,
+      permission: 'system:client:list',
+      component: ConfigClient
+    }
+  ]
+}
 
 function SystemConfigPage() {
+  const { t } = useI18n()
   const { tab: queryTab } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const { hasPermission } = usePermission()
 
-  const visibleTabs = React.useMemo(() => ALL_TABS.filter(tab => hasPermission(tab.permission)), [hasPermission])
+  const visibleTabs = React.useMemo(
+    () => getAllTabs(t).filter(tab => hasPermission(tab.permission)),
+    [hasPermission, t]
+  )
 
   const activeTab = visibleTabs.some(tab => tab.key === queryTab) ? queryTab : visibleTabs[0]?.key
 
@@ -101,15 +109,15 @@ function SystemConfigPage() {
 
   if (activeTab === undefined) {
     return (
-      <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">暂无系统配置访问权限</div>
+      <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">{t('config.noAccess')}</div>
     )
   }
 
   return (
     <div className="flex flex-col gap-4 pb-4" data-content-padding="false">
       <div className="px-4 pt-4 md:px-6">
-        <h1 className="text-xl font-semibold tracking-tight">系统配置</h1>
-        <p className="mt-1 text-sm text-muted-foreground">管理系统基础信息和默认配置</p>
+        <h1 className="text-xl font-semibold tracking-tight">{t('config.title')}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{t('config.description')}</p>
       </div>
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="min-h-0 flex-1 gap-0">

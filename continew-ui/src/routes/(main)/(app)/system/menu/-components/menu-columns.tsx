@@ -8,7 +8,9 @@ import { StatusCell } from '@/components/status-cell'
 import { Badge } from '@/components/ui/badge'
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { usePermission } from '@/hooks/use-permission'
-import { MENU_TYPE_MAP, type MenuResp, type MenuType } from '@/lib/api/menu'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
+import { MENU_TYPE_KEYS, type MenuResp, type MenuType } from '@/lib/api/menu'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 import { resolveMenuIcon } from '@/navigation/menu-icons'
@@ -23,7 +25,8 @@ const MENU_TYPE_TONES: Record<MenuType, TypeTone> = {
 }
 
 function MenuTypeBadge({ type }: { type: MenuType }) {
-  return <TypeBadge tone={MENU_TYPE_TONES[type]} label={MENU_TYPE_MAP[type]} />
+  const { t } = useI18n()
+  return <TypeBadge tone={MENU_TYPE_TONES[type]} label={t(MENU_TYPE_KEYS[type])} />
 }
 
 type TextColumnKey = 'path' | 'name' | 'component'
@@ -37,6 +40,7 @@ function textColumn(key: TextColumnKey, header: string): ColumnDef<DataTableFeat
 }
 
 function RowActions({ menu, onAction }: { menu: MenuResp; onAction: (action: MenuAction, menu: MenuResp) => void }) {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const canAddChild = menu.type === 1 || menu.type === 2
 
@@ -47,13 +51,13 @@ function RowActions({ menu, onAction }: { menu: MenuResp; onAction: (action: Men
           {hasPermission('system:menu:update') && (
             <DropdownMenuItem onClick={() => onAction('edit', menu)}>
               <PenLine />
-              修改菜单
+              {t('menu.edit')}
             </DropdownMenuItem>
           )}
           {hasPermission('system:menu:create') && canAddChild && (
             <DropdownMenuItem onClick={() => onAction('add-child', menu)}>
               <Plus />
-              添加下级
+              {t('crud.addChild')}
             </DropdownMenuItem>
           )}
         </DropdownMenuGroup>
@@ -63,7 +67,7 @@ function RowActions({ menu, onAction }: { menu: MenuResp; onAction: (action: Men
             <DropdownMenuGroup>
               <DropdownMenuItem variant="destructive" onClick={() => onAction('delete', menu)}>
                 <Trash2 />
-                删除
+                {t('crud.delete')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </>
@@ -74,12 +78,13 @@ function RowActions({ menu, onAction }: { menu: MenuResp; onAction: (action: Men
 }
 
 export function createMenuColumns(
-  onAction: (action: MenuAction, menu: MenuResp) => void
+  onAction: (action: MenuAction, menu: MenuResp) => void,
+  t: Translator
 ): ColumnDef<DataTableFeatures, MenuResp>[] {
   return [
     {
       accessorKey: 'title',
-      header: '菜单名称',
+      header: t('menu.name'),
       enableHiding: false,
       cell: ({ row }) => {
         const menu = row.original
@@ -93,6 +98,7 @@ export function createMenuColumns(
             {canExpand ? (
               <button
                 type="button"
+                aria-label={isExpanded ? t('crud.collapse') : t('crud.expand')}
                 onClick={e => {
                   e.stopPropagation()
                   row.toggleExpanded()
@@ -124,16 +130,21 @@ export function createMenuColumns(
       }
     },
     {
+      accessorKey: 'titleEn',
+      header: t('menu.englishTitle'),
+      cell: ({ row }) => <span>{row.original.titleEn || EMPTY_PLACEHOLDER}</span>
+    },
+    {
       accessorKey: 'type',
-      header: '类型',
+      header: t('crud.type'),
       cell: ({ row }) => <MenuTypeBadge type={row.original.type} />
     },
-    textColumn('path', '路由地址'),
-    textColumn('name', '组件名称'),
-    textColumn('component', '组件路径'),
+    textColumn('path', t('menu.path')),
+    textColumn('name', t('menu.componentName')),
+    textColumn('component', t('menu.componentPath')),
     {
       accessorKey: 'permission',
-      header: '权限标识',
+      header: t('menu.permission'),
       cell: ({ row }) =>
         row.original.permission ? (
           <Badge variant="secondary">{row.original.permission}</Badge>
@@ -143,32 +154,34 @@ export function createMenuColumns(
     },
     {
       accessorKey: 'sort',
-      header: '排序',
+      header: t('crud.sort'),
       cell: ({ row }) => <span>{row.original.sort}</span>
     },
     {
       accessorKey: 'status',
-      header: '状态',
+      header: t('crud.status'),
       cell: ({ row }) => <StatusCell status={row.original.status} />
     },
     {
       accessorKey: 'isHidden',
-      header: '隐藏',
-      cell: ({ row }) => <BooleanCell active={row.original.isHidden} label="隐藏" icon={<EyeOff />} />
+      header: t('menu.hidden'),
+      cell: ({ row }) => <BooleanCell active={row.original.isHidden} label={t('menu.hidden')} icon={<EyeOff />} />
     },
     {
       accessorKey: 'isExternal',
-      header: '外链',
-      cell: ({ row }) => <BooleanCell active={row.original.isExternal} label="外链" icon={<ExternalLink />} />
+      header: t('menu.external'),
+      cell: ({ row }) => (
+        <BooleanCell active={row.original.isExternal} label={t('menu.external')} icon={<ExternalLink />} />
+      )
     },
     {
       accessorKey: 'isCache',
-      header: '缓存',
-      cell: ({ row }) => <BooleanCell active={row.original.isCache} label="缓存" icon={<Database />} />
+      header: t('menu.cache'),
+      cell: ({ row }) => <BooleanCell active={row.original.isCache} label={t('menu.cache')} icon={<Database />} />
     },
     {
       id: 'actions',
-      header: () => <div className="text-center">操作</div>,
+      header: () => <div className="text-center">{t('crud.actions')}</div>,
       enableHiding: false,
       cell: ({ row }) => <RowActions menu={row.original} onAction={onAction} />
     }

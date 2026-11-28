@@ -15,6 +15,7 @@ import {
   useComboboxAnchor
 } from '@/components/ui/combobox'
 import { Spinner } from '@/components/ui/spinner'
+import { useI18n } from '@/lib/i18n'
 import { listRoleDict, roleKeys } from '@/lib/api/role'
 
 interface UserRoleSelectProps {
@@ -46,6 +47,7 @@ export function UserRoleSelect({
   invalid = false,
   enabled = true
 }: UserRoleSelectProps) {
+  const { t } = useI18n()
   const anchor = useComboboxAnchor()
 
   const roles = useQuery({
@@ -75,7 +77,7 @@ export function UserRoleSelect({
           <ComboboxChip key={String(option.value)}>{option.label}</ComboboxChip>
         ))}
         <ComboboxChipsInput
-          placeholder={selected.length === 0 ? '请选择角色' : ''}
+          placeholder={selected.length === 0 ? t('user.chooseRoles') : ''}
           disabled={disabled}
           aria-invalid={invalid}
         />
@@ -87,10 +89,15 @@ export function UserRoleSelect({
             <Spinner />
           </div>
         ) : roles.isError ? (
-          <QueryState state="error" title="角色加载失败" onRetry={() => void roles.refetch()} className="p-2" />
+          <QueryState
+            state="error"
+            title={t('user.roleLoadError')}
+            onRetry={() => void roles.refetch()}
+            className="p-2"
+          />
         ) : (
           <>
-            <ComboboxEmpty>暂无可选角色</ComboboxEmpty>
+            <ComboboxEmpty>{t('user.noRoles')}</ComboboxEmpty>
             <ComboboxList>
               {(option: RoleOption) => (
                 <ComboboxItem key={String(option.value)} value={option}>

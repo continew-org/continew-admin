@@ -2,6 +2,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 
 import { Lock } from 'lucide-react'
 
+import { useI18n } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { StatusPage } from '@/routes/-components/status-page'
 import { HOME_PATH } from '@/navigation/route-titles'
@@ -12,14 +13,15 @@ export const Route = createFileRoute('/(main)/unauthorized')({
 })
 
 function UnauthorizedPage() {
+  const { t } = useI18n()
   return (
     <StatusPage
       icon={Lock}
-      title="无访问权限"
-      description="您没有权限访问该页面。如认为这是错误，请联系系统管理员。"
+      title={t('shell.forbidden')}
+      description={t('shell.forbiddenDescription')}
       actions={
         <Button nativeButton={false} render={<Link to={HOME_PATH} />}>
-          返回首页
+          {t('shell.returnHome')}
         </Button>
       }
     />

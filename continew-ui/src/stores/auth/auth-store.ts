@@ -7,7 +7,9 @@ import {
   socialLogin as socialLoginRequest
 } from '@/lib/api/auth'
 import type { UserInfoResp } from '@/lib/api/types'
-import { clearSession, getAccessToken, getAuthGeneration, setSession } from '@/lib/auth-session'
+import { getTenantId, clearSession, getAccessToken, getAuthGeneration, setSession } from '@/lib/auth-session'
+import { acceptProfileLocale, localeRevision } from '@/lib/i18n/locale'
+import { t } from '@/lib/i18n/messages'
 import { encryptByRsa } from '@/lib/crypto'
 
 export type AuthStatus = 'anonymous' | 'authenticated'
@@ -41,7 +43,7 @@ export type AuthState = {
   socialLogin: (params: SocialLoginParams) => Promise<void>
   logout: () => void
   clearLocalSession: () => void
-  loadUser: () => Promise<void>
+  loadUser: (options?: { fresh?: boolean; silent?: boolean }) => Promise<void>
 }
 
 type LoadState = {
@@ -67,12 +69,15 @@ export const createAuthStore = () => {
     ) => {
       setSession({ accessToken: session.accessToken, tenantId: session.tenantId, persist })
 
+      const generation = getAuthGeneration()
+      set({ ...anonymousState(), isLoadingUser: true })
       // Flip to authenticated only once the profile loads; a failed profile fetch must not leave
       // a token behind that the shell would read as a signed-in session.
       try {
         await get().loadUser()
+        if (generation !== getAuthGeneration()) throw new Error(t('http.changed'))
       } catch (error) {
-        get().clearLocalSession()
+        if (generation === getAuthGeneration()) get().clearLocalSession()
         throw error
       }
     }
@@ -113,7 +118,7 @@ export const createAuthStore = () => {
         await establishSession(response, true)
       },
 
-      loadUser: () => {
+      loadUser: (options = {}) => {
         if (!getAccessToken()) {
           loadToken += 1
           loadState = null
@@ -123,21 +128,25 @@ export const createAuthStore = () => {
 
         const generation = getAuthGeneration()
 
-        if (loadState?.generation === generation) {
+        if (!options.fresh && loadState?.generation === generation) {
           return loadState.promise
         }
 
         const requestToken = ++loadToken
         set({ isLoadingUser: true })
 
-        const promise = getUserInfo()
+        const revision = localeRevision()
+        const tenant = getTenantId()
+        const promise = getUserInfo(options.silent)
           .then(user => {
-            if (generation !== getAuthGeneration()) {
+            if (generation !== getAuthGeneration() || requestToken !== loadToken || tenant !== getTenantId()) {
               return
             }
 
+            if (user.id == null || !String(user.id).trim()) throw new Error(t('auth.profileLoadError'))
+            const accepted = acceptProfileLocale(revision, String(user.id), tenant, user.locale)
             set({
-              user,
+              user: accepted ? user : { ...user, locale: get().user?.locale },
               permissions: user.permissions ?? [],
               roles: user.roles ?? [],
               status: 'authenticated'
@@ -169,4 +178,11 @@ export const createAuthStore = () => {
       }
     }
   })
+}
+
+let sharedStore: ReturnType<typeof createAuthStore> | undefined
+
+/** Router loaders and the provider must see the same profile, initialized after token hydration. */
+export function getAuthStore() {
+  return (sharedStore ??= createAuthStore())
 }

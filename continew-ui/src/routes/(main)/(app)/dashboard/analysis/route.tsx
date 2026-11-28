@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 
+import { useI18n } from '@/lib/i18n'
 import { DashboardAccessTrend } from './-components/dashboard-access-trend'
 import {
   DashboardBrowser,
@@ -16,9 +17,10 @@ export const Route = createFileRoute('/(main)/(app)/dashboard/analysis')({
 })
 
 function Page() {
+  const { t } = useI18n()
   return (
     <div className="@container/main flex flex-col gap-4 md:gap-6">
-      <h1 className="sr-only">分析页</h1>
+      <h1 className="sr-only">{t('nav.analysis')}</h1>
       <DashboardMetrics />
 
       <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-3">

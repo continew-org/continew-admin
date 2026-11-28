@@ -1,3 +1,6 @@
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Pencil, Trash2 } from 'lucide-react'
 
@@ -19,6 +22,7 @@ interface DictItemColumnOptions {
 }
 
 function RowActions({ item, options }: { item: DictItemResp; options: DictItemColumnOptions }) {
+  const { t } = useI18n()
   const { canUpdate, canDelete, onAction } = options
 
   return (
@@ -28,7 +32,7 @@ function RowActions({ item, options }: { item: DictItemResp; options: DictItemCo
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => onAction('update', item)}>
               <Pencil />
-              修改
+              {t('crud.edit')}
             </DropdownMenuItem>
           </DropdownMenuGroup>
         )}
@@ -38,7 +42,7 @@ function RowActions({ item, options }: { item: DictItemResp; options: DictItemCo
             <DropdownMenuGroup>
               <DropdownMenuItem variant="destructive" onClick={() => onAction('delete', item)}>
                 <Trash2 />
-                删除
+                {t('crud.delete')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </>
@@ -51,51 +55,57 @@ function RowActions({ item, options }: { item: DictItemResp; options: DictItemCo
 /** Builds the dictionary item table columns; `rowOffset` keeps the serial number continuous across pages. */
 export function createDictItemColumns(
   options: DictItemColumnOptions,
-  rowOffset: number
+  rowOffset: number,
+  t: Translator
 ): ColumnDef<DataTableFeatures, DictItemResp>[] {
   const columns: ColumnDef<DataTableFeatures, DictItemResp>[] = [
     {
       id: 'index',
-      header: '序号',
+      header: t('crud.index'),
       enableHiding: false,
       cell: ({ row }) => <div className="tabular-nums">{rowOffset + row.index + 1}</div>
     },
     {
       accessorKey: 'label',
-      header: '标签',
+      header: t('dict.label'),
       cell: ({ row }) => <DictLabelBadge label={row.original.label} color={row.original.color} />
     },
     {
+      accessorKey: 'labelEn',
+      header: t('dict.englishLabel'),
+      cell: ({ row }) => <TextCell value={row.original.labelEn} />
+    },
+    {
       accessorKey: 'value',
-      header: '值',
+      header: t('dict.value'),
       cell: ({ row }) => <TextCell value={row.original.value} />
     },
     {
       accessorKey: 'status',
-      header: '状态',
+      header: t('crud.status'),
       cell: ({ row }) => <StatusCell status={row.original.status} />
     },
     {
       accessorKey: 'sort',
-      header: '排序',
+      header: t('crud.sort'),
       cell: ({ row }) => <div>{row.original.sort}</div>
     },
     {
       accessorKey: 'description',
-      header: '描述',
+      header: t('crud.description'),
       cell: ({ row }) => <TextCell value={row.original.description} />
     },
     {
       accessorKey: 'createTime',
-      header: '创建时间',
-      cell: ({ row }) => <TextCell value={row.original.createTime} />
+      header: t('crud.createdAt'),
+      cell: ({ row }) => <TextCell value={formatLocalDateTime(row.original.createTime)} />
     }
   ]
 
   if (options.canUpdate || options.canDelete) {
     columns.push({
       id: 'actions',
-      header: () => <div className="text-center">操作</div>,
+      header: () => <div className="text-center">{t('crud.actions')}</div>,
       enableHiding: false,
       cell: ({ row }) => <RowActions item={row.original} options={options} />
     })

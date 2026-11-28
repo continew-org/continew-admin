@@ -2,6 +2,7 @@ import { Download, ExternalLink, Eye, FolderOpen, Info, Pencil, Trash2 } from 'l
 
 import { RowActionsMenu } from '@/components/row-actions-menu'
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { useI18n } from '@/lib/i18n'
 import type { FileResp } from '@/lib/api/file'
 
 import { isImageFile } from './file-display'
@@ -26,6 +27,7 @@ interface FileActionsProps {
 
 /** The per-file menu shared by the grid and the list view. */
 export function FileActions({ file, canDownload, canUpdate, canDelete, handlers }: FileActionsProps) {
+  const { t } = useI18n()
   const isDir = file.type === 0
 
   return (
@@ -36,22 +38,22 @@ export function FileActions({ file, canDownload, canUpdate, canDelete, handlers 
             onClick={() => (isDir || !isImageFile(file.type) ? handlers.onOpen(file) : handlers.onPreview(file))}
           >
             {isDir ? <FolderOpen /> : isImageFile(file.type) ? <Eye /> : <ExternalLink />}
-            {isDir ? '打开' : isImageFile(file.type) ? '预览' : '打开'}
+            {isDir ? t('file.open') : isImageFile(file.type) ? t('file.preview') : t('file.open')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => handlers.onDetail(file)}>
             <Info />
-            详情
+            {t('crud.details')}
           </DropdownMenuItem>
           {!isDir && canDownload ? (
             <DropdownMenuItem onClick={() => handlers.onDownload(file)}>
               <Download />
-              下载
+              {t('file.download')}
             </DropdownMenuItem>
           ) : null}
           {canUpdate ? (
             <DropdownMenuItem onClick={() => handlers.onRename(file)}>
               <Pencil />
-              重命名
+              {t('file.rename')}
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuGroup>
@@ -61,7 +63,7 @@ export function FileActions({ file, canDownload, canUpdate, canDelete, handlers 
             <DropdownMenuGroup>
               <DropdownMenuItem variant="destructive" onClick={() => handlers.onDelete(file)}>
                 <Trash2 />
-                删除
+                {t('crud.delete')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </>

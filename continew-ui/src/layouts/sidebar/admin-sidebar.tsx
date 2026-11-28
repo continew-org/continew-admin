@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { Link } from '@tanstack/react-router'
@@ -22,6 +23,7 @@ import { SidebarAd } from './sidebar-ad'
 import { HOME_PATH } from '@/navigation/route-titles'
 
 export function SidebarBrand() {
+  const { t } = useI18n()
   const { title, logo } = useSiteOptions()
 
   return (
@@ -29,7 +31,7 @@ export function SidebarBrand() {
       <SidebarMenuItem>
         <SidebarMenuButton
           className="h-10 p-1 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:p-0! hover:bg-transparent active:bg-transparent"
-          render={<Link to={HOME_PATH} aria-label={title || '返回仪表盘'} />}
+          render={<Link to={HOME_PATH} aria-label={title || t('shell.dashboardLink')} />}
         >
           <img src={logo} alt="" className="size-8 shrink-0 object-contain" />
           <span className="text-base font-semibold group-data-[collapsible=icon]:hidden">{title}</span>
@@ -44,6 +46,7 @@ export function SidebarBrand() {
  * dragging, so the drag costs no React renders; the preference is saved once on release.
  */
 function SidebarResizeHandle() {
+  const { t } = useI18n()
   const store = usePreferencesStoreApi()
   const { state } = useSidebar()
 
@@ -82,7 +85,7 @@ function SidebarResizeHandle() {
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="调整侧边栏宽度"
+      aria-label={t('shell.resizeSidebar')}
       onPointerDown={onPointerDown}
       className="absolute inset-y-0 -right-1 z-20 hidden w-2 cursor-col-resize after:absolute after:inset-y-0 after:left-1/2 after:w-px after:transition-colors hover:after:bg-primary/60 md:block"
     />

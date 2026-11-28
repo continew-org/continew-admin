@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { DragDropProvider } from '@dnd-kit/react'
@@ -136,6 +137,7 @@ function TabMenuItems({
   Item: typeof ContextMenuItem | typeof DropdownMenuItem
   Separator: typeof ContextMenuSeparator | typeof DropdownMenuSeparator
 }) {
+  const { t } = useI18n()
   const hasClosableLeft = tabs.slice(0, index).some(t => t.closable)
   const hasClosableRight = tabs.slice(index + 1).some(t => t.closable)
   const hasOthers = tabs.some(t => t.closable && t.path !== tab.path)
@@ -145,34 +147,34 @@ function TabMenuItems({
     <>
       <Item onClick={() => actions.refresh(tab)}>
         <RotateCw />
-        重新加载
+        {t('shell.retry')}
       </Item>
       {canPin && (
         <Item onClick={() => actions.togglePin(tab)}>
           {tab.closable ? <Pin /> : <PinOff />}
-          {tab.closable ? '固定标签' : '取消固定'}
+          {tab.closable ? t('tabs.pin') : t('shell.unpin')}
         </Item>
       )}
       <Separator />
       <Item disabled={!tab.closable} onClick={() => actions.close(tab)}>
         <X />
-        关闭当前
+        {t('tabs.closeCurrent')}
       </Item>
       <Item disabled={!hasClosableLeft} onClick={() => actions.closeLeft(tab)}>
         <ArrowLeftToLine />
-        关闭左侧
+        {t('tabs.closeLeft')}
       </Item>
       <Item disabled={!hasClosableRight} onClick={() => actions.closeRight(tab)}>
         <ArrowRightToLine />
-        关闭右侧
+        {t('tabs.closeRight')}
       </Item>
       <Item disabled={!hasOthers} onClick={() => actions.closeOthers(tab)}>
         <Layers />
-        关闭其他
+        {t('tabs.closeOthers')}
       </Item>
       <Item disabled={!tabs.some(t => t.closable)} onClick={actions.closeAll}>
         <Ban />
-        关闭全部
+        {t('tabs.closeAll')}
       </Item>
     </>
   )
@@ -201,6 +203,7 @@ const Tab = React.memo(function Tab({
   draggable,
   middleClickClose
 }: TabProps) {
+  const { t } = useI18n()
   const { ref, isDragging } = useSortable({
     id: tab.path,
     index,
@@ -234,8 +237,9 @@ const Tab = React.memo(function Tab({
       >
         <Link<RegisteredRouter, string, string>
           href={tab.path}
+          title={tab.title}
           draggable={false}
-          className="flex h-full min-w-0 flex-1 items-center gap-1.5 outline-none"
+          className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
         >
           {showIcon && React.createElement(resolveMenuIcon(tab.icon), { className: 'size-3.5 shrink-0' })}
           <span className="truncate">{tab.title}</span>
@@ -250,7 +254,7 @@ const Tab = React.memo(function Tab({
             )}
           >
             <X className="size-3" />
-            <span className="sr-only">关闭 {tab.title}</span>
+            <span className="sr-only">{t('tabs.closeNamed', { title: tab.title })}</span>
           </button>
         ) : (
           tab.path !== DEFAULT_PINNED_TAB.path && <Pin className="size-3 shrink-0 opacity-50" />
@@ -287,10 +291,20 @@ function TabbarTool({ label, ...props }: React.ComponentProps<'button'> & { labe
  * with the router, and supports pin, drag sorting, wheel scrolling and the close menu.
  */
 export function Tabbar() {
+  const { t, locale, scope } = useI18n()
+  const owner = scope ? JSON.stringify([scope.owner, scope.tenant]) : null
   const router = useRouter()
   const pathname = usePathname()
   const { data: menuRoutes } = useMenuRoutes()
-  const tabs = useTabsStore(state => state.tabs)
+  const savedTabs = useTabsStore(state => (owner && state.owner === owner ? state.tabs : null))
+  const tabs = React.useMemo(
+    () =>
+      (savedTabs ?? [DEFAULT_PINNED_TAB]).map(tab => ({
+        ...tab,
+        title: resolveRouteInfo(tab.path, menuRoutes ?? [], router, locale)?.title ?? tab.path
+      })),
+    [savedTabs, menuRoutes, router, locale]
+  )
   const actions = useTabActions()
   const scrollRef = React.useRef<HTMLDivElement>(null)
 
@@ -312,7 +326,9 @@ export function Tabbar() {
 
   // Record the page as a tab in the same frame it renders, instead of one paint later.
   React.useLayoutEffect(() => {
-    const info = resolveRouteInfo(pathname, menuRoutes ?? [], router)
+    if (!owner) return
+    useTabsStore.getState().bindOwner(owner)
+    const info = resolveRouteInfo(pathname, menuRoutes ?? [], router, locale)
     if (!info) return
 
     useTabsStore
@@ -321,7 +337,7 @@ export function Tabbar() {
         { path: pathname, title: info.title, icon: info.icon, closable: pathname !== DEFAULT_PINNED_TAB.path },
         prefs.maxCount
       )
-  }, [pathname, menuRoutes, router, prefs.maxCount])
+  }, [pathname, menuRoutes, router, prefs.maxCount, locale, owner])
 
   // Drop tabs restored from pages that no longer exist for this user.
   React.useEffect(() => {
@@ -401,7 +417,7 @@ export function Tabbar() {
 
       {prefs.showMore && activeTab && (
         <DropdownMenu>
-          <DropdownMenuTrigger render={<TabbarTool label="更多操作" />}>
+          <DropdownMenuTrigger render={<TabbarTool label={t('tabs.more')} />}>
             <ChevronDown />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-36">
@@ -417,12 +433,15 @@ export function Tabbar() {
         </DropdownMenu>
       )}
       {prefs.showRefresh && activeTab && (
-        <TabbarTool label="刷新" onClick={() => actions.refresh(activeTab)}>
+        <TabbarTool label={t('tabs.refresh')} onClick={() => actions.refresh(activeTab)}>
           <RotateCw />
         </TabbarTool>
       )}
       {prefs.showMaximize && (
-        <TabbarTool label={contentMaximized ? '还原' : '最大化'} onClick={() => setContentMaximized(!contentMaximized)}>
+        <TabbarTool
+          label={contentMaximized ? t('tabs.restore') : t('tabs.maximize')}
+          onClick={() => setContentMaximized(!contentMaximized)}
+        >
           {contentMaximized ? <Minimize2 /> : <Fullscreen />}
         </TabbarTool>
       )}

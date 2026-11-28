@@ -8,6 +8,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuGroup, DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { usePermission } from '@/hooks/use-permission'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import type { SmsConfigResp } from '@/lib/api/sms'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 
@@ -20,6 +23,7 @@ function RowActions({
   record: SmsConfigResp
   onAction: (action: SmsAction, record: SmsConfigResp) => void
 }) {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const canSetDefault = hasPermission('system:smsConfig:setDefault')
   const canDelete = hasPermission('system:smsConfig:delete')
@@ -28,7 +32,7 @@ function RowActions({
     <div className="flex items-center justify-end gap-1">
       {hasPermission('system:smsConfig:update') && (
         <Button size="sm" variant="ghost" onClick={() => onAction('edit', record)}>
-          修改
+          {t('crud.edit')}
         </Button>
       )}
 
@@ -38,13 +42,13 @@ function RowActions({
             {canSetDefault && !record.isDefault && (
               <DropdownMenuItem onClick={() => onAction('setDefault', record)}>
                 <Star className="size-4" />
-                设为默认
+                {t('crud.setDefault')}
               </DropdownMenuItem>
             )}
             {canDelete && (
               <DropdownMenuItem variant="destructive" onClick={() => onAction('delete', record)}>
                 <Trash2 className="size-4" />
-                删除
+                {t('crud.delete')}
               </DropdownMenuItem>
             )}
           </DropdownMenuGroup>
@@ -61,14 +65,15 @@ export interface SmsColumnOptions {
 
 export function createSmsColumns(
   options: SmsColumnOptions,
-  rowOffset: number
+  rowOffset: number,
+  t: Translator
 ): ColumnDef<DataTableFeatures, SmsConfigResp>[] {
   const { supplierMap, onAction } = options
 
   return [
     {
       id: 'index',
-      header: '序号',
+      header: t('crud.index'),
       enableHiding: false,
       cell: ({ row }) => (
         <div className="text-center text-sm text-muted-foreground tabular-nums">{rowOffset + row.index + 1}</div>
@@ -76,13 +81,13 @@ export function createSmsColumns(
     },
     {
       accessorKey: 'name',
-      header: '配置名称',
+      header: t('sms.configName'),
       enableHiding: false,
       cell: ({ row }) => <span className="font-medium text-foreground">{row.original.name}</span>
     },
     {
       accessorKey: 'supplier',
-      header: '服务厂商',
+      header: t('sms.supplier'),
       cell: ({ row }) => <Badge variant="outline">{supplierMap[row.original.supplier] || row.original.supplier}</Badge>
     },
     {
@@ -92,22 +97,22 @@ export function createSmsColumns(
     },
     {
       accessorKey: 'signature',
-      header: '短信签名',
+      header: t('sms.signature'),
       cell: ({ row }) => <span className="text-sm">{row.original.signature || '-'}</span>
     },
     {
       accessorKey: 'templateId',
-      header: '模板 ID',
+      header: t('sms.templateId'),
       cell: ({ row }) => <span className="text-xs">{row.original.templateId}</span>
     },
     {
       accessorKey: 'weight',
-      header: () => <div className="text-center">权重</div>,
+      header: () => <div className="text-center">{t('sms.weight')}</div>,
       cell: ({ row }) => <div className="text-center text-xs">{row.original.weight ?? 1}</div>
     },
     {
       accessorKey: 'status',
-      header: () => <div className="text-center">状态</div>,
+      header: () => <div className="text-center">{t('crud.status')}</div>,
       cell: ({ row }) => (
         <div className="flex justify-center">
           <StatusCell status={row.original.status} />
@@ -116,26 +121,34 @@ export function createSmsColumns(
     },
     {
       accessorKey: 'isDefault',
-      header: () => <div className="text-center">默认</div>,
+      header: () => <div className="text-center">{t('crud.default')}</div>,
       cell: ({ row }) => (
         <div className="flex justify-center">
-          {row.original.isDefault ? <DefaultBadge /> : <span className="text-xs text-muted-foreground">否</span>}
+          {row.original.isDefault ? (
+            <DefaultBadge />
+          ) : (
+            <span className="text-xs text-muted-foreground">{t('crud.no')}</span>
+          )}
         </div>
       )
     },
     {
       accessorKey: 'updateTime',
-      header: '修改时间',
-      cell: ({ row }) => <span className="text-xs text-muted-foreground">{row.original.updateTime || '-'}</span>
+      header: t('crud.updatedAt'),
+      cell: ({ row }) => (
+        <span className="text-xs text-muted-foreground">{formatLocalDateTime(row.original.updateTime) || '-'}</span>
+      )
     },
     {
       accessorKey: 'createTime',
-      header: '创建时间',
-      cell: ({ row }) => <span className="text-xs text-muted-foreground">{row.original.createTime || '-'}</span>
+      header: t('crud.createdAt'),
+      cell: ({ row }) => (
+        <span className="text-xs text-muted-foreground">{formatLocalDateTime(row.original.createTime) || '-'}</span>
+      )
     },
     {
       id: 'actions',
-      header: () => <div className="text-right">操作</div>,
+      header: () => <div className="text-right">{t('crud.actions')}</div>,
       enableHiding: false,
       cell: ({ row }) => <RowActions record={row.original} onAction={onAction} />
     }

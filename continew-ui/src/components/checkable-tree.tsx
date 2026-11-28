@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { Search, Square, SquareCheck, X } from 'lucide-react'
@@ -38,15 +39,18 @@ export function CheckableTree<T = Record<string, unknown>>({
   checkStrictly = false,
   loading = false,
   showSearch = true,
-  searchPlaceholder = '搜索节点',
+  searchPlaceholder: searchPlaceholderProp,
   showExpandActions = true,
   showSelectActions = true,
   showIcons = false,
   fillHeight = false,
   className,
   treeContainerClassName,
-  emptyText = '暂无匹配节点'
+  emptyText: emptyTextProp
 }: CheckableTreeProps<T>) {
+  const { t } = useI18n()
+  const searchPlaceholder = searchPlaceholderProp ?? t('crud.searchNodes')
+  const emptyText = emptyTextProp ?? t('crud.noMatchingNodes')
   const [search, setSearch] = React.useState('')
 
   const index = React.useMemo(() => buildTreeIndex(data), [data])
@@ -101,7 +105,7 @@ export function CheckableTree<T = Record<string, unknown>>({
               {search && (
                 <Button type="button" variant="ghost" size="icon-xs" className="mr-2" onClick={() => setSearch('')}>
                   <X />
-                  <span className="sr-only">清空搜索</span>
+                  <span className="sr-only">{t('crud.clearSearch')}</span>
                 </Button>
               )}
             </InputGroup>
@@ -118,23 +122,35 @@ export function CheckableTree<T = Record<string, unknown>>({
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <Button type="button" variant="ghost" size="icon-xs" aria-label="全选" onClick={handleSelectAll} />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={t('crud.selectAll')}
+                      onClick={handleSelectAll}
+                    />
                   }
                 >
                   <SquareCheck className="size-3.5" />
                 </TooltipTrigger>
-                <TooltipContent side="top">全选</TooltipContent>
+                <TooltipContent side="top">{t('crud.selectAll')}</TooltipContent>
               </Tooltip>
 
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <Button type="button" variant="ghost" size="icon-xs" aria-label="清空" onClick={handleClearAll} />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={t('crud.clear')}
+                      onClick={handleClearAll}
+                    />
                   }
                 >
                   <Square className="size-3.5" />
                 </TooltipTrigger>
-                <TooltipContent side="top">清空</TooltipContent>
+                <TooltipContent side="top">{t('crud.clear')}</TooltipContent>
               </Tooltip>
             </>
           )}
@@ -165,8 +181,8 @@ export function CheckableTree<T = Record<string, unknown>>({
 
       {/* Selected summary */}
       <div className="flex shrink-0 items-center justify-between px-1 text-[11px] text-muted-foreground">
-        <span>已勾选 {checkedKeys.length} 项</span>
-        <span>共 {index.allKeys.length} 个节点</span>
+        <span>{t('crud.checkedCount', { count: checkedKeys.length })}</span>
+        <span>{t('crud.nodeCount', { count: index.allKeys.length })}</span>
       </div>
     </div>
   )

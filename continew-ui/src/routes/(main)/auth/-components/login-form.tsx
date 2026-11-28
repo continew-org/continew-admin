@@ -1,12 +1,15 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { revalidateLogic, useForm, useSelector } from '@tanstack/react-form'
 import { useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
 
+import { t as currentMessage } from '@/lib/i18n/messages'
+import { LocalFieldError } from '@/components/local-field-error'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
@@ -21,26 +24,18 @@ const DEFAULT_REDIRECT = HOME_PATH
 
 const formSchema = z.object({
   tenantCode: z.string().optional(),
-  username: z.string().min(1, { message: '请输入用户名' }),
-  password: z.string().min(1, { message: '请输入密码' }),
+  username: z.string().min(1, { message: 'validation.username' }),
+  password: z.string().min(1, { message: 'validation.password' }),
   captcha: z.string().optional(),
   remember: z.boolean().optional()
 })
 
 type LoginFormValues = z.infer<typeof formSchema>
 
-// FOR DEMO PURPOSES ONLY: Pre-fill the form with default values to make it easier to log in.
-const DEFAULT_FORM: LoginFormValues = {
-  tenantCode: '',
-  username: 'admin',
-  password: 'admin123',
-  captcha: '',
-  remember: true
-}
-
-const requiredCaptchaRule = z.string().min(1, '请输入验证码')
+const requiredCaptchaRule = z.string().min(1, 'validation.captcha')
 
 export function LoginForm({ redirectTo }: { readonly redirectTo?: string }) {
+  const { t } = useI18n()
   const navigate = useNavigate()
   const login = useAuthStore(state => state.login)
   const {
@@ -52,8 +47,18 @@ export function LoginForm({ redirectTo }: { readonly redirectTo?: string }) {
   } = useCaptcha()
   const formRef = React.useRef<HTMLFormElement>(null)
 
+  const defaults = React.useMemo<LoginFormValues>(
+    () => ({
+      tenantCode: '',
+      username: 'admin',
+      password: import.meta.env.VITE_PUBLIC_DEMO_PASSWORD ?? '',
+      captcha: '',
+      remember: true
+    }),
+    []
+  )
   const form = useForm({
-    defaultValues: DEFAULT_FORM,
+    defaultValues: defaults,
     validationLogic: revalidateLogic(),
     validators: { onDynamic: formSchema },
     onSubmit: async ({ value }) => {
@@ -70,7 +75,7 @@ export function LoginForm({ redirectTo }: { readonly redirectTo?: string }) {
         // `login` is a silent request, so this form is the only place that reports the failure.
         // A captcha is single-use, so clear the typed one and fetch a fresh image as well.
         toast.add({
-          title: error instanceof Error ? error.message : '登录失败，请重试',
+          title: error instanceof Error ? error.message : t('login.failure'),
           type: 'error'
         })
         form.setFieldValue('captcha', '')
@@ -78,7 +83,7 @@ export function LoginForm({ redirectTo }: { readonly redirectTo?: string }) {
         return
       }
 
-      toast.add({ title: '登录成功', type: 'success' })
+      toast.add({ title: currentMessage('login.success'), type: 'success' })
 
       // `href` keeps any query string that was part of the requested URL.
       await navigate({ href: safeLocalHref(redirectTo, DEFAULT_REDIRECT), replace: true })
@@ -113,11 +118,12 @@ export function LoginForm({ redirectTo }: { readonly redirectTo?: string }) {
             <Field>
               <Input
                 name="tenantCode"
+                aria-label={t('login.tenantLabel')}
                 type="text"
                 value={field.state.value ?? ''}
                 onChange={event => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
-                placeholder="请输入租户编码（留空为默认租户）"
+                placeholder={t('login.tenant')}
                 autoComplete="off"
                 disabled={isSubmitting}
               />
@@ -133,16 +139,18 @@ export function LoginForm({ redirectTo }: { readonly redirectTo?: string }) {
               <Field data-invalid={invalid}>
                 <Input
                   name="username"
+                  aria-label={t('login.username')}
                   type="text"
                   value={field.state.value}
                   onChange={event => field.handleChange(event.target.value)}
                   onBlur={field.handleBlur}
-                  placeholder="请输入用户名"
+                  placeholder={t('validation.username')}
                   autoComplete="username"
                   disabled={isSubmitting}
                   aria-invalid={invalid}
+                  aria-describedby={invalid ? `${field.name}-error` : undefined}
                 />
-                <FieldError errors={field.state.meta.errors} />
+                <LocalFieldError id={`${field.name}-error`} errors={field.state.meta.errors} />
               </Field>
             )
           }}
@@ -156,16 +164,18 @@ export function LoginForm({ redirectTo }: { readonly redirectTo?: string }) {
               <Field data-invalid={invalid}>
                 <Input
                   name="password"
+                  aria-label={t('login.password')}
                   type="password"
                   value={field.state.value}
                   onChange={event => field.handleChange(event.target.value)}
                   onBlur={field.handleBlur}
-                  placeholder="请输入密码"
+                  placeholder={t('validation.password')}
                   autoComplete="current-password"
                   disabled={isSubmitting}
                   aria-invalid={invalid}
+                  aria-describedby={invalid ? `${field.name}-error` : undefined}
                 />
-                <FieldError errors={field.state.meta.errors} />
+                <LocalFieldError id={`${field.name}-error`} errors={field.state.meta.errors} />
               </Field>
             )
           }}
@@ -181,15 +191,17 @@ export function LoginForm({ redirectTo }: { readonly redirectTo?: string }) {
                   <div className="flex gap-2">
                     <Input
                       name="captcha"
+                      aria-label={t('login.captcha')}
                       type="text"
                       value={field.state.value}
                       onChange={event => field.handleChange(event.target.value)}
                       onBlur={field.handleBlur}
-                      placeholder="请输入验证码"
+                      placeholder={t('validation.captcha')}
                       autoComplete="off"
-                      className="flex-1"
+                      className="min-w-0 flex-1"
                       disabled={isSubmitting}
                       aria-invalid={invalid}
+                      aria-describedby={invalid ? `${field.name}-error` : undefined}
                     />
                     <CaptchaImage
                       img={captcha?.img}
@@ -198,7 +210,7 @@ export function LoginForm({ redirectTo }: { readonly redirectTo?: string }) {
                       onRefresh={refreshCaptcha}
                     />
                   </div>
-                  <FieldError errors={field.state.meta.errors} />
+                  <LocalFieldError id={`${field.name}-error`} errors={field.state.meta.errors} />
                 </Field>
               )
             }}
@@ -217,7 +229,7 @@ export function LoginForm({ redirectTo }: { readonly redirectTo?: string }) {
               />
               <FieldContent>
                 <FieldLabel htmlFor="login-remember" className="font-normal">
-                  记住我
+                  {t('login.remember')}
                 </FieldLabel>
               </FieldContent>
             </Field>
@@ -229,10 +241,10 @@ export function LoginForm({ redirectTo }: { readonly redirectTo?: string }) {
         {isSubmitting ? (
           <>
             <Spinner />
-            登录中
+            {t('login.submitting')}
           </>
         ) : (
-          '登录'
+          t('login.submit')
         )}
       </Button>
     </form>

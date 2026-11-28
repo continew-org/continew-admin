@@ -3,24 +3,26 @@ import { createFileRoute, Navigate, notFound, type RegisteredRouter } from '@tan
 import { Construction } from 'lucide-react'
 
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { ensureMenuLoaded } from '@/hooks/use-menu'
+import { useI18n } from '@/lib/i18n'
+import { withCurrentMenu } from '@/hooks/use-menu'
 import { findMenuByPath, toPathname } from '@/navigation/menu'
 
 export const Route = createFileRoute('/(main)/(app)/$')({
-  loader: async ({ location }) => {
-    const routes = await ensureMenuLoaded()
-    const entry = findMenuByPath(routes, location.pathname)
+  loader: ({ location }) =>
+    withCurrentMenu(routes => {
+      const entry = findMenuByPath(routes, location.pathname)
 
-    if (!entry) {
-      throw notFound()
-    }
+      if (!entry) {
+        throw notFound()
+      }
 
-    return { entry, pathname: location.pathname }
-  },
+      return { entry, pathname: location.pathname }
+    }),
   component: PlaceholderPage
 })
 
 function PlaceholderPage() {
+  const { t } = useI18n()
   const { entry, pathname } = Route.useLoaderData()
 
   if (entry.redirect && toPathname(entry.redirect) !== pathname) {
@@ -37,7 +39,7 @@ function PlaceholderPage() {
           <Construction className="size-8 text-muted-foreground" />
           <CardTitle>{entry.title}</CardTitle>
           <CardDescription>
-            {pagePath ? `该菜单入口还没有对应页面。可在 ${pagePath} 添加页面。` : '该菜单入口还没有对应页面。'}
+            {pagePath ? t('shell.missingPagePath', { path: pagePath }) : t('shell.missingPage')}
           </CardDescription>
         </CardHeader>
       </Card>

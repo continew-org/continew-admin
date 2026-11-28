@@ -16,9 +16,10 @@ import {
 } from '@/components/ui/breadcrumb'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useMenuRoutes } from '@/hooks/use-menu'
+import { useI18n } from '@/lib/i18n'
 import { findMenuTrail, toPathname } from '@/navigation/menu'
 import { resolveMenuIcon } from '@/navigation/menu-icons'
-import { HOME_PATH, formatSegmentTitle, STATIC_ROUTE_ICONS, STATIC_ROUTE_TITLES } from '@/navigation/route-titles'
+import { HOME_PATH, formatSegmentTitle, STATIC_ROUTE_ICONS, staticRouteTitle } from '@/navigation/route-titles'
 import { usePreferencesStore } from '@/stores/preferences/preferences-provider'
 
 export interface BreadcrumbItemData {
@@ -29,6 +30,7 @@ export interface BreadcrumbItemData {
 }
 
 export function useBreadcrumbTrail(): BreadcrumbItemData[] {
+  const { t, locale } = useI18n()
   const router = useRouter()
   const pathname = useRouterState({ select: s => s.location.pathname })
   const { data: menuRoutes } = useMenuRoutes()
@@ -36,7 +38,7 @@ export function useBreadcrumbTrail(): BreadcrumbItemData[] {
   return React.useMemo(() => {
     const homeItem: BreadcrumbItemData = {
       id: 'app-home',
-      title: '首页',
+      title: t('nav.home'),
       url: HOME_PATH
     }
 
@@ -70,12 +72,13 @@ export function useBreadcrumbTrail(): BreadcrumbItemData[] {
     }
 
     // Static route matching
-    if (STATIC_ROUTE_TITLES[pathname]) {
+    const title = staticRouteTitle(pathname, locale)
+    if (title) {
       return [
         homeItem,
         {
           id: `static-${pathname}`,
-          title: STATIC_ROUTE_TITLES[pathname],
+          title,
           icon: STATIC_ROUTE_ICONS[pathname]
         }
       ]
@@ -97,13 +100,13 @@ export function useBreadcrumbTrail(): BreadcrumbItemData[] {
       const currentPath = `/${segments.slice(0, index + 1).join('/')}`
       return {
         id: `segment-${segment}-${index}`,
-        title: STATIC_ROUTE_TITLES[currentPath] ?? formatSegmentTitle(segment),
+        title: staticRouteTitle(currentPath, locale) ?? formatSegmentTitle(segment),
         url: isLast ? undefined : currentPath
       }
     })
 
     return [homeItem, ...dynamicItems]
-  }, [pathname, menuRoutes, router])
+  }, [pathname, menuRoutes, router, t, locale])
 }
 
 function CrumbIcon({ show, icon, isHome }: { show: boolean; icon?: string | null; isHome?: boolean }) {
@@ -118,6 +121,7 @@ function CrumbIcon({ show, icon, isHome }: { show: boolean; icon?: string | null
  * item, hide a single-item trail, and the plain or pill-background style.
  */
 export function AppBreadcrumb({ className }: { className?: string }) {
+  const { t } = useI18n()
   const trail = useBreadcrumbTrail()
   const { showIcon, showHome, hideOnlyOne, style } = usePreferencesStore(
     useShallow(state => ({
@@ -146,7 +150,9 @@ export function AppBreadcrumb({ className }: { className?: string }) {
     const content = (
       <>
         <CrumbIcon show={showIcon} icon={item.icon} isHome={isHome} />
-        <span>{item.title}</span>
+        <span className="truncate" title={item.title}>
+          {item.title}
+        </span>
       </>
     )
 
@@ -184,7 +190,7 @@ export function AppBreadcrumb({ className }: { className?: string }) {
                   render={
                     <button
                       type="button"
-                      aria-label="展开路径"
+                      aria-label={t('shell.expandPath')}
                       className="flex size-5 items-center justify-center rounded-xs transition-colors hover:bg-muted"
                     />
                   }
@@ -204,7 +210,9 @@ export function AppBreadcrumb({ className }: { className?: string }) {
                         ) : undefined
                       }
                     >
-                      <span>{item.title}</span>
+                      <span className="truncate" title={item.title}>
+                        {item.title}
+                      </span>
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>
@@ -217,7 +225,9 @@ export function AppBreadcrumb({ className }: { className?: string }) {
         <BreadcrumbItem className="min-w-0">
           <BreadcrumbPage className={cn(crumbClass, 'min-w-0 font-medium text-foreground')}>
             <CrumbIcon show={showIcon} icon={lastItem.icon} isHome={lastItem.id === 'app-home'} />
-            <span className="truncate">{lastItem.title}</span>
+            <span className="truncate" title={lastItem.title}>
+              {lastItem.title}
+            </span>
           </BreadcrumbPage>
         </BreadcrumbItem>
       </BreadcrumbList>

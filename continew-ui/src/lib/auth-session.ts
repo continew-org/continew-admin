@@ -1,24 +1,18 @@
+import { getLocaleState, resetAccountLocale } from './i18n/locale'
 import { clearCachedMenu } from './menu-cache'
+import { queryClient } from './query-client'
 
 const ACCESS_TOKEN_KEY = 'continew.access-token'
 const TENANT_ID_KEY = 'continew.tenant-id'
+const OWNER_KEY = 'continew.session-owner'
 
 let accessToken: string | null = null
 let tenantId: string | null = null
 let authGeneration = 0
-
-const isPersisted = (key: string) => window.localStorage.getItem(key) !== null
+let remember = false
 
 const toTenantId = (value: string | number | null | undefined) =>
   value === null || value === undefined ? null : String(value)
-
-function readStored(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key) ?? window.sessionStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
 
 function writeStored(key: string, value: string | null, persist?: boolean) {
   try {
@@ -39,9 +33,55 @@ function writeStored(key: string, value: string | null, persist?: boolean) {
   }
 }
 
+/** A new tab may restore a remembered login; an existing tab may only restore its own. */
 export function hydrateSession() {
-  accessToken = readStored(ACCESS_TOKEN_KEY)
-  tenantId = readStored(TENANT_ID_KEY)
+  accessToken = null
+  tenantId = null
+  try {
+    const { localStorage, sessionStorage } = window
+    remember = sessionStorage.getItem(ACCESS_TOKEN_KEY) === null
+    const storage = remember ? localStorage : sessionStorage
+    const stored = storage.getItem(ACCESS_TOKEN_KEY)
+    const sid = getSessionId(stored)
+    const tab = sessionStorage.getItem(OWNER_KEY)
+    const shared = localStorage.getItem(OWNER_KEY)
+    if (!stored || (tab !== null && tab !== sid) || (shared !== null && shared !== sid)) return
+    accessToken = stored
+    tenantId = storage.getItem(TENANT_ID_KEY)
+    if (sid) sessionStorage.setItem(OWNER_KEY, sid)
+  } catch {
+    /* A blocked store cannot restore a previous login. */
+  }
+}
+
+/** The shared marker is a veto, never proof that a refresh credential belongs to this tab. */
+export function ownsBrowserSession(): boolean {
+  const sid = getSessionId()
+  if (!sid) return false
+  try {
+    const shared = window.localStorage.getItem(OWNER_KEY)
+    return shared === null
+      ? getSessionId(
+          window.localStorage.getItem(ACCESS_TOKEN_KEY) ?? window.sessionStorage.getItem(ACCESS_TOKEN_KEY)
+        ) === sid
+      : shared === sid
+  } catch {
+    return false
+  }
+}
+
+export function watchSessionOwner(onReplaced: () => void) {
+  const check = (event: StorageEvent) => {
+    if (
+      event.storageArea === window.localStorage &&
+      (event.key === OWNER_KEY || event.key === null) &&
+      getAccessToken() &&
+      !ownsBrowserSession()
+    )
+      onReplaced()
+  }
+  window.addEventListener('storage', check)
+  return () => window.removeEventListener('storage', check)
 }
 
 export function getAccessToken(): string | null {
@@ -52,8 +92,8 @@ export function getTenantId(): string | null {
   return tenantId
 }
 
-export function getSessionId(): string | null {
-  const payload = accessToken?.split('.')[1]
+export function getSessionId(token = accessToken): string | null {
+  const payload = token?.split('.')[1]
 
   if (!payload) {
     return null
@@ -74,28 +114,53 @@ export function getAuthGeneration(): number {
 
 export function setAccessToken(token: string) {
   accessToken = token
-  writeStored(ACCESS_TOKEN_KEY, token, isPersisted(ACCESS_TOKEN_KEY))
+  writeStored(ACCESS_TOKEN_KEY, token, remember)
 }
 
-export function setTenantId(value: string | number | null) {
-  tenantId = toTenantId(value)
-  writeStored(TENANT_ID_KEY, tenantId, isPersisted(TENANT_ID_KEY))
+function discardSessionQueries() {
+  // clear() destroys active queries (including their retryers) before a new identity can subscribe.
+  queryClient.clear()
+  authGeneration += 1
+  resetAccountLocale()
 }
 
 export function setSession(next: { accessToken: string; tenantId?: string | number | null; persist?: boolean }) {
-  const persist = next.persist ?? true
-  authGeneration += 1
+  discardSessionQueries()
   accessToken = next.accessToken
   tenantId = toTenantId(next.tenantId)
-  writeStored(ACCESS_TOKEN_KEY, accessToken, persist)
-  writeStored(TENANT_ID_KEY, tenantId, persist)
+  remember = next.persist ?? true
+  writeStored(ACCESS_TOKEN_KEY, accessToken, remember)
+  writeStored(TENANT_ID_KEY, tenantId, remember)
+  try {
+    const sid = getSessionId() ?? ''
+    window.sessionStorage.setItem(OWNER_KEY, sid)
+    window.localStorage.setItem(OWNER_KEY, sid)
+  } catch {
+    /* A tab without shared storage can still use its bearer. */
+  }
 }
 
 export function clearSession() {
+  clearCachedMenu(getLocaleState().scope)
+  const previousToken = accessToken
+  const previousId = getSessionId()
   accessToken = null
   tenantId = null
-  authGeneration += 1
-  writeStored(ACCESS_TOKEN_KEY, null)
-  writeStored(TENANT_ID_KEY, null)
-  clearCachedMenu()
+  discardSessionQueries()
+  // A different tab may have persisted another login while this session was expiring.
+  try {
+    if (previousToken) window.sessionStorage.setItem(OWNER_KEY, '')
+    if (previousId && window.localStorage.getItem(OWNER_KEY) === previousId) {
+      window.localStorage.setItem(OWNER_KEY, '')
+    }
+    for (const storage of [window.localStorage, window.sessionStorage]) {
+      const stored = storage.getItem(ACCESS_TOKEN_KEY)
+      if (!stored || stored === previousToken || (previousId && getSessionId(stored) === previousId)) {
+        storage.removeItem(ACCESS_TOKEN_KEY)
+        storage.removeItem(TENANT_ID_KEY)
+      }
+    }
+  } catch {
+    /* Clearing the in-memory session does not require browser storage. */
+  }
 }

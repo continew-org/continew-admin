@@ -11,6 +11,7 @@ import type {
   WorkbenchStarBucket,
   WorkbenchStarsResp
 } from '@/lib/api/workbench'
+import { acceptProfileLocale, localeRevision, resetAccountLocale } from '@/lib/i18n/locale'
 import { workbenchKeys } from '@/lib/query-keys'
 import { Route } from '@/routes/(main)/(app)/dashboard/workplace/route'
 
@@ -82,6 +83,34 @@ function renderPage(client: QueryClient): string {
 }
 
 describe('workbench panels', () => {
+  it('renders English product copy without translating a nickname, a Hub release title or a contributor', () => {
+    acceptProfileLocale(localeRevision(), '7', null, 'en-US')
+    readUser.mockReturnValueOnce({ nickname: '工作台', loginTime: '2026-03-08 02:30:05' })
+    try {
+      const markup = renderWorkbench({
+        buckets: [
+          {
+            periodStart: '2026-10-01',
+            authors: [{ authorId: 'github:reviewer', displayName: '用户管理', count: 1, avatarUrl: null }]
+          }
+        ],
+        items: [
+          { tagName: 'v5', title: 'v5 更新日志', publishedAt: '2026-10-01', htmlUrl: 'https://example.com/release' }
+        ]
+      })
+      expect(markup).toContain('Hello, 工作台')
+      expect(markup).toContain('Mar 8, 2026, 2:30:05 AM')
+      expect(markup).toContain('Recent commits')
+      expect(markup).toContain('Release notes')
+      expect(markup).toContain('All releases')
+      expect(markup).toContain('更新日志')
+      expect(markup).toContain('用户管理')
+      expect(markup).not.toContain('近期提交')
+    } finally {
+      resetAccountLocale()
+    }
+  })
+
   it('keeps all five cards in reading order without Hub requests, loading placeholders or invented counts', () => {
     hub.enabled = false
     const client = new QueryClient()

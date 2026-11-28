@@ -5,6 +5,8 @@ import { cn } from 'cn'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useI18n } from '@/lib/i18n'
+import type { LabelKey } from '@/lib/i18n/messages'
 import { PREFERENCE_REGISTRY, type PreferenceKey, type PreferenceValueMap } from '@/lib/preferences/preferences-config'
 import { usePreferencesStore, usePreferencesStoreApi } from '@/stores/preferences/preferences-provider'
 
@@ -72,7 +74,12 @@ export function PreferenceSwitch({
 
   return (
     <Row label={label} hint={hint} disabled={disabled}>
-      <Switch checked={value as boolean} onCheckedChange={checked => setValue(checked as never)} disabled={disabled} />
+      <Switch
+        aria-label={label}
+        checked={value as boolean}
+        onCheckedChange={checked => setValue(checked as never)}
+        disabled={disabled}
+      />
     </Row>
   )
 }
@@ -85,14 +92,16 @@ export function PreferenceSegmented<K extends KeysOf<string>>({
 }: {
   field: K
   label: string
-  options: readonly { label: string; value: PreferenceValueMap[K] }[]
+  options: readonly { labelKey: LabelKey; value: PreferenceValueMap[K] }[]
   disabled?: boolean
 }) {
+  const { t } = useI18n()
   const [value, setValue] = usePreferenceField(field)
 
   return (
     <Row label={label} disabled={disabled}>
       <ToggleGroup
+        aria-label={label}
         size="sm"
         spacing={0}
         variant="outline"
@@ -105,7 +114,7 @@ export function PreferenceSegmented<K extends KeysOf<string>>({
             value={option.value}
             className="px-2.5 text-xs aria-pressed:bg-primary aria-pressed:text-primary-foreground"
           >
-            {option.label}
+            {t(option.labelKey)}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
@@ -148,6 +157,7 @@ export function PreferenceNumber({
       <div className="flex items-center gap-1.5">
         <Input
           type="number"
+          aria-label={label}
           inputMode="numeric"
           min={min}
           max={max}
@@ -186,6 +196,7 @@ export function PreferenceText({
   return (
     <Row label={label} disabled={disabled}>
       <Input
+        aria-label={label}
         value={draft}
         placeholder={placeholder}
         disabled={disabled}

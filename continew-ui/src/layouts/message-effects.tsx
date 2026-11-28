@@ -13,8 +13,10 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { listUnreadNoticeIds, messageKeys } from '@/lib/api/message'
-import { getAccessToken } from '@/lib/auth-session'
+import { getAccessToken, getAuthGeneration } from '@/lib/auth-session'
 import { API_BASE_URL } from '@/lib/http'
 import { useUserNoticeDetail } from '@/routes/(main)/(app)/user/message/-components/use-messages'
 import { useAuthStore } from '@/stores/auth/auth-provider'
@@ -44,15 +46,19 @@ export function MessageSocket() {
     let timer: number | undefined
     let disposed = false
 
+    const generation = getAuthGeneration()
+    const active = () => !disposed && generation === getAuthGeneration()
     const connect = () => {
       // Read the token on every attempt: a refreshed session invalidates the one used before.
       const token = getAccessToken()
-      if (!token) return
+      if (!active() || !token) return
 
       socket = new WebSocket(webSocketUrl(token))
-      socket.onmessage = () => void queryClient.invalidateQueries({ queryKey: messageKeys.all })
+      socket.onmessage = () => {
+        if (active()) void queryClient.invalidateQueries({ queryKey: messageKeys.all })
+      }
       socket.onclose = () => {
-        if (!disposed) timer = window.setTimeout(connect, RECONNECT_DELAY_MS)
+        if (active()) timer = window.setTimeout(connect, RECONNECT_DELAY_MS)
       }
     }
 
@@ -72,6 +78,7 @@ export function MessageSocket() {
  * Opening a notice marks it read, so one closed before being reached pops up again next login.
  */
 export function NoticePopup() {
+  const { t } = useI18n()
   const signedIn = useAuthStore(state => state.status === 'authenticated')
   const idsQuery = useQuery({
     queryKey: messageKeys.popup(),
@@ -95,13 +102,15 @@ export function NoticePopup() {
             <>
               <DialogTitle>{detail.title}</DialogTitle>
               <DialogDescription>
-                {[detail.createUserString, detail.publishTime ?? detail.createTime].filter(Boolean).join(' · ')}
+                {[detail.createUserString, formatLocalDateTime(detail.publishTime ?? detail.createTime)]
+                  .filter(Boolean)
+                  .join(' · ')}
               </DialogDescription>
             </>
           ) : (
             <>
-              <DialogTitle>公告</DialogTitle>
-              <DialogDescription>正在加载公告内容</DialogDescription>
+              <DialogTitle>{t('shell.notices')}</DialogTitle>
+              <DialogDescription>{t('shell.loadingNotice')}</DialogDescription>
             </>
           )}
         </DialogHeader>
@@ -110,7 +119,7 @@ export function NoticePopup() {
           {detail ? (
             <RichTextContent html={detail.content} />
           ) : detailQuery.isError ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">公告加载失败</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">{t('shell.noticeError')}</p>
           ) : (
             <div className="flex flex-col gap-2">
               <Skeleton className="h-4 w-full" />
@@ -127,13 +136,13 @@ export function NoticePopup() {
           <div className="flex gap-2">
             {ids.length > 1 && (
               <Button variant="outline" disabled={index === 0} onClick={() => setIndex(index - 1)}>
-                上一条
+                {t('shell.previousNotice')}
               </Button>
             )}
             {isLast ? (
-              <Button onClick={() => setDismissed(true)}>我知道了</Button>
+              <Button onClick={() => setDismissed(true)}>{t('shell.dismissNotice')}</Button>
             ) : (
-              <Button onClick={() => setIndex(index + 1)}>下一条</Button>
+              <Button onClick={() => setIndex(index + 1)}>{t('shell.nextNotice')}</Button>
             )}
           </div>
         </DialogFooter>

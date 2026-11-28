@@ -1,7 +1,8 @@
 import type { ChangeEvent, ReactNode } from 'react'
 
+import { LocalFieldError } from '@/components/local-field-error'
 import { RequiredMark } from '@/components/required-mark'
-import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Textarea } from '@/components/ui/textarea'
 
@@ -24,6 +25,7 @@ interface TextFieldProps {
   multiline?: boolean
   rows?: number
   disabled?: boolean
+  formatError?: (code: string) => string | undefined
   addonEnd?: ReactNode
 }
 
@@ -40,6 +42,7 @@ export function TextField({
   multiline = false,
   rows,
   disabled = false,
+  formatError,
   addonEnd
 }: TextFieldProps) {
   const invalid = field.state.meta.errors.length > 0
@@ -73,7 +76,7 @@ export function TextField({
           {addonEnd && <InputGroupAddon align="inline-end">{addonEnd}</InputGroupAddon>}
         </InputGroup>
       )}
-      <FieldError errors={field.state.meta.errors} />
+      <LocalFieldError formatError={formatError} errors={field.state.meta.errors} />
     </Field>
   )
 }

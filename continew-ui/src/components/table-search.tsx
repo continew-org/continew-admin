@@ -4,6 +4,7 @@ import { Search, X } from 'lucide-react'
 
 import { cn } from 'cn'
 
+import { useI18n } from '@/lib/i18n'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { SEARCH_DEBOUNCE_MS } from '@/hooks/use-debounced-value'
 
@@ -20,13 +21,15 @@ interface TableSearchProps {
 
 export function TableSearch({
   onSearch,
-  placeholder = '搜索',
+  placeholder: placeholderProp,
   delay = SEARCH_DEBOUNCE_MS,
   clearable = false,
   className,
   value: controlledValue,
   onValueChange
 }: TableSearchProps) {
+  const { t } = useI18n()
+  const placeholder = placeholderProp ?? t('shell.search')
   const [uncontrolledValue, setUncontrolledValue] = React.useState('')
   const text = controlledValue ?? uncontrolledValue
   const reportedRef = React.useRef(text.trim())
@@ -75,7 +78,7 @@ export function TableSearch({
         <InputGroupAddon align="inline-end">
           <InputGroupButton size="icon-xs" onClick={clear}>
             <X />
-            <span className="sr-only">清空搜索</span>
+            <span className="sr-only">{t('crud.clearSearch')}</span>
           </InputGroupButton>
         </InputGroupAddon>
       ) : null}

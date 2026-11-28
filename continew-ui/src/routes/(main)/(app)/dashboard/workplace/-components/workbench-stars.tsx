@@ -7,41 +7,37 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useI18n } from '@/lib/i18n'
 import type { HubResponse, WorkbenchStarsResp } from '@/lib/api/workbench'
 
 import { monthLabel, starDomain, starMonthTicks, starTimeline, toStarPoints } from './workbench-data'
 
 const compactCount = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 
-const chartConfig = {
-  totalStars: {
-    label: 'Star 总数',
-    color: 'var(--chart-1)'
-  }
-} satisfies ChartConfig
-
 /**
  * Star trend of all public repositories. `totalStars` is each repository's end-of-period count
  * added up, not a daily increment; a null bucket breaks the line instead of interpolating.
  */
 export function WorkbenchStars({ query }: { readonly query: UseQueryResult<HubResponse<WorkbenchStarsResp>> }) {
+  const { t, locale } = useI18n()
+  const chartConfig = { totalStars: { label: t('workplace.starTotal'), color: 'var(--chart-1)' } } satisfies ChartConfig
   const meta = query.data?.data
 
-  const points = meta ? toStarPoints(meta, meta.buckets) : []
+  const points = meta ? toStarPoints(meta, meta.buckets, locale) : []
   const measured = points.filter(point => point.totalStars !== null)
   const latest = meta?.latest
-  const timeline = meta ? starTimeline(meta, points) : []
+  const timeline = meta ? starTimeline(meta, points, locale) : []
   const observation = timeline.find(row => row.latestStars !== null)
   const observationLabel =
     observation && latest
-      ? `最新实测：${observation.label} · ${latest.totalStars.toLocaleString('zh-CN')} Star`
+      ? t('workplace.latestStars', { time: observation.label, count: latest.totalStars.toLocaleString(locale) })
       : undefined
   const domain = starDomain([...points.map(point => point.totalStars), observation?.latestStars ?? null])
   const monthStarts = new Set(starMonthTicks(points))
   const ticks = new Map(
     timeline
       .filter(row => monthStarts.has(row.periodStart) && (row.latestStars === null || row.totalStars !== null))
-      .map(row => [row.time, monthLabel(row.periodStart)])
+      .map(row => [row.time, monthLabel(row.periodStart, locale)])
   )
   const gaps = points.filter(point => point.totalStars === null)
   // A gap the Hub forgot to list is still incomplete data, so the badge must not depend on the list alone.
@@ -49,7 +45,7 @@ export function WorkbenchStars({ query }: { readonly query: UseQueryResult<HubRe
 
   function renderChart() {
     if (!query.isEnabled) {
-      return <QueryState state="empty" className="h-40" title="暂无 Star 趋势数据" />
+      return <QueryState state="empty" className="h-40" title={t('workplace.noStars')} />
     }
     if (query.isPending) {
       return <Skeleton className="h-40 w-full" />
@@ -58,7 +54,7 @@ export function WorkbenchStars({ query }: { readonly query: UseQueryResult<HubRe
       return <QueryState state="error" className="h-40" onRetry={() => void query.refetch()} />
     }
     if (measured.length === 0 && !observation) {
-      return <QueryState state="empty" className="h-40" title="这段时间暂无 Star 记录" />
+      return <QueryState state="empty" className="h-40" title={t('workplace.noStarsPeriod')} />
     }
 
     return (
@@ -96,7 +92,7 @@ export function WorkbenchStars({ query }: { readonly query: UseQueryResult<HubRe
                 indicator="line"
                 labelFormatter={(_value, payload) => {
                   const point = payload?.[0]?.payload as { label?: string } | undefined
-                  return point?.label ? `${point.label}｜Star 总数` : 'Star 总数'
+                  return point?.label ? t('workplace.starPoint', { time: point.label }) : t('workplace.starTotal')
                 }}
               />
             }
@@ -138,17 +134,24 @@ export function WorkbenchStars({ query }: { readonly query: UseQueryResult<HubRe
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle>
-            <h2>Star 趋势</h2>
+            <h2>{t('workplace.stars')}</h2>
           </CardTitle>
-          {partial && <Badge variant="secondary">部分数据</Badge>}
+          {partial && <Badge variant="secondary">{t('workplace.partial')}</Badge>}
         </div>
         <div className="flex flex-col items-start gap-x-4 @[24rem]/stars:flex-row @[24rem]/stars:items-baseline @[24rem]/stars:justify-between">
-          <CardDescription>Open ContiNew 仓库 Star 总数</CardDescription>
+          <CardDescription>{t('workplace.starsDescription')}</CardDescription>
           <div className="flex shrink-0 items-baseline gap-2 whitespace-nowrap">
-            <span className="text-xs text-muted-foreground">近 6 个月</span>
+            <span className="text-xs text-muted-foreground">{t('workplace.months6')}</span>
             <span
               className="text-lg font-semibold tabular-nums"
-              title={latest ? `${latest.totalStars.toLocaleString('zh-CN')}｜采样时间：${latest.sampledAt}` : undefined}
+              title={
+                latest
+                  ? t('workplace.sampledAt', {
+                      count: latest.totalStars.toLocaleString(locale),
+                      time: latest.sampledAt
+                    })
+                  : undefined
+              }
             >
               {latest ? compactCount.format(latest.totalStars) : '—'}
             </span>
@@ -160,16 +163,18 @@ export function WorkbenchStars({ query }: { readonly query: UseQueryResult<HubRe
         {renderChart()}
 
         {observationLabel && measured.length === 0 && (
-          <p className="mt-2 text-xs text-muted-foreground">{observationLabel}｜暂无历史日末记录</p>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {t('workplace.noDailyHistory', { observation: observationLabel })}
+          </p>
         )}
         {measured.length > 0 && gaps.length > 0 ? (
           <p className="mt-2 text-xs text-muted-foreground">
-            暂无记录：
+            {t('workplace.gaps')}
             {gaps
               .map(point => point.label)
               .slice(0, 6)
-              .join('、')}
-            {gaps.length > 6 ? ' 等' : ''}
+              .join(locale === 'zh-CN' ? '、' : ', ')}
+            {gaps.length > 6 ? t('workplace.moreGaps') : ''}
           </p>
         ) : null}
       </CardContent>

@@ -6,6 +6,9 @@ import { StatusCell } from '@/components/status-cell'
 import { TextCell } from '@/components/text-cell'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import type { PackageResp } from '@/lib/api/package'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 
@@ -16,9 +19,11 @@ type TextColumnKey = 'name' | 'description' | 'createUserString' | 'createTime' 
 export type PackageAction = 'detail' | 'edit' | 'delete'
 
 /** Labels for the columns whose header is a node, which the hide-columns menu cannot read. */
-export const PACKAGE_COLUMN_LABELS: Record<string, string> = {
-  status: '状态',
-  sort: '排序'
+export function getPackageColumnLabels(t: Translator): Record<string, string> {
+  return {
+    status: t('crud.status'),
+    sort: t('crud.sort')
+  }
 }
 
 interface PackageColumnOptions {
@@ -34,7 +39,13 @@ function textColumn(key: TextColumnKey, header: string): PackageColumn {
   return {
     accessorKey: key,
     header,
-    cell: ({ row }) => <TextCell value={row.original[key]} />
+    cell: ({ row }) => (
+      <TextCell
+        value={
+          key === 'createTime' || key === 'updateTime' ? formatLocalDateTime(row.original[key]) : row.original[key]
+        }
+      />
+    )
   }
 }
 
@@ -51,6 +62,7 @@ function RowActions({
   canDelete: boolean
   onAction: (action: PackageAction, pkg: PackageResp) => void
 }) {
+  const { t } = useI18n()
   const hasGroup = canUpdate
 
   return (
@@ -62,8 +74,8 @@ function RowActions({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="套餐详情"
-              title="套餐详情"
+              aria-label={t('tenant.packageDetails')}
+              title={t('tenant.packageDetails')}
               onClick={() => onAction('detail', pkg)}
             >
               <Eye />
@@ -75,7 +87,7 @@ function RowActions({
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => onAction('edit', pkg)}>
               <Pen />
-              修改套餐
+              {t('tenant.editPackage')}
             </DropdownMenuItem>
           </DropdownMenuGroup>
         ) : null}
@@ -88,7 +100,7 @@ function RowActions({
               onClick={() => onAction('delete', pkg)}
             >
               <Trash2 />
-              删除
+              {t('crud.delete')}
             </DropdownMenuItem>
           </DropdownMenuGroup>
         ) : null}
@@ -97,20 +109,23 @@ function RowActions({
   )
 }
 
-export function createPackageColumns({ rowOffset, canGet, canUpdate, canDelete, onAction }: PackageColumnOptions) {
+export function createPackageColumns(
+  { rowOffset, canGet, canUpdate, canDelete, onAction }: PackageColumnOptions,
+  t: Translator
+) {
   const columns: PackageColumn[] = [
     {
       id: 'index',
-      header: '序号',
+      header: t('crud.index'),
       enableHiding: false,
       cell: ({ row }) => (
         <div className="text-center text-sm text-muted-foreground tabular-nums">{rowOffset + row.index + 1}</div>
       )
     },
-    textColumn('name', '名称'),
+    textColumn('name', t('crud.name')),
     {
       accessorKey: 'status',
-      header: () => <div className="text-center">状态</div>,
+      header: () => <div className="text-center">{t('crud.status')}</div>,
       cell: ({ row }) => (
         <div className="flex justify-center">
           <StatusCell status={row.original.status} />
@@ -119,20 +134,20 @@ export function createPackageColumns({ rowOffset, canGet, canUpdate, canDelete, 
     },
     {
       accessorKey: 'sort',
-      header: () => <div className="text-center">排序</div>,
+      header: () => <div className="text-center">{t('crud.sort')}</div>,
       cell: ({ row }) => <div className="text-center text-sm tabular-nums">{row.original.sort}</div>
     },
-    textColumn('description', '描述'),
-    textColumn('createUserString', '创建人'),
-    textColumn('createTime', '创建时间'),
-    textColumn('updateUserString', '修改人'),
-    textColumn('updateTime', '修改时间')
+    textColumn('description', t('crud.description')),
+    textColumn('createUserString', t('crud.createdBy')),
+    textColumn('createTime', t('crud.createdAt')),
+    textColumn('updateUserString', t('crud.updatedBy')),
+    textColumn('updateTime', t('crud.updatedAt'))
   ]
 
   if (canGet || canUpdate || canDelete) {
     columns.push({
       id: 'actions',
-      header: () => <div className="text-center">操作</div>,
+      header: () => <div className="text-center">{t('crud.actions')}</div>,
       enableHiding: false,
       cell: ({ row }) => (
         <RowActions
