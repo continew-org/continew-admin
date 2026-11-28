@@ -1,6 +1,6 @@
 import { createContext, use, useEffect, useRef } from 'react'
 
-import { watchSessionOwner } from '@/lib/auth-session'
+import { watchSessionOwner, type SessionClearScope } from '@/lib/auth-session'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { type StoreApi, useStore } from 'zustand'
 
@@ -13,6 +13,25 @@ import { useTabsStore } from '@/stores/tabs'
 import { getAuthStore, type AuthState } from './auth-store'
 
 const AuthStoreContext = createContext<StoreApi<AuthState> | null>(null)
+
+/** Bind HTTP expiry and owner changes to this tab's auth store and login redirect. */
+export function bindSessionExpiry(navigate: ReturnType<typeof useNavigate>, resetTabs: () => void, href: () => string) {
+  const expire = (message: string, scope: SessionClearScope = 'session') => {
+    toast.add({ title: message, type: 'error' })
+    void endSession({
+      clearAuthSession: () => getAuthStore().getState().clearLocalSession(scope),
+      resetTabs,
+      navigate,
+      redirect: href()
+    }).catch(() => undefined)
+  }
+  setSessionExpiredHandler(expire)
+  const unwatch = watchSessionOwner(() => expire(t('http.changed')))
+  return () => {
+    unwatch()
+    setSessionExpiredHandler(null)
+  }
+}
 
 export function AuthStoreProvider({ children }: { children: React.ReactNode }) {
   const store = getAuthStore()
@@ -38,17 +57,7 @@ export function AuthStoreProvider({ children }: { children: React.ReactNode }) {
   }, [navigate, store])
 
   useEffect(() => {
-    const expire = (message: string) => {
-      toast.add({ title: message, type: 'error' })
-      void endSession({
-        clearAuthSession: store.getState().clearLocalSession,
-        resetTabs,
-        navigate,
-        redirect: router.state.location.href
-      }).catch(() => undefined)
-    }
-    setSessionExpiredHandler(expire)
-    const unwatch = watchSessionOwner(() => expire(t('http.changed')))
+    const unbind = bindSessionExpiry(navigate, resetTabs, () => router.state.location.href)
 
     setForbiddenHandler(() => {
       if (router.state.location.pathname === '/unauthorized') {
@@ -59,11 +68,10 @@ export function AuthStoreProvider({ children }: { children: React.ReactNode }) {
     })
 
     return () => {
-      unwatch()
-      setSessionExpiredHandler(null)
+      unbind()
       setForbiddenHandler(null)
     }
-  }, [navigate, resetTabs, router, store])
+  }, [navigate, resetTabs, router])
 
   return <AuthStoreContext.Provider value={store}>{children}</AuthStoreContext.Provider>
 }

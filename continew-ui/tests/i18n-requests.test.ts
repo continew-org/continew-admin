@@ -16,6 +16,7 @@ import {
 import { getCachedMenu, menuQueryKey } from '@/lib/menu-cache'
 import { queryClient } from '@/lib/query-client'
 import { getAuthStore } from '@/stores/auth/auth-store'
+import { bindSessionExpiry } from '@/stores/auth/auth-provider'
 import { chooseLanguage } from '@/stores/auth/choose-language'
 import { browserStorage, deferred } from './i18n-support'
 
@@ -106,6 +107,10 @@ describe('admin requests and account locale', () => {
     expect(transport.mock.calls[2][1]?.credentials).toBe('omit')
     expect(requestHeaders(2).get('Authorization')).toBe(`Bearer ${token('a')}`)
     expect(requestHeaders(2).get('Accept-Language')).toBe('en-US')
+    expect(window.localStorage.getItem('continew.session-owner')).toBe('')
+    expect(window.localStorage.getItem('continew.access-token')).toBeNull()
+    expect(window.localStorage.getItem('continew.tenant-id')).toBeNull()
+    expect(getCachedMenu({ owner: 'a', tenant: '0', locale: 'en-US' })).toBeNull()
     expect(getLocale()).toBe('zh-CN')
     expect(window.localStorage.getItem(ANONYMOUS_LOCALE_KEY)).toBeNull()
   })
@@ -230,6 +235,95 @@ describe('admin requests and account locale', () => {
     expect(paths()).toEqual(['/auth/user/info', '/private'])
     expect(getAccessToken()).toBeNull()
   })
+  it.each(['fallback', 'provider'])(
+    'preserves a peer sharing the same remembered session on no-locks expiry (%s)',
+    async mode => {
+      const shared = window.localStorage
+      const selfWindow = Object.assign(new EventTarget(), {
+        localStorage: shared,
+        sessionStorage: window.sessionStorage
+      })
+      shared.setItem(ANONYMOUS_LOCALE_KEY, 'zh-CN')
+      await restore('same', 'en-US', '9')
+      transport.mockResolvedValueOnce(envelope([{ id: 5, title: 'Teams' }]))
+      const menu = await ensureMenuLoaded()
+      const scope = { owner: 'same', tenant: '9', locale: 'en-US' } as const
+      expect(menu).toEqual([{ id: 5, title: 'Teams' }])
+      expect(getCachedMenu(scope)).toEqual(menu)
+      expect(queryClient.getQueryData(menuQueryKey(scope))).toEqual(menu)
+
+      // Each module instance has its own bearer and profile; only localStorage is shared.
+      browserStorage()
+      const peerWindow = Object.assign(new EventTarget(), {
+        localStorage: shared,
+        sessionStorage: window.sessionStorage
+      })
+      vi.stubGlobal('window', peerWindow)
+      vi.stubGlobal('self', peerWindow)
+      vi.resetModules()
+      const peer = await import('@/lib/auth-session')
+      peer.hydrateSession()
+      expect(peer.getAccessToken()).toBe(token('same'))
+      const peerStore = (await import('@/stores/auth/auth-store')).getAuthStore()
+      transport.mockResolvedValueOnce(profile('same', 'en-US'))
+      await peerStore.getState().loadUser()
+      const peerExpired = vi.fn(() => peerStore.getState().clearLocalSession())
+      const stopPeer = peer.watchSessionOwner(peerExpired)
+      const writes = vi.spyOn(shared, 'setItem')
+      const removals = vi.spyOn(shared, 'removeItem')
+      const navigate = vi.fn(() => Promise.resolve())
+      const resetTabs = vi.fn()
+      vi.stubGlobal('window', selfWindow)
+      const stopSelf = mode === 'provider' ? bindSessionExpiry(navigate, resetTabs, () => '/private') : undefined
+      try {
+        transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
+        await expect(http.get('/private')).rejects.toMatchObject({ code: 'REFRESH_UNAVAILABLE', notified: true })
+        if (mode === 'provider') {
+          expect(getAuthStore().getState()).toMatchObject({
+            status: 'anonymous',
+            user: null,
+            permissions: [],
+            roles: []
+          })
+          expect(resetTabs).toHaveBeenCalledTimes(1)
+          expect(navigate).toHaveBeenCalledExactlyOnceWith({
+            to: '/auth/login',
+            search: { redirect: '/private' },
+            replace: true
+          })
+        }
+        expect(selfWindow.sessionStorage.getItem('continew.session-owner')).toBe('')
+        expect(getAccessToken()).toBeNull()
+        expect(getLocaleState().scope).toBeNull()
+        expect(queryClient.getQueryData(menuQueryKey(scope))).toBeUndefined()
+        hydrateSession()
+        expect(getAccessToken()).toBeNull()
+
+        vi.stubGlobal('window', peerWindow)
+        for (const [key] of [...writes.mock.calls, ...removals.mock.calls]) {
+          peerWindow.dispatchEvent(Object.assign(new Event('storage'), { key, storageArea: shared }))
+        }
+        expect(peerExpired).not.toHaveBeenCalled()
+        expect(writes).not.toHaveBeenCalled()
+        expect(removals).not.toHaveBeenCalled()
+        expect(shared.getItem('continew.session-owner')).toBe('same')
+        expect(shared.getItem('continew.access-token')).toBe(token('same'))
+        expect(shared.getItem('continew.tenant-id')).toBe('9')
+        expect(shared.getItem(ANONYMOUS_LOCALE_KEY)).toBe('zh-CN')
+        expect(getCachedMenu(scope)).toEqual(menu)
+        expect(peerStore.getState()).toMatchObject({ status: 'authenticated', user: { id: 'same', locale: 'en-US' } })
+        peer.hydrateSession()
+        expect(peer.getAccessToken()).toBe(token('same'))
+        expect(peer.getTenantId()).toBe('9')
+        expect(paths()).toEqual(['/auth/user/info', '/auth/user/route', '/auth/user/info', '/private'])
+      } finally {
+        vi.stubGlobal('window', peerWindow)
+        stopPeer()
+        vi.stubGlobal('window', selfWindow)
+        stopSelf?.()
+      }
+    }
+  )
   it('uses the current language for 401 refresh and retry; explicitly supplied request headers win', async () => {
     const lock = browserLock()
     await restore('a', 'en-US')
@@ -326,6 +420,9 @@ describe('admin requests and account locale', () => {
       .mockResolvedValueOnce(new Response(null, { status }))
     await expect(http.get('/private')).rejects.toMatchObject({ status })
     expect(getAccessToken()).toBeNull()
+    expect(window.localStorage.getItem('continew.session-owner')).toBe('')
+    expect(window.localStorage.getItem('continew.access-token')).toBeNull()
+    expect(window.localStorage.getItem('continew.tenant-id')).toBeNull()
     expect(paths()).toEqual(['/auth/user/info', '/private', '/auth/refresh'])
   })
   it('does not adopt another tab’s remembered login on reload or send its refresh cookie on sign-out', async () => {
@@ -375,6 +472,7 @@ describe('admin requests and account locale', () => {
   })
   it.each([
     ['unknown', true],
+    ['unknown', false],
     ['replaced', true],
     ['replaced', false]
   ] as const)('never uses a shared cookie to recover an %s owner (Web Locks: %s)', async (state, locks) => {
@@ -390,6 +488,13 @@ describe('admin requests and account locale', () => {
     await expect(http.get('/private')).rejects.toMatchObject({ code: 'SESSION_CHANGED' })
     expect(paths()).toEqual(['/private'])
     expect(getAccessToken()).toBeNull()
+    if (state === 'unknown' && !locks) {
+      expect(other.getItem('continew.access-token')).toBe('opaque')
+      expect(other.getItem('continew.tenant-id')).toBe('0')
+      expect(other.getItem('continew.session-owner')).toBe('')
+      hydrateSession()
+      expect(getAccessToken()).toBeNull()
+    }
     if (state === 'replaced') {
       expect(other.getItem('continew.session-owner')).toBe('second')
       expect(other.getItem('continew.access-token')).toBe(token('second'))

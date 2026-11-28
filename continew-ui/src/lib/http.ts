@@ -10,7 +10,8 @@ import {
   getSessionId,
   getTenantId,
   ownsBrowserSession,
-  setAccessToken
+  setAccessToken,
+  type SessionClearScope
 } from './auth-session'
 
 /** Base used for the WebSocket endpoint, which does not share the `http` client. */
@@ -47,7 +48,7 @@ export type Query = Record<string, string | number | boolean | null | undefined>
 type ErrorDetails = { code?: string; status?: number; serverMessage?: string; unconfirmed?: boolean }
 type MessagePayload = { msg?: string; message?: string }
 type RefreshState = { generation: number; promise: Promise<string> }
-type SessionExpiredHandler = (message: string) => void
+type SessionExpiredHandler = (message: string, scope: SessionClearScope) => void
 type ForbiddenHandler = () => void
 
 export class ApiError extends Error {
@@ -240,12 +241,16 @@ function refreshAccessToken(generation: number): Promise<string> {
   return promise
 }
 
-function handleSessionExpired(generation: number, message: string) {
+function handleSessionExpired(
+  generation: number,
+  message: string,
+  scope: SessionClearScope = navigator.locks ? 'session' : 'tab'
+) {
   assertGeneration(generation)
   if (sessionExpiredNotified && !getAccessToken()) return
   sessionExpiredNotified = true
-  if (sessionExpiredHandler) sessionExpiredHandler(message)
-  else clearSession()
+  if (sessionExpiredHandler) sessionExpiredHandler(message, scope)
+  else clearSession(scope)
 }
 
 async function renewSession(generation: number) {
@@ -266,7 +271,7 @@ async function renewSession(generation: number) {
   assertGeneration(generation)
 }
 
-async function throwSessionExpired(response: Response, generation: number): Promise<never> {
+async function throwSessionExpired(response: Response, generation: number, scope?: SessionClearScope): Promise<never> {
   assertGeneration(generation)
 
   const payload = await readPayload<unknown>(response)
@@ -274,7 +279,7 @@ async function throwSessionExpired(response: Response, generation: number): Prom
 
   // The session-expired handler already toasts once; the thrown error is pre-marked
   // `notified` so fail()/reportError() suppress the second toast downstream.
-  handleSessionExpired(generation, message)
+  handleSessionExpired(generation, message, scope)
   const error = new ApiError(message, { status: 401 })
   error.notified = true
   throw error
@@ -391,7 +396,7 @@ async function send<T>(
   assertGeneration(generation)
   if (response.status === 401) {
     if (skipAuthRefresh || path === REFRESH_PATH || isRetry || !getAccessToken()) {
-      return throwSessionExpired(response, generation)
+      return throwSessionExpired(response, generation, path === LOGOUT_PATH ? 'session' : undefined)
     }
 
     await renewSession(generation)

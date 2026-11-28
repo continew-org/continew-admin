@@ -7,7 +7,14 @@ import {
   socialLogin as socialLoginRequest
 } from '@/lib/api/auth'
 import type { UserInfoResp } from '@/lib/api/types'
-import { getTenantId, clearSession, getAccessToken, getAuthGeneration, setSession } from '@/lib/auth-session'
+import {
+  getTenantId,
+  clearSession,
+  getAccessToken,
+  getAuthGeneration,
+  setSession,
+  type SessionClearScope
+} from '@/lib/auth-session'
 import { acceptProfileLocale, localeRevision } from '@/lib/i18n/locale'
 import { t } from '@/lib/i18n/messages'
 import { encryptByRsa } from '@/lib/crypto'
@@ -42,7 +49,7 @@ export type AuthState = {
   login: (params: LoginParams) => Promise<void>
   socialLogin: (params: SocialLoginParams) => Promise<void>
   logout: () => void
-  clearLocalSession: () => void
+  clearLocalSession: (scope?: SessionClearScope) => void
   loadUser: (options?: { fresh?: boolean; silent?: boolean }) => Promise<void>
 }
 
@@ -165,8 +172,8 @@ export const createAuthStore = () => {
         return promise
       },
 
-      clearLocalSession: () => {
-        clearSession()
+      clearLocalSession: scope => {
+        clearSession(scope)
         loadToken += 1
         loadState = null
         set({ ...anonymousState(), isLoadingUser: false })

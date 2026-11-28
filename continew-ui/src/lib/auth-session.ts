@@ -6,6 +6,8 @@ const ACCESS_TOKEN_KEY = 'continew.access-token'
 const TENANT_ID_KEY = 'continew.tenant-id'
 const OWNER_KEY = 'continew.session-owner'
 
+export type SessionClearScope = 'tab' | 'session'
+
 let accessToken: string | null = null
 let tenantId: string | null = null
 let authGeneration = 0
@@ -45,7 +47,7 @@ export function hydrateSession() {
     const sid = getSessionId(stored)
     const tab = sessionStorage.getItem(OWNER_KEY)
     const shared = localStorage.getItem(OWNER_KEY)
-    if (!stored || (tab !== null && tab !== sid) || (shared !== null && shared !== sid)) return
+    if (!stored || tab === '' || (tab !== null && tab !== sid) || (shared !== null && shared !== sid)) return
     accessToken = stored
     tenantId = storage.getItem(TENANT_ID_KEY)
     if (sid) sessionStorage.setItem(OWNER_KEY, sid)
@@ -140,8 +142,9 @@ export function setSession(next: { accessToken: string; tenantId?: string | numb
   }
 }
 
-export function clearSession() {
-  clearCachedMenu(getLocaleState().scope)
+/** Detaching a tab leaves the remembered login and its persistent menus available to peers. */
+export function clearSession(scope: SessionClearScope = 'session') {
+  if (scope === 'session') clearCachedMenu(getLocaleState().scope)
   const previousToken = accessToken
   const previousId = getSessionId()
   accessToken = null
@@ -149,7 +152,12 @@ export function clearSession() {
   discardSessionQueries()
   // A different tab may have persisted another login while this session was expiring.
   try {
-    if (previousToken) window.sessionStorage.setItem(OWNER_KEY, '')
+    if (previousToken || scope === 'tab') window.sessionStorage.setItem(OWNER_KEY, '')
+    if (scope === 'tab') {
+      window.sessionStorage.removeItem(ACCESS_TOKEN_KEY)
+      window.sessionStorage.removeItem(TENANT_ID_KEY)
+      return
+    }
     if (previousId && window.localStorage.getItem(OWNER_KEY) === previousId) {
       window.localStorage.setItem(OWNER_KEY, '')
     }
