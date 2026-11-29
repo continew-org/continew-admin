@@ -72,7 +72,7 @@ export function ConfigLogin() {
             <SwitchField
               field={field}
               label={optionMap.LOGIN_CAPTCHA_ENABLED?.name}
-              description={t('config.captchaHint')}
+              description={optionMap.LOGIN_CAPTCHA_ENABLED?.description ?? t('config.captchaHint')}
               disabled={!isEdit}
             />
           )}

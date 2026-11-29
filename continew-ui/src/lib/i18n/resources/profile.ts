@@ -46,7 +46,10 @@ export const profile = {
   'profile.passwordChanged': ['密码已修改，请使用新密码重新登录', 'Password changed. Sign in with your new password.'],
   'validation.currentPassword': ['请输入当前密码', 'Enter your current password'],
   'validation.passwordLength': ['新密码长度为 8-32 个字符', 'Use 8 to 32 characters for the new password'],
-  'validation.passwordPattern': ['新密码至少包含一个字母和一个数字', 'Include at least one letter and one number'],
+  'validation.passwordPattern': [
+    '新密码至少包含一个小写英文字母和一个数字',
+    'Include at least one lowercase letter (a–z) and one digit.'
+  ],
   'validation.confirmPassword': ['请再次输入新密码', 'Enter your new password again'],
   'validation.passwordMismatch': ['两次输入的新密码不一致', 'The new passwords don’t match']
 } as const

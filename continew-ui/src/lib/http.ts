@@ -11,6 +11,7 @@ import {
   getTenantId,
   ownsBrowserSession,
   setAccessToken,
+  withSessionLock,
   type SessionClearScope
 } from './auth-session'
 
@@ -84,11 +85,25 @@ let refreshState: RefreshState | null = null
 
 const timeoutSignal = () => AbortSignal.timeout(REQUEST_TIMEOUT_MS)
 
-/** Cookie-writing responses from this SPA must reach the browser in request order across tabs. */
-function fetchSessionChange(url: string, init: RequestInit): Promise<Response> {
-  return navigator.locks && init.credentials === 'include'
-    ? navigator.locks.request('continew.session-cookie', { signal: init.signal ?? undefined }, () => fetch(url, init))
-    : fetch(url, init)
+/** Revoke the captured bearer even after the tab has detached; never borrow a later login's cookie. */
+export function revokeBrowserSession(): Promise<void> {
+  const token = getAccessToken()
+  if (!token) return Promise.resolve()
+  const expectedSessionId = getSessionId(token)
+  const headers = buildHeaders(LOGOUT_PATH, {})
+  const signal = timeoutSignal()
+  return withSessionLock(async () => {
+    const useCookie = Boolean(navigator.locks) && expectedSessionId !== null && ownsBrowserSession(token)
+    const response = await fetch(buildUrl(LOGOUT_PATH), {
+      method: 'POST',
+      credentials: useCookie ? 'include' : 'omit',
+      headers,
+      body: useCookie ? JSON.stringify({ expectedSessionId }) : undefined,
+      signal
+    })
+    const payload = await readPayload<void>(response)
+    if (!response.ok || !payload?.success) throw new ApiError(messageOf(payload, t('http.operation')))
+  }, signal)
 }
 
 export function setSessionExpiredHandler(handler: SessionExpiredHandler | null) {
@@ -188,39 +203,41 @@ async function performRefresh(generation: number): Promise<string> {
   const expectedSessionId = getSessionId()
   if (!expectedSessionId || !ownsBrowserSession()) throw sessionChangedError()
   // A refresh can rotate the shared cookie before JavaScript sees the response.
-  if (!navigator.locks) throw new ApiError(t('http.expired'), { code: 'REFRESH_UNAVAILABLE', status: 401 })
+  if (!navigator.locks) throw new ApiError(t('http.refreshUnavailable'), { code: 'REFRESH_UNAVAILABLE', status: 401 })
+  const signal = timeoutSignal()
   const body = { expectedSessionId }
-  let response: Response
-  try {
-    response = await fetchSessionChange(buildUrl(REFRESH_PATH), {
-      method: 'POST',
-      credentials: 'include',
-      headers: buildHeaders(REFRESH_PATH, body),
-      body: JSON.stringify(body),
-      signal: timeoutSignal()
-    })
-  } catch {
-    throw new ApiError(t('http.network'))
-  }
-  const payload = await readPayload<LoginResp>(response)
-  assertGeneration(generation)
-  if (!ownsBrowserSession()) throw sessionChangedError()
-  const accessToken = payload?.data?.accessToken
-
-  if (!response.ok || !payload?.success || !accessToken) {
-    throw new ApiError(messageOf(payload, statusMessage(response.status) ?? t('http.operation')), {
-      status: response.status
-    })
-  }
-
-  if (
-    expectedSessionId !== getSessionId(accessToken) ||
-    String(payload.data.tenantId ?? '') !== String(getTenantId() ?? '')
-  ) {
-    throw sessionChangedError()
-  }
-  setAccessToken(accessToken)
-  return accessToken
+  return withSessionLock(async () => {
+    assertGeneration(generation)
+    if (!ownsBrowserSession()) throw sessionChangedError()
+    let response: Response
+    try {
+      response = await fetch(buildUrl(REFRESH_PATH), {
+        method: 'POST',
+        credentials: 'include',
+        headers: buildHeaders(REFRESH_PATH, body),
+        body: JSON.stringify(body),
+        signal
+      })
+    } catch {
+      throw new ApiError(t('http.network'))
+    }
+    const payload = await readPayload<LoginResp>(response)
+    assertGeneration(generation)
+    if (!ownsBrowserSession()) throw sessionChangedError()
+    const accessToken = payload?.data?.accessToken
+    if (!response.ok || !payload?.success || !accessToken) {
+      throw new ApiError(messageOf(payload, statusMessage(response.status) ?? t('http.operation')), {
+        status: response.status
+      })
+    }
+    if (
+      expectedSessionId !== getSessionId(accessToken) ||
+      String(payload.data.tenantId ?? '') !== String(getTenantId() ?? '')
+    )
+      throw sessionChangedError()
+    setAccessToken(accessToken)
+    return accessToken
+  }, signal)
 }
 
 function refreshAccessToken(generation: number): Promise<string> {
@@ -241,11 +258,7 @@ function refreshAccessToken(generation: number): Promise<string> {
   return promise
 }
 
-function handleSessionExpired(
-  generation: number,
-  message: string,
-  scope: SessionClearScope = navigator.locks ? 'session' : 'tab'
-) {
+function handleSessionExpired(generation: number, message: string, scope: SessionClearScope = 'session') {
   assertGeneration(generation)
   if (sessionExpiredNotified && !getAccessToken()) return
   sessionExpiredNotified = true
@@ -262,7 +275,8 @@ async function renewSession(generation: number) {
     assertGeneration(generation)
 
     if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-      handleSessionExpired(generation, error.message)
+      const detach = error.code === 'REFRESH_UNAVAILABLE' || error.code === 'SESSION_CHANGED'
+      handleSessionExpired(generation, error.message, detach ? 'tab' : 'session')
       error.notified = true
     }
     throw error
@@ -373,8 +387,7 @@ async function send<T>(
 
   let response: Response
   try {
-    const request = path === LOGIN_PATH || path === LOGOUT_PATH ? fetchSessionChange : fetch
-    response = await request(buildUrl(path, query), {
+    response = await fetch(buildUrl(path, query), {
       ...init,
       method,
       credentials: init.credentials ?? 'include',
@@ -394,9 +407,9 @@ async function send<T>(
   }
 
   assertGeneration(generation)
-  if (response.status === 401) {
+  if (response.status === 401 && path !== LOGIN_PATH) {
     if (skipAuthRefresh || path === REFRESH_PATH || isRetry || !getAccessToken()) {
-      return throwSessionExpired(response, generation, path === LOGOUT_PATH ? 'session' : undefined)
+      return throwSessionExpired(response, generation)
     }
 
     await renewSession(generation)
@@ -419,7 +432,7 @@ async function send<T>(
     )
   }
 
-  if (!payload.success) {
+  if (!payload.success || (path === LOGIN_PATH && !response.ok)) {
     throw fail(message, { code: payload.code, status: response.status, serverMessage: payload.msg }, silent)
   }
 
@@ -465,6 +478,7 @@ export async function downloadFile(path: string, query?: Query) {
   let response = await fetchDownload(path, query)
 
   if (response.status === 401) {
+    if (!getAccessToken()) return throwSessionExpired(response, generation)
     await renewSession(generation)
     response = await fetchDownload(path, query)
 

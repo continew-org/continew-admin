@@ -36,11 +36,14 @@ function menuQueryOptions(scope: LocaleScope | null) {
   })
 }
 
+let menuRevision = 0
+
 /** Menu mutations must invalidate both display languages, including the on-disk copy. */
 export async function invalidateMenuRoutes() {
-  await queryClient.cancelQueries({ queryKey: MENU_QUERY_KEY })
+  menuRevision++
+  const cancelled = queryClient.cancelQueries({ queryKey: MENU_QUERY_KEY })
   clearCachedMenu()
-  return queryClient.invalidateQueries({ queryKey: MENU_QUERY_KEY })
+  await Promise.all([cancelled, queryClient.invalidateQueries({ queryKey: MENU_QUERY_KEY })])
 }
 
 export function useMenuRoutes() {
@@ -57,7 +60,7 @@ export async function ensureMenuLoaded(): Promise<RouteResp[]> {
     if (!scope || generation !== getAuthGeneration()) return []
     const options = menuQueryOptions(scope)
     const cached = queryClient.getQueryData<RouteResp[]>(options.queryKey) ?? getCachedMenu(scope)
-    if (cached) {
+    if (cached && !queryClient.getQueryState(options.queryKey)?.isInvalidated) {
       void queryClient.query(options).catch(() => undefined)
       return cached
     }
@@ -73,8 +76,11 @@ export async function ensureMenuLoaded(): Promise<RouteResp[]> {
 export async function withCurrentMenu<T>(read: (routes: RouteResp[]) => T): Promise<T> {
   for (;;) {
     const generation = getAuthGeneration()
+    const scope = getLocaleState().scope
+    const revision = menuRevision
     const routes = await ensureMenuLoaded()
-    if (generation === getAuthGeneration()) return read(routes)
+    if (generation === getAuthGeneration() && scope === getLocaleState().scope && revision === menuRevision)
+      return read(routes)
   }
 }
 

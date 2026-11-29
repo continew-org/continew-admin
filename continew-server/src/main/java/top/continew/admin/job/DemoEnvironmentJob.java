@@ -24,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.open.mapper.AppMapper;
 import top.continew.admin.open.model.entity.AppDO;
 import top.continew.admin.system.mapper.ClientMapper;
@@ -183,7 +184,8 @@ public class DemoEnvironmentJob {
             this.clean(roleCount, "角色", null,
                 () -> roleMapper.lambdaUpdate().notIn(RoleDO::getId, ROLE_FLAG).remove());
             this.clean(menuCount, "菜单",
-                () -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX),
+                () -> TransactionUtils
+                    .afterCommit(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX)),
                 () -> menuMapper.lambdaUpdate()
                     .gt(MenuDO::getId, DELETE_FLAG)
                     .remove());
@@ -228,7 +230,7 @@ public class DemoEnvironmentJob {
             SnailJobLog.REMOTE.info("[{}] 数据项清理完成。", resource);
             if (invalidate != null) {
                 invalidate.run();
-                SnailJobLog.REMOTE.info("[{}] 数据项缓存清理完成。", resource);
+                SnailJobLog.REMOTE.info("[{}] 数据项缓存将在提交后清理。", resource);
             }
         }
     }

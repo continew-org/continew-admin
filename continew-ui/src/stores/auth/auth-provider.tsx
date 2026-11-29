@@ -26,7 +26,7 @@ export function bindSessionExpiry(navigate: ReturnType<typeof useNavigate>, rese
     }).catch(() => undefined)
   }
   setSessionExpiredHandler(expire)
-  const unwatch = watchSessionOwner(() => expire(t('http.changed')))
+  const unwatch = watchSessionOwner(() => expire(t('http.changed'), 'tab'))
   return () => {
     unwatch()
     setSessionExpiredHandler(null)

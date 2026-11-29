@@ -83,6 +83,9 @@ public class DictItemCache {
         }
         fillLock.lock();
         try {
+            if (pendingInvalidation.get() != 0) {
+                return loader.get();
+            }
             cached = entries.get(code);
             if (cached == null) {
                 cached = new ArrayList<>(loader.get());
@@ -127,15 +130,19 @@ public class DictItemCache {
             invalidateUnderLock(action);
             return;
         }
-        TransactionUtils.afterCommit(() -> {
-            try {
-                invalidateUnderLock(action);
-            } catch (RuntimeException e) {
-                if (pendingInvalidation.getAndIncrement() == 0) {
-                    log.warn("字典写入已提交，缓存失效待重试（{}）", e.getClass().getSimpleName());
-                }
+        // 清理本身失败时，等锁的冷读必须在拿到锁前就能看到补偿标记。锁操作也可能失败。
+        TransactionUtils.afterCommit(() -> markPendingOnFailure(
+            () -> invalidateUnderLock(() -> markPendingOnFailure(action))));
+    }
+
+    private void markPendingOnFailure(Runnable action) {
+        try {
+            action.run();
+        } catch (RuntimeException e) {
+            if (pendingInvalidation.getAndIncrement() == 0) {
+                log.warn("字典写入已提交，缓存失效待重试（{}）", e.getClass().getSimpleName());
             }
-        });
+        }
     }
 
     private void invalidateUnderLock(Runnable action) {

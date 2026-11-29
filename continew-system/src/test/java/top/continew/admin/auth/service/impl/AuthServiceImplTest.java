@@ -39,6 +39,7 @@ import top.continew.admin.auth.enums.AuthTypeEnum;
 import top.continew.admin.auth.model.req.LoginReq;
 import top.continew.admin.auth.model.resp.LoginResp;
 import top.continew.admin.auth.model.resp.RouteResp;
+import top.continew.admin.auth.service.AuthService;
 import top.continew.admin.common.context.RoleContext;
 import top.continew.admin.common.enums.DataScopeEnum;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
@@ -111,6 +112,16 @@ class AuthServiceImplTest {
     }
 
     @Test
+    void localeOverloadCanCallAnExistingSingleArgumentImplementation() {
+        AuthService legacy = mock(AuthService.class);
+        List<RouteResp> routes = List.of(new RouteResp());
+        when(legacy.buildRouteTree(8L)).thenReturn(routes);
+        when(legacy.buildRouteTree(8L, Locale.US)).thenCallRealMethod();
+        assertEquals(routes, legacy.buildRouteTree(8L, Locale.US));
+        verify(legacy).buildRouteTree(8L);
+    }
+
+    @Test
     void routeProjectionNeverChangesTheCachedRoleMenus() {
         MenuResp menu = new MenuResp();
         menu.setId(20L);
@@ -142,6 +153,7 @@ class AuthServiceImplTest {
             assertEquals("test:menu:list", route.getPermission());
             assertEquals("自定义标题", menu.getTitle());
         }
+        assertEquals("自定义标题", service.buildRouteTree(8L).get(0).getTitle());
         menu.setTitleEn(null);
         assertEquals("自定义标题", service.buildRouteTree(8L, Locale.US).get(0).getTitle());
     }

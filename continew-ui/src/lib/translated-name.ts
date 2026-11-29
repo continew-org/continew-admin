@@ -29,11 +29,11 @@ export function optionalMenuText(value?: string | null, original?: string | null
 export function menuNamePatch(
   values: ReturnType<typeof menuNameFields>,
   englishDirty = false,
-  original?: Pick<MenuResp, 'title'>
+  original?: Pick<MenuResp, 'title' | 'titleEn'>
 ) {
   return {
     title: submittedText(values.title, original?.title),
-    ...(englishDirty && { titleEn: values.titleEn.trim() })
+    ...(englishDirty && values.titleEn !== (original?.titleEn ?? '') && { titleEn: values.titleEn.trim() })
   }
 }
 
@@ -41,11 +41,11 @@ export function menuNamePatch(
 export function dictNamePatch(
   values: ReturnType<typeof dictNameFields> & { value: string },
   englishDirty = false,
-  original?: Pick<DictItemResp, 'label' | 'value'>
+  original?: Pick<DictItemResp, 'label' | 'labelEn' | 'value'>
 ) {
   return {
     label: submittedText(values.label, original?.label),
     value: submittedText(values.value, original?.value),
-    ...(englishDirty && { labelEn: values.labelEn.trim() })
+    ...(englishDirty && values.labelEn !== (original?.labelEn ?? '') && { labelEn: values.labelEn.trim() })
   }
 }

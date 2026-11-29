@@ -4,6 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type StandardSchemaV1, useForm, useSelector } from '@tanstack/react-form'
 
 import { toast } from '@/components/ui/toast'
+import { useI18n } from '@/lib/i18n'
+import type { Locale } from '@/lib/i18n/locale'
+import { config } from '@/lib/i18n/resources/config'
 import { t as translateNow } from '@/lib/i18n/messages'
 import { listOption, type OptionReq, type OptionResp, resetOptionValue, updateOption } from '@/lib/api/option'
 import { reportError } from '@/lib/http'
@@ -12,6 +15,20 @@ import { optionKeys, siteOptionKeys } from '@/lib/query-keys'
 export type OptionMap = Record<string, OptionResp>
 
 const EMPTY_OPTIONS: OptionResp[] = []
+const optionCopy: Readonly<Record<string, readonly [string, string] | undefined>> = config
+
+/** Only the shipped name and description for this exact code are product copy. */
+export function displayOption(option: OptionResp, locale: Locale): OptionResp {
+  if (locale === 'zh-CN' || !/^[A-Z]+(?:_[A-Z]+)*$/.test(option.code)) return option
+  const code = option.code.toLowerCase().replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
+  const name = optionCopy[`config.option.${code}.name`]
+  const description = optionCopy[`config.option.${code}.description`]
+  return {
+    ...option,
+    name: name && name[0] === option.name ? name[1] : option.name,
+    description: description && description[0] === option.description ? description[1] : option.description
+  }
+}
 
 /**
  * Codes missing from `optionMap` are skipped: the backend resolves every entry by `id` and rejects
@@ -68,6 +85,12 @@ export function useOptionForm<TForm extends object>({ category, toForm, schema }
     }
     return map
   }, [options])
+
+  const { locale } = useI18n()
+  const displayOptions = React.useMemo(
+    () => Object.fromEntries(options.map(option => [option.code, displayOption(option, locale)])),
+    [options, locale]
+  )
 
   const form = useForm({
     defaultValues: toForm({}),
@@ -137,7 +160,7 @@ export function useOptionForm<TForm extends object>({ category, toForm, schema }
   return {
     form,
     formProps,
-    optionMap,
+    optionMap: displayOptions,
     isLoading: query.isLoading,
     isError: query.isError,
     refetch: query.refetch,

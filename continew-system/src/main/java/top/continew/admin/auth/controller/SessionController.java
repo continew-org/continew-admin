@@ -24,6 +24,7 @@ import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -118,22 +119,27 @@ public class SessionController {
     @PostMapping("/logout")
     public Object logout(@RequestBody(required = false) RefreshTokenReq req,
         HttpServletRequest request, HttpServletResponse response) {
-        Object loginId = StpUtil.getLoginId(-1L);
+        Long loginId = StpUtil.getLoginId(-1L);
         String accessToken = StpUtil.getTokenValue();
         refreshTokenService.validateCookieOrigin(request);
-        String refreshToken;
+        String refreshToken = null;
+        boolean useRefresh = false;
         try {
             refreshToken = refreshTokenService.resolve(
                 req == null ? null : req.getRefreshToken(),
                 request);
             refreshTokenService.validateRequest(refreshToken, request);
+            useRefresh = isAddressedRefresh(accessToken, refreshToken, req);
         } catch (RefreshTokenException e) {
             if (accessToken == null && (req == null || req.getExpectedSessionId() == null)) {
                 refreshTokenService.clearCookie(response);
             }
-            throw e;
+            // 不可解析的刷新凭据不参与撤销；来源与传输校验失败仍须拒绝。
+            if (e.getStatus() != HttpStatus.UNAUTHORIZED || accessToken == null
+                || loginId == null || loginId == -1L) {
+                throw e;
+            }
         }
-        boolean useRefresh = isAddressedRefresh(accessToken, refreshToken, req);
         refreshTokenService.revokeCurrent(accessToken, useRefresh ? refreshToken : null);
         try {
             if (accessToken != null) {

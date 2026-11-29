@@ -33,7 +33,7 @@ const policyFields = {
   PASSWORD_ERROR_LOCK_MINUTES: { labelKey: 'config.lockDuration', unitKey: 'config.minutes', min: 1, max: 1440 },
   PASSWORD_EXPIRATION_DAYS: { labelKey: 'config.passwordLifetime', unitKey: 'config.days', min: 0, max: 999 },
   PASSWORD_EXPIRATION_WARNING_DAYS: { labelKey: 'config.expiryWarning', unitKey: 'config.days', min: 0, max: 998 },
-  PASSWORD_REPETITION_TIMES: { labelKey: 'config.historyLength', unitKey: 'config.attempts', min: 3, max: 32 },
+  PASSWORD_REPETITION_TIMES: { labelKey: 'config.historyLength', unitKey: 'config.passwords', min: 3, max: 32 },
   PASSWORD_MIN_LENGTH: { labelKey: 'config.passwordLength', unitKey: 'config.characters', min: 8, max: 32 }
 } as const
 
@@ -101,7 +101,7 @@ export function ConfigSecurity() {
 
   const numberField = (name: NumberFieldName) => {
     const { labelKey, unitKey, min, max } = policyFields[name]
-    const label = t(labelKey)
+    const label = optionMap[name]?.name ?? t(labelKey)
     const unit = t(unitKey)
     const formatError = (code: string) => {
       if (code === 'config.enterField') return t('config.enterField', { label })
@@ -114,7 +114,7 @@ export function ConfigSecurity() {
         {field => (
           <TextField
             field={field}
-            label={optionMap[name]?.name}
+            label={label}
             description={optionMap[name]?.description}
             type="number"
             min={min}

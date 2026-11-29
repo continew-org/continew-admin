@@ -26,10 +26,13 @@ export async function chooseLanguage(locale: Locale, anonymous = false) {
     if (generation !== getAuthGeneration() || (error instanceof ApiError && error.notified)) return
     if (error instanceof ApiError && error.unconfirmed) {
       toast.add({ title: t('locale.unconfirmed'), type: 'warning' })
-      await store
-        .getState()
-        .loadUser({ fresh: true, silent: true })
-        .catch(() => undefined)
+      try {
+        await store.getState().loadUser({ fresh: true, silent: true })
+      } catch (readError) {
+        if (generation === getAuthGeneration() && !(readError instanceof ApiError && readError.notified)) {
+          toast.add({ title: t('locale.readFailed'), type: 'error' })
+        }
+      }
     } else {
       toast.add({ title: (error instanceof ApiError && error.serverMessage) || t('locale.unsaved'), type: 'error' })
     }

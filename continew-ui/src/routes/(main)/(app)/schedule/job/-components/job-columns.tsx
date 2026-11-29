@@ -152,7 +152,7 @@ export function createJobColumns(
     {
       accessorKey: 'updateDt',
       header: t('crud.updatedAt'),
-      cell: ({ row }) => <TextCell value={row.original.updateDt} />
+      cell: ({ row }) => <TextCell value={formatLocalDateTime(row.original.updateDt)} />
     }
   ]
 

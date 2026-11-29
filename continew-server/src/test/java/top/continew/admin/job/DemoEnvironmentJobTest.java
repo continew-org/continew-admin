@@ -32,6 +32,8 @@ import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapp
 import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWrapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.open.mapper.AppMapper;
 import top.continew.admin.system.mapper.ClientMapper;
@@ -113,12 +115,19 @@ class DemoEnvironmentJobTest {
         try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class);
             MockedStatic<InterceptorIgnoreHelper> ignoreHelper =
                 mockStatic(InterceptorIgnoreHelper.class)) {
-            job.resetEnvironmentData();
-
+            TransactionSynchronizationManager.initSynchronization();
+            try {
+                job.resetEnvironmentData();
+                cacheUtils.verifyNoInteractions();
+                TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(TransactionSynchronization::afterCommit);
+                cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
+            } finally {
+                TransactionSynchronizationManager.clearSynchronization();
+            }
             ignoreHelper.verify(() -> InterceptorIgnoreHelper.handle(any(IgnoreStrategy.class)));
             ignoreHelper.verify(InterceptorIgnoreHelper::clearIgnoreStrategy);
             verify(dictCache, times(2)).clear();
-            cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
         }
     }
 

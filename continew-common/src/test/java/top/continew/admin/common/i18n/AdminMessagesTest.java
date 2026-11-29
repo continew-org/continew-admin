@@ -69,6 +69,15 @@ class AdminMessagesTest {
     }
 
     @Test
+    void ambiguousDepartmentExamplesUseTheHierarchySeparatorInBothLanguages() {
+        BusinessException error = AdminMessages.business("system.dept.pathAmbiguous", "QA", "QA");
+        assertThat(error.getMessage()).endsWith("公司名/QA");
+        LocaleContextHolder.setLocale(Locale.US);
+        assertThat(handler.handleBusinessException(error, request).getMsg())
+            .endsWith("Company/QA.");
+    }
+
+    @Test
     void numericArgumentsKeepAllDigitsAndTheOriginalCause() {
         LocaleContextHolder.setLocale(Locale.US);
         BaseException error = AdminMessages.failure(new IllegalStateException("provider"),

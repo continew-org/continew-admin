@@ -112,7 +112,7 @@ function RowActions({
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={() => onAction('toggleStatus', storage)}>
                 {isEnabled ? <CircleSlash /> : <CircleCheck />}
-                {isEnabled ? t('crud.disabled') : t('crud.enabled')}
+                {isEnabled ? t('crud.disable') : t('crud.enable')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </>

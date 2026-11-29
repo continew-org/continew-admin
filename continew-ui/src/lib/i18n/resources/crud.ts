@@ -72,6 +72,8 @@ export const crud = {
   'crud.showSensitive': ['显示敏感信息', 'Show sensitive information'],
   'crud.hide': ['隐藏', 'Hide'],
   'crud.show': ['显示', 'Show'],
+  'crud.enable': ['启用', 'Enable'],
+  'crud.disable': ['禁用', 'Disable'],
   'crud.enabled': ['启用', 'Enabled'],
   'crud.disabled': ['禁用', 'Disabled'],
   'crud.failed': ['失败', 'Failed'],

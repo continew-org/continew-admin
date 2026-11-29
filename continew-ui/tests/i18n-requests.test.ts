@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ensureMenuLoaded, withCurrentMenu } from '@/hooks/use-menu'
+import { ensureMenuLoaded, invalidateMenuRoutes, withCurrentMenu } from '@/hooks/use-menu'
 import { getImageCaptcha } from '@/lib/api/captcha'
 import { login, logout } from '@/lib/api/auth'
 import { listMessages, listUserNotices, messageKeys } from '@/lib/api/message'
@@ -208,6 +208,77 @@ describe('admin requests and account locale', () => {
     session('b', '9')
     transport.mockResolvedValueOnce(profile('b', 'en-US')).mockResolvedValueOnce(envelope([{ id: 8, title: 'Only B' }]))
     await expect(result).resolves.toEqual(['Only B'])
+  })
+  it('retries navigation in the current language instead of consuming a superseded empty result', async () => {
+    await restore('a', 'zh-CN')
+    const stale = deferred<Response>()
+    transport.mockReturnValueOnce(stale.promise)
+    const read = vi.fn(routes => routes.map((route: { title: string }) => route.title))
+    const pending = withCurrentMenu(read)
+    await vi.waitFor(() => expect(paths().at(-1)).toBe('/auth/user/route'))
+    transport.mockResolvedValueOnce(envelope(null))
+    await chooseLanguage('en-US')
+    transport.mockResolvedValueOnce(envelope([{ id: 7, title: '运营标题' }]))
+    stale.resolve(envelope([{ id: 7, title: '旧标题' }]))
+    await expect(pending).resolves.toEqual(['运营标题'])
+    expect(read).toHaveBeenCalledOnce()
+    expect(String(transport.mock.calls.at(-1)?.[0])).toContain('locale=en-US')
+  })
+  it('waits for a new projection after explicit invalidation of an inactive language', async () => {
+    await restore('a', 'en-US')
+    const key = menuQueryKey(getLocaleState().scope)
+    queryClient.setQueryData(key, [{ id: 1, title: 'Before' }])
+    await invalidateMenuRoutes()
+    transport.mockResolvedValueOnce(envelope([{ id: 2, title: 'After' }]))
+    await expect(withCurrentMenu(routes => routes.map(route => route.title))).resolves.toEqual(['After'])
+  })
+  it('reports an inconclusive profile read without repeating the locale write', async () => {
+    await restore('a', 'en-US')
+    transport.mockRejectedValueOnce(new TypeError('offline')).mockRejectedValueOnce(new TypeError('offline'))
+    await chooseLanguage('zh-CN')
+    expect(paths()).toEqual(['/auth/user/info', '/user/profile/locale', '/auth/user/info'])
+    expect(getLocale()).toBe('en-US')
+    expect(notify).toHaveBeenLastCalledWith({
+      title: expect.stringContaining('Refresh after reconnecting'),
+      type: 'error'
+    })
+  })
+  it.each([
+    ['captcha', getImageCaptcha],
+    ['download', () => downloadFile('/export')]
+  ] as const)('lets an anonymous tab restore a later remembered session after a %s 401', async (_kind, request) => {
+    browserStorage()
+    hydrateSession()
+    expect(window.sessionStorage.getItem('continew.session-owner')).toBeNull()
+    transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
+    await expect(request()).rejects.toMatchObject({ status: 401 })
+    expect(window.sessionStorage.getItem('continew.session-owner')).toBeNull()
+    window.localStorage.setItem('continew.access-token', token('remembered'))
+    window.localStorage.setItem('continew.session-owner', 'remembered')
+    hydrateSession()
+    expect(getAccessToken()).toBe(token('remembered'))
+  })
+  it('detaches a replaced SID without evicting the same account’s persistent menu', async () => {
+    const { localStorage, sessionStorage } = window
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { localStorage, sessionStorage }))
+    await restore('same', 'en-US')
+    transport.mockResolvedValueOnce(envelope([{ id: 1, title: 'Menu' }]))
+    const routes = await ensureMenuLoaded()
+    const scope = getLocaleState().scope
+    localStorage.setItem('continew.session-owner', 'new-sid')
+    localStorage.setItem('continew.access-token', token('new-sid'))
+    const unbind = bindSessionExpiry(
+      vi.fn(() => Promise.resolve()),
+      vi.fn(),
+      () => '/dashboard'
+    )
+    try {
+      expect(getAuthStore().getState().status).toBe('anonymous')
+      expect(getCachedMenu(scope)).toEqual(routes)
+      expect(localStorage.getItem('continew.access-token')).toBe(token('new-sid'))
+    } finally {
+      unbind()
+    }
   })
   it('does not write an old in-flight menu into the next owner’s memory or persistent partition', async () => {
     await restore('a', 'zh-CN')
@@ -518,6 +589,106 @@ describe('admin requests and account locale', () => {
     await expect(work).rejects.toMatchObject({ code: 'SESSION_CHANGED' })
     expect(paths()).toEqual(['/private', '/auth/refresh'])
     expect(window.localStorage.getItem('continew.access-token')).toBe(token('second'))
+  })
+  it.each(['login', 'refresh'] as const)(
+    'holds the cookie lock through the delayed %s body and storage commit',
+    async kind => {
+      let queue = Promise.resolve()
+      const lock = vi.fn((_key: string, _options: LockOptions, run: () => Promise<unknown>) => {
+        const work = queue.then(run)
+        queue = work.then(
+          () => undefined,
+          () => undefined
+        )
+        return work
+      })
+      vi.stubGlobal('navigator', { locks: { request: lock } })
+      const first = deferred<void>(),
+        second = deferred<void>()
+      const entered = deferred<void>()
+      const store = getAuthStore().getState()
+      if (kind === 'refresh') setSession({ accessToken: token('first'), tenantId: '0', persist: false })
+      let count = 0
+      transport.mockImplementation(async (input, init) => {
+        const path = pathname(input)
+        if (path.endsWith('/private')) return count ? envelope('ok') : new Response(null, { status: 401 })
+        if (path.endsWith('/auth/user/info')) {
+          const id =
+            new Headers(init?.headers).get('Authorization') === `Bearer ${token('second', 2)}` ? 'second' : 'first'
+          return profile(id, 'en-US')
+        }
+        const current = ++count
+        const id = current === 1 ? 'first' : 'second'
+        if (current === 2) {
+          expect(window.localStorage.getItem('continew.session-owner')).toBe('first')
+          const storage = kind === 'refresh' ? window.sessionStorage : window.localStorage
+          expect(storage.getItem('continew.access-token')).toBe(token('first', 2))
+        }
+        const response = envelope({ accessToken: token(id, 2), tenantId: '0' })
+        const read = response.json.bind(response)
+        vi.spyOn(response, 'json').mockImplementation(async () => {
+          entered.resolve()
+          await (current === 1 ? first : second).promise
+          return read()
+        })
+        return response
+      })
+      const pending = kind === 'login' ? store.socialLogin({ source: 'first' }) : http.get('/private')
+      await entered.promise
+      const next = store.socialLogin({ source: 'second' })
+      expect(lock).toHaveBeenCalledTimes(2)
+      await Promise.resolve()
+      expect(count).toBe(1)
+      first.resolve()
+      await pending
+      second.resolve()
+      await next
+      expect(getAuthStore().getState().user?.id).toBe('second')
+      expect(window.localStorage.getItem('continew.session-owner')).toBe('second')
+      expect(window.localStorage.getItem('continew.access-token')).toBe(token('second', 2))
+    }
+  )
+  it('rechecks both a queued sign-out and its shared cleanup without touching the next login', async () => {
+    session('first')
+    const gate = deferred<void>()
+    let queue = gate.promise
+    vi.stubGlobal('navigator', {
+      locks: { request: (_key: string, _options: LockOptions, run: () => Promise<void>) => (queue = queue.then(run)) }
+    })
+    transport.mockResolvedValueOnce(envelope(null))
+    const revoked = getAuthStore().getState().logout()
+    expect(getAccessToken()).toBeNull()
+    expect(window.localStorage.getItem('continew.access-token')).toBe(token('first'))
+    window.localStorage.setItem('continew.session-owner', 'next')
+    window.localStorage.setItem('continew.access-token', token('next'))
+    window.localStorage.setItem('continew.tenant-id', '9')
+    gate.resolve()
+    await revoked
+    await queue
+    expect(paths()).toEqual(['/auth/logout'])
+    expect(requestHeaders(0).get('Authorization')).toBe(`Bearer ${token('first')}`)
+    expect(transport.mock.calls[0][1]?.credentials).toBe('omit')
+    expect(window.localStorage.getItem('continew.access-token')).toBe(token('next'))
+    expect(window.localStorage.getItem('continew.session-owner')).toBe('next')
+    expect(window.localStorage.getItem('continew.tenant-id')).toBe('9')
+  })
+  it('reports unconfirmed server sign-out without keeping local credentials', async () => {
+    session('first')
+    transport.mockRejectedValueOnce(new TypeError('offline'))
+    await expect(getAuthStore().getState().logout()).rejects.toThrow('offline')
+    expect(getAccessToken()).toBeNull()
+    expect(window.localStorage.getItem('continew.access-token')).toBeNull()
+  })
+  it('detects owner changes that predate registration of the provider effect', () => {
+    const { localStorage, sessionStorage } = window
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { localStorage, sessionStorage }))
+    session('first')
+    localStorage.setItem('continew.session-owner', 'second')
+    const detach = vi.fn(() => getAuthStore().getState().clearLocalSession('tab'))
+    watchSessionOwner(detach)()
+    expect(detach).toHaveBeenCalledOnce()
+    expect(getAccessToken()).toBeNull()
+    expect(localStorage.getItem('continew.session-owner')).toBe('second')
   })
   it('uses the active account language when logging out explicitly, without adding tenant or locale query parameters', async () => {
     await restore('a', 'en-US')

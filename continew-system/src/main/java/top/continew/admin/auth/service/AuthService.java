@@ -45,6 +45,14 @@ public interface AuthService {
         HttpServletResponse response);
 
     /**
+     * 使用菜单主标题构建路由树。
+     *
+     * @param userId 用户 ID
+     * @return 路由树
+     */
+    List<RouteResp> buildRouteTree(Long userId);
+
+    /**
      * 构建路由树
      *
      * @param userId 用户 ID
@@ -52,5 +60,7 @@ public interface AuthService {
      * @return 路由树
      * @since 5.0.0
      */
-    List<RouteResp> buildRouteTree(Long userId, Locale locale);
+    default List<RouteResp> buildRouteTree(Long userId, Locale locale) {
+        return buildRouteTree(userId);
+    }
 }

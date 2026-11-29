@@ -87,8 +87,10 @@ class SessionControllerTest {
         verify(refreshTokenService).clearCookie(response);
     }
 
-    @Test
-    void shouldNotClearCookieForUntrustedRequest() {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "bearer")
+    void shouldNotClearCookieForUntrustedRequest(String bearer) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
         doThrow(RefreshTokenException.forbidden("请求来源不合法"))
@@ -97,13 +99,39 @@ class SessionControllerTest {
 
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
             stpUtil.when(() -> StpUtil.getLoginId(-1L)).thenReturn(1L);
-            stpUtil.when(StpUtil::getTokenValue).thenReturn(null);
+            stpUtil.when(StpUtil::getTokenValue).thenReturn(bearer);
 
             assertThrows(RefreshTokenException.class,
                 () -> controller.logout(null, request, response));
         }
 
         verify(refreshTokenService, never()).resolve(any(), any());
+        verify(refreshTokenService, never()).revokeCurrent(any(), any());
+        verify(refreshTokenService, never()).clearCookie(response);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void malformedRefreshDoesNotPreventAnAuthenticatedBearerLogout(boolean duringGuard) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        when(refreshTokenService.resolve(null, request)).thenReturn("credential");
+        RefreshTokenException malformed = RefreshTokenException.unauthorized("invalid");
+        if (duringGuard) {
+            doThrow(malformed).when(refreshTokenService).validateRequest("credential", request);
+        } else {
+            when(codec.parse("credential")).thenThrow(malformed);
+        }
+        try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
+            stp.when(StpUtil::getTokenValue).thenReturn("bearer");
+            stp.when(() -> StpUtil.getLoginId(-1L)).thenReturn(1L);
+            assertEquals(1L, controller.logout(null, request, response));
+            stp.verify(() -> StpUtil.logoutByTokenValue("bearer"));
+        }
+        InOrder order = inOrder(refreshTokenService);
+        order.verify(refreshTokenService).validateCookieOrigin(request);
+        order.verify(refreshTokenService).validateRequest("credential", request);
+        order.verify(refreshTokenService).revokeCurrent("bearer", null);
         verify(refreshTokenService, never()).clearCookie(response);
     }
 

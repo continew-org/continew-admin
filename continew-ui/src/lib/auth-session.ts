@@ -56,9 +56,14 @@ export function hydrateSession() {
   }
 }
 
+/** Serialize shared cookie and storage changes, including consumption of the response body. */
+export function withSessionLock<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  return navigator.locks ? navigator.locks.request('continew.session-cookie', { signal }, work) : work()
+}
+
 /** The shared marker is a veto, never proof that a refresh credential belongs to this tab. */
-export function ownsBrowserSession(): boolean {
-  const sid = getSessionId()
+export function ownsBrowserSession(token = accessToken): boolean {
+  const sid = getSessionId(token)
   if (!sid) return false
   try {
     const shared = window.localStorage.getItem(OWNER_KEY)
@@ -73,16 +78,14 @@ export function ownsBrowserSession(): boolean {
 }
 
 export function watchSessionOwner(onReplaced: () => void) {
+  const checkOwner = () => {
+    if (getAccessToken() && !ownsBrowserSession()) onReplaced()
+  }
   const check = (event: StorageEvent) => {
-    if (
-      event.storageArea === window.localStorage &&
-      (event.key === OWNER_KEY || event.key === null) &&
-      getAccessToken() &&
-      !ownsBrowserSession()
-    )
-      onReplaced()
+    if (event.storageArea === window.localStorage && (event.key === OWNER_KEY || event.key === null)) checkOwner()
   }
   window.addEventListener('storage', check)
+  checkOwner()
   return () => window.removeEventListener('storage', check)
 }
 
@@ -144,31 +147,29 @@ export function setSession(next: { accessToken: string; tenantId?: string | numb
 
 /** Detaching a tab leaves the remembered login and its persistent menus available to peers. */
 export function clearSession(scope: SessionClearScope = 'session') {
-  if (scope === 'session') clearCachedMenu(getLocaleState().scope)
+  const menuScope = getLocaleState().scope
   const previousToken = accessToken
   const previousId = getSessionId()
   accessToken = null
   tenantId = null
   discardSessionQueries()
-  // A different tab may have persisted another login while this session was expiring.
   try {
-    if (previousToken || scope === 'tab') window.sessionStorage.setItem(OWNER_KEY, '')
-    if (scope === 'tab') {
-      window.sessionStorage.removeItem(ACCESS_TOKEN_KEY)
-      window.sessionStorage.removeItem(TENANT_ID_KEY)
-      return
-    }
-    if (previousId && window.localStorage.getItem(OWNER_KEY) === previousId) {
-      window.localStorage.setItem(OWNER_KEY, '')
-    }
-    for (const storage of [window.localStorage, window.sessionStorage]) {
-      const stored = storage.getItem(ACCESS_TOKEN_KEY)
-      if (!stored || stored === previousToken || (previousId && getSessionId(stored) === previousId)) {
-        storage.removeItem(ACCESS_TOKEN_KEY)
-        storage.removeItem(TENANT_ID_KEY)
-      }
-    }
+    if (previousToken) window.sessionStorage.setItem(OWNER_KEY, '')
+    window.sessionStorage.removeItem(ACCESS_TOKEN_KEY)
+    window.sessionStorage.removeItem(TENANT_ID_KEY)
   } catch {
     /* Clearing the in-memory session does not require browser storage. */
   }
+  if (scope === 'tab' || !previousToken) return
+  void withSessionLock(async () => {
+    const storage = window.localStorage
+    const owner = storage.getItem(OWNER_KEY)
+    const stored = storage.getItem(ACCESS_TOKEN_KEY)
+    if (owner && owner !== previousId) return
+    if (stored && stored !== previousToken && (!previousId || getSessionId(stored) !== previousId)) return
+    clearCachedMenu(menuScope)
+    if (previousId && owner === previousId) storage.setItem(OWNER_KEY, '')
+    storage.removeItem(ACCESS_TOKEN_KEY)
+    storage.removeItem(TENANT_ID_KEY)
+  }).catch(() => undefined)
 }

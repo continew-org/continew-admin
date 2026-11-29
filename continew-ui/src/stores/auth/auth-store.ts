@@ -13,6 +13,7 @@ import {
   getAccessToken,
   getAuthGeneration,
   setSession,
+  withSessionLock,
   type SessionClearScope
 } from '@/lib/auth-session'
 import { acceptProfileLocale, localeRevision } from '@/lib/i18n/locale'
@@ -48,7 +49,7 @@ export type AuthState = {
   isLoadingUser: boolean
   login: (params: LoginParams) => Promise<void>
   socialLogin: (params: SocialLoginParams) => Promise<void>
-  logout: () => void
+  logout: () => Promise<void>
   clearLocalSession: (scope?: SessionClearScope) => void
   loadUser: (options?: { fresh?: boolean; silent?: boolean }) => Promise<void>
 }
@@ -71,13 +72,19 @@ export const createAuthStore = () => {
 
   return createStore<AuthState>()((set, get) => {
     const establishSession = async (
-      session: { accessToken: string; tenantId?: string | number | null },
+      request: () => Promise<{ accessToken: string; tenantId?: string | number | null }>,
       persist?: boolean
     ) => {
-      setSession({ accessToken: session.accessToken, tenantId: session.tenantId, persist })
-
-      const generation = getAuthGeneration()
-      set({ ...anonymousState(), isLoadingUser: true })
+      const generation = await withSessionLock(async () => {
+        const previous = getAuthGeneration()
+        const session = await request()
+        if (previous !== getAuthGeneration()) throw new Error(t('http.changed'))
+        setSession({ accessToken: session.accessToken, tenantId: session.tenantId, persist })
+        set({ ...anonymousState(), isLoadingUser: true })
+        return getAuthGeneration()
+      })
+      // Loading the profile may need a refresh, which must acquire its own cookie lock.
+      if (generation !== getAuthGeneration()) throw new Error(t('http.changed'))
       // Flip to authenticated only once the profile loads; a failed profile fetch must not leave
       // a token behind that the shell would read as a signed-in session.
       try {
@@ -98,32 +105,33 @@ export const createAuthStore = () => {
       // wait for `loadUser` before painting anything that depends on permissions.
       isLoadingUser: getAccessToken() !== null,
 
-      login: async ({ username, password, captcha, uuid, persist, tenantCode }) => {
-        const response = await loginRequest(
-          {
-            clientId: import.meta.env.VITE_CLIENT_ID,
-            authType: 'ACCOUNT',
-            username,
-            password: encryptByRsa(password),
-            captcha,
-            uuid
-          },
-          tenantCode
-        )
+      login: ({ username, password, captcha, uuid, persist, tenantCode }) =>
+        establishSession(
+          () =>
+            loginRequest(
+              {
+                clientId: import.meta.env.VITE_CLIENT_ID,
+                authType: 'ACCOUNT',
+                username,
+                password: encryptByRsa(password),
+                captcha,
+                uuid
+              },
+              tenantCode
+            ),
+          persist
+        ),
 
-        await establishSession(response, persist)
-      },
-
-      socialLogin: async params => {
-        const response = await socialLoginRequest({
-          ...params,
-          clientId: import.meta.env.VITE_CLIENT_ID,
-          authType: 'SOCIAL'
-        })
-
-        // There is no "remember me" on this path, so the session always persists.
-        await establishSession(response, true)
-      },
+      socialLogin: params =>
+        establishSession(
+          () =>
+            socialLoginRequest({
+              ...params,
+              clientId: import.meta.env.VITE_CLIENT_ID,
+              authType: 'SOCIAL'
+            }),
+          true
+        ),
 
       loadUser: (options = {}) => {
         if (!getAccessToken()) {
@@ -180,8 +188,9 @@ export const createAuthStore = () => {
       },
 
       logout: () => {
-        void logoutRequest().catch(() => undefined)
+        const revoked = logoutRequest()
         get().clearLocalSession()
+        return revoked
       }
     }
   })

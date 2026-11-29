@@ -26,6 +26,7 @@ import top.continew.admin.common.i18n.SupportedLocales;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.Locale;
 
 /**
@@ -56,10 +57,19 @@ public class AdminLocaleResolver implements LocaleResolver {
 
     @Override
     public Locale resolveLocale(HttpServletRequest request) {
-        String header =
-            String.join(",", Collections.list(request.getHeaders(HttpHeaders.ACCEPT_LANGUAGE)));
-        return SupportedLocales.select(request.getParameter(PARAMETER),
-            (Locale) request.getAttribute(PREFERENCE_ATTRIBUTE), header);
+        String explicit = request.getParameter(PARAMETER);
+        if (explicit != null && !explicit.isBlank()) {
+            return SupportedLocales.select(explicit, null, null);
+        }
+        Locale preference = (Locale) request.getAttribute(PREFERENCE_ATTRIBUTE);
+        Locale saved =
+            preference == null ? null : SupportedLocales.normalize(preference.toLanguageTag());
+        if (saved != null) {
+            return saved;
+        }
+        Enumeration<String> headers = request.getHeaders(HttpHeaders.ACCEPT_LANGUAGE);
+        String header = headers == null ? null : String.join(",", Collections.list(headers));
+        return SupportedLocales.select(null, null, header);
     }
 
     @Override

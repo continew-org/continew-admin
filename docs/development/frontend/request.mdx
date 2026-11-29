@@ -89,7 +89,7 @@ export function login(req: AccountLoginReq, tenantCode?: string) {
 
 1. 非空的 `?locale=` 只覆盖这一次请求。不支持的显式值（如 `fr`）直接回退简体中文；空白参数按未指定处理。
 2. 已验证账号在当前租户保存的偏好。匿名、签名、凭据无效或租户不匹配的请求不借用账号偏好。权限或密码策略在会话检查前拒绝请求时，也只按请求参数和请求头选择错误提示语言，不刷新会话活跃时间。
-3. `Accept-Language` 中受支持且 `q` 大于零的语言，权重高的优先。例如未设偏好时，`zh-CN;q=0.2,en-US;q=0.9` 选英语。
+3. `Accept-Language` 中受支持且 `q` 大于零的语言，权重高的优先。同一种语言先看地区标记，再看泛语言和 `*`。例如未设偏好时，`en;q=1,en-US;q=0,zh;q=0.5` 选中文：`en-US` 已被明确排除。
 4. 都未命中时用简体中文，不取服务器操作系统的语言。
 
 登录页的选择只存在浏览器的 `continew.locale.anonymous`。个人设置调用 `PATCH /user/profile/locale`，JSON 请求体为 `{"locale":"en-US"}`，需要本人凭据，不传用户 ID；空值或不支持的值不能保存。`GET /auth/user/info` 的 `data.locale` 是已保存的规范值，未设置为 `null`。单次请求 `GET /auth/user/info?locale=zh-CN` 可以得到中文 `msg` 和仍为 `en-US` 的 `data.locale`。跨设备登录或重新加载本人资料后才会更新界面，不会把一次 GET 的显示语言写回去。
@@ -106,7 +106,7 @@ export function login(req: AccountLoginReq, tenantCode?: string) {
 
 ## 401 处理与双令牌刷新
 
-自动续期需要浏览器提供 Web Locks API（`navigator.locks`，通常在 HTTPS 或 localhost 下可用）。没有这项能力时仍可主动登录，在 Access Token 有效期内正常使用；收到 401 后只回到本标签的登录页，不发刷新或注销请求。
+自动续期需要浏览器提供 Web Locks API（`navigator.locks`，通常在 HTTPS 或 localhost 下可用）。没有这项能力时仍可主动登录，在 Access Token 有效期内正常使用；需要续期时只分离当前标签，提示重新登录，不发刷新或注销请求。已有的其他标签保留会话和菜单缓存。匿名页请求被拒不会写入分离标记，之后仍可恢复另一个标签记住的登录。
 
 支持 Web Locks 时，首次 401 按以下顺序处理：
 
@@ -124,9 +124,9 @@ export function login(req: AccountLoginReq, tenantCode?: string) {
 
 会话失效回调在 `auth-provider.tsx` 注册：清空本地身份与页签，提示后跳转 `/auth/login`，并带上当前地址作为 `redirect` 参数。
 
-主动点「退出登录」才向服务端撤销会话。浏览器支持 Web Locks 时，登录、续期和带 Cookie 的退出共用一把同源锁，避免较晚返回的响应覆盖另一标签的新 Cookie。如果共享 Cookie 的归属不明或浏览器不支持 Web Locks，退出请求只发送本标签持有的 Bearer，不携带 Cookie，也不接受该响应设置 Cookie；撤销仍作用于 Bearer 关联的服务端会话。
+主动点「退出登录」才向服务端撤销会话。支持 Web Locks 时，登录和续期在同一把同源锁内读取响应体、复核或写入归属并保存令牌。退出用同一把锁复核 Cookie 归属；归属不明或没有 Web Locks 时，只发送本标签持有的 Bearer，不携带 Cookie。来源校验通过后，损坏的刷新凭据不会阻止撤销已认证的 Bearer，也不会清掉另一会话的 Cookie。退出请求未能确认时，页面仍退出本地账号，并提示服务端结果未确认。
 
-接口可以显式退出刷新流程：`skipAuthRefresh: true` 时 401 直接按会话失效抛出，登录、登出等认证接口都这样声明，避免刷新逻辑递归触发。
+`skipAuthRefresh: true` 的接口遇到 401 不发起续期。登录失败由登录页处理；退出请求使用操作开始时的 Bearer，不使用后来登录的凭据。
 
 ## 403 处理
 

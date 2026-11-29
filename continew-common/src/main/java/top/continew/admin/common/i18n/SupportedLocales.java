@@ -19,9 +19,11 @@ package top.continew.admin.common.i18n;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -111,6 +113,7 @@ public final class SupportedLocales {
 
     private static Map<Locale, Double> parseWeights(String header) {
         Map<Locale, Double> weights = new LinkedHashMap<>();
+        Set<Locale> regional = new HashSet<>();
         for (String item : header.split(",")) {
             Matcher matcher = LANGUAGE_RANGE.matcher(item.strip());
             if (!matcher.matches()) {
@@ -118,10 +121,21 @@ public final class SupportedLocales {
             }
             String tag = matcher.group(1);
             Locale range = "*".equals(tag) ? Locale.ROOT : normalize(tag);
+            if (range == null) {
+                continue;
+            }
+            // 地区范围决定该候选的权重，包括 q=0；泛语言仅在未指定地区时生效。
+            if (tag.indexOf('-') >= 0 || tag.indexOf('_') >= 0) {
+                if (regional.add(range)) {
+                    weights.remove(range);
+                }
+            } else if (regional.contains(range)) {
+                continue;
+            }
             String quality = matcher.group(2);
             double weight = quality == null ? 1 : Double.parseDouble(quality);
-            if (range != null && weight > weights.getOrDefault(range, -1.0)) {
-                // 同一语言有多个别名时，按最高权重首次出现的位置参与同权排序。
+            if (weight > weights.getOrDefault(range, -1.0)) {
+                // 同等具体的范围按最高权重首次出现的位置参与同权排序。
                 weights.remove(range);
                 weights.put(range, weight);
             }

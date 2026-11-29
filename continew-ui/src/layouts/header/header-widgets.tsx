@@ -67,10 +67,14 @@ export function RefreshButton() {
   return (
     <HeaderIconButton
       label={t('shell.refreshPage')}
-      onClick={() => {
-        refresh()
-        void loadUser().catch(() => undefined)
-        void router.invalidate()
+      onClick={async () => {
+        try {
+          await loadUser()
+          refresh()
+          await router.invalidate()
+        } catch (error) {
+          reportError(error)
+        }
       }}
     >
       <RotateCw />

@@ -41,6 +41,9 @@ class SupportedLocalesTest {
         " | | en;q=0.1,zh;q=0.9,en-US;q=0.9 | zh-CN",
         " | | fr,zh;q=bad,en;q=0.2 | en-US", " | | en;q=0,* | zh-CN",
         " | | *,zh-CN;q=0 | en-US", " | | *,en;q=0.2 | zh-CN",
+        " | | en;q=1,en-US;q=0,zh;q=0.5 | zh-CN",
+        " | | en-US;q=0,en;q=1,zh | zh-CN", " | | zh;q=0,zh-CN;q=1,en;q=0.5 | zh-CN",
+        " | | en-US;q=0,*;q=1,en;q=1 | zh-CN", " | | zh-CN;q=0,zh;q=1,en;q=0.1 | en-US",
         " | | en;q=0,zh;q=0 | zh-CN", " | | fr,de | zh-CN",
         " | | en;q=1.5,en;q=NaN | zh-CN", "en_US | zh | zh | en-US",
         "fr | en | en | zh-CN", "' ' | zh_CN | en | zh-CN", " | invalid | en | en-US"})

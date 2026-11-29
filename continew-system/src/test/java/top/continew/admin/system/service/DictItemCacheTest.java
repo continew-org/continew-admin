@@ -247,6 +247,28 @@ class DictItemCacheTest {
     }
 
     @Test
+    void aWaitingColdReadBypassesStaleDataAfterACommittedEvictionFails() {
+        DictItemCache cache = node(firstMap, firstLocal);
+        List<DictItemDO> current = rows("Committed");
+        AtomicReference<List<DictItemDO>> atUnlock = new AtomicReference<>();
+        when(firstMap.get(CODE)).thenReturn(rows("Previous"));
+        when(firstMap.fastRemove(CODE)).thenThrow(new IllegalStateException());
+        doAnswer(call -> {
+            commitEviction(cache);
+            return null;
+        }).doNothing().when(lock).lock();
+        doAnswer(call -> {
+            atUnlock.set(cache.get(CODE, () -> current));
+            return null;
+        }).doNothing().when(lock).unlock();
+
+        assertThat(cache.get(CODE, () -> current)).isSameAs(current);
+        assertThat(atUnlock.get()).isSameAs(current);
+        verify(firstMap, never()).get(CODE);
+        verify(firstMap, never()).fastPut(eq(CODE), any());
+    }
+
+    @Test
     void recoveryDoesNotForgetASecondFailedCommit() {
         DictItemCache cache = node(firstMap, firstLocal);
         firstLocal.put(CODE, rows("Original"));

@@ -1,14 +1,19 @@
 import { getLocale, type Locale } from '@/lib/i18n/locale'
 
+function parseWallTime(value: string) {
+  const parts = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?$/.exec(value)
+  if (!parts) return null
+  const [, day, time, seconds] = parts
+  const timestamp = `${day}T${time}:${seconds ?? '00'}`
+  const date = new Date(`${timestamp}Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(timestamp) ? { day, time, seconds, date } : null
+}
+
 /** Format an API LocalDateTime as wall time, never as an instant in the browser's time zone. */
 export function formatLocalDateTime(value?: string | null, locale: Locale = getLocale()): string {
   if (!value || locale === 'zh-CN') return value ?? ''
-  const parts = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value)
-  if (!parts) return value
-  const [, year, month, day, hour, minute, second] = parts
-  const date = new Date(`${year}-${month}-${day}T${hour}:${minute}:${second ?? '00'}Z`)
-  if (Number.isNaN(date.getTime())) return value
-  return (second ? withSeconds : withoutSeconds).format(date)
+  const parsed = parseWallTime(value)
+  return parsed ? (parsed.seconds ? withSeconds : withoutSeconds).format(parsed.date) : value
 }
 
 const options = { timeZone: 'UTC', dateStyle: 'medium' } as const
@@ -36,10 +41,9 @@ export function formatLocalDate(value: string, locale: Locale = getLocale(), sho
 /** Minute precision for narrow table cells and notification rows; the API keeps the full value. */
 export function formatLocalMinute(value?: string | null, locale: Locale = getLocale(), compact = false): string {
   if (!value) return ''
-  const parts = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::\d{2})?$/.exec(value)
-  if (!parts) return value
-  const [, day, time] = parts
+  const parsed = parseWallTime(value)
+  if (!parsed) return value
+  const { day, time, date } = parsed
   if (locale === 'zh-CN') return `${compact ? day.slice(5) : day} ${time}`
-  const date = new Date(`${day}T${time}:00Z`)
-  return Number.isNaN(date.getTime()) ? value : (compact ? compactTime : withoutSeconds).format(date)
+  return (compact ? compactTime : withoutSeconds).format(date)
 }

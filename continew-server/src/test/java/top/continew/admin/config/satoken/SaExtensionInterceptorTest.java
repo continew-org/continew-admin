@@ -365,6 +365,21 @@ class SaExtensionInterceptorTest {
     }
 
     @Test
+    void tenantModeRequiresAnIdentifiedTenantBeforeBindingPreferences() throws Exception {
+        try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class);
+            MockedStatic<SpringUtil> spring = mockStatic(SpringUtil.class)) {
+            tenant.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
+            spring.when(() -> SpringUtil.getBean(ObjectMapper.class)).thenReturn(new JsonMapper());
+            MockHttpServletRequest request = request("/auth/user/info");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            assertFalse(interceptor.preHandle(request, response, new Object()));
+            assertEquals(403, response.getStatus());
+            assertNull(request.getAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE));
+            verifyNoInteractions(preferences);
+        }
+    }
+
+    @Test
     void explicitOverridesSkipPreferenceReadsButKeepTheVerifiedWriter() throws Exception {
         stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(8L);
         try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class)) {

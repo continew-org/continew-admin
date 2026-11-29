@@ -26,6 +26,98 @@ export const config = {
   'config.fieldDigits': ['{label}只能包含数字', 'Use only digits for {label}.'],
   'config.fieldRange': ['{label}应在 {min}-{max} {unit}之间', '{label} must be between {min} and {max} {unit}.'],
   'config.lockAttempts': ['密码错误锁定阈值', 'Failed attempts before lockout'],
+  'config.passwords': ['个密码', 'passwords'],
+  'config.option.siteTitle.name': ['系统名称', 'Site name'],
+  'config.option.siteTitle.description': [
+    '显示在浏览器标题栏和登录界面的系统名称',
+    'Name shown in the browser title bar and on the sign-in page.'
+  ],
+  'config.option.siteDescription.name': ['系统描述', 'Site description'],
+  'config.option.siteDescription.description': ['用于 SEO 的网站元描述', 'Site meta description for search engines.'],
+  'config.option.siteCopyright.name': ['版权声明', 'Copyright notice'],
+  'config.option.siteCopyright.description': [
+    '显示在页面底部的版权声明文本',
+    'Copyright notice shown in the page footer.'
+  ],
+  'config.option.siteBeian.name': ['备案号', 'ICP registration number'],
+  'config.option.siteBeian.description': [
+    '工信部 ICP 备案编号（如：京ICP备12345678号）',
+    'ICP registration number issued by China’s Ministry of Industry and Information Technology.'
+  ],
+  'config.option.siteFavicon.name': ['系统图标', 'Site icon'],
+  'config.option.siteFavicon.description': [
+    '浏览器标签页显示的网站图标（建议 .ico 格式）',
+    'Icon shown in browser tabs (.ico recommended).'
+  ],
+  'config.option.siteLogo.name': ['系统LOGO', 'Site logo'],
+  'config.option.siteLogo.description': [
+    '显示在登录页面和系统导航栏的网站图标（建议 .svg 格式）',
+    'Logo shown on the sign-in page and in navigation (.svg recommended).'
+  ],
+  'config.option.passwordErrorLockCount.name': ['密码错误锁定阈值', 'Failed attempts before lockout'],
+  'config.option.passwordErrorLockCount.description': [
+    '连续登录失败次数达到该值将锁定账号（0-10次，0表示禁用锁定）',
+    'Lock an account after this many consecutive failed sign-ins (0–10; 0 disables lockout).'
+  ],
+  'config.option.passwordErrorLockMinutes.name': ['账号锁定时长（分钟）', 'Account lockout duration (minutes)'],
+  'config.option.passwordErrorLockMinutes.description': [
+    '账号锁定后自动解锁的时间（1-1440分钟，即24小时）',
+    'Time before an account unlocks automatically (1–1,440 minutes, up to 24 hours).'
+  ],
+  'config.option.passwordExpirationDays.name': ['密码有效期（天）', 'Password lifetime (days)'],
+  'config.option.passwordExpirationDays.description': [
+    '密码强制修改周期（0-999天，0表示永不过期）',
+    'Time before a password change is required (0–999 days; 0 means never).'
+  ],
+  'config.option.passwordExpirationWarningDays.name': ['密码到期提醒（天）', 'Password expiration warning (days)'],
+  'config.option.passwordExpirationWarningDays.description': [
+    '密码过期前的提前提醒天数（0表示不提醒）',
+    'Days before expiration to show a reminder (0 disables reminders).'
+  ],
+  'config.option.passwordRepetitionTimes.name': ['历史密码重复校验次数', 'Password history length'],
+  'config.option.passwordRepetitionTimes.description': [
+    '禁止使用最近 N 次的历史密码（3-32次）',
+    'Number of recent passwords that cannot be reused (3–32).'
+  ],
+  'config.option.passwordMinLength.name': ['密码最小长度', 'Minimum password length'],
+  'config.option.passwordMinLength.description': [
+    '密码最小字符长度要求（8-32个字符）',
+    'Minimum number of characters required (8–32).'
+  ],
+  'config.option.passwordAllowContainUsername.name': [
+    '是否允许密码包含用户名',
+    'Allow passwords to contain the username'
+  ],
+  'config.option.passwordAllowContainUsername.description': [
+    '是否允许密码包含正序或倒序的用户名字符',
+    'Allow the username to appear in a password, forwards or backwards.'
+  ],
+  'config.option.passwordRequireSymbols.name': ['密码是否必须包含特殊字符', 'Require a special character'],
+  'config.option.passwordRequireSymbols.description': [
+    '是否要求密码必须包含特殊字符（如：!@#$%）',
+    'Require a special character in passwords (for example, !@#$%).'
+  ],
+  'config.option.mailProtocol.name': ['邮件协议', 'Email protocol'],
+  'config.option.mailProtocol.description': ['邮件发送协议类型', 'Protocol for sending email.'],
+  'config.option.mailHost.name': ['服务器地址', 'Server address'],
+  'config.option.mailHost.description': ['邮件服务器地址', 'Address of the email server.'],
+  'config.option.mailPort.name': ['服务器端口', 'Server port'],
+  'config.option.mailPort.description': ['邮件服务器连接端口', 'Port used to connect to the email server.'],
+  'config.option.mailUsername.name': ['邮箱账号', 'Email account'],
+  'config.option.mailUsername.description': ['发件人邮箱地址', 'Address used to send email.'],
+  'config.option.mailPassword.name': ['邮箱密码', 'Email password'],
+  'config.option.mailPassword.description': [
+    '服务授权密码/客户端专用密码',
+    'Service authorization or app-specific password.'
+  ],
+  'config.option.mailSslEnabled.name': ['启用SSL加密', 'Enable SSL encryption'],
+  'config.option.mailSslEnabled.description': ['是否启用SSL/TLS加密连接', 'Use an SSL/TLS-encrypted connection.'],
+  'config.option.mailSslPort.name': ['SSL端口号', 'SSL port'],
+  'config.option.mailSslPort.description': [
+    'SSL加密连接的备用端口（通常与主端口一致）',
+    'Alternate port for SSL connections (usually the same as the main port).'
+  ],
+  'config.option.loginCaptchaEnabled.name': ['是否启用验证码', 'Require a verification code'],
   'config.attempts': ['次', 'attempts'],
   'config.lockDuration': ['账号锁定时长', 'Account lockout duration'],
   'config.minutes': ['分钟', 'minutes'],

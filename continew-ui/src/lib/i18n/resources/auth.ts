@@ -22,6 +22,10 @@ export const auth = {
   'login.invalidProvider': ['授权地址无效', 'Invalid authorization URL'],
   'login.providerUnavailable': ['暂时无法发起登录，请稍后重试', 'Sign-in is unavailable. Try again later.'],
   'login.signedOut': ['已退出登录', 'Signed out'],
+  'login.localSignOut': [
+    '本地已退出，未能确认服务端注销',
+    'Signed out locally. Server sign-out could not be confirmed.'
+  ],
   'login.encryptionNotConfigured': ['未配置登录加密公钥', 'The sign-in encryption key is not configured.'],
   'login.encryptionFailed': ['无法使用配置的公钥加密', 'Couldn’t encrypt with the configured public key.'],
   'login.socialFailure': ['第三方登录失败', 'Couldn’t sign in with this provider'],

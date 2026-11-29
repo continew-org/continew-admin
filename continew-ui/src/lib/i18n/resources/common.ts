@@ -7,8 +7,16 @@ export const common = {
     '未能确认语言是否保存，正在重新读取个人信息',
     'Couldn’t confirm the save. Checking your profile again.'
   ],
+  'locale.readFailed': [
+    '未能读取已保存的语言，当前显示未变。恢复连接后请刷新页面。',
+    'Could not read your saved language. The display is unchanged. Refresh after reconnecting.'
+  ],
   'locale.visitOnly': ['仅本次有效', 'For this visit only'],
   'http.expired': ['登录状态已失效，请重新登录', 'Your session has expired. Sign in again.'],
+  'http.refreshUnavailable': [
+    '此浏览器环境无法自动续期，请重新登录',
+    'This browser cannot renew the session automatically. Sign in again.'
+  ],
   'http.changed': ['登录状态已变更，请重试', 'Your session changed. Try again.'],
   'http.network': ['网络连接失败，请检查您的网络', 'Connection failed. Check your network.'],
   'http.operation': ['操作失败，请重试', 'The operation failed. Try again.'],

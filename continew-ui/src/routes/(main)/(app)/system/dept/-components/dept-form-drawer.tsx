@@ -31,7 +31,7 @@ const formSchema = z.object({
     .union([z.string(), z.number()])
     .refine(val => val !== null && val !== undefined && val !== '', 'validation.parentDept'),
   name: z.string().trim().min(1, 'validation.deptNameRequired').max(30, 'validation.deptNameLength'),
-  sort: z.number().int().min(1, 'validation.sortMin'),
+  sort: z.number().int('validation.sortWhole').min(1, 'validation.sortMin'),
   status: z.union([z.literal(1), z.literal(2)]),
   description: z.string().max(200, 'validation.descriptionLength')
 })

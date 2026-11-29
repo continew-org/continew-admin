@@ -32,7 +32,7 @@ const DEFAULT_COLUMN_VISIBILITY: ColumnVisibilityState = {}
 const EMPTY_TREE: MenuResp[] = []
 
 /** Recursively filters tree nodes by title, path, or permission code, preserving parent paths. */
-function filterMenuTree(nodes: MenuResp[], keyword: string): MenuResp[] {
+export function filterMenuTree(nodes: MenuResp[], keyword: string): MenuResp[] {
   const q = keyword.toLowerCase().trim()
   if (!q) return nodes
 
@@ -48,6 +48,17 @@ function filterMenuTree(nodes: MenuResp[], keyword: string): MenuResp[] {
   }
 
   return nodes.flatMap(node => filterNode(node) ?? [])
+}
+
+/** Row filtering prunes children; actions must resolve the record against the complete tree. */
+export function findMenuRecord(nodes: MenuResp[], id: MenuResp['id'] | null): MenuResp | null {
+  if (id === null) return null
+  for (const node of nodes) {
+    if (node.id === id) return node
+    const child = node.children && findMenuRecord(node.children, id)
+    if (child) return child
+  }
+  return null
 }
 
 interface FormTarget {
@@ -71,7 +82,7 @@ export function MenuList() {
 
   // One state per overlay: a null value means closed, so "which record" and "is it open" cannot drift apart.
   const [formTarget, setFormTarget] = React.useState<FormTarget | null>(null)
-  const [deletingMenu, setDeletingMenu] = React.useState<MenuResp | null>(null)
+  const [deletingId, setDeletingId] = React.useState<MenuResp['id'] | null>(null)
 
   const fullscreen = useFullscreenTransition()
 
@@ -84,6 +95,7 @@ export function MenuList() {
   })
 
   const rawTree = query.data ?? EMPTY_TREE
+  const deletingMenu = findMenuRecord(rawTree, deletingId)
 
   const filteredTree = React.useMemo(() => filterMenuTree(rawTree, keyword), [rawTree, keyword])
 
@@ -105,7 +117,7 @@ export function MenuList() {
     }
 
     if (action === 'delete') {
-      setDeletingMenu(menu)
+      setDeletingId(menu.id)
     }
   }, [])
 
@@ -255,7 +267,7 @@ export function MenuList() {
         menuTree={rawTree}
       />
 
-      <MenuDeleteDialog menu={deletingMenu} open={deletingMenu !== null} onClose={() => setDeletingMenu(null)} />
+      <MenuDeleteDialog menu={deletingMenu} open={deletingMenu !== null} onClose={() => setDeletingId(null)} />
     </>
   )
 }

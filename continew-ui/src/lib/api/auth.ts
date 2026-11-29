@@ -1,6 +1,5 @@
-import { getAccessToken, getSessionId, ownsBrowserSession } from '@/lib/auth-session'
 import type { Locale } from '@/lib/i18n/locale'
-import { http } from '@/lib/http'
+import { http, revokeBrowserSession } from '@/lib/http'
 
 import type {
   AccountLoginReq,
@@ -42,17 +41,7 @@ export function socialLogin(req: SocialLoginReq) {
 }
 
 /** When the shared cookie is not ours, address only the session bound to this tab's bearer. */
-export function logout() {
-  if (!getAccessToken()) return Promise.resolve()
-  const expectedSessionId = getSessionId()
-  // Without a cross-tab lock a late Set-Cookie deletion could outlive the next login.
-  const useCookie = expectedSessionId !== null && ownsBrowserSession() && Boolean(navigator.locks)
-  return http.post<void>('/auth/logout', useCookie ? { expectedSessionId } : undefined, {
-    credentials: useCookie ? 'include' : 'omit',
-    skipAuthRefresh: true,
-    silent: true
-  })
-}
+export const logout = revokeBrowserSession
 
 /** Returns the current user with its permissions, roles and department. */
 export function getUserInfo(silent = false) {

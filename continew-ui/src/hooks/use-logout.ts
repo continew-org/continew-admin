@@ -20,14 +20,25 @@ export function useLogout() {
   return async ({ revokeOnServer = true }: LogoutOptions = {}) => {
     // A lock set by this user must not greet the next one who signs in on this tab.
     sessionStorage.removeItem(LOCK_SCREEN_KEY)
-    try {
-      await endSession({
-        clearAuthSession: revokeOnServer ? logout : clearLocalSession,
-        resetTabs,
-        navigate
+    let revocation: Promise<boolean> | undefined
+    await endSession({
+      clearAuthSession: () => {
+        if (revokeOnServer)
+          revocation = logout().then(
+            () => true,
+            () => false
+          )
+        else clearLocalSession()
+      },
+      resetTabs,
+      navigate
+    })
+    if (revocation) {
+      const confirmed = await revocation
+      toast.add({
+        title: t(confirmed ? 'login.signedOut' : 'login.localSignOut'),
+        type: confirmed ? 'success' : 'warning'
       })
-    } finally {
-      if (revokeOnServer) toast.add({ title: t('login.signedOut'), type: 'success' })
     }
   }
 }

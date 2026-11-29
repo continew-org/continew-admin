@@ -7,7 +7,10 @@ import { afterEach, expect, it } from 'vitest'
 import { dashboardKeys } from '@/lib/api/dashboard'
 import { getJobTriggerTypeOptions } from '@/lib/api/job'
 import { messageKeys } from '@/lib/api/message'
-import { formatLocalDate, formatLocalMinute } from '@/lib/display-date'
+import { formatLocalDate, formatLocalDateTime, formatLocalMinute } from '@/lib/display-date'
+import { displayOption } from '@/routes/(main)/(app)/system/config/-components/use-option-form'
+import { filterMenuTree, findMenuRecord } from '@/routes/(main)/(app)/system/menu/-components/menu-list'
+import type { MenuResp } from '@/lib/api/menu'
 import { chooseAnonymousLocale } from '@/lib/i18n/locale'
 import { translator } from '@/lib/i18n/messages'
 import { Route as AnalysisRoute } from '@/routes/(main)/(app)/dashboard/analysis/route'
@@ -45,6 +48,63 @@ it('renders translated analysis metrics without relabeling the source series or 
   expect(english).toContain('>终端分布</span>')
   chooseAnonymousLocale('zh-CN')
   expect(renderToStaticMarkup(view)).toContain('>终端分布</h2>')
+})
+
+it('resolves a filtered English parent against the complete menu, without invoking a mutation', () => {
+  const leaf: MenuResp = {
+    id: 'leaf',
+    parentId: 'parent',
+    title: '明细',
+    type: 2,
+    path: '/detail',
+    name: null,
+    component: null,
+    redirect: null,
+    icon: null,
+    isExternal: false,
+    isCache: false,
+    isHidden: false,
+    permission: null,
+    sort: 1,
+    status: 1
+  }
+  const parent: MenuResp = {
+    ...leaf,
+    id: 'parent',
+    parentId: null,
+    type: 1,
+    title: '目录',
+    titleEn: 'Folder',
+    children: [leaf]
+  }
+  const raw = [parent]
+  const [row] = filterMenuTree(raw, 'Folder')
+  expect(row.children).toEqual([])
+  expect(findMenuRecord(raw, row.id)?.children).toEqual([leaf])
+  expect(findMenuRecord(raw, leaf.id)).toBe(leaf)
+  expect(findMenuRecord(raw, 'missing')).toBeNull()
+})
+
+it('localizes only unchanged built-in option metadata, never stored values or operator copy', () => {
+  const option = {
+    id: 1,
+    code: 'SITE_TITLE',
+    name: '系统名称',
+    description: '显示在浏览器标题栏和登录界面的系统名称',
+    value: '系统名称'
+  }
+  expect(displayOption(option, 'en-US')).toEqual({
+    ...option,
+    name: 'Site name',
+    description: 'Name shown in the browser title bar and on the sign-in page.'
+  })
+  expect(displayOption(option, 'zh-CN')).toBe(option)
+  const changed = { ...option, name: '系统图标', description: '运营说明' }
+  expect(displayOption(changed, 'en-US')).toEqual(changed)
+  for (const code of ['CUSTOM', 'site_title']) {
+    const custom = { ...option, code }
+    expect(displayOption(custom, 'en-US')).toEqual(custom)
+  }
 })
 
 it('translates the configuration preview heading but preserves the configured site name', () => {
@@ -98,6 +158,11 @@ it('keeps local clock times and date buckets independent of the browser time zon
   expect(formatLocalDate('2026-03-08', 'en-US')).toBe('Mar 8, 2026')
   expect(formatLocalDate('2026-03-08', 'zh-CN', true)).toBe('03-08')
   expect(formatLocalDate('2026-02-30', 'en-US')).toBe('2026-02-30')
+  for (const value of ['2025-02-30 09:00:00', '2024-02-29 24:00:00', '2025-01-01 01:02:70']) {
+    expect(formatLocalDateTime(value, 'en-US')).toBe(value)
+    expect(formatLocalMinute(value, 'en-US')).toBe(value)
+    expect(formatLocalMinute(value, 'zh-CN', true)).toBe(value)
+  }
 })
 
 it('retains scheduler values and shows unknown execution reasons verbatim', () => {

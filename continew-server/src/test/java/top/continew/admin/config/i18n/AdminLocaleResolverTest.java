@@ -17,6 +17,10 @@
 package top.continew.admin.config.i18n;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -104,6 +108,21 @@ class AdminLocaleResolverTest {
         mvc.perform(get("/probe")).andExpect(jsonPath("$.msg").value("操作成功"));
         mvc.perform(get("/probe").param("locale", "fr").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
             .andExpect(jsonPath("$.msg").value("操作成功"));
+    }
+
+    @Test
+    void handlesUnavailableHeaderEnumerationWithoutOverridingHigherPrioritySources() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getHeaders(HttpHeaders.ACCEPT_LANGUAGE)).thenReturn(null);
+        AdminLocaleResolver resolver = new AdminLocaleResolver();
+        when(request.getParameter("locale")).thenReturn("en");
+        assertThat(resolver.resolveLocale(request)).isEqualTo(Locale.US);
+        when(request.getParameter("locale")).thenReturn(null);
+        when(request.getAttribute(AdminLocaleResolver.PREFERENCE_ATTRIBUTE)).thenReturn(Locale.US);
+        assertThat(resolver.resolveLocale(request)).isEqualTo(Locale.US);
+        verify(request, never()).getHeaders(HttpHeaders.ACCEPT_LANGUAGE);
+        when(request.getAttribute(AdminLocaleResolver.PREFERENCE_ATTRIBUTE)).thenReturn(null);
+        assertThat(resolver.resolveLocale(request)).isEqualTo(Locale.SIMPLIFIED_CHINESE);
     }
 
     @Test

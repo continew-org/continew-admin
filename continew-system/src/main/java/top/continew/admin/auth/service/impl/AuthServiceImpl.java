@@ -99,6 +99,11 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    public List<RouteResp> buildRouteTree(Long userId) {
+        return buildRouteTree(userId, Locale.SIMPLIFIED_CHINESE);
+    }
+
+    @Override
     public List<RouteResp> buildRouteTree(Long userId, Locale locale) {
         Set<RoleContext> roles = roleService.listByUserId(userId);
         if (CollUtil.isEmpty(roles)) {

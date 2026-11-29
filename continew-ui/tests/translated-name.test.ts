@@ -9,7 +9,7 @@ import { dictNameFields, dictNamePatch, englishNameSchema, menuNameFields, menuN
 
 const records = {
   title: '  菜单原名　',
-  titleEn: 'Original menu',
+  titleEn: ' Original menu  ',
   label: ' 字典原名  ',
   labelEn: 'Original label',
   value: ' 007'
@@ -66,6 +66,9 @@ it.each(['titleEn', 'labelEn'] as const)(
       form.setFieldValue('value', records.value)
       await form.handleSubmit()
       expect(submit).toHaveBeenLastCalledWith({ ...main, [name]: '' })
+      field.handleChange(records[name])
+      await form.handleSubmit()
+      expect(submit).toHaveBeenLastCalledWith(main)
       original = undefined
       form.reset(defaults, { keepDefaultValues: true })
       expect(field.state.value).toBe('')
@@ -80,7 +83,7 @@ it.each(['titleEn', 'labelEn'] as const)(
         [name]: 'New',
         ...(name === 'labelEn' && { value: '009' })
       })
-      expect(submit).toHaveBeenCalledTimes(7)
+      expect(submit).toHaveBeenCalledTimes(8)
     } finally {
       unmountField()
       unmountForm()

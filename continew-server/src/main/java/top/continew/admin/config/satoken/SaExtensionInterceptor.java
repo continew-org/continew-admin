@@ -46,7 +46,6 @@ import top.continew.starter.web.model.R;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
-import java.util.Objects;
 
 /**
  * Sa-Token 扩展拦截器
@@ -155,9 +154,6 @@ public class SaExtensionInterceptor extends SaInterceptor {
         if (authRequest) {
             return true;
         }
-        if (userContext == null) {
-            return true;
-        }
         // 检查用户租户权限
         Long userTenantId = null;
         if (TenantContextHolder.isTenantEnabled()) {
@@ -165,7 +161,7 @@ public class SaExtensionInterceptor extends SaInterceptor {
             // 登录覆盖；租户边界必须使用当前 Access Token 自身的额外上下文。
             userTenantId = currentTokenTenant();
             Long tenantId = TenantContextHolder.getTenantId();
-            if (!Objects.equals(userTenantId, tenantId)) {
+            if (userTenantId == null || !userTenantId.equals(tenantId)) {
                 // 见上方 401 短路的注释：必须在此清除线程本地，避免残留上下文复用。
                 UserContextHolder.clearContext();
                 R r = R.fail(String.valueOf(HttpStatus.FORBIDDEN.value()),
@@ -174,11 +170,10 @@ public class SaExtensionInterceptor extends SaInterceptor {
                 this.writeShortCircuitResponse(response, r);
                 return false;
             }
-            if (userTenantId == null) {
-                return true;
-            }
         }
-        bindAccount(request, userTenantId);
+        if (userContext != null) {
+            bindAccount(request, userTenantId);
+        }
         return true;
     }
 
