@@ -9,6 +9,7 @@ import {
   getAuthGeneration,
   getSessionId,
   getTenantId,
+  matchesBrowserSession,
   ownsBrowserSession,
   setAccessToken,
   withSessionLock,
@@ -90,10 +91,11 @@ export function revokeBrowserSession(): Promise<void> {
   const token = getAccessToken()
   if (!token) return Promise.resolve()
   const expectedSessionId = getSessionId(token)
+  const mayRevokeCookie = Boolean(navigator.locks) && ownsBrowserSession(token)
   const headers = buildHeaders(LOGOUT_PATH, {})
   const signal = timeoutSignal()
   return withSessionLock(async () => {
-    const useCookie = Boolean(navigator.locks) && expectedSessionId !== null && ownsBrowserSession(token)
+    const useCookie = mayRevokeCookie && matchesBrowserSession(expectedSessionId)
     const response = await fetch(buildUrl(LOGOUT_PATH), {
       method: 'POST',
       credentials: useCookie ? 'include' : 'omit',
@@ -141,9 +143,33 @@ function sessionChangedError() {
   return new ApiError(t('http.changed'), { code: 'SESSION_CHANGED', status: 401 })
 }
 
-function assertGeneration(generation: number) {
+/** Discard work issued for a previous identity in this tab. */
+export function assertGeneration(generation: number) {
   if (generation !== getAuthGeneration()) {
     throw sessionChangedError()
+  }
+}
+
+/** A login or refresh that timed out in the lock queue must not send a request later. */
+export async function withSessionRequestLock<T>(
+  generation: number,
+  work: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+  const signal = timeoutSignal()
+  let acquired = false
+  try {
+    return await withSessionLock(() => {
+      assertGeneration(generation)
+      signal.throwIfAborted()
+      acquired = true
+      return work(signal)
+    }, signal)
+  } catch (error) {
+    if (!acquired) {
+      assertGeneration(generation)
+      if (signal.aborted) throw new ApiError(t('http.timeout'), { status: 408 })
+    }
+    throw error
   }
 }
 
@@ -204,10 +230,8 @@ async function performRefresh(generation: number): Promise<string> {
   if (!expectedSessionId || !ownsBrowserSession()) throw sessionChangedError()
   // A refresh can rotate the shared cookie before JavaScript sees the response.
   if (!navigator.locks) throw new ApiError(t('http.refreshUnavailable'), { code: 'REFRESH_UNAVAILABLE', status: 401 })
-  const signal = timeoutSignal()
   const body = { expectedSessionId }
-  return withSessionLock(async () => {
-    assertGeneration(generation)
+  return withSessionRequestLock(generation, async signal => {
     if (!ownsBrowserSession()) throw sessionChangedError()
     let response: Response
     try {
@@ -237,7 +261,7 @@ async function performRefresh(generation: number): Promise<string> {
       throw sessionChangedError()
     setAccessToken(accessToken)
     return accessToken
-  }, signal)
+  })
 }
 
 function refreshAccessToken(generation: number): Promise<string> {

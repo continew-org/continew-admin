@@ -5,13 +5,17 @@ import { queryClient } from './query-client'
 const ACCESS_TOKEN_KEY = 'continew.access-token'
 const TENANT_ID_KEY = 'continew.tenant-id'
 const OWNER_KEY = 'continew.session-owner'
+const REVOKED_PREFIX = 'continew.session-revoked.'
+const revokedKey = (sid: string) => `${REVOKED_PREFIX}${sid}`
+const RECOVERABLE = 'ready'
+const REVOKED = '1'
 
 export type SessionClearScope = 'tab' | 'session'
 
 let accessToken: string | null = null
 let tenantId: string | null = null
 let authGeneration = 0
-let remember = false
+let remember: boolean | null = false
 
 const toTenantId = (value: string | number | null | undefined) =>
   value === null || value === undefined ? null : String(value)
@@ -35,6 +39,20 @@ function writeStored(key: string, value: string | null, persist?: boolean) {
   }
 }
 
+/** Reserve the SID's logout write before publishing a remembered bearer or restoring a legacy one. */
+function reserveRecovery(sid: string): boolean {
+  try {
+    const storage = window.localStorage
+    const key = revokedKey(sid)
+    const state = storage.getItem(key)
+    if (state !== null) return state === RECOVERABLE
+    storage.setItem(key, RECOVERABLE)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** A new tab may restore a remembered login; an existing tab may only restore its own. */
 export function hydrateSession() {
   accessToken = null
@@ -48,6 +66,7 @@ export function hydrateSession() {
     const tab = sessionStorage.getItem(OWNER_KEY)
     const shared = localStorage.getItem(OWNER_KEY)
     if (!stored || tab === '' || (tab !== null && tab !== sid) || (shared !== null && shared !== sid)) return
+    if (sid && !reserveRecovery(sid)) return
     accessToken = stored
     tenantId = storage.getItem(TENANT_ID_KEY)
     if (sid) sessionStorage.setItem(OWNER_KEY, sid)
@@ -61,9 +80,8 @@ export function withSessionLock<T>(work: () => Promise<T>, signal?: AbortSignal)
   return navigator.locks ? navigator.locks.request('continew.session-cookie', { signal }, work) : work()
 }
 
-/** The shared marker is a veto, never proof that a refresh credential belongs to this tab. */
-export function ownsBrowserSession(token = accessToken): boolean {
-  const sid = getSessionId(token)
+/** Logout may still address the captured SID after local recovery has been disabled. */
+export function matchesBrowserSession(sid: string | null): boolean {
   if (!sid) return false
   try {
     const shared = window.localStorage.getItem(OWNER_KEY)
@@ -77,12 +95,29 @@ export function ownsBrowserSession(token = accessToken): boolean {
   }
 }
 
+/** Local markers can veto recovery; they never authenticate a cookie. */
+export function ownsBrowserSession(token = accessToken): boolean {
+  const sid = getSessionId(token)
+  if (!sid) return false
+  try {
+    const state = window.localStorage.getItem(revokedKey(sid))
+    const memoryOnly = state === null && remember === null && getSessionId() === sid
+    return (state === RECOVERABLE || memoryOnly) && matchesBrowserSession(sid)
+  } catch {
+    return false
+  }
+}
+
 export function watchSessionOwner(onReplaced: () => void) {
   const checkOwner = () => {
     if (getAccessToken() && !ownsBrowserSession()) onReplaced()
   }
   const check = (event: StorageEvent) => {
-    if (event.storageArea === window.localStorage && (event.key === OWNER_KEY || event.key === null)) checkOwner()
+    if (
+      event.storageArea === window.localStorage &&
+      (event.key === null || event.key === OWNER_KEY || event.key.startsWith(REVOKED_PREFIX))
+    )
+      checkOwner()
   }
   window.addEventListener('storage', check)
   checkOwner()
@@ -119,7 +154,7 @@ export function getAuthGeneration(): number {
 
 export function setAccessToken(token: string) {
   accessToken = token
-  writeStored(ACCESS_TOKEN_KEY, token, remember)
+  if (remember !== null) writeStored(ACCESS_TOKEN_KEY, token, remember)
 }
 
 function discardSessionQueries() {
@@ -133,13 +168,27 @@ export function setSession(next: { accessToken: string; tenantId?: string | numb
   discardSessionQueries()
   accessToken = next.accessToken
   tenantId = toTenantId(next.tenantId)
-  remember = next.persist ?? true
-  writeStored(ACCESS_TOKEN_KEY, accessToken, remember)
-  writeStored(TENANT_ID_KEY, tenantId, remember)
+  const sid = getSessionId() ?? ''
+  const reserved = !sid || reserveRecovery(sid)
+  remember = reserved ? (next.persist ?? true) : null
+  if (remember !== null) {
+    writeStored(ACCESS_TOKEN_KEY, accessToken, remember)
+    writeStored(TENANT_ID_KEY, tenantId, remember)
+  }
   try {
-    const sid = getSessionId() ?? ''
-    window.sessionStorage.setItem(OWNER_KEY, sid)
-    window.localStorage.setItem(OWNER_KEY, sid)
+    window.sessionStorage.setItem(OWNER_KEY, reserved ? sid : '')
+    if (!reserved) {
+      window.sessionStorage.removeItem(ACCESS_TOKEN_KEY)
+      window.sessionStorage.removeItem(TENANT_ID_KEY)
+    }
+    const storage = window.localStorage
+    storage.setItem(OWNER_KEY, sid)
+    // Once a different SID owns the browser, that owner already prevents restoring older SIDs.
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const key = storage.key(i)
+      if (key?.startsWith(REVOKED_PREFIX) && key !== revokedKey(storage.getItem(OWNER_KEY) ?? ''))
+        storage.removeItem(key)
+    }
   } catch {
     /* A tab without shared storage can still use its bearer. */
   }
@@ -150,6 +199,15 @@ export function clearSession(scope: SessionClearScope = 'session') {
   const menuScope = getLocaleState().scope
   const previousToken = accessToken
   const previousId = getSessionId()
+  if (scope === 'session' && previousId && matchesBrowserSession(previousId)) {
+    try {
+      const storage = window.localStorage
+      const key = revokedKey(previousId)
+      if (storage.getItem(key) === RECOVERABLE) storage.setItem(key, REVOKED)
+    } catch {
+      /* A blocked store must not prevent this tab from signing out. */
+    }
+  }
   accessToken = null
   tenantId = null
   discardSessionQueries()

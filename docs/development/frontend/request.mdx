@@ -100,6 +100,8 @@ export function login(req: AccountLoginReq, tenantCode?: string) {
 
 勾选「记住我」时，Access Token 和租户 ID 写进 localStorage；取消勾选则写进 sessionStorage。键名分别是 `continew.access-token` 和 `continew.tenant-id`。自 5.0.0 起，`continew.session-owner` 记录非秘密的会话 ID：新标签可以恢复记住的登录，已登录的标签重新加载时只恢复自己的会话。另一标签换号后，旧标签退出到登录页。Refresh Token 仍只在 HttpOnly Cookie 中，前端不读取它。
 
+可恢复的会话会在保存或首次恢复时，在 localStorage 为自己的会话 ID 预留撤销标记；空间不足时，新登录只在当前页面有效。主动退出或确认会话失效只需缩短已有标记。即使随后关闭页面、共享令牌还没清理，新标签也不会恢复这次登录，其他标签不能再用它续期。同一账号重新登录会取得新的会话 ID；新登录会清除旧会话的标记。标记只限制本浏览器恢复会话，不能代替服务端鉴权。
+
 换号、切换租户或退出时，请求层先移除本页全部查询缓存并取消进行中的查询，再对外发布新的身份。消息列表、未读公告和菜单不会显示上一账号的缓存。每个请求还会比对发起时的 `authGeneration`，不接收上一会话迟到的响应。
 
 自 5.0.0 起，工作台欢迎区从认证 store 读取 `GET /auth/user/info` 返回的 `loginIp` 和 `loginTime`。后端用当前 Access Token 的 SID 查询会话，分别取登录 IP 和会话创建时间。刷新令牌不会改变这个时间；缺失的值在页面上显示为「—」。展示这两项不需要请求在线用户列表，也不需要在线用户管理权限。
@@ -107,6 +109,8 @@ export function login(req: AccountLoginReq, tenantCode?: string) {
 ## 401 处理与双令牌刷新
 
 自动续期需要浏览器提供 Web Locks API（`navigator.locks`，通常在 HTTPS 或 localhost 下可用）。没有这项能力时仍可主动登录，在 Access Token 有效期内正常使用；需要续期时只分离当前标签，提示重新登录，不发刷新或注销请求。已有的其他标签保留会话和菜单缓存。匿名页请求被拒不会写入分离标记，之后仍可恢复另一个标签记住的登录。
+
+登录和续期最多等待同源锁 30 秒。等锁超时会提示请求超时，不发出排队的登录或续期请求。如果等待期间本标签已退出或换号，排队的登录会提示「登录状态已变更」，不会覆盖新账号。
 
 支持 Web Locks 时，首次 401 按以下顺序处理：
 
@@ -157,6 +161,8 @@ Star 卡头显示最近一次完整采样的 `latest.totalStars`，悬停可查�
 ## TanStack Query 缓存约定
 
 列表与详情的请求、缓存、失效由 TanStack Query 管理，请求封装只负责单次 HTTP 行为。全局默认值在 `src/lib/query-client.ts`：`staleTime` 5 分钟，窗口聚焦、重连、组件重挂载都不触发自动重新请求，刷新由工具栏的刷新按钮显式触发；查询失败最多重试 1 次，Mutation 不重试。详情抽屉打开必须展示最新数据，对应的 `DETAIL_STALE_TIME_MS` 为 0（`src/hooks/use-detail-query.ts`）。
+
+工具栏刷新会先读取本人资料。资料请求遇到网络故障时，仍会刷新当前页面的数据；如果账号已经退出、切换，或资料请求被拒绝访问，就不再刷新原页面。
 
 查询键按层级工厂组织在 `src/lib/query-keys.ts`，形如 `userKeys.list(query)`、`userKeys.detail(id)`。写新接口时先在这里加一组键工厂，Mutation 成功后用 `all` / `lists` 前缀做失效：
 

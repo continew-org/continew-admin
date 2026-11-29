@@ -13,9 +13,9 @@ import {
   getAccessToken,
   getAuthGeneration,
   setSession,
-  withSessionLock,
   type SessionClearScope
 } from '@/lib/auth-session'
+import { assertGeneration, withSessionRequestLock } from '@/lib/http'
 import { acceptProfileLocale, localeRevision } from '@/lib/i18n/locale'
 import { t } from '@/lib/i18n/messages'
 import { encryptByRsa } from '@/lib/crypto'
@@ -75,21 +75,21 @@ export const createAuthStore = () => {
       request: () => Promise<{ accessToken: string; tenantId?: string | number | null }>,
       persist?: boolean
     ) => {
-      const generation = await withSessionLock(async () => {
-        const previous = getAuthGeneration()
+      const previous = getAuthGeneration()
+      const generation = await withSessionRequestLock(previous, async () => {
         const session = await request()
-        if (previous !== getAuthGeneration()) throw new Error(t('http.changed'))
+        assertGeneration(previous)
         setSession({ accessToken: session.accessToken, tenantId: session.tenantId, persist })
         set({ ...anonymousState(), isLoadingUser: true })
         return getAuthGeneration()
       })
       // Loading the profile may need a refresh, which must acquire its own cookie lock.
-      if (generation !== getAuthGeneration()) throw new Error(t('http.changed'))
+      assertGeneration(generation)
       // Flip to authenticated only once the profile loads; a failed profile fetch must not leave
       // a token behind that the shell would read as a signed-in session.
       try {
         await get().loadUser()
-        if (generation !== getAuthGeneration()) throw new Error(t('http.changed'))
+        assertGeneration(generation)
       } catch (error) {
         if (generation === getAuthGeneration()) get().clearLocalSession()
         throw error

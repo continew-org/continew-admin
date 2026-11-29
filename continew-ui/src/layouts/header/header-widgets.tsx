@@ -36,7 +36,7 @@ import { useUnreadCounts } from '@/routes/(main)/(app)/user/message/-components/
 import { useAuthStore } from '@/stores/auth/auth-provider'
 import { usePreferencesStore } from '@/stores/preferences/preferences-provider'
 
-import { useShellStore } from '../shell-store'
+import { refreshCurrentPage, useShellStore } from '../shell-store'
 
 export function HeaderIconButton({
   label,
@@ -62,20 +62,11 @@ export function RefreshButton() {
   const { t } = useI18n()
   const router = useRouter()
   const loadUser = useAuthStore(state => state.loadUser)
-  const refresh = useShellStore(state => state.refresh)
 
   return (
     <HeaderIconButton
       label={t('shell.refreshPage')}
-      onClick={async () => {
-        try {
-          await loadUser()
-          refresh()
-          await router.invalidate()
-        } catch (error) {
-          reportError(error)
-        }
-      }}
+      onClick={() => void refreshCurrentPage(loadUser, () => router.invalidate()).catch(reportError)}
     >
       <RotateCw />
     </HeaderIconButton>

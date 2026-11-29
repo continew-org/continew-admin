@@ -1,10 +1,20 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ensureMenuLoaded, invalidateMenuRoutes, withCurrentMenu } from '@/hooks/use-menu'
+import { refreshCurrentPage, useShellStore } from '@/layouts/shell-store'
 import { getImageCaptcha } from '@/lib/api/captcha'
 import { login, logout } from '@/lib/api/auth'
 import { listMessages, listUserNotices, messageKeys } from '@/lib/api/message'
-import { clearSession, getAccessToken, hydrateSession, setSession, watchSessionOwner } from '@/lib/auth-session'
+import {
+  clearSession,
+  getAccessToken,
+  hydrateSession,
+  ownsBrowserSession,
+  setSession,
+  watchSessionOwner
+} from '@/lib/auth-session'
 import { downloadFile, getRaw, http, setForbiddenHandler } from '@/lib/http'
 import {
   ANONYMOUS_LOCALE_KEY,
@@ -49,6 +59,38 @@ function browserLock() {
   const request = vi.fn((_key: string, _options: LockOptions, run: () => Promise<Response>) => run())
   vi.stubGlobal('navigator', { locks: { request } })
   return request
+}
+
+function queuedBrowserLock() {
+  let queue = Promise.resolve()
+  const lock = vi.fn((_key: string, _options: LockOptions, run: () => Promise<unknown>) => {
+    const work = queue.then(run)
+    queue = work.then(
+      () => undefined,
+      () => undefined
+    )
+    return work
+  })
+  vi.stubGlobal('navigator', { locks: { request: lock } })
+  return lock
+}
+
+/** Freeze the byte budget, not the API: reads, shrinking writes and removals still work. */
+function fillQuota(storage: Storage) {
+  const used = () =>
+    Array.from({ length: storage.length }, (_, i) => storage.key(i)!).reduce(
+      (sum, key) => sum + key.length + storage.getItem(key)!.length,
+      0
+    )
+  const limit = used()
+  const write = storage.setItem.bind(storage)
+  vi.spyOn(storage, 'setItem').mockImplementation((key, value) => {
+    const previous = storage.getItem(key)
+    const growth = previous === null ? key.length + value.length : value.length - previous.length
+    if (growth > 0 && used() + growth > limit) throw new DOMException('Storage quota reached', 'QuotaExceededError')
+    write(key, value)
+  })
+  expect(() => storage.setItem('quota-probe', '1')).toThrow(expect.objectContaining({ name: 'QuotaExceededError' }))
 }
 
 function session(owner: string, tenant = '0') {
@@ -232,6 +274,34 @@ describe('admin requests and account locale', () => {
     transport.mockResolvedValueOnce(envelope([{ id: 2, title: 'After' }]))
     await expect(withCurrentMenu(routes => routes.map(route => route.title))).resolves.toEqual(['After'])
   })
+  it.each(['offline', 'expired', 'forbidden', 'replaced'])(
+    'refreshes the page only for the current session on a %s profile read',
+    async reason => {
+      await restore('a', 'en-US')
+      const reading = deferred<Response>()
+      transport.mockReturnValueOnce(reading.promise)
+      const invalidate = vi.fn(() => Promise.resolve())
+      const before = useShellStore.getState().refreshKey
+      const refresh = refreshCurrentPage(getAuthStore().getState().loadUser, invalidate)
+      if (reason === 'offline') reading.reject(new TypeError('offline'))
+      else if (reason === 'replaced') {
+        session('b', '9')
+        reading.resolve(profile('a', 'en-US'))
+      } else reading.resolve(new Response(null, { status: reason === 'expired' ? 401 : 403 }))
+      await refresh
+      if (reason === 'offline') {
+        expect(notify).toHaveBeenCalledExactlyOnceWith({
+          title: 'Connection failed. Check your network.',
+          type: 'error'
+        })
+        expect(invalidate).toHaveBeenCalledOnce()
+        expect(useShellStore.getState().refreshKey).toBe(before + 1)
+      } else {
+        expect(invalidate).not.toHaveBeenCalled()
+        expect(useShellStore.getState().refreshKey).toBe(before)
+      }
+    }
+  )
   it('reports an inconclusive profile read without repeating the locale write', async () => {
     await restore('a', 'en-US')
     transport.mockRejectedValueOnce(new TypeError('offline')).mockRejectedValueOnce(new TypeError('offline'))
@@ -593,16 +663,21 @@ describe('admin requests and account locale', () => {
   it.each(['login', 'refresh'] as const)(
     'holds the cookie lock through the delayed %s body and storage commit',
     async kind => {
-      let queue = Promise.resolve()
-      const lock = vi.fn((_key: string, _options: LockOptions, run: () => Promise<unknown>) => {
-        const work = queue.then(run)
-        queue = work.then(
-          () => undefined,
-          () => undefined
-        )
-        return work
+      const shared = window.localStorage
+      const firstTab = window.sessionStorage
+      browserStorage()
+      const secondTab = window.sessionStorage
+      const tab = new AsyncLocalStorage<Storage>()
+      vi.stubGlobal('window', {
+        localStorage: shared,
+        get sessionStorage() {
+          return tab.getStore() ?? firstTab
+        }
       })
-      vi.stubGlobal('navigator', { locks: { request: lock } })
+      vi.stubGlobal('self', window)
+      vi.resetModules()
+      const peer = (await import('@/stores/auth/auth-store')).getAuthStore()
+      const lock = queuedBrowserLock()
       const first = deferred<void>(),
         second = deferred<void>()
       const entered = deferred<void>()
@@ -621,7 +696,7 @@ describe('admin requests and account locale', () => {
         const id = current === 1 ? 'first' : 'second'
         if (current === 2) {
           expect(window.localStorage.getItem('continew.session-owner')).toBe('first')
-          const storage = kind === 'refresh' ? window.sessionStorage : window.localStorage
+          const storage = kind === 'refresh' ? firstTab : shared
           expect(storage.getItem('continew.access-token')).toBe(token('first', 2))
         }
         const response = envelope({ accessToken: token(id, 2), tenantId: '0' })
@@ -635,7 +710,7 @@ describe('admin requests and account locale', () => {
       })
       const pending = kind === 'login' ? store.socialLogin({ source: 'first' }) : http.get('/private')
       await entered.promise
-      const next = store.socialLogin({ source: 'second' })
+      const next = tab.run(secondTab, () => peer.getState().socialLogin({ source: 'second' }))
       expect(lock).toHaveBeenCalledTimes(2)
       await Promise.resolve()
       expect(count).toBe(1)
@@ -643,9 +718,238 @@ describe('admin requests and account locale', () => {
       await pending
       second.resolve()
       await next
-      expect(getAuthStore().getState().user?.id).toBe('second')
+      expect(peer.getState().user?.id).toBe('second')
+      expect(firstTab.getItem('continew.session-owner')).toBe('first')
+      expect(secondTab.getItem('continew.session-owner')).toBe('second')
       expect(window.localStorage.getItem('continew.session-owner')).toBe('second')
       expect(window.localStorage.getItem('continew.access-token')).toBe(token('second', 2))
+    }
+  )
+  it.each(['queued', 'in flight', 'quota'])(
+    'cannot restore a remembered sign-out with cleanup abandoned and revocation %s',
+    async phase => {
+      const shared = window.localStorage
+      session('first', '9')
+      transport.mockResolvedValueOnce(profile('same-account', 'en-US'))
+      await getAuthStore().getState().loadUser()
+      transport.mockClear()
+      const start = deferred<void>()
+      const sent = deferred<void>()
+      const abandoned = deferred<never>()
+      const lock = vi
+        .fn((_key: string, _options: LockOptions, _work: () => Promise<unknown>): Promise<unknown> => abandoned.promise)
+        .mockImplementationOnce((_key, _options, work) => start.promise.then(work))
+      vi.stubGlobal('navigator', { locks: { request: lock } })
+      transport.mockImplementation(() => {
+        sent.resolve()
+        return abandoned.promise
+      })
+      if (phase === 'quota') {
+        shared.setItem('test.filler', 'x'.repeat(256))
+        fillQuota(shared)
+      }
+      void getAuthStore().getState().logout()
+      expect(lock).toHaveBeenCalledTimes(2)
+      expect(paths()).toEqual([])
+      expect(getAccessToken()).toBeNull()
+      expect(ownsBrowserSession(token('first'))).toBe(false)
+      if (phase === 'in flight') {
+        start.resolve()
+        await sent.promise
+        expect(transport.mock.calls[0][1]).toMatchObject({
+          credentials: 'include',
+          body: JSON.stringify({ expectedSessionId: 'first' })
+        })
+      }
+      // The page can disappear here: neither its network response nor its queued cleanup is released.
+      expect(shared.getItem('continew.access-token')).toBe(token('first'))
+      browserStorage()
+      vi.stubGlobal('window', { localStorage: shared, sessionStorage: window.sessionStorage })
+      vi.stubGlobal('self', window)
+      vi.resetModules()
+      const peer = await import('@/lib/auth-session')
+      peer.hydrateSession()
+      expect(peer.getAccessToken()).toBeNull()
+      expect(peer.ownsBrowserSession(token('first', 2))).toBe(false)
+      const store = (await import('@/stores/auth/auth-store')).getAuthStore()
+      if (phase === 'quota') shared.removeItem('test.filler')
+      browserLock()
+      transport
+        .mockResolvedValueOnce(envelope({ accessToken: token('next'), tenantId: '9' }))
+        .mockResolvedValueOnce(profile('same-account', 'en-US'))
+      await store.getState().socialLogin({ source: 'test' })
+      expect(store.getState().user?.id).toBe('same-account')
+      peer.hydrateSession()
+      expect(peer.getAccessToken()).toBe(token('next'))
+      expect(peer.ownsBrowserSession()).toBe(true)
+    }
+  )
+  it('does not publish a remembered bearer if quota prevents reserving its SID', () => {
+    const shared = window.localStorage
+    shared.setItem('continew.access-token', token('old'))
+    shared.setItem('continew.tenant-id', '9')
+    shared.setItem('continew.session-owner', 'old')
+    fillQuota(shared)
+    session('new', '9')
+    expect(getAccessToken()).toBe(token('new'))
+    expect(ownsBrowserSession()).toBe(true)
+    expect(shared.getItem('continew.access-token')).toBe(token('old'))
+    expect(window.sessionStorage.getItem('continew.access-token')).toBeNull()
+    browserStorage()
+    vi.stubGlobal('window', { localStorage: shared, sessionStorage: window.sessionStorage })
+    hydrateSession()
+    expect(getAccessToken()).toBeNull()
+  })
+  it.each(['revoked', 'quota'])('does not re-enable a legacy record when %s blocks recovery', reason => {
+    const shared = browserStorage()
+    shared.setItem('continew.access-token', token('legacy'))
+    shared.setItem('continew.session-owner', 'legacy')
+    if (reason === 'revoked') shared.setItem('continew.session-revoked.legacy', '1')
+    else fillQuota(shared)
+    hydrateSession()
+    expect(getAccessToken()).toBeNull()
+    expect(ownsBrowserSession(token('legacy'))).toBe(false)
+  })
+  it('migrates a legacy remembered SID before allowing it to be restored and revoked at quota', () => {
+    const shared = browserStorage()
+    shared.setItem('continew.access-token', token('legacy'))
+    shared.setItem('continew.tenant-id', '9')
+    hydrateSession()
+    expect(getAccessToken()).toBe(token('legacy'))
+    expect(ownsBrowserSession()).toBe(true)
+    fillQuota(shared)
+    const never = deferred<never>()
+    vi.stubGlobal('navigator', { locks: { request: () => never.promise } })
+    clearSession()
+    browserStorage()
+    vi.stubGlobal('window', { localStorage: shared, sessionStorage: window.sessionStorage })
+    hydrateSession()
+    expect(getAccessToken()).toBeNull()
+    expect(ownsBrowserSession(token('legacy'))).toBe(false)
+  })
+  it.each(['active', 'revoked'])('keeps a newer SID %s when an old tab signs out late at quota', async state => {
+    session('old')
+    const oldTab = window
+    const shared = oldTab.localStorage
+    browserStorage()
+    const newTab = { localStorage: shared, sessionStorage: window.sessionStorage }
+    vi.stubGlobal('window', newTab)
+    vi.resetModules()
+    const peer = await import('@/lib/auth-session')
+    peer.setSession({ accessToken: token('new'), tenantId: '9' })
+    const abandoned = deferred<never>()
+    vi.stubGlobal('navigator', { locks: { request: () => abandoned.promise } })
+    fillQuota(shared)
+    if (state === 'revoked') peer.clearSession()
+    vi.stubGlobal('window', oldTab)
+    clearSession()
+    expect(shared.getItem('continew.session-owner')).toBe('new')
+    expect(shared.getItem('continew.access-token')).toBe(token('new'))
+    expect(ownsBrowserSession(token('new'))).toBe(state === 'active')
+    vi.stubGlobal('window', newTab)
+    peer.hydrateSession()
+    expect(peer.getAccessToken()).toBe(state === 'active' ? token('new') : null)
+  })
+  it('does not accumulate abandoned sign-out markers across new sessions', () => {
+    session('first')
+    const size = window.localStorage.length
+    const abandoned = deferred<never>()
+    vi.stubGlobal('navigator', { locks: { request: () => abandoned.promise } })
+    for (let i = 0; i < 16; i++) {
+      clearSession()
+      session(`next-${i}`)
+    }
+    expect(window.localStorage.length).toBe(size)
+    expect(ownsBrowserSession()).toBe(true)
+  })
+  it.each(['clear', 'replace'])(
+    'rejects a login queued before a same-tab %s without sending a request',
+    async action => {
+      const store = getAuthStore().getState()
+      const lock = deferred<void>()
+      vi.stubGlobal('navigator', {
+        locks: {
+          request: (_key: string, _options: LockOptions, work: () => Promise<unknown>) => lock.promise.then(work)
+        }
+      })
+      transport
+        .mockResolvedValueOnce(envelope({ accessToken: token('stale'), tenantId: '0' }))
+        .mockResolvedValueOnce(profile('stale', 'zh-CN'))
+      const pending = store.socialLogin({ source: 'first' })
+      if (action === 'clear') store.clearLocalSession()
+      else session('next', '9')
+      lock.resolve()
+      await expect(pending).rejects.toMatchObject({ code: 'SESSION_CHANGED' })
+      expect(transport).not.toHaveBeenCalled()
+      expect(getAccessToken()).toBe(action === 'clear' ? null : token('next'))
+    }
+  )
+  it('sends only the first of two logins queued in the same tab and generation', async () => {
+    queuedBrowserLock()
+    transport
+      .mockResolvedValueOnce(envelope({ accessToken: token('first'), tenantId: '0' }))
+      .mockResolvedValueOnce(profile('first', 'en-US'))
+    const store = getAuthStore().getState()
+    const first = store.socialLogin({ source: 'first' })
+    const second = store.socialLogin({ source: 'second' })
+    await Promise.all([first, expect(second).rejects.toMatchObject({ code: 'SESSION_CHANGED' })])
+    expect(paths()).toEqual(['/auth/login', '/auth/user/info'])
+    expect(getAuthStore().getState().user?.id).toBe('first')
+    expect(window.localStorage.getItem('continew.access-token')).toBe(token('first'))
+  })
+  it('discards an already sent login response before storing it for the next identity', async () => {
+    browserLock()
+    const result = deferred<Response>()
+    transport.mockReturnValueOnce(result.promise)
+    const pending = getAuthStore().getState().socialLogin({ source: 'old' })
+    expect(paths()).toEqual(['/auth/login'])
+    session('next', '9')
+    result.resolve(envelope({ accessToken: token('stale'), tenantId: '0' }))
+    await expect(pending).rejects.toMatchObject({ code: 'SESSION_CHANGED' })
+    expect(paths()).toEqual(['/auth/login'])
+    expect(getAccessToken()).toBe(token('next'))
+    expect(window.localStorage.getItem('continew.session-owner')).toBe('next')
+    expect(window.localStorage.getItem('continew.access-token')).toBe(token('next'))
+  })
+  it.each(['account', 'social', 'refresh', 'changed'] as const)(
+    'bounds the %s lock wait before sending credentials',
+    async kind => {
+      await restore('first', kind === 'account' ? 'zh-CN' : 'en-US')
+      const controller = new AbortController()
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal)
+      const queued = deferred<void>()
+      const refusal = deferred<never>()
+      const request = vi.fn((_key: string, _options: LockOptions) => {
+        queued.resolve()
+        return refusal.promise
+      })
+      vi.stubGlobal('navigator', { locks: { request } })
+      try {
+        const store = getAuthStore().getState()
+        const refreshing = kind === 'refresh' || kind === 'changed'
+        transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
+        const pending = refreshing
+          ? http.get('/private')
+          : kind === 'account'
+            ? store.login({ username: 'reader', password: 'test' })
+            : store.socialLogin({ source: 'first' })
+        await queued.promise
+        expect(request.mock.calls[0][1].signal).toBe(controller.signal)
+        expect(timeout).toHaveBeenCalledWith(30_000)
+        if (kind === 'changed') session('next', '9')
+        controller.abort(new DOMException('untranslated browser timeout', 'TimeoutError'))
+        refusal.reject(controller.signal.reason)
+        if (kind === 'changed') await expect(pending).rejects.toMatchObject({ code: 'SESSION_CHANGED' })
+        else
+          await expect(pending).rejects.toMatchObject({
+            status: 408,
+            message: kind === 'account' ? '请求超时（408）' : 'Request timed out (408)'
+          })
+        expect(paths()).toEqual(refreshing ? ['/auth/user/info', '/private'] : ['/auth/user/info'])
+        expect(getAccessToken()).toBe(token(kind === 'changed' ? 'next' : 'first'))
+      } finally {
+        timeout.mockRestore()
+      }
     }
   )
   it('rechecks both a queued sign-out and its shared cleanup without touching the next login', async () => {
