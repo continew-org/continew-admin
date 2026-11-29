@@ -1,45 +1,48 @@
-# MySQL → PostgreSQL 切换速查
+# 核对切换结果
 
-本技能只改配置，不改 SQL。下面的 SQL 对照表仅用于**判断报错原因**，不是修改清单。
+## 配置改在哪里
 
-## JDBC 与驱动
+`continew-server/src/main/resources/config/` 是应用配置目录。`application.yml` 的 `spring.profiles.active` 默认取 `dev`；切换不改激活方式。
 
-- dev 使用 P6Spy：保留 `com.p6spy.engine.spy.P6SpyDriver`，把代理 URL 的 `mysql://` 改成 `postgresql://`。prod 未切换时，保留原 MySQL 裸 URL 和 `com.mysql.cj.jdbc.Driver`。不要仅搜索 `jdbc:mysql`。
-- 保留目标 profile 原 MySQL 数据源整段注释作为回滚与比对基线。PG 的 host、库名、用户名、密码逐项沿用原配置，包括变量表达式及默认值；连接要素中只改端口（PG 默认 5432）。不借用 prod，不输出字段实际值，也不尝试登录。
-- dev URL 完整示意见 `../SKILL.md` 第 2 节。`options=-c%20TimeZone=Asia/Shanghai` 设置会话时区；`stringtype=unspecified` 让服务端推断字符串绑定类型；`connectTimeout` 与 `socketTimeout` 的单位都是秒。
-- 目标 profile 用块标量（`url: >-`）或多行写法时，折叠后的文本才是生效值；`.properties` 中值末尾的空白属于值本身，与 YAML 的标量语义不同，比对密码时不要 strip。`#` / `!` 注释行不支持续行。
-- `sslmode=prefer` 允许回退，不等价于强制 TLS；需要校验服务端身份时按部署策略核对 `verify-full` 和受信证书。`channelBinding=prefer` 不代替证书验证。
-- 不照搬 MySQL 的 `characterEncoding`、`allowPublicKeyRetrieval`、`nullCatalogMeansCurrent`。批量 INSERT 重写是驱动优化，如有需要单独评估 PG 的 `reWriteBatchedInserts`，不默认追加。
+| 接入点 | 预期值与范围 |
+|:--|:--|
+| `spring.datasource.url` / `driver-class-name` | dev：`jdbc:p6spy:postgresql://` / `com.p6spy.engine.spy.P6SpyDriver`；prod 切换时：`jdbc:postgresql://` / `org.postgresql.Driver`。 |
+| `mybatis-plus.configuration.database-id` | `pgsql`，选择已有 mapper 分支。`dev-only` 在 dev 覆盖，`runtime` 改共享配置。 |
+| `mybatis-plus.extension.pagination.db-type` | `POSTGRE_SQL`，分页插件的枚举值，落点与上项相同。 |
+| `spring.liquibase.change-log` | `dev-only` 用 `classpath:/db/changelog/db.changelog-dev-pgsql.yaml`；`runtime` 的 dev 和 prod 都用 `classpath:/db/changelog/db.changelog-master.yaml`。 |
+| `continew-common/pom.xml` | `dev-only` 直接声明 `org.postgresql:postgresql` 与 `com.mysql:mysql-connector-j`；`runtime` 仅声明前者，版本由父 POM 管理。 |
 
-## SQL 语法（仅用于定位报错，不在本技能修改）
+JDBC 与默认账号取目标文件自己的 PG 示例，密码沿用活动环境变量绑定，不从注释引入默认值。定制端点、账号或连接策略无法保留时停止；PG URL 不接受 `user` 或 `password` 参数。`options=-c%20TimeZone=Asia/Shanghai` 设置会话时区，`stringtype=unspecified` 让服务端推断字符串参数类型。保留示例的 `sslmode` 和 `channelBinding`，不要照搬 MySQL 参数。`sslmode=prefer` 允许回退；生产 TLS 和证书策略由部署方确定。`DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PWD` 指向实际 PG 实例即可，可以与原 MySQL 不同。
 
-| MySQL | PostgreSQL | 核对点 |
-|:--|:--|:--|
-| 反引号标识符 | 双引号或不引用 | 不引用时折叠为小写；已引用的混合大小写必须匹配 |
-| `IFNULL(a,b)` / `IF(cond,a,b)` | `COALESCE(a,b)` / `CASE WHEN cond THEN a ELSE b END` | 检查分支类型 |
-| `GROUP_CONCAT(x SEPARATOR ',')` | `STRING_AGG(x, ',')` | 有顺序要求时显式指定 ORDER BY |
-| `DATE_FORMAT(d,'%Y-%m-%d')` | `TO_CHAR(d,'YYYY-MM-DD')` | 格式串不同 |
-| `STR_TO_DATE(s,'%Y-%m-%d')` | `TO_DATE(s,'YYYY-MM-DD')` | 含时间时另选时间戳类型并核对时区 |
-| `CURDATE()` / `NOW()` | `CURRENT_DATE` / `CURRENT_TIMESTAMP` | PG 取事务开始时间 |
-| `LIMIT 10,20` | `LIMIT 20 OFFSET 10` | 稳定分页需确定排序 |
-| `ON DUPLICATE KEY UPDATE` | `ON CONFLICT ... DO UPDATE SET ...` | 明确匹配的唯一索引或约束 |
-| `INSERT IGNORE` | `ON CONFLICT DO NOTHING` | 只处理冲突，不忽略所有错误 |
-| `REPLACE INTO` | 无直接等价 | 更新不等于删除再插入 |
-| `AUTO_INCREMENT` / `LAST_INSERT_ID()` | identity / `INSERT ... RETURNING id` | 显式导入主键时核对序列 |
-| `UNSIGNED` | 足够宽的类型及 CHECK | 检查上下界，不只检查非负 |
-| `TINYINT(1)` | `boolean` | 仅确认为布尔域时转换 |
-| `DATETIME` | `timestamp` 或 `timestamptz` | 按业务时间语义选 |
-| `BLOB` / `LONGBLOB` | `bytea` | 核对读写绑定 |
-| `FIND_IN_SET(x,list)` | `x = ANY(string_to_array(list, ','))` | 只替代成员判断，不返回位置 |
-| `REGEXP` | `~` 或 `~*` | 核对大小写及正则语法 |
+迁移清单以共享 master 中**实际启用**的顶层 `include` 为准，保留顺序，逐个对应到 `db/changelog/postgresql/` 下同名 SQL。不从磁盘搜齐所有 SQL，不执行 SQL，不改 changeset 身份。若返回缺少文件，先核对该次迁移的 PG 版本，不跳过它继续切换。
 
-## profile、依赖与迁移历史
+## 预检停在哪里
 
-- 仅切 dev 时，在 dev 同时覆盖 `mybatis-plus.configuration.database-id: pgsql` 和 `mybatis-plus.extension.pagination.db-type: POSTGRE_SQL`；分别核对 prod 的有效值，不凭文件名判断是否隔离。
-- `continew-common/pom.xml` 的实际运行时依赖应覆盖所有仍启用的数据库；不要改测试驱动或测试 profile。配置缺少驱动时先查运行时 classpath，而不是尝试登录。直接依赖省略 `scope` 时按有效 POM 的受管值判定：父链 `dependencyManagement` 与 `scope=import` 导入的 BOM 都算来源，同一 POM 里显式写的条目优先于它导入的 BOM；受管为 test / provided 不算运行时可用，BOM 在本机仓库缺失时记为未确认，不按 compile 放行。
-- dev 的独立 Liquibase 入口目标、路径和 include 顺序见 `../SKILL.md` 第 3 节。六个 `include` 须是根 `databaseChangeLog` 的直接子项，放进 `changeSet.changes` 的 `include` 不会被执行，`sqlFile` 会改换外层 changeSet 身份。限定 `contextFilter` / `labels` 的 include 只在匹配时才执行：`spring.liquibase.contexts` 未配置时普通 context 视为全部执行，但 `@name`（显式 context）要求运行时明确指定；`contexts` 写成 YAML 列表时按列表元素取值，且高优先级文件会整体替换低优先级的列表而非追加。`labels` 由运行时的 `spring.liquibase.label-filter` 表达式筛选，方向与活动集合相反，不要与之混用。不匹配或不支持的表达式按无法确认处理。只 include 仓库已有的 PG 脚本；缺脚本属既有资产问题，报告而不代写。Liquibase 在目标库的 `DATABASECHANGELOG` 中以 `(id, author, filename)` 识别 changeset；注意 `logicalFilePath` 会影响记录的路径。不同数据库不共享历史，仅凭两侧 id 相同不能断言被跳过。不要改已发布标识。
-- `.properties` 的值里，反斜杠转义出来的空白属于值本身（`password=\ secret` 的密码以空格开头）。必须**先按未转义的分隔符拆键值、再各自解码**，顺序反了会把这段空格当成键值间隔而吞掉，让两个不同的密码看起来一致。YAML 合并键 `<<: *alias`（块形式与行内映射 `{<<: *alias}` 都一样）、纯键行（值为空串）、`\uXXXX` 转义的键都属合法写法：合并键无法静态展开按解析不完整报告；纯键行会把共享值清空；转义键要先解码再比对。
-- 两类别名/间接引用无法静态展开，须报无法确认而非按共享值放行：YAML 别名作节点值（`spring.datasource: *legacy`，块形式与行内映射 `{datasource: *legacy}` 都一样）、`spring.profiles.include` / `spring.profiles.group.<名>` 激活的附加 profile 文件（其中可单独设 `spring.liquibase.url`）。`spring.profiles.active` 不在此列，它选的就是被扫的目标 profile。
-- 列表与标量的覆盖关系是双向整体替换：高优先级文件用列表覆盖标量、或用标量覆盖列表，旧值都作废，不能取并集。YAML 允许序列项与所属键同列（`contexts:` 下 `- dev` 顶格），此时列表仍归属该键。入口 changelog 里夹带原生 `changeSet`（`dropTable` 等，块形式或 `- {changeSet: ...}` 行内形式）不在 include 清单中，无法确认属于预期迁移，必须阻塞。
-- schema 有两条独立路径：`spring.liquibase.url` 的 `currentSchema` 必须与业务 URL 一致；复用业务数据源时 `spring.liquibase.default-schema` 与业务 schema（URL 的 `currentSchema`，缺省 `public`）不一致同样会让迁移建的表在业务查询里找不到。
-- 遇到缺表提示，静态核对 profile、入口、include、schema 和 changeset 路径；认证或授权问题交由开发者核对，不执行建库、改密或真实验证。
+工具面向标准 clone 的直接驱动声明、块状 YAML 和无条件 include。在应用模块的默认配置位置发现额外的有效 profile 时，`runtime` 列出文件并停下；`dev-only` 只放行能确认独立的额外 YAML，包含配置导入、profile 组合或不明迁移入口时停止。空白或仅含注释的 `.properties` 不覆盖任何键，其余额外 `.properties` 需人工核对。自定义配置导入、Hikari 连接覆盖、独立 Liquibase 数据源或 schema 不能据外层 JDBC 推断；遇到这些情况先核对实际部署。工作树中要改写的文件必须与 Git 索引、HEAD 一致，已经符合目标的文件不再写。不要替用户清理、暂存或提交改动。
+
+扫描不会加载外部配置、展开环境变量或读取本地 Maven 仓库。外部配置文件、环境变量、命令行参数和 Maven 的传递依赖仍可能改变实际结果。使用非默认 schema 时，核对 PG 角色的 `search_path`、JDBC 的 `currentSchema` 和 Liquibase 的 `default-schema`；未指定 `currentSchema` 不代表一定使用 `public`。
+
+## 用实际产物验证
+
+在仓库根目录用同一 reactor 打出新包，以免 server 用到旧的 common 制品。下面是胖包示例；Windows PowerShell 用 `./mvnw.cmd` 替换 `./mvnw`。构建和启动不由切换脚本执行。
+
+```bash
+./mvnw -pl :continew-server -am -Pfat-jar package
+jar tf continew-server/target/continew-admin.jar
+```
+
+在 `BOOT-INF/lib/` 核对 `postgresql-*.jar`；`dev-only` 还应有 `mysql-connector-j-*.jar`，`runtime` 不应有。仅看 POM 或本机缓存里的 jar 不能确认打包结果。
+
+首次启动前准备空的 PG 库及可建表的角色、Redis 和目标 profile 原有的必需环境变量。prod 的令牌密钥、字段加密密钥等仍需注入；启用任务调度时还需相应的 Snail Job 服务与凭据。只在部署方准备好的环境执行，例如验证默认 dev：
+
+```bash
+java -jar continew-server/target/continew-admin.jar --spring.profiles.active=dev
+```
+
+验证 prod 时把参数改为 `--spring.profiles.active=prod`。核对 Liquibase 的执行记录、应用启动日志和一次实际业务请求。构建成功不能替代启动验证，切换配置也不会搬迁 MySQL 的历史数据。
+
+复跑工具自身的回归（不连接服务、不改 checkout）：
+
+```bash
+python -I -B .agents/skills/ocn-admin-mysql2pgsql/tests/test_switch.py -v
+```
