@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import hashlib
 import importlib.util
 import io
@@ -10,7 +10,7 @@ from pathlib import Path
 import stat
 import sys
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, mock_open, patch
 import xml.etree.ElementTree as ET
 
 
@@ -482,6 +482,66 @@ class SwitchTests(unittest.TestCase):
                 undone = [call.args[1] for call in self.repo.io.call_args_list if call.args[0] == 'undo']
                 expected = [pg.POM] if point == 'published' else []
                 self.assertEqual(expected + ([pg.DEV] if concurrent else [pg.DEV, DEV_LOG]), undone)
+
+    def test_stage_refreshes_mtime_before_sync_without_touching_the_original(self) -> None:
+        original = self.repo.info(pg.DEV)
+        original.st_mtime_ns = 11
+        staged = self.repo.info('sibling')
+        staged.st_mtime_ns = 20
+        temp = Mock(spec=Path)
+        temp.stat.return_value = staged
+        stream = mock_open()
+        stream.return_value.write.side_effect = len
+        synced = []
+
+        with ExitStack() as st:
+            st.enter_context(patch.object(pg.tempfile, 'mkstemp', return_value=(7, 'sibling')))
+            st.enter_context(patch.object(pg, 'Path', return_value=temp))
+            st.enter_context(patch.object(pg, 'windows_access', return_value=b'same'))
+            st.enter_context(patch.object(pg.os, 'fdopen', stream))
+            st.enter_context(patch.object(pg.os, 'fstat', return_value=original))
+            st.enter_context(patch.object(pg.os, 'fchown', create=True))
+            st.enter_context(patch.object(pg.shutil, 'copystat', side_effect=lambda src, dst: setattr(staged, 'st_mtime_ns', original.st_mtime_ns)))
+            touch = st.enter_context(patch.object(pg.os, 'utime', side_effect=lambda *a, **kw: setattr(staged, 'st_mtime_ns', 21)))
+            st.enter_context(patch.object(pg.os, 'fsync', side_effect=lambda fd: synced.append(staged.st_mtime_ns)))
+            _, image = pg.Repo.stage(self.repo, pg.DEV, b'new', pg.DEV)
+        self.assertGreater(image.modified, original.st_mtime_ns)
+        self.assertEqual([image.modified], synced)
+        self.assertIs(temp, touch.call_args.args[0])
+
+    def test_explicit_project_and_profile_resources_stop_before_writes(self) -> None:
+        resources = '<resources><resource><directory>${extra.dir}</directory></resource></resources>'
+        build = '<build>' + resources + '</build>'
+        for model in (build, '<profiles><profile><id>site</id>' + build + '</profile></profiles>'):
+            with self.subTest(profile=model.startswith('<profiles>')):
+                self.repo = MemoryRepo()
+                name = 'continew-server/pom.xml'
+                self.set_tracked(name, POM_START + model + '</project>')
+                self.assert_blocked(name, 'runtime')
+        plugin = '<build><plugins><plugin><configuration>' + resources + '</configuration></plugin></plugins></build>'
+        self.set_tracked(name, POM_START + plugin + '</project>')
+        self.assertIn('5 个文件', self.run_ok('preview', 'runtime'))
+
+    def test_disjoint_yaml_documents_can_share_a_parent_mapping(self) -> None:
+        source = profile(True).splitlines(keepends=True)
+        split = source.index('spring.liquibase:\n')
+        dev = ('spring:\n  datasource:\n' + ''.join('  ' + line for line in source[1:split]) +
+               '---\nspring:\n  liquibase:\n' + ''.join('  ' + line for line in source[split + 1:]))
+        self.set_tracked(pg.DEV, dev)
+        self.run_ok('scan')
+        self.run_ok('apply', 'dev-only')
+        self.assertIn('    url: jdbc:p6spy:postgresql://', self.repo.files[pg.DEV])
+        self.assert_repeat('dev-only')
+
+    def test_duplicate_yaml_leaves_or_same_document_parents_still_block(self) -> None:
+        for pair in ('site:\n  first: one\nsite:\n  second: two\n',
+                     'site:\n  key: one\n---\nsite:\n  key: two\n',
+                     'site:\n---\nsite:\n  key: two\n',
+                     'site:\n  key: one\n---\nsite: literal\n'):
+            with self.subTest(shape=pair):
+                self.repo = MemoryRepo()
+                self.set_tracked(pg.DEV, profile(True) + '---\n' + pair)
+                self.assert_blocked(pg.DEV, 'dev-only')
 
     def test_link_or_path_traversal_never_reaches_destination(self) -> None:
         repo = pg.Repo(SCRIPT.parent)

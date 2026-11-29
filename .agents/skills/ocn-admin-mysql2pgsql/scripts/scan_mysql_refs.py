@@ -141,6 +141,8 @@ class Repo:
                     if (owner.st_uid, owner.st_gid) != (created.st_uid, created.st_gid):
                         os.fchown(stream.fileno(), owner.st_uid, owner.st_gid)
                 shutil.copystat(source, tmp)
+                # Incremental resource copies must see a fresh mtime for the changed bytes.
+                os.utime(tmp, None)
                 os.fsync(stream.fileno())
             return tmp.relative_to(self.root).as_posix(), Image.of(data, tmp.stat())
         except BaseException:
@@ -289,6 +291,7 @@ def driver_declarations(text: str, name: str) -> set[str]:
 def runtime_files(repo: Repo) -> tuple[list[str], list[str]]:
     """Inspect reactor resources and Spring's default external locations, not test/CI resources."""
     modules, pending = [], ['']
+    explicit_resources: list[str] = []
     locations = {'', 'config', 'continew-server', 'continew-server/config'}
     for parent in ('config', 'continew-server/config'):
         locations.update(parent + '/' + n for n in repo.children(parent))
@@ -302,12 +305,16 @@ def runtime_files(repo: Repo) -> tuple[list[str], list[str]]:
         project = xml(text, name)
         driver_declarations(text, name)
         require(project.find('.//{*}profile/{*}modules') is None, f'{name}：需人工核对条件模块')
+        if (project.find('./{*}build/{*}resources') is not None or
+                project.find('./{*}profiles/{*}profile/{*}build/{*}resources') is not None):
+            explicit_resources.append(name)
         for child in project.findall('./{*}modules/{*}module'):
             segment = (child.text or '').strip()
             require(bool(re.fullmatch(r'[\w-]+', segment)), f'{name}：非标准模块路径')
             if prefix + segment != 'continew-tests':
                 pending.append(prefix + segment)
         locations.update((prefix + 'src/main/resources', prefix + 'src/main/resources/config'))
+    require(not explicit_resources, '显式 Maven build/resources 映射需人工核对：' + ', '.join(sorted(explicit_resources)))
     names = []
     for directory in sorted(locations):
         for name in repo.children(directory):
@@ -327,14 +334,29 @@ class Config:
     def __init__(self, name: str, text: str) -> None:
         self.name, self.original, self.lines = name, text, text.splitlines(keepends=True)
         self.nodes: dict[str, tuple[int, str]] = {}
+        document: dict[str, tuple[int, str]] = {}
+        mappings: set[str] = set()
+        merged_mappings: set[str] = set()
         parents: list[str] = []
+
+        def finish_document() -> None:
+            # Only parents with actual mapping children may be reopened in another document.
+            for key, (index, _) in document.items():
+                require(key not in self.nodes or (key in mappings and key in merged_mappings),
+                        f'{name}:{index + 1}：跨文档重复配置项')
+            self.nodes.update(document)
+            merged_mappings.update(mappings)
+            document.clear()
+            mappings.clear()
+            parents.clear()
+
         for i, raw in enumerate(self.lines):
             line = re.split(r' +#', raw.rstrip('\n'), maxsplit=1)[0].rstrip(' ')
             if not line or line.lstrip().startswith('#'):
                 continue
             error = f'{name}:{i + 1}：不支持的 YAML 结构，需人工核对'
             if line == '---':
-                parents.clear()
+                finish_document()
                 continue
             indent = len(line) - len(line.lstrip(' '))
             level = indent // 2
@@ -348,10 +370,12 @@ class Config:
             require(m is not None, error)
             key, value = m[1], m[2] or ''
             key = re.sub('([a-z0-9])([A-Z])', r'\1-\2', key).replace('_', '-').lower()
-            key = (parents[-1] + '.' if parents else '') + key
+            if parents:
+                mappings.add(parents[-1])
+                key = parents[-1] + '.' + key
             require(value == '[]' or not re.match(r'[{}\[\]&*!>|]', value), error)
-            require(key not in self.nodes, f'{name}:{i + 1}：重复配置项')
-            self.nodes[key] = i, value
+            require(key not in document, f'{name}:{i + 1}：重复配置项')
+            document[key] = i, value
             if not value:
                 parents.append(key)
             require(key not in MAPPINGS or not value, error)
@@ -367,6 +391,7 @@ class Config:
             if key.startswith((DS, LB)):
                 require(name != BASE and key in DATA_KEYS | {LB + 'enabled', LB + 'change-log'},
                         f'{name}:{i + 1}：自定义数据源、Hikari 或 Liquibase 配置需人工核对')
+        finish_document()
 
     def get(self, key: str) -> str:
         require(key in self.nodes, f'{self.name}：缺少 {key}')
@@ -417,12 +442,14 @@ class Config:
     def select_pg_sample(self) -> None:
         start = self.nodes[DS + 'url'][0]
         end = self.nodes[DS + 'hikari'][0] if DS + 'hikari' in self.nodes else start
-        matches = [i for i in range(start + 1, end) if re.fullmatch(r'  # +url: jdbc:(?:p6spy:)?postgresql://[^\n]+\n?', self.lines[i])]
+        indent = self.lines[start][:len(self.lines[start]) - len(self.lines[start].lstrip(' '))]
+        prefix = indent + r'# +'
+        matches = [i for i in range(start + 1, end) if re.fullmatch(prefix + r'url: jdbc:(?:p6spy:)?postgresql://[^\n]+\n?', self.lines[i])]
         require(len(matches) == 1, f'{self.name}：需一个仓内 PostgreSQL 连接示例')
         pos = matches[0]
         sample = []
         for offset, field in enumerate(FIELDS):
-            m = re.fullmatch(r'  # +' + field + r': (\S+)\n?', self.lines[pos + offset]) if pos + offset < end else None
+            m = re.fullmatch(prefix + field + r': (\S+)\n?', self.lines[pos + offset]) if pos + offset < end else None
             require(m is not None, f'{self.name}：PostgreSQL 示例不完整')
             sample.append(m[1])
         require(self.source(sample) == PG, f'{self.name}：{DS}url 未确认')
