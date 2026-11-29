@@ -48,3 +48,5 @@ java -jar continew-server/target/continew-admin.jar --spring.profiles.active=dev
 ```bash
 python -I -B .agents/skills/ocn-admin-mysql2pgsql/tests/test_switch.py -v
 ```
+
+可选探针的离线诊断测试：`python -I -B .agents/skills/ocn-admin-mysql2pgsql/tests/test_probe_diagnostics.py -v`（需 JDK 的 `jshell`，仅使用合成异常和模拟 JDK 输出；切换数据源不依赖探针）。

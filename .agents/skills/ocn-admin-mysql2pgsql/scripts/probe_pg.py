@@ -49,26 +49,28 @@ if os.name == "nt":
     ])
     MAVEN_REPOS.append("D:/maven/maven_repository")
 
-# 凭据探测：密码通过子进程标准输入传递，以 EOF 为边界。
-PROBE = r"""
-import java.io.*;
-import java.security.cert.CertificateException;
-import java.sql.*;
-import javax.net.ssl.SSLException;
+# 只判定已经发生的异常，不读取凭据，也不建立连接。
+FAILURE_DIAGNOSTICS = r"""
+class Diagnostics {
+    static String classify(String state, Throwable error) {
+        if (state == null || state.startsWith("08")) {
+            String cause = beforeAuthentication(error);
+            if (cause != null) return cause + "，账号尚未验证\nRESULT 2";
+        }
+        String detail = reason(state, error.getMessage());
+        return detail == null ? "无法建立连接，账号尚未验证\nRESULT 2" : detail + "\nRESULT 0";
+    }
 
-public class Probe {
-    static String guess(SQLException e) {
-        // 服务端消息可能被本地化，先按具体 SQLState 判定，再退回英文消息匹配。
-        String state = e.getSQLState();
-        if (state != null) {
+    private static String reason(String state, String msg) {
+        if (state != null && !state.startsWith("08")) {
             if (state.equals("28P01")) return "凭据错误";
-            if (state.equals("28000")) return "认证方式被拒绝";
+            if (state.startsWith("28")) return "认证方式被拒绝";
             if (state.equals("3D000")) return "库不存在";
             if (state.equals("42501")) return "权限不足";
+            return "其他";
         }
-        String msg = e.getMessage();
         if (msg != null) {
-            String m = msg.toLowerCase();
+            String m = msg.toLowerCase(Locale.ROOT);
             if (m.contains("scram") && m.contains("empty string")) return "空密码不被接受";
             if (m.contains("password authentication failed")) return "凭据错误";
             if (m.contains("database") && m.contains("does not exist")) return "库不存在";
@@ -76,39 +78,42 @@ public class Probe {
             if (m.contains("refused")) return "连接被拒绝";
             if (m.contains("timeout") || m.contains("timed out")) return "连接超时";
         }
-        // 08xxx 是通用连接错误：只有上面没有更具体的原因时才用它兜底，
-        // 否则「拒绝连接」这类可执行诊断会被笼统的「无法建立连接」吃掉。
-        if (state != null && state.startsWith("08")) return "无法建立连接";
-        return "其他";
+        // 未归因的连接异常不能证明服务端已验证账号。
+        return state != null && state.startsWith("08") ? null : "其他";
     }
 
-    /** 沿异常原因链找本地信任/证书问题；返回 null 表示不属于这类问题。
-     *
-     * 只匹配顶层消息会把退出码判反：驱动读不到本地 root.crt 时顶层消息里可能既没有
-     * PKIX 也没有 trust 字样，而密码错误的顶层消息里又可能正好包含用户名
-     * （如 trusted_user）。因此这里按异常类型判断，并区分「本地读取失败」与「校验失败」。
-     */
-    static String localTrust(Throwable t) {
+    private static String beforeAuthentication(Throwable t) {
         boolean ssl = false;
+        boolean certificate = false;
+        boolean hostname = false;
         for (Throwable c = t; c != null; c = c.getCause() == c ? null : c.getCause()) {
-            if (c instanceof FileNotFoundException) {
-                return "本地信任证书读取失败";
-            }
-            if (c instanceof CertificateException) {
-                return "服务端证书校验失败";
-            }
-            if (c instanceof SSLException) {
-                ssl = true;
-            }
-            String m = c.getMessage() == null ? "" : c.getMessage().toLowerCase();
-            if (m.contains("pkix") || m.contains("certification path")
-                || m.contains("root.crt") || m.contains("certificate")) {
-                return "服务端证书校验失败";
-            }
+            if (c instanceof UnknownHostException) return "主机名解析失败";
+            if (c instanceof FileNotFoundException) return "本地信任证书读取失败";
+            if (c instanceof CertificateException) return "服务端证书校验失败";
+            ssl |= c instanceof SSLException;
+            String m = c.getMessage() == null ? "" : c.getMessage().toLowerCase(Locale.ROOT);
+            // pgJDBC 的本地化消息保留 HostnameVerifier，但不一定附带 SSLException。
+            hostname |= m.contains("hostnameverifier");
+            certificate |= m.contains("pkix") || m.contains("certification path")
+                || m.contains("root.crt") || m.contains("certificate");
         }
+        if (hostname) return "服务端证书主机名校验失败";
+        if (certificate) return "服务端证书校验失败";
         return ssl ? "SSL 协商失败" : null;
     }
+}
+"""
 
+# 凭据探测：密码通过子进程标准输入传递，以 EOF 为边界。
+PROBE = r"""
+import java.io.*;
+import java.net.UnknownHostException;
+import java.security.cert.CertificateException;
+import java.sql.*;
+import java.util.Locale;
+import javax.net.ssl.SSLException;
+
+public class Probe {
     public static void main(String[] args) throws Exception {
         String host = args[0], port = args[1], db = args[2];
         Class.forName("org.postgresql.Driver");
@@ -118,26 +123,11 @@ public class Probe {
         try (Connection c = DriverManager.getConnection(url, args[3], pwd)) {
             System.out.println("RESULT 1");
         } catch (SQLException e) {
-            // 先按认证类 SQLState 判定登录失败：此时账号已到认证阶段，结论明确。
-            String state = e.getSQLState();
-            if (state != null && state.startsWith("28")) {
-                System.out.println(guess(e));
-                System.out.println("RESULT 0");
-                return;
-            }
-            // 非认证错误且落在 TLS/证书路径上：账号根本没验证过，不能报成登录失败。
-            String trust = localTrust(e);
-            if (trust != null) {
-                System.out.println(trust + "，账号尚未验证");
-                System.out.println("RESULT 2");
-                return;
-            }
-            System.out.println(guess(e));
-            System.out.println("RESULT 0");
+            System.out.println(Diagnostics.classify(e.getSQLState(), e));
         }
     }
 }
-"""
+""" + FAILURE_DIAGNOSTICS
 
 # 端口模式仅检查单一目标，不加载 JDBC 或读取密码。
 PORT_PROBE = r"""
@@ -170,27 +160,18 @@ public class PortProbe {
 """
 
 
-def source_mode_ok(exe):
-    """候选 java 是否支持单文件源码模式（`java Foo.java`，Java 11 起提供）。
-
-    能找到可执行文件不等于能跑源码模式：JAVA_HOME 指向 JDK 8 而 PATH 上是 17 时，
-    直接返回 JDK 8 会让两种探测都在连接前失败。这里读 `java -version` 的版本号，
-    低于 11 或读不出主版本就不接受，交给调用方继续往后找。
-    """
+def source_mode_ok(exe: str) -> bool:
+    """源码启动需要 Java 11+ 及 jdk.compiler；精简运行时可能缺少该模块。"""
     try:
         r = subprocess.run([exe, "-version"], capture_output=True, timeout=10)
+        text = ((r.stderr or b"") + (r.stdout or b"")).decode("utf-8", errors="replace")
+        version = re.search(r'version\s+"(\d+)', text)
+        if r.returncode != 0 or version is None or int(version[1]) < 11:
+            return False
+        modules = subprocess.run([exe, "--list-modules"], capture_output=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return False
-    # `java -version` 把版本打到 stderr；旧版是 1.8.0_xxx 形式，新版是 17.0.10。
-    text = (r.stderr or b"").decode("utf-8", errors="replace") + \
-           (r.stdout or b"").decode("utf-8", errors="replace")
-    m = re.search(r'version\s+"(\d+)(?:\.(\d+))?', text)
-    if not m:
-        return False
-    major = int(m.group(1))
-    if major == 1 and m.group(2):
-        major = int(m.group(2))
-    return major >= 11
+    return modules.returncode == 0 and any(line.partition(b'@')[0] == b'jdk.compiler' for line in modules.stdout.splitlines())
 
 
 def find_java():
@@ -265,6 +246,34 @@ def parse_result(out):
     if last not in ("RESULT 0", "RESULT 1", "RESULT 2"):
         return None, "末行应为 RESULT 0、RESULT 1 或 RESULT 2"
     return int(last[-1]), None
+
+
+def credential_result(out: str) -> int:
+    """仅输出已知诊断，不回显驱动消息中的账号、主机或凭据。"""
+    lines = out.splitlines()
+    detail = lines[-2] if len(lines) >= 2 else ''
+    if lines[-1:] == ['RESULT 1']:
+        print('账号登录成功；密码是否被校验取决于服务端认证方式。')
+        return 0
+    if lines[-1:] == ['RESULT 0']:
+        reasons = {'空密码不被接受', '凭据错误', '认证方式被拒绝', '库不存在', '用户不存在', '权限不足',
+                   '无法建立连接', '连接被拒绝', '无法建立 TCP 连接', '连接超时', 'SSL 协商失败', '其他'}
+        print('登录失败：' + (detail if detail in reasons else '其他') + '。')
+        return 1
+    if lines[-1:] == ['RESULT 2']:
+        if detail == '主机名解析失败，账号尚未验证':
+            print(f'探测未完成：{detail}。请核对主机名或 DNS。', file=sys.stderr)
+        elif detail == '无法建立连接，账号尚未验证':
+            print(f'探测未完成：{detail}。', file=sys.stderr)
+        elif detail in {'本地信任证书读取失败，账号尚未验证', '服务端证书校验失败，账号尚未验证',
+                        '服务端证书主机名校验失败，账号尚未验证', 'SSL 协商失败，账号尚未验证'}:
+            print(f'探测未完成：{detail}。请检查主机名、信任库与证书配置。', file=sys.stderr)
+        else:
+            print('探测未完成，账号尚未验证。', file=sys.stderr)
+        return 2
+    print('凭据探测结果无法解析。', file=sys.stderr)
+    return 2
+
 
 def make_tmpdir(override=None):
     """建临时目录。
@@ -398,26 +407,7 @@ def main():
             print(f"凭据探测执行失败（退出码 {r.returncode}），"
                   "常见原因是 JDK 版本过低、驱动加载失败或源码编译失败。", file=sys.stderr)
             return 2
-        lines = r.stdout.splitlines()
-        if lines[-1:] == ["RESULT 1"]:
-            # 服务端若用 trust 认证，密码对错都能连上，所以不能宣称「密码正确」。
-            print("账号登录成功；密码是否被校验取决于服务端认证方式。")
-            return 0
-        if lines[-1:] == ["RESULT 0"]:
-            reasons = {"空密码不被接受", "凭据错误", "认证方式被拒绝", "库不存在", "用户不存在",
-                       "权限不足", "无法建立连接", "连接被拒绝", "无法建立 TCP 连接",
-                       "连接超时", "SSL 协商失败", "其他"}
-            reason = lines[-2] if len(lines) >= 2 and lines[-2] in reasons else "其他"
-            print(f"登录失败：{reason}。")
-            return 1
-        if lines[-1:] == ["RESULT 2"]:
-            # 本地信任配置问题：账号尚未验证，不能报成登录失败。
-            # 子进程给出的原因已含「账号尚未验证」，这里不再拼接这句以免重复。
-            detail = lines[-2] if len(lines) >= 2 else "探测未完成"
-            print(f"探测未完成：{detail}。请检查本机信任库与证书配置。", file=sys.stderr)
-            return 2
-        print("凭据探测结果无法解析。", file=sys.stderr)
-        return 2
+        return credential_result(r.stdout)
     finally:
         # 目录可能已被外部删除或变得不可读；清理失败不能覆盖已确定的探测结论。
         leftover = []
