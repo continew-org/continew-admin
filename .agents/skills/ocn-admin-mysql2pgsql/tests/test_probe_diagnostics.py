@@ -44,7 +44,7 @@ class ProbeDiagnosticsTests(unittest.TestCase):
             commands.append('System.out.println("CHECK ' + label + ' " + ' + json.dumps(expected) +
                             '.equals(Diagnostics.classify(' + json.dumps(state) + ', ' + error + ')));')
         commands.append('/exit\n')
-        # Local execution needs neither a debug socket nor a spawned probe JVM. Only booleans are emitted.
+        # Local execution needs neither a debug socket nor a spawned probe JVM.
         run = subprocess.run([shell, '--execution', 'local', '--no-startup', '-'], input='\n'.join(commands)
                              .encode('ascii', 'backslashreplace'), capture_output=True, timeout=30, check=False)
         self.assertEqual(0, run.returncode)

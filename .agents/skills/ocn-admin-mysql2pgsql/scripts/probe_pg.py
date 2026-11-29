@@ -5,8 +5,8 @@
 连通性由开发者自行负责。本脚本只作为开发者遇到连接问题时的排查辅助——
 比如确认 5432 是否可达，或验证一个明确指定的账号能否登录。
 
-原理：用 JDK 的单文件源码模式（`java Foo.java`）现场编译执行一段 JDBC 探测代码，
-不污染项目、不写临时 .class。驱动 jar 自动从本地 Maven 仓库查找。
+用 JDK 单文件源码模式（`java Foo.java`）运行探测，不生成 `.class` 文件。
+临时 Java 源码默认写入脚本旁的 `.tmp`，退出时尝试清理；凭据模式从本地 Maven 仓库查找驱动 jar。
 
 用法（仅供开发者另行获授权后，在本脚本所在目录运行；不用于切换验收）：
     # 单账号验证：在终端提示后输入密码，输入不回显
@@ -234,11 +234,7 @@ def run_java(cmd, stdin_text=None):
 
 
 def parse_result(out):
-    """从子进程输出里取 `RESULT <n>`。
-
-    返回 (状态, 错误说明)。合法值 0 / 1 / 2；拿不到结果时返回 (None, 原因)，调用方据此
-    返回 2——不能因为「没有 RESULT 0」就当成成功，那是编译失败/驱动缺失的典型表现。
-    """
+    """读取端口探测输出最后一个非空行的 `RESULT <n>` 标记。标记缺失或无效时返回 `(None, 原因)`，调用方以状态码 2 退出。"""
     lines = [l.strip() for l in out.splitlines() if l.strip()]
     if not lines:
         return None, "子进程没有任何输出"
@@ -276,12 +272,7 @@ def credential_result(out: str) -> int:
 
 
 def make_tmpdir(override=None):
-    """建临时目录。
-
-    显式指定 mkdtemp 的 dir，不使用默认临时目录：默认目录可能落在系统盘（Windows 是 C:\\Users\\...\\Temp），
-    而本机约定 C 盘不放测试数据。也不落 /tmp——Git Bash 的 /tmp 实际也指向系统盘。
-    脚本目录只读（如 skill 装在只读位置）时，用 --tmpdir 显式指定可写目录。
-    """
+    """在 `--tmpdir` 指定的目录下创建临时子目录，未指定时使用脚本旁的 `.tmp`。"""
     base = override or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".tmp")
     os.makedirs(base, exist_ok=True)
     return tempfile.mkdtemp(prefix="pgprobe-", dir=base)

@@ -12,7 +12,7 @@
 | `spring.liquibase.change-log` | `dev-only` 用 `classpath:/db/changelog/db.changelog-dev-pgsql.yaml`；`runtime` 的 dev 和 prod 都用 `classpath:/db/changelog/db.changelog-master.yaml`。 |
 | `continew-common/pom.xml` | `dev-only` 直接声明 `org.postgresql:postgresql` 与 `com.mysql:mysql-connector-j`；`runtime` 仅声明前者，版本由父 POM 管理。 |
 
-JDBC 与默认账号取目标文件自己的 PG 示例，密码沿用活动环境变量绑定，不从注释引入默认值。定制端点、账号或连接策略无法保留时停止；PG URL 不接受 `user` 或 `password` 参数。`options=-c%20TimeZone=Asia/Shanghai` 设置会话时区，`stringtype=unspecified` 让服务端推断字符串参数类型。保留示例的 `sslmode` 和 `channelBinding`，不要照搬 MySQL 参数。`sslmode=prefer` 允许回退；生产 TLS 和证书策略由部署方确定。`DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PWD` 指向实际 PG 实例即可，可以与原 MySQL 不同。
+JDBC 与默认账号取目标文件自己的 PG 示例，密码沿用活动环境变量绑定，不从注释引入默认值。定制端点、账号或连接策略无法保留时停止。为避免覆盖数据源的账号或密码，本技能不接受在 PG URL 中设置 `user` 或 `password`。`options=-c%20TimeZone=Asia/Shanghai` 设置会话时区，`stringtype=unspecified` 让服务端推断字符串参数类型。保留示例的 `sslmode` 和 `channelBinding`，不要照搬 MySQL 参数。`sslmode=prefer` 允许回退；生产 TLS 和证书策略由部署方确定。`DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PWD` 指向实际 PG 实例即可，可以与原 MySQL 不同。
 
 迁移清单以共享 master 中**实际启用**的顶层 `include` 为准，保留顺序，逐个对应到 `db/changelog/postgresql/` 下同名 SQL。不从磁盘搜齐所有 SQL，不执行 SQL，不改 changeset 身份。若返回缺少文件，先核对该次迁移的 PG 版本，不跳过它继续切换。
 
