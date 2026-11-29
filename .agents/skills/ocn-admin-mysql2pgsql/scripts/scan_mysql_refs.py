@@ -9,9 +9,11 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 
@@ -54,6 +56,34 @@ def require(ok: bool, message: str) -> None:
         raise Blocked(message)
 
 
+def windows_access(path: Path) -> bytes:
+    """Read the owner, group and DACL; Python's copystat does not copy NTFS access rules."""
+    import ctypes
+
+    size = ctypes.c_uint32()
+    query = ctypes.WinDLL('advapi32', use_last_error=True).GetFileSecurityW
+    query.argtypes = (ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32))
+    query(str(path), 7, None, 0, ctypes.byref(size))
+    if not size.value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    descriptor = ctypes.create_string_buffer(size.value)
+    if not query(str(path), 7, descriptor, size.value, ctypes.byref(size)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return descriptor.raw[:size.value]
+
+
+@dataclass(frozen=True)
+class Image:
+    data: bytes
+    inode: tuple[int, int]
+    mode: int
+    modified: int
+
+    @classmethod
+    def of(cls, data: bytes, info: os.stat_result) -> Image:
+        return cls(data, (info.st_dev, info.st_ino), stat.S_IMODE(info.st_mode), info.st_mtime_ns)
+
+
 class Repo:
     """Access ordinary checkout files only. Git plumbing reads blobs without filters or hooks."""
 
@@ -89,6 +119,41 @@ class Repo:
         require(b'\r' not in raw.replace(b'\r\n', b'') and b'\x00' not in raw, f'{name}：不支持的文本格式')
         return raw.replace(b'\r\n', b'\n').decode('utf-8')
 
+    def image(self, name: str) -> Image | None:
+        if not self.exists(name):
+            return None
+        path = self.path(name)
+        return Image.of(path.read_bytes(), path.stat())
+
+    def stage(self, name: str, data: bytes, template: str) -> tuple[str, Image]:
+        """Return a complete, closed sibling; a failed write/flush never touches the destination."""
+        target, source = self.path(name), self.path(template)
+        fd, filename = tempfile.mkstemp(prefix='.ocn-pg-', dir=target.parent)
+        tmp = Path(filename)
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                if os.name == 'nt':
+                    require(windows_access(source) == windows_access(tmp), f'{name}：临时文件不能继承相同的 Windows 权限')
+                require(stream.write(data) == len(data), f'{name}：临时文件未写完整')
+                stream.flush()
+                if hasattr(os, 'fchown'):
+                    owner, created = source.stat(), os.fstat(stream.fileno())
+                    if (owner.st_uid, owner.st_gid) != (created.st_uid, created.st_gid):
+                        os.fchown(stream.fileno(), owner.st_uid, owner.st_gid)
+                shutil.copystat(source, tmp)
+                os.fsync(stream.fileno())
+            return tmp.relative_to(self.root).as_posix(), Image.of(data, tmp.stat())
+        except BaseException:
+            tmp.unlink()
+            raise
+
+    def publish(self, source: str, destination: str, *, exclusive: bool) -> None:
+        src, dest = self.path(source), self.path(destination)
+        if exclusive:
+            os.link(src, dest)
+        else:
+            os.replace(src, dest)
+
     def git(self, *args: str) -> bytes:
         proc = subprocess.run(['git', '--no-optional-locks', '--no-replace-objects', '-c', 'core.fsmonitor=false',
                                '-C', str(self.root), *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -113,37 +178,83 @@ class Change:
     reason: str
 
 
-def preflight(repo: Repo, changes: dict[str, Change]) -> None:
+def preflight(repo: Repo, changes: dict[str, Change]) -> dict[str, Image | None]:
     require(set(changes) <= WRITABLE, '变更清单超出应用配置范围')
     require(Path(os.fsdecode(repo.git('rev-parse', '--show-toplevel').strip())).resolve() == repo.root,
             '请指定 Git 工作树根目录')
+    originals = {}
     for name, change in changes.items():
-        file = repo.path(name)
-        require((repo.text(name) if repo.exists(name) else None) == change.before, f'{name}：预检期间内容已变化')
+        file, old = repo.path(name), repo.image(name)
+        originals[name] = old
+        if old is not None:
+            require(b'\r\n' not in old.data or b'\n' not in old.data.replace(b'\r\n', b''), f'{name}：混合行尾，不改写')
+            require(file.stat().st_nlink == 1, f'{name}：不改写硬链接')
+        require((old.data.replace(b'\r\n', b'\n').decode() if old else None) == change.before, f'{name}：预检期间内容已变化')
         repo.clean_target(name, change.before)
-        require(os.access(file if file.exists() else file.parent, os.W_OK), f'{name}：不可写')
-        require(not file.exists() or file.stat().st_nlink == 1, f'{name}：不改写硬链接')
+        require(os.access(file.parent, os.W_OK) and (old is None or os.access(file, os.W_OK)), f'{name}：不可写')
+    return originals
 
 
 def apply(repo: Repo, changes: dict[str, Change]) -> None:
-    """Open all existing targets without truncating; create a new entry exclusively and last."""
-    preflight(repo, changes)
-    with ExitStack() as stack:
-        outputs = []
-        for name, change in sorted(changes.items(), key=lambda item: item[1].before is None):
-            new = change.before is None
-            stream = stack.enter_context(repo.path(name).open('xb' if new else 'r+b'))
-            current = b'' if new else stream.read()
-            require(current.replace(b'\r\n', b'\n') == (change.before or '').encode(), f'{name}：内容已变化')
-            data = change.after.encode()
-            if b'\r\n' in current:
-                require(b'\n' not in current.replace(b'\r\n', b''), f'{name}：混合行尾，不改写')
+    """Stage every output, pin each original inode, then publish. Not a cross-file crash transaction."""
+    originals = preflight(repo, changes)
+    staged: dict[str, tuple[str, Image]] = {}
+    backups: dict[str, str] = {}
+    installed: list[str] = []
+    keep: set[str] = set()
+
+    def discard(name: str, inode: tuple[int, int]) -> None:
+        if name not in keep and repo.exists(name):
+            path = repo.path(name)
+            info = path.stat()
+            if (info.st_dev, info.st_ino) == inode:
+                path.unlink()
+
+    with ExitStack() as cleanup:
+        for name in sorted(changes, key=lambda n: originals[n] is None):
+            old = originals[name]
+            data = changes[name].after.encode()
+            if old and b'\r\n' in old.data:
                 data = data.replace(b'\n', b'\r\n')
-            outputs.append((stream, data))
-        for stream, data in outputs:
-            stream.seek(0)
-            stream.write(data)
-            stream.truncate()
+            temp, image = repo.stage(name, data, name if old else RES + '/' + MASTER)
+            staged[name] = temp, image
+            cleanup.callback(discard, temp, image.inode)
+        for name, old in originals.items():
+            require(repo.image(name) == old, f'{name}：暂存期间内容已变化')
+            if old is not None:
+                backup = staged[name][0] + '.bak'
+                repo.publish(name, backup, exclusive=True)
+                cleanup.callback(discard, backup, old.inode)
+                backups[name] = backup
+        try:
+            for name, old in originals.items():
+                temp, image = staged[name]
+                require(repo.image(name) == old and (old is None or repo.path(name).stat().st_nlink == 2),
+                        f'{name}：替换前文件已变化')
+                require(repo.image(temp) == image, f'{name}：临时文件已变化')
+                installed.append(name)
+                repo.publish(temp, name, exclusive=old is None)
+        except BaseException:
+            unresolved = []
+            for name in reversed(installed):
+                backup = backups.get(name)
+                try:
+                    current = repo.image(name)
+                    if current == originals[name]:
+                        continue
+                    require(current == staged[name][1], f'{name}：不覆盖并发改动')
+                    if backup is None:
+                        repo.path(name).unlink()
+                    else:
+                        require(repo.image(backup) == originals[name], f'{name}：原件备份已变化')
+                        repo.publish(backup, name, exclusive=False)
+                except (OSError, Blocked):
+                    if backup is not None:
+                        keep.add(backup)
+                    unresolved.append(f'{name}（备份 {backup}）' if backup else name)
+            if unresolved:
+                raise Blocked('回滚未覆盖以下路径，请人工核对：' + ', '.join(unresolved)) from None
+            raise
 
 
 def xml(text: str, name: str) -> ET.Element:
@@ -266,6 +377,19 @@ class Config:
         prefix, sep, rest = self.lines[index].partition(': ')
         self.lines[index] = prefix + sep + rest.replace(old, value, 1)
 
+    def set_pg_dialects(self, override: bool) -> None:
+        missing = []
+        for key, value in ((DATABASE_ID, 'pgsql'), (DB_TYPE, 'POSTGRE_SQL')):
+            if key in self.nodes:
+                if self.get(key) != value:
+                    self.set(key, value)
+            elif override:
+                missing.append(f'{key}: {value}\n')
+        if missing:
+            has_section = any(k == 'mybatis-plus' or k.startswith('mybatis-plus.') for k in self.nodes)
+            # A dotted leaf adds a Spring property without redeclaring an existing YAML parent.
+            self.lines.append('\n' + ''.join(missing) if has_section else DEV_DIALECT)
+
     def source(self, values: list[str]) -> str:
         dev = self.name == DEV
         url, user, pwd, driver = values
@@ -373,17 +497,23 @@ def inspect(repo: Repo, mode: str | None) -> dict[str, Change]:
     print(f'{name}：{master_db}，{len(paths)} 个已登记 include，按原顺序映射')
     pom = repo.text(POM)
     print(f'{POM} 直接声明：' + ', '.join(sorted(driver_declarations(pom, POM))))
-    sources = {}
+    sources, effective = {}, {}
     for file in (DEV, PROD):
         conf = configs[file]
         sources[file] = conf.connection()
         entry = conf.get(LB + 'change-log')
         allowed = (MASTER, DEV_LOG) if file == DEV else (MASTER,)
         require(entry in ['classpath:/' + log for log in allowed], f'{file}：自定义 Liquibase 入口需人工核对')
-        override = any(k.startswith('mybatis-plus') for k in conf.nodes)
-        pair = (conf.get(DATABASE_ID), conf.get(DB_TYPE)) if override else dialects
-        require(pair in (('pgsql', 'POSTGRE_SQL'), ('mysql', 'MYSQL')), f'{file}：自定义方言需人工核对')
+        pair = tuple(conf.get(k) if k in conf.nodes else shared.get(k) for k in (DATABASE_ID, DB_TYPE))
+        require(pair[0] in ('mysql', 'pgsql') and pair[1] in ('MYSQL', 'POSTGRE_SQL'), f'{file}：自定义方言需人工核对')
+        effective[file] = pair
         print(f'{file}：{sources[file]}，mapper / 分页 {pair[0]} / {pair[1]}，入口 {entry}')
+    entry = RES + '/' + DEV_LOG
+    referenced = configs[DEV].get(LB + 'change-log') == 'classpath:/' + DEV_LOG
+    if referenced or (mode == 'dev-only' and repo.exists(entry)):
+        require(repo.exists(entry), f'{entry}：当前 dev 引用的入口不存在')
+        existing_db, registered, _ = manifest(repo, entry, repo.text(entry))
+        require((existing_db, registered) == (PG, paths), f'{entry}：独立入口的方言或清单顺序与 master 不符')
     if extra:
         print('额外运行配置：' + ', '.join(extra))
     if mode is None:
@@ -404,13 +534,7 @@ def inspect(repo: Repo, mode: str | None) -> dict[str, Change]:
 
     if mode == 'dev-only':
         require(master_db == MYSQL and dialects == ('mysql', 'MYSQL'), '共享 master 或方言不是 MySQL，不回退其他环境')
-    if mode == 'dev-only' or configs[DEV].get(LB + 'change-log') == 'classpath:/' + DEV_LOG:
-        entry = RES + '/' + DEV_LOG
-        if repo.exists(entry):
-            existing_db, registered, _ = manifest(repo, entry, repo.text(entry))
-            require((existing_db, registered) == (PG, paths), f'{entry}：已有独立入口不同，不覆盖')
-        else:
-            require(mode == 'dev-only', f'{entry}：当前 dev 引用的入口不存在')
+        if not repo.exists(entry):
             entry_text = 'databaseChangeLog:\n' + ''.join(f'  - include:\n      file: {LOGS}{PG}/{p}\n' for p in paths)
             change(entry, None, entry_text, '新建 dev 独立 PG 入口')
     if mode == 'runtime':
@@ -420,19 +544,13 @@ def inspect(repo: Repo, mode: str | None) -> dict[str, Change]:
         change(name, original, pg_master, '共享 master 按已登记顺序使用 PG 脚本')
     for file in (DEV, PROD):
         conf = configs[file]
-        has_dialect = DATABASE_ID in conf.nodes
         if file == PROD and mode == 'dev-only':
-            require(sources[file] == MYSQL and (not has_dialect or conf.get(DATABASE_ID) == MYSQL),
-                    'prod 并非 MySQL，不改动现有部署')
+            require(sources[file] == MYSQL and effective[file] == ('mysql', 'MYSQL'), 'prod 并非 MySQL，不改动现有部署')
             continue
         if sources[file] == MYSQL:
             conf.select_pg_sample()
         conf.set(LB + 'change-log', 'classpath:/' + (DEV_LOG if mode == 'dev-only' else MASTER))
-        if has_dialect:
-            conf.set(DATABASE_ID, 'pgsql')
-            conf.set(DB_TYPE, 'POSTGRE_SQL')
-        elif mode == 'dev-only':
-            conf.lines.append(DEV_DIALECT)
+        conf.set_pg_dialects(override=mode == 'dev-only')
         reason = ('dev 使用 P6Spy PG、独立方言与迁移入口' if mode == 'dev-only' else
                   'dev 使用 P6Spy PG 与共享 master' if file == DEV else 'prod 使用裸 JDBC PG、共享 master 与无默认值 DB_PWD')
         change(file, conf.original, ''.join(conf.lines), reason)

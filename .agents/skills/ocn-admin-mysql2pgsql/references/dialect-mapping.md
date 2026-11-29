@@ -20,6 +20,8 @@ JDBC 与默认账号取目标文件自己的 PG 示例，密码沿用活动环�
 
 工具面向标准 clone 的直接驱动声明、块状 YAML 和无条件 include。在应用模块的默认配置位置发现额外的有效 profile 时，`runtime` 列出文件并停下；`dev-only` 只放行能确认独立的额外 YAML，包含配置导入、profile 组合或不明迁移入口时停止。空白或仅含注释的 `.properties` 不覆盖任何键，其余额外 `.properties` 需人工核对。自定义配置导入、Hikari 连接覆盖、独立 Liquibase 数据源或 schema 不能据外层 JDBC 推断；遇到这些情况先核对实际部署。工作树中要改写的文件必须与 Git 索引、HEAD 一致，已经符合目标的文件不再写。不要替用户清理、暂存或提交改动。
 
+`apply` 在同目录写完并刷盘后才逐项替换，用硬链接保全原件；中途失败会逆序回滚，不覆盖并发改动，也不保证断电时跨文件原子性。
+
 扫描不会加载外部配置、展开环境变量或读取本地 Maven 仓库。外部配置文件、环境变量、命令行参数和 Maven 的传递依赖仍可能改变实际结果。使用非默认 schema 时，核对 PG 角色的 `search_path`、JDBC 的 `currentSchema` 和 Liquibase 的 `default-schema`；未指定 `currentSchema` 不代表一定使用 `public`。
 
 ## 用实际产物验证

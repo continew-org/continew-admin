@@ -88,6 +88,10 @@ class MemoryRepo(pg.Repo):
     def __init__(self) -> None:
         self.root = SCRIPT.parent
         self.opened: list[str] = []
+        self.io = Mock()
+        self.modes: dict[str, int] = {}
+        self.inodes: dict[str, int] = {}
+        self.serial = 0
         self.files = {'pom.xml': POM_START + '<modules><module>continew-server</module><module>continew-common</module>'
                       '<module>continew-tests</module></modules></project>',
                       'continew-server/pom.xml': POM_START + '</project>', pg.POM: DRIVER_POM,
@@ -109,7 +113,7 @@ class MemoryRepo(pg.Repo):
     def text(self, name: str) -> str:
         if name not in self.files:
             raise pg.Blocked('missing ' + name)
-        return self.files[name]
+        return self.files[name].replace('\r\n', '\n')
 
     def exists(self, name: str) -> bool:
         return name in self.files
@@ -129,26 +133,48 @@ class MemoryRepo(pg.Repo):
             return f'100644 {oid(self.index[name])} 0\t{name}\0'.encode() if name in self.index else b''
         raise AssertionError(cmd)
 
+    def info(self, name: str) -> Mock:
+        if name not in self.inodes:
+            self.serial += 1
+            self.inodes[name] = self.serial
+        inode = self.inodes[name]
+        return Mock(st_dev=1, st_ino=inode, st_mode=stat.S_IFREG | self.modes.get(name, 0o644), st_mtime_ns=0,
+                    st_nlink=sum(i == inode and k in self.files for k, i in self.inodes.items()))
+
+    def stage(self, name: str, data: bytes, template: str) -> tuple[str, pg.Image]:
+        self.io('write', name)
+        self.serial += 1
+        temp = name + '.stage' + str(self.serial)
+        self.files[temp] = data.decode()
+        self.modes[temp] = stat.S_IMODE(self.info(template).st_mode)
+        return temp, pg.Image.of(data, self.info(temp))
+
+    def publish(self, source: str, destination: str, *, exclusive: bool) -> None:
+        if destination in pg.WRITABLE:
+            self.io('undo' if source.endswith('.bak') else 'publish', destination)
+        if exclusive and destination in self.files:
+            raise FileExistsError(destination)
+        self.files[destination] = self.files[source]
+        self.inodes[destination] = self.info(source).st_ino
+        self.modes[destination] = self.modes.get(source, 0o644)
+        if not exclusive:
+            self.files.pop(source)
+        if destination in pg.WRITABLE:
+            self.opened.append(destination)
+            if not source.endswith('.bak'):
+                self.io('published', destination)
+
     def path(self, name: str) -> Mock:
-        files, opened = self.files, self.opened
-
-        class Stream(io.BytesIO):
-            def close(self) -> None:
-                files[name] = self.getvalue().decode()
-                super().close()
-
-        def open_stream(mode: str) -> Stream:
-            if mode == 'xb' and name in files:
-                raise FileExistsError(name)
-            if mode == 'r+b' and name not in files:
-                raise FileNotFoundError(name)
-            opened.append(name)
-            return Stream(files.get(name, '').encode())
+        def unlink() -> None:
+            if name in pg.WRITABLE:
+                self.io('undo', name)
+            self.files.pop(name)
 
         result = Mock(spec=Path)
-        result.exists.return_value = self.exists(name)
-        result.stat.return_value.st_nlink = 1
-        result.open.side_effect = open_stream
+        result.exists.side_effect = lambda: self.exists(name)
+        result.read_bytes.side_effect = lambda: self.files[name].encode()
+        result.stat.side_effect = lambda: self.info(name)
+        result.unlink.side_effect = unlink
         return result
 
 
@@ -359,6 +385,103 @@ class SwitchTests(unittest.TestCase):
                 self.set_tracked(extra, content)
                 self.assertIn(extra, self.run_ok('scan'))
                 self.assert_blocked(extra, 'dev-only')
+
+    def test_scan_validates_only_the_referenced_dev_entry(self) -> None:
+        self.repo.files[DEV_LOG] = 'unused custom entry\n'
+        self.run_ok('scan')
+        for problem in ('missing', 'reordered', 'missing-sql'):
+            with self.subTest(problem=problem):
+                self.repo = MemoryRepo()
+                self.run_ok('apply', 'dev-only')
+                self.repo.opened.clear()
+                expected = DEV_LOG
+                if problem == 'missing':
+                    self.repo.files.pop(DEV_LOG)
+                elif problem == 'reordered':
+                    text = self.repo.files[DEV_LOG]
+                    self.repo.files[DEV_LOG] = text.replace('v4.sql', 'tmp.sql').replace('v1.sql', 'v4.sql').replace('tmp.sql', 'v1.sql')
+                else:
+                    self.repo.files[DEV_LOG] += '  - include:\n      file: db/changelog/postgresql/absent.sql\n'
+                    expected = 'absent.sql'
+                before = self.repo.files.copy()
+                for command, mode in (('scan', None), ('preview', 'dev-only'), ('apply', 'dev-only')):
+                    code, output = self.cli(command, mode)
+                    self.assertEqual(1, code, output)
+                    self.assertIn(expected, output)
+                self.assertEqual(before, self.repo.files)
+                self.assertEqual([], self.repo.opened)
+
+    def test_dialects_inherit_per_key_without_disturbing_my_other_settings(self) -> None:
+        logger = '    log-impl: example.LocalLog\n'
+        for mode in ('dev-only', 'runtime'):
+            for extra in ('', '    database-id: mysql\n', '  extension:\n    pagination:\n      db-type: MYSQL\n'):
+                with self.subTest(mode=mode, extra=extra.strip()):
+                    self.repo = MemoryRepo()
+                    self.set_tracked(pg.DEV, profile(True) + '\nmybatis-plus:\n  configuration:\n' + logger + extra)
+                    self.assertIn('mysql / MYSQL', self.run_ok('scan'))
+                    self.run_ok('apply', mode)
+                    text = self.repo.files[pg.DEV]
+                    self.assertEqual(1, text.splitlines().count('mybatis-plus:'))
+                    self.assertEqual(1, text.count(logger))
+                    nodes = pg.Config(pg.DEV, text).nodes
+                    for key, marker, value in ((pg.DATABASE_ID, 'database-id', 'pgsql'), (pg.DB_TYPE, 'db-type', 'POSTGRE_SQL')):
+                        if mode == 'dev-only' or marker in extra:
+                            self.assertEqual(value, nodes[key][1])
+                        else:
+                            self.assertNotIn(key, nodes)
+                    self.assertIn('pgsql / POSTGRE_SQL', self.run_ok('scan'))
+                    self.assert_repeat(mode)
+
+    def test_mixed_line_endings_fail_before_any_write_for_both_commands(self) -> None:
+        self.set_tracked(pg.POM, DRIVER_POM.replace('\n', '\r\n', 1))
+        self.assert_blocked('混合行尾', 'dev-only')
+        self.assertEqual([], self.repo.io.call_args_list)
+
+    def test_uniform_crlf_and_permissions_survive_replacement(self) -> None:
+        self.set_tracked(pg.DEV, profile(True).replace('\n', '\r\n'))
+        self.repo.modes[pg.DEV] = 0o640
+        self.run_ok('apply', 'dev-only')
+        data = self.repo.files[pg.DEV]
+        self.assertIn('\r\n', data)
+        self.assertNotIn('\n', data.replace('\r\n', ''))
+        self.assertEqual(0o640, self.repo.modes[pg.DEV])
+        self.assert_repeat('dev-only')
+
+    def test_late_new_file_write_failure_leaves_all_original_bytes(self) -> None:
+        def fail_write(operation: str, name: str) -> None:
+            if (operation, name) == ('write', DEV_LOG):
+                raise OSError('simulated short write')
+
+        self.repo.io.side_effect = fail_write
+        before = self.repo.files.copy()
+        self.assertEqual(1, self.cli('apply', 'dev-only')[0])
+        self.repo.io.assert_any_call('write', DEV_LOG)
+        self.assertEqual(before, self.repo.files)
+        self.assertEqual([], self.repo.opened)
+
+    def test_late_replace_failure_rolls_back_in_reverse_and_preserves_concurrent_entry(self) -> None:
+        for point, concurrent in (('publish', False), ('publish', True), ('published', False)):
+            with self.subTest(point=point, concurrent=concurrent):
+                self.repo = MemoryRepo()
+                before = self.repo.files.copy()
+                self.repo.modes[pg.DEV] = 0o640
+
+                def fail_last(operation: str, name: str) -> None:
+                    if (operation, name) == (point, pg.POM):
+                        if concurrent:
+                            # A different owner has replaced the new path, even though it has identical bytes.
+                            before[DEV_LOG] = self.repo.files[DEV_LOG]
+                            self.repo.inodes[DEV_LOG] = -1
+                        raise PermissionError('simulated rename failure')
+
+                self.repo.io.side_effect = fail_last
+                self.assertEqual(1, self.cli('apply', 'dev-only')[0])
+                self.repo.io.assert_any_call(point, pg.POM)
+                self.assertEqual(before, self.repo.files)
+                self.assertEqual(0o640, self.repo.modes[pg.DEV])
+                undone = [call.args[1] for call in self.repo.io.call_args_list if call.args[0] == 'undo']
+                expected = [pg.POM] if point == 'published' else []
+                self.assertEqual(expected + ([pg.DEV] if concurrent else [pg.DEV, DEV_LOG]), undone)
 
     def test_link_or_path_traversal_never_reaches_destination(self) -> None:
         repo = pg.Repo(SCRIPT.parent)
