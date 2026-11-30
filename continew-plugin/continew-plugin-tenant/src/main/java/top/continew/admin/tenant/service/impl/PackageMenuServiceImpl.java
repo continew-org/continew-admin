@@ -77,6 +77,7 @@ public class PackageMenuServiceImpl implements PackageMenuService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void deleteByMenuIds(List<Long> menuIds) {
         if (CollUtil.isEmpty(menuIds)) {
             return;

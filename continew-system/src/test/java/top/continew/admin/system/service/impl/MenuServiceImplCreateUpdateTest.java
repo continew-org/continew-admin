@@ -216,6 +216,10 @@ class MenuServiceImplCreateUpdateTest {
         menuService.delete(List.of(MENU_ID));
 
         verify(menuMapper).deleteByIds(List.of(MENU_ID, 40L));
+        // 关联清理收到的须是同一个「父+子」集合，漏掉子菜单会产生孤儿关联
+        verify(roleMenuService).listRoleIdByMenuIds(List.of(MENU_ID, 40L));
+        verify(roleMenuService).deleteByMenuIds(List.of(MENU_ID, 40L));
+        verify(packageMenuApi).deleteByMenuIds(List.of(MENU_ID, 40L));
         cacheUtilsMock.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
     }
 
