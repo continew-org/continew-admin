@@ -2,6 +2,19 @@ import { http, type Query } from '@/lib/http'
 
 export type MenuType = 1 | 2 | 3
 
+export const MENU_TYPE = {
+  DIRECTORY: 1,
+  MENU: 2,
+  BUTTON: 3
+} as const satisfies Record<string, MenuType>
+
+export type MenuStatus = 1 | 2
+
+export const MENU_STATUS = {
+  ENABLED: 1,
+  DISABLED: 2
+} as const satisfies Record<string, MenuStatus>
+
 export const MENU_TYPE_MAP: Record<MenuType, string> = {
   1: '目录',
   2: '菜单',
@@ -24,7 +37,7 @@ export interface MenuResp {
   isHidden: boolean
   permission: string | null
   sort: number
-  status: 1 | 2
+  status: MenuStatus
   createUserString?: string | null
   createTime?: string | null
   updateUserString?: string | null
@@ -39,7 +52,7 @@ export interface MenuReq {
   parentId?: string | number | null
   icon?: string | null
   sort: number
-  status: 1 | 2
+  status: MenuStatus
   permission?: string | null
   path?: string | null
   name?: string | null

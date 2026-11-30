@@ -417,7 +417,7 @@ function IconGridItem({ item, selected, onSelect }: IconGridItemProps) {
       )}
     >
       <Icon className="size-5 shrink-0 transition-transform group-hover:scale-110" />
-      <span className="w-full truncate text-center text-[11px] leading-tight text-foreground/80">{item.kebab}</span>
+      <span className="w-full truncate text-center text-xs leading-tight text-foreground/80">{item.kebab}</span>
       {selected && (
         <span className="absolute top-1 right-1 flex size-3 items-center justify-center rounded-full bg-primary text-primary-foreground">
           <Check className="size-2" />
@@ -487,12 +487,13 @@ function IconGrid({ items, value, onSelect }: IconGridProps) {
 }
 
 interface IconPickerProps {
+  readonly id?: string
   readonly value?: string | null
   readonly onChange: (value: string | null) => void
   readonly disabled?: boolean
 }
 
-export function IconPicker({ value, onChange, disabled = false }: IconPickerProps) {
+export function IconPicker({ id, value, onChange, disabled = false }: IconPickerProps) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('common')
@@ -518,10 +519,11 @@ export function IconPicker({ value, onChange, disabled = false }: IconPickerProp
         <DialogTrigger
           render={
             <Button
+              id={id}
               type="button"
               variant="outline"
               disabled={disabled}
-              className="h-8 w-full justify-start gap-2 pr-8 font-normal"
+              className="h-8 w-full justify-start gap-2 pr-8 font-normal max-[769px]:text-base!"
             />
           }
         >
@@ -539,6 +541,7 @@ export function IconPicker({ value, onChange, disabled = false }: IconPickerProp
             type="button"
             variant="ghost"
             size="icon-xs"
+            aria-label="清除图标"
             className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             onClick={() => onChange(null)}
           >
@@ -550,7 +553,7 @@ export function IconPicker({ value, onChange, disabled = false }: IconPickerProp
       <DialogContent className="max-w-md sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>选择菜单图标</DialogTitle>
-          <DialogDescription>项目内置完整的 Lucide 图标库</DialogDescription>
+          <DialogDescription className="sr-only">选择菜单图标</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3 pt-1">
@@ -564,10 +567,17 @@ export function IconPicker({ value, onChange, disabled = false }: IconPickerProp
                 value={search}
                 onChange={event => setSearch(event.target.value)}
                 autoFocus
+                className="max-[769px]:text-base!"
               />
               {search && (
                 <InputGroupAddon align="inline-end">
-                  <Button type="button" variant="ghost" size="icon-xs" onClick={() => setSearch('')}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="清空搜索"
+                    onClick={() => setSearch('')}
+                  >
                     <X className="size-3.5" />
                   </Button>
                 </InputGroupAddon>
@@ -581,7 +591,7 @@ export function IconPicker({ value, onChange, disabled = false }: IconPickerProp
               }}
               items={CATEGORY_ITEMS}
             >
-              <SelectTrigger>
+              <SelectTrigger className="max-[769px]:text-base!">
                 <SelectValue placeholder="选择分类" />
               </SelectTrigger>
               <SelectContent align="end">
