@@ -27,7 +27,9 @@ import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.data.service.impl.ServiceImpl;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 角色和菜单业务实现
@@ -73,6 +75,27 @@ public class RoleMenuServiceImpl extends ServiceImpl<RoleMenuMapper, RoleMenuDO>
             return;
         }
         baseMapper.lambdaUpdate().in(RoleMenuDO::getRoleId, roleIds).remove();
+    }
+
+    @Override
+    public Set<Long> listRoleIdByMenuIds(List<Long> menuIds) {
+        if (CollUtil.isEmpty(menuIds)) {
+            return new HashSet<>(0);
+        }
+        List<RoleMenuDO> roleMenus = baseMapper.lambdaQuery()
+            .select(RoleMenuDO::getRoleId)
+            .in(RoleMenuDO::getMenuId, menuIds)
+            .list();
+        return CollUtils.mapToSet(roleMenus, RoleMenuDO::getRoleId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteByMenuIds(List<Long> menuIds) {
+        if (CollUtil.isEmpty(menuIds)) {
+            return;
+        }
+        baseMapper.lambdaUpdate().in(RoleMenuDO::getMenuId, menuIds).remove();
     }
 
     @Override

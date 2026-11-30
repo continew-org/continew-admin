@@ -48,4 +48,12 @@ public interface TenantApi {
      * @return 租户 ID 列表
      */
     List<Long> listIdByPackageId(Long packageId);
+
+    /**
+     * 查询全部租户 ID。
+     *
+     * @return 租户 ID 列表，不含默认租户（默认租户不在 tenant 表中）
+     * @since 5.0.0
+     */
+    List<Long> listAllIds();
 }
