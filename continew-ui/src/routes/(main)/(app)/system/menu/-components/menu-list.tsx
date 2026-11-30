@@ -173,7 +173,15 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
 
   const handleDeleted = React.useCallback(
     (deleted: MenuResp) => {
-      if (selectedId !== null && String(selectedId) === String(deleted.id)) {
+      // The selection also needs the fallback when it sat anywhere inside the deleted subtree.
+      const ids = new Set<string>()
+      const collect = (node: MenuResp) => {
+        ids.add(String(node.id))
+        node.children?.forEach(collect)
+      }
+      collect(deleted)
+
+      if (selectedId !== null && ids.has(String(selectedId))) {
         const fallbackId = pickFallbackMenuId(rawTree, deleted.id)
         onSelectedIdChange(fallbackId === null ? null : String(fallbackId))
       }

@@ -39,6 +39,12 @@ import { createParentNodeMapper, findMenuNodeById, isValidParent, nextSortValue,
 
 const IconPicker = React.lazy(() => import('./icon-picker').then(mod => ({ default: mod.IconPicker })))
 
+const EDIT_TITLES: Record<MenuType, string> = {
+  [MENU_TYPE.DIRECTORY]: '修改目录',
+  [MENU_TYPE.MENU]: '修改菜单',
+  [MENU_TYPE.BUTTON]: '修改按钮权限'
+}
+
 const formSchema = z
   .object({
     type: z.union([z.literal(1), z.literal(2), z.literal(3)]),
@@ -256,15 +262,14 @@ export function MenuFormDrawer({
   const isQuickButtonCreate = !isEdit && lockType && menuType === MENU_TYPE.BUTTON
   const parentMenu = defaultParentId != null ? findMenuNodeById(menuTree, defaultParentId) : null
 
-  const drawerTitle = isEdit
-    ? menuType === MENU_TYPE.BUTTON
-      ? '修改按钮权限'
-      : menuType === MENU_TYPE.DIRECTORY
-        ? '修改目录'
-        : '修改菜单'
-    : isQuickButtonCreate
-      ? '新增按钮权限'
-      : '新增菜单'
+  let drawerTitle: string
+  if (isEdit) {
+    drawerTitle = EDIT_TITLES[menuType]
+  } else if (isQuickButtonCreate) {
+    drawerTitle = '新增按钮权限'
+  } else {
+    drawerTitle = '新增菜单'
+  }
 
   const renderTextField = (
     name: TextFieldName,

@@ -80,6 +80,27 @@ function MetaItem({
   )
 }
 
+function PermissionCode({ permission }: { readonly permission: string | null | undefined }) {
+  if (!permission) {
+    return <span className="text-muted-foreground">{EMPTY_PLACEHOLDER}</span>
+  }
+  return (
+    <div className="inline-flex max-w-full items-center gap-1.5">
+      <code className="max-w-[240px] truncate rounded border bg-secondary/60 px-2 py-0.5 font-mono text-xs text-foreground">
+        {permission}
+      </code>
+      <CopyButton value={permission} label={`复制权限标识 ${permission}`} successMessage="已复制权限标识" />
+    </div>
+  )
+}
+
+/** Icons for the child rows: buttons get a fixed glyph, nav nodes their own icon or a type default. */
+function resolveChildIcon(child: MenuResp) {
+  if (child.type === MENU_TYPE.BUTTON) return MousePointerClick
+  if (child.icon) return resolveMenuIcon(child.icon)
+  return child.type === MENU_TYPE.DIRECTORY ? Folder : FileText
+}
+
 export function MenuDetailWorkspace({
   node,
   emptyTitle,
@@ -145,6 +166,13 @@ export function MenuDetailWorkspace({
     ['修改人', node.updateUserString],
     ['修改时间', node.updateTime]
   ] as const
+
+  let emptyStateTitle: string
+  if (sortedChildren.length === 0) {
+    emptyStateTitle = isMenu ? '暂无按钮权限或子菜单' : '当前目录下暂无下级菜单'
+  } else {
+    emptyStateTitle = '未匹配到符合条件的下级节点'
+  }
 
   return (
     <div className="flex min-h-0 flex-col gap-4 lg:h-full">
@@ -249,17 +277,7 @@ export function MenuDetailWorkspace({
         <div className="flex min-h-0 flex-1 flex-col *:data-[slot=table-container]:min-h-0 *:data-[slot=table-container]:flex-1">
           {filteredRows.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 py-14">
-              <QueryState
-                state="empty"
-                className="p-0"
-                title={
-                  sortedChildren.length === 0
-                    ? isMenu
-                      ? '暂无按钮权限或子菜单'
-                      : '当前目录下暂无下级菜单'
-                    : '未匹配到符合条件的下级节点'
-                }
-              />
+              <QueryState state="empty" className="p-0" title={emptyStateTitle} />
               {sortedChildren.length > 0 && (
                 <Button type="button" size="sm" variant="outline" onClick={onResetFilters}>
                   重置筛选
@@ -282,20 +300,7 @@ export function MenuDetailWorkspace({
                   <TableRow key={btn.id}>
                     <TableCell className="px-4 font-medium">{btn.title}</TableCell>
                     <TableCell className="px-4">
-                      {btn.permission ? (
-                        <div className="inline-flex max-w-full items-center gap-1.5">
-                          <code className="max-w-[260px] truncate rounded border bg-secondary/60 px-2 py-0.5 font-mono text-xs text-foreground">
-                            {btn.permission}
-                          </code>
-                          <CopyButton
-                            value={btn.permission}
-                            label={`复制权限标识 ${btn.permission}`}
-                            successMessage="已复制权限标识"
-                          />
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground">{EMPTY_PLACEHOLDER}</span>
-                      )}
+                      <PermissionCode permission={btn.permission} />
                     </TableCell>
                     <TableCell className="px-4 text-right tabular-nums">{btn.sort}</TableCell>
                     <TableCell className="px-4">
@@ -342,13 +347,7 @@ export function MenuDetailWorkspace({
               <TableBody>
                 {filteredRows.map(child => {
                   const isButtonChild = child.type === MENU_TYPE.BUTTON
-                  const ChildIcon = isButtonChild
-                    ? MousePointerClick
-                    : child.icon
-                      ? resolveMenuIcon(child.icon)
-                      : child.type === MENU_TYPE.DIRECTORY
-                        ? Folder
-                        : FileText
+                  const ChildIcon = resolveChildIcon(child)
 
                   return (
                     <TableRow key={child.id}>
@@ -374,20 +373,7 @@ export function MenuDetailWorkspace({
                       </TableCell>
                       <TableCell className="px-4">
                         {isButtonChild ? (
-                          child.permission ? (
-                            <div className="inline-flex max-w-full items-center gap-1.5">
-                              <code className="max-w-[240px] truncate rounded border bg-secondary/60 px-2 py-0.5 font-mono text-xs text-foreground">
-                                {child.permission}
-                              </code>
-                              <CopyButton
-                                value={child.permission}
-                                label={`复制权限标识 ${child.permission}`}
-                                successMessage="已复制权限标识"
-                              />
-                            </div>
-                          ) : (
-                            <span className="text-muted-foreground">{EMPTY_PLACEHOLDER}</span>
-                          )
+                          <PermissionCode permission={child.permission} />
                         ) : (
                           <span
                             title={child.path ?? undefined}
