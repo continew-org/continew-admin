@@ -16,6 +16,7 @@
 
 package top.continew.admin.tenant.service.impl;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -26,11 +27,14 @@ import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWrapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import top.continew.admin.tenant.mapper.PackageMenuMapper;
 import top.continew.admin.tenant.model.entity.PackageMenuDO;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 套餐菜单关联按菜单 ID 删除的测试。
@@ -63,6 +67,10 @@ class PackageMenuServiceImplDeleteByMenuIdsTest {
 
         packageMenuService.deleteByMenuIds(List.of(MENU_ID_A, MENU_ID_B));
 
+        // 只验证 remove() 无法防住条件缺失的无条件删除，须确认 in 收到的正是传入的菜单 ID 集合
+        ArgumentCaptor<Collection<?>> idsCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(updateChain).in(any(SFunction.class), idsCaptor.capture());
+        assertEquals(Set.of(MENU_ID_A, MENU_ID_B), new HashSet<>(idsCaptor.getValue()));
         verify(updateChain).remove();
     }
 

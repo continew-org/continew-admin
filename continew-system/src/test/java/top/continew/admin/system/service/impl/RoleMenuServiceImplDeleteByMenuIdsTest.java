@@ -30,11 +30,13 @@ import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapp
 import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWrapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.system.mapper.RoleMenuMapper;
 import top.continew.admin.system.model.entity.RoleMenuDO;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -70,6 +72,10 @@ class RoleMenuServiceImplDeleteByMenuIdsTest {
 
         roleMenuService.deleteByMenuIds(List.of(MENU_ID_A, MENU_ID_B));
 
+        // 只验证 remove() 无法防住条件缺失的无条件删除，须确认 in 收到的正是传入的菜单 ID 集合
+        ArgumentCaptor<Collection<?>> idsCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(updateChain).in(any(SFunction.class), idsCaptor.capture());
+        assertEquals(Set.of(MENU_ID_A, MENU_ID_B), new HashSet<>(idsCaptor.getValue()));
         verify(updateChain).remove();
     }
 

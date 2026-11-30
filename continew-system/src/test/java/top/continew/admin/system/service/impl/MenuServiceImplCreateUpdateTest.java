@@ -64,6 +64,7 @@ import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import jakarta.validation.Validator;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -91,6 +92,7 @@ class MenuServiceImplCreateUpdateTest {
     private MockedStatic<CacheUtils> cacheUtilsMock;
     private MockedStatic<TenantContextHolder> tenantContextHolderMock;
     private MockedStatic<TenantUtils> tenantUtilsMock;
+    private final List<Long> executedTenantIds = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -106,6 +108,7 @@ class MenuServiceImplCreateUpdateTest {
         tenantUtilsMock = mockStatic(TenantUtils.class);
         tenantUtilsMock.when(() -> TenantUtils.execute(nullable(Long.class), any(Runnable.class)))
             .thenAnswer(invocation -> {
+                executedTenantIds.add(invocation.getArgument(0));
                 invocation.getArgument(1, Runnable.class).run();
                 return null;
             });
@@ -250,10 +253,12 @@ class MenuServiceImplCreateUpdateTest {
 
         menuService.delete(List.of(MENU_ID));
 
-        // 全部租户与默认租户（0）各清理一次：2 个租户表行 + 1 个默认租户
+        // 只数次数无法区分「在 100/200/默认租户 0 各清理一次」与「对错误租户重复执行」；
+        // 执行顺序为清理阶段在前、会话刷新在后，前 3 次执行即为清理阶段
         verify(roleMenuService, times(3)).deleteByMenuIds(List.of(MENU_ID));
         verify(roleMenuService, times(3)).listRoleIdByMenuIds(List.of(MENU_ID));
         verify(packageMenuApi, times(1)).deleteByMenuIds(List.of(MENU_ID));
+        assertEquals(List.of(100L, 200L, 0L), executedTenantIds.subList(0, 3));
     }
 
     @Test
