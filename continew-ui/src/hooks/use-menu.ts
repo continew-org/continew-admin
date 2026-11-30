@@ -1,13 +1,14 @@
 import { useMemo } from 'react'
 
-import { CancelledError, queryOptions, useQuery } from '@tanstack/react-query'
+import { CancelledError, type QueryClient, queryOptions, useQuery } from '@tanstack/react-query'
 
 import { getUserRoutes } from '@/lib/api/auth'
 import type { RouteResp } from '@/lib/api/types'
 import { ApiError } from '@/lib/http'
 import { getAccessToken } from '@/lib/auth-session'
-import { getCachedMenu, setCachedMenu } from '@/lib/menu-cache'
+import { clearCachedMenu, getCachedMenu, setCachedMenu } from '@/lib/menu-cache'
 import { DEFAULT_STALE_TIME_MS, queryClient } from '@/lib/query-client'
+import { menuKeys } from '@/lib/query-keys'
 import { toMenuGroups } from '@/navigation/menu'
 import { useAuthStore } from '@/stores/auth/auth-provider'
 
@@ -25,6 +26,18 @@ export const menuQueryOptions = queryOptions({
   initialData: () => getCachedMenu() ?? undefined,
   initialDataUpdatedAt: 0
 })
+
+/**
+ * Call after the menu table changes: drops the persisted sidebar routes and refetches both the
+ * sidebar menu and the management tree, so neither shows stale data.
+ */
+export function refreshMenus(client: QueryClient) {
+  clearCachedMenu()
+  return Promise.all([
+    client.invalidateQueries({ queryKey: MENU_QUERY_KEY }),
+    client.invalidateQueries({ queryKey: menuKeys.trees() })
+  ])
+}
 
 export function useMenuRoutes() {
   const status = useAuthStore(state => state.status)
