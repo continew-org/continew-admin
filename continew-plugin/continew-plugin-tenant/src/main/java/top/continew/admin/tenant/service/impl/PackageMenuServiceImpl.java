@@ -75,4 +75,12 @@ public class PackageMenuServiceImpl implements PackageMenuService {
             .map(PackageMenuDO::getMenuId)
             .toList();
     }
+
+    @Override
+    public void deleteByMenuIds(List<Long> menuIds) {
+        if (CollUtil.isEmpty(menuIds)) {
+            return;
+        }
+        baseMapper.lambdaUpdate().in(PackageMenuDO::getMenuId, menuIds).remove();
+    }
 }

@@ -63,6 +63,10 @@ description: 目录、菜单、按钮三级资源的维护，动态路由的生�
 新增业务模块时，在菜单管理中录入目录、页面与按钮菜单（按钮的 `permission` 填权限标识）后即可挂到角色上。按钮权限标识建议与后端权限码保持一致，避免前后端两张皮。
 </Callout>
 
+## 删除行为
+
+删除菜单会级联删除其全部下级（含按钮），同一事务内同步清理 `sys_role_menu` 与 `tenant_package_menu` 中指向这些菜单的授权关联；`sys_role_menu` 按租户隔离，清理会遍历所有租户。提交后在线用户的会话权限快照即时重算，已删除菜单授予的权限不再生效。
+
 ## 清除缓存
 
 角色-菜单关联结果缓存在 Redis（键前缀见 `CacheConstants.ROLE_MENU_KEY_PREFIX`）。菜单或角色调整未即时生效时，可点击「清除缓存」（`DELETE /system/menu/cache`，权限码 `system:menu:clearCache`）按前缀批量删除缓存键，下次请求重新加载。
