@@ -175,7 +175,7 @@ export function MenuTreePanel({
             onValueChange={value => onStatusFilterChange(value as NavStatusFilter)}
             className="min-w-0 flex-1 gap-0"
           >
-            <TabsList className="relative grid h-auto w-full grid-cols-3 bg-muted p-[3px] group-data-horizontal/tabs:h-auto">
+            <TabsList className="relative grid h-auto w-full grid-cols-3 bg-muted group-data-horizontal/tabs:h-auto">
               <TabsIndicator className="top-0 bottom-0 z-0 h-full! rounded-md border border-border/50 bg-background shadow-xs dark:border-input dark:bg-card" />
               {[
                 ['all', '全部'],

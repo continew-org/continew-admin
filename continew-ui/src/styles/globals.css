@@ -86,7 +86,7 @@
   --app-sidebar-width: 272px;
   --app-sidebar-mixed-width: 80px;
   --app-content-width: 1536px;
-  --app-content-padding: 24px;
+  --app-content-padding: 18px;
 }
 
 @theme inline {
