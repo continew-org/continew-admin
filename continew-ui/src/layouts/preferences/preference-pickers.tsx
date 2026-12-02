@@ -209,7 +209,7 @@ function ColorField({ field, label, fallback, cssVar }: (typeof SEMANTIC_COLORS)
     <div className="flex min-h-10 items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent/50">
       <span className="text-sm">{label}</span>
       <div className="flex items-center gap-1.5">
-        <span className="font-mono text-xs text-muted-foreground uppercase">{value || '默认'}</span>
+        <span className="text-xs text-muted-foreground uppercase">{value || '默认'}</span>
         <label className="relative size-7 cursor-pointer overflow-hidden rounded-md border shadow-xs">
           <span className="absolute inset-0" style={{ backgroundColor: value || `var(${cssVar})` }} />
           <input
