@@ -51,7 +51,13 @@ public class MybatisPlusConfiguration {
         databaseIds.setProperty("PostgreSQL", "pgsql");
         VendorDatabaseIdProvider provider = new VendorDatabaseIdProvider();
         provider.setProperties(databaseIds);
-        return provider;
+        return dataSource -> {
+            String databaseId = provider.getDatabaseId(dataSource);
+            if (databaseId == null) {
+                throw new IllegalStateException("Unsupported JDBC database product");
+            }
+            return databaseId;
+        };
     }
 
     /**
