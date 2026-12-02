@@ -9,6 +9,8 @@ import {
   ArrowRightToLine,
   Ban,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Fullscreen,
   Layers,
   Minimize2,
@@ -277,7 +279,7 @@ function TabbarTool({ label, ...props }: React.ComponentProps<'button'> & { labe
       aria-label={label}
       title={label}
       {...props}
-      className="flex h-full w-9 shrink-0 items-center justify-center border-l text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-3.5"
+      className="flex h-full w-9 shrink-0 items-center justify-center border-l text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-3.5"
     />
   )
 }
@@ -293,6 +295,39 @@ export function Tabbar() {
   const tabs = useTabsStore(state => state.tabs)
   const actions = useTabActions()
   const scrollRef = React.useRef<HTMLDivElement>(null)
+  const stripRef = React.useRef<HTMLDivElement>(null)
+  const trackRef = React.useRef<HTMLDivElement>(null)
+  const [overflow, setOverflow] = React.useState(false)
+  const [atStart, setAtStart] = React.useState(true)
+  const [atEnd, setAtEnd] = React.useState(false)
+
+  React.useLayoutEffect(() => {
+    const strip = stripRef.current!
+    const track = trackRef.current!
+    const viewport = scrollRef.current!
+    const updateEdges = () => {
+      setAtStart(viewport.scrollLeft < 1)
+      setAtEnd(viewport.scrollWidth - viewport.clientWidth - viewport.scrollLeft < 1)
+    }
+    const measure = () => {
+      // Compare against the full strip so the arrows cannot cause their own overflow.
+      setOverflow(track.offsetWidth > strip.clientWidth)
+      updateEdges()
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    for (const node of [strip, track, viewport]) observer.observe(node)
+    viewport.addEventListener('scroll', updateEdges, { passive: true })
+    return () => {
+      observer.disconnect()
+      viewport.removeEventListener('scroll', updateEdges)
+    }
+  }, [])
+
+  const scrollPage = (direction: number) => {
+    const viewport = scrollRef.current!
+    viewport.scrollBy({ left: direction * viewport.clientWidth })
+  }
 
   const prefs = usePreferencesStore(
     useShallow(state => ({
@@ -363,41 +398,52 @@ export function Tabbar() {
         prefs.styleType === 'chrome' && 'bg-muted/60'
       )}
     >
-      <DragDropProvider
-        onDragOver={event => {
-          // Pinned and closable tabs reorder within their own section only.
-          const { source, target } = event.operation
-          if (isSortable(source) && isSortable(target) && source.group !== target.group) event.preventDefault()
-        }}
-        onDragEnd={event => {
-          const { source } = event.operation
-          // The optimistic sorting plugin already moved the DOM, so the target is the source
-          // itself; the new position comes from the sortable indices instead.
-          if (event.canceled || !isSortable(source)) return
-          const { initialIndex, index } = source
-          if (initialIndex !== index) useTabsStore.getState().moveTab(initialIndex, index)
-        }}
-      >
-        <div
-          ref={scrollRef}
-          className="flex min-w-0 flex-1 scrollbar-none items-stretch gap-0.5 overflow-x-auto px-1.5"
+      <div ref={stripRef} className="flex min-w-0 flex-1">
+        {overflow && (
+          <TabbarTool label="向左滚动页签" disabled={atStart} onClick={() => scrollPage(-1)}>
+            <ChevronLeft />
+          </TabbarTool>
+        )}
+        <DragDropProvider
+          onDragOver={event => {
+            // Pinned and closable tabs reorder within their own section only.
+            const { source, target } = event.operation
+            if (isSortable(source) && isSortable(target) && source.group !== target.group) event.preventDefault()
+          }}
+          onDragEnd={event => {
+            const { source } = event.operation
+            // The optimistic sorting plugin already moved the DOM, so the target is the source
+            // itself; the new position comes from the sortable indices instead.
+            if (event.canceled || !isSortable(source)) return
+            const { initialIndex, index } = source
+            if (initialIndex !== index) useTabsStore.getState().moveTab(initialIndex, index)
+          }}
         >
-          {tabs.map((tab, index) => (
-            <Tab
-              key={tab.id}
-              tab={tab}
-              index={index}
-              tabs={tabs}
-              isActive={tab.path === pathname}
-              actions={actions}
-              styleType={prefs.styleType}
-              showIcon={prefs.showIcon}
-              draggable={prefs.draggable}
-              middleClickClose={prefs.middleClickClose}
-            />
-          ))}
-        </div>
-      </DragDropProvider>
+          <div ref={scrollRef} className="min-w-0 flex-1 scrollbar-none overflow-x-auto motion-safe:scroll-smooth">
+            <div ref={trackRef} className="flex h-full w-max items-stretch gap-0.5 px-1.5">
+              {tabs.map((tab, index) => (
+                <Tab
+                  key={tab.id}
+                  tab={tab}
+                  index={index}
+                  tabs={tabs}
+                  isActive={tab.path === pathname}
+                  actions={actions}
+                  styleType={prefs.styleType}
+                  showIcon={prefs.showIcon}
+                  draggable={prefs.draggable}
+                  middleClickClose={prefs.middleClickClose}
+                />
+              ))}
+            </div>
+          </div>
+        </DragDropProvider>
+        {overflow && (
+          <TabbarTool label="向右滚动页签" disabled={atEnd} onClick={() => scrollPage(1)}>
+            <ChevronRight />
+          </TabbarTool>
+        )}
+      </div>
 
       {prefs.showMore && activeTab && (
         <DropdownMenu>
