@@ -13,6 +13,13 @@
   审计列写法与 `main_table.sql`（`mysql/` 与 `postgresql/` 下同名文件）一致，
   `tenant_id` 写法照 `plugin_tenant.sql` 的 ALTER 段（main_table.sql 无此列）；
   方言差异（反引号 vs 双引号、类型对齐）参照 `examples/db/` 两份 biz_demo.sql
+- 树表追加 `parent_id bigint NOT NULL DEFAULT 0`、`sort int NOT NULL DEFAULT 999` 与
+  `idx_parent_id`；根节点统一 0
+- 主从表的主表按单表规范建；子表增加主表外键（如 `order_id`）、`sort`、审计五列、`tenant_id`、
+  `deleted`，外键建 `idx_<主表>_id`。主表与子表可放在同一文件的两个 changeset，或拆成两个文件，
+  mysql/ 与 postgresql/ 两份必须同步
+- 媒体字段用 `varchar(512)`，注释写「图片/文件 URL」
+- 唯一索引带 `tenant_id` 与 `deleted`；租户隔离只约束查询，不会放宽数据库唯一约束
 - 在 `continew-server/src/main/resources/db/changelog/db.changelog-master.yaml` 登记 include：
   MySQL 行插在 MySQL 段最后一个 include 之后真实生效；PostgreSQL 段当前整段处于注释状态，
   PG 行按注释风格插入（保持现状，不擅自启用）
@@ -28,6 +35,8 @@
   填与不填都不影响页面渲染，但为兼容旧约定仍按 `<module>/<name>/index` 填**
 - 按钮菜单的 permission 必须与 SKILL.md §4 推导的权限码逐字一致；
   Api 集里没有的（如未选 EXPORT）不造对应按钮
+- 树表的 `TREE` 接口映射为 `:list`，按钮写 `:list`，不要写 `:tree`
+- 主从表只有主表一页与主表按钮；子表复用主表权限，不生成子表菜单
 - 菜单 ID 段位：整段自拟（样例用 4000-4005），存量已占用：1000-2053（系统与监控）、
   3000-3025（多租户）、7000-7018（能力开放）、8000-8023（任务调度）；
   9000-9014 为历史清退段位，已释放可复用；与库内数据冲突时整段换号
