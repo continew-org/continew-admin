@@ -282,7 +282,11 @@ function refreshAccessToken(generation: number): Promise<string> {
   return promise
 }
 
-function handleSessionExpired(generation: number, message: string, scope: SessionClearScope = 'session') {
+function handleSessionExpired(
+  generation: number,
+  message: string,
+  scope: SessionClearScope = navigator.locks ? 'session' : 'tab'
+) {
   assertGeneration(generation)
   if (sessionExpiredNotified && !getAccessToken()) return
   sessionExpiredNotified = true

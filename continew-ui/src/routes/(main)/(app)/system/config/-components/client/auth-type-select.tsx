@@ -24,7 +24,8 @@ export function ClientAuthTypeSelect({
   disabled = false,
   invalid = false
 }: ClientAuthTypeSelectProps) {
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
+  const separator = locale === 'zh-CN' ? '、' : ', '
   const selectedLabels = options.filter(opt => value.includes(opt.value)).map(opt => opt.label)
 
   return (
@@ -41,7 +42,7 @@ export function ClientAuthTypeSelect({
         }
       >
         <span className={selectedLabels.length ? 'truncate' : 'truncate text-muted-foreground'}>
-          {selectedLabels.length ? selectedLabels.join('、') : t('client.chooseAuth')}
+          {selectedLabels.length ? selectedLabels.join(separator) : t('client.chooseAuth')}
         </span>
         <ChevronDown className="size-4 opacity-60" />
       </PopoverTrigger>

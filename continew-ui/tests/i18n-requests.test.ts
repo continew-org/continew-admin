@@ -376,6 +376,20 @@ describe('admin requests and account locale', () => {
     expect(paths()).toEqual(['/auth/user/info', '/private'])
     expect(getAccessToken()).toBeNull()
   })
+  it('without Web Locks, a skipped-refresh 401 still detaches only this tab', async () => {
+    expect(navigator.locks).toBeUndefined()
+    await restore('a', 'en-US')
+    const shared = window.localStorage
+    const owner = shared.getItem('continew.session-owner')
+    const stored = shared.getItem('continew.access-token')
+    transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
+    await expect(getImageCaptcha()).rejects.toMatchObject({ status: 401, notified: true })
+    expect(paths()).toEqual(['/auth/user/info', '/captcha/image'])
+    expect(getAccessToken()).toBeNull()
+    expect(shared.getItem('continew.session-owner')).toBe(owner)
+    expect(shared.getItem('continew.access-token')).toBe(stored)
+    expect(window.sessionStorage.getItem('continew.session-owner')).toBe('')
+  })
   it.each(['fallback', 'provider'])(
     'preserves a peer sharing the same remembered session on no-locks expiry (%s)',
     async mode => {

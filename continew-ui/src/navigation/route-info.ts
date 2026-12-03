@@ -21,8 +21,9 @@ export function resolveRouteInfo(
   router: RegisteredRouter,
   locale = getLocale()
 ) {
-  const title = staticRouteTitle(pathname.replace(/\/+$/, ''), locale)
-  if (title) return { title, icon: STATIC_ROUTE_ICONS[pathname] ?? 'common' }
+  const staticPath = pathname.replace(/\/+$/, '')
+  const title = staticRouteTitle(staticPath, locale)
+  if (title) return { title, icon: STATIC_ROUTE_ICONS[staticPath] ?? 'common' }
 
   const entry = findMenuByPath(menuRoutes, pathname)
   if (entry?.title) {
