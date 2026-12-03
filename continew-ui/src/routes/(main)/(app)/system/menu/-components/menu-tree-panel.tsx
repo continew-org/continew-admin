@@ -175,8 +175,8 @@ export function MenuTreePanel({
             onValueChange={value => onStatusFilterChange(value as NavStatusFilter)}
             className="min-w-0 flex-1 gap-0"
           >
-            <TabsList className="relative grid h-auto w-full grid-cols-3 bg-muted group-data-horizontal/tabs:h-auto">
-              <TabsIndicator className="top-0 bottom-0 z-0 h-full! rounded-md border border-border/50 bg-background shadow-xs dark:border-input dark:bg-card" />
+            <TabsList className="relative grid h-7 w-full grid-cols-3 bg-muted group-data-horizontal/tabs:h-7">
+              <TabsIndicator className="top-0.5 bottom-0.5 z-0 h-auto rounded-md border border-border/50 bg-background shadow-xs dark:border-input dark:bg-card" />
               {[
                 ['all', '全部'],
                 ['1', '启用'],
@@ -185,7 +185,7 @@ export function MenuTreePanel({
                 <TabsTrigger
                   key={value}
                   value={value}
-                  className="relative z-10 py-1 text-xs text-muted-foreground hover:text-foreground dark:text-muted-foreground data-active:bg-transparent data-active:font-medium data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent dark:data-active:text-foreground"
+                  className="relative z-10 py-0.5 text-xs text-muted-foreground hover:text-foreground dark:text-muted-foreground data-active:bg-transparent data-active:font-medium data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent dark:data-active:text-foreground"
                 >
                   {label}
                 </TabsTrigger>

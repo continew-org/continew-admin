@@ -175,7 +175,7 @@ export function MenuDetailWorkspace({
   }
 
   return (
-    <div className="flex min-h-0 flex-col gap-4 lg:h-full lg:overflow-y-auto">
+    <div className="flex min-h-0 flex-col gap-4 lg:h-full lg:overflow-y-auto lg:p-0.5">
       {/* 顶部选中节点属性摘要卡 */}
       <Card className="shrink-0 gap-0 overflow-hidden py-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
