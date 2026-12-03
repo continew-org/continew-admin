@@ -40,6 +40,59 @@
    extends `BaseController<<X>Service, <X>Resp, <X>DetailResp, <X>Query, <X>Req>`
    **只写空类体**：CRUD 接口由基类生成，不要在子类里重复声明
 
+## 树表追加（在逐文件清单基础上）
+
+- **8 个文件**：不生成独立 `XDetailResp`，用一套 `XResp` 同时做列表与详情，Controller 泛型写
+  `BaseController<XService, XResp, XResp, XQuery, XReq>`。
+- `XResp` 类上必须标：
+  ```java
+  @TreeField(value = "id", nameKey = "name")
+  ```
+  `nameKey` 填真实名称属性（常见 `name`/`title`）；`parentIdKey`、`weightKey`、`childrenKey`
+  用默认值就不要再写，默认分别对应 `parentId`/`sort`/`children`。不要在 Resp 里声明 `children`。
+- Controller 的 Api 集用 `TREE`，不要用 `PAGE`：
+  ```java
+  @CrudRequestMapping(value = "/system/goods",
+      api = {Api.TREE, Api.GET, Api.CREATE, Api.UPDATE, Api.BATCH_DELETE})
+  ```
+  `Api.TREE` 的权限码由 `BaseController.getApiName` 映射为 `:list`。
+- `XQuery` 只放精确筛选列。关键词搜索放前端做，服务端对平铺列表按列过滤会让父节点丢失，
+  子节点变成根节点。
+- `XServiceImpl` 生成三个保护：
+  - `beforeCreate`：父级为 0 或父级存在；同级名称重复时给出校验；
+  - `beforeUpdate`：父级不能是自己或自己的后代，向上遍历 `parentId` 判断；遍历时记录已访问节点，
+    存量脏数据形成环时直接拒绝，并发移动同一子树需业务层串行化；
+  - `beforeDelete`：存在下级时拒绝删除。
+- 树形组装由 starter 的 `CrudServiceImpl.tree` 完成，不手写递归；参考 `DeptResp` 与
+  `DeptServiceImpl` 的真实写法。
+
+## 主从表追加（在逐文件清单基础上）
+
+主表仍按上面的 9 个文件产出，另加子表 4 个文件，共 13 个：
+
+| 文件 | 要点 |
+|:--|:--|
+| `model/entity/<X>ItemDO.java` | extends `BaseDO`；含外键 `xId`、`sort`；`@TableName("<子表>")` |
+| `model/req/<X>ItemReq.java` | 可空 `id`（新建为空）、业务字段校验；`sort` 不放进请求，由数组顺序生成 |
+| `model/resp/<X>ItemResp.java` | 主键、业务字段、`sort`；extends `BaseResp` 或 implements `Serializable` |
+| `mapper/<X>ItemMapper.java` | extends `BaseMapper<<X>ItemDO>`；子表不单独生成 Service/Controller |
+
+- 主表 `XReq` 增加 `@Valid @NotEmpty List<XItemReq> items`（明细可空时去掉 `@NotEmpty`）；
+- `XDetailResp extends BaseDetailResp`，重复主表列表字段并增加 `List<XItemResp> items`；
+- `XServiceImpl` 注入子表 Mapper，用 starter 钩子，保留 `@Transactional`：
+  - `afterCreate`：插入子表，外键取 `entity.getId()`，`sort` 按数组顺序；
+  - `afterUpdate`：先校验请求里的子表 id 都属于当前主表，再删除被移除的行、更新已有行、插入新行；
+  - `beforeDelete`：按主表 ID 批量逻辑删除子表；
+  - `get`：`super.get(id)` 后加载子表，按 `sort, id` 排序填回详情；
+- 子表 id 不允许跨主表。校验用 `CheckUtils.throwIf`，不要相信前端传来的外键；
+- 子表 `sort` 由数组下标生成，前端不手填；子表也参与租户隔离与逻辑删除。
+
+## 图片/文件字段
+
+- 只存 URL：列 `varchar(512)`，Java String，Req 加 `@Length(max = 512)`；
+- 上传走 `POST /system/common/file`（`CommonController.upload`），不要新建上传接口；
+- 后端不生成额外文件；前端按 `references/frontend.md` 生成上传组件。
+
 ## 署名、注释与 License
 
 全局硬规则见 SKILL.md §6（`@author`/`@since`/注释纪律/License Header，Spotless 会拦缺头的文件）。
@@ -51,3 +104,5 @@
 - Query 字段与字段映射轮确认的筛选列逐字一致
 - JSON 列的 typeHandler 与 autoResultMap 成对
 - 选了 TREE 而表无 `parent_id`：回 P1 补列再生成，不要硬生成；树形组装参照既有树形模块
+- 主从表的子表 id 校验、级联删除、排序生成三处都在 Service 里，不要只写前端
+- 媒体字段只存 URL，不要存 base64 或本地路径

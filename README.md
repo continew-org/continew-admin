@@ -140,7 +140,7 @@ ContiNew Admin（Continue New Admin），页面现代美观，且专注设计与
 public class DeptController extends BaseController<DeptService, DeptResp, DeptDetailResp, DeptQuery, DeptReq> {}
 ```
 
-**5. AI 技能集：** 仓库内置 Agent 技能目录（`.agents/skills/`），各 AI 编程助手共用同一事实源、同守一套工程约定，脚手架技能可双端生成开箱即用的增删改查模块。
+**5. AI 技能集：** 仓库内置 Agent 技能目录（`.agents/skills/`），各 AI 编程助手共用同一事实源、同守一套工程约定，脚手架技能可双端生成开箱即用的增删改查模块，覆盖单表、树表、主从表与图片/文件字段。
 
 **6. 提升开发体验：** 数据填充、SpEL 参数校验、SQL 性能分析、链路追踪、多级缓存（Caffeine + Redis）等通用方案开箱自带。
 
