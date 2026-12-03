@@ -120,6 +120,8 @@ function SidebarProvider({
 
   return (
     <SidebarContext.Provider value={contextValue}>
+      {/* Inset frame uses the muted surface: the blue theme sets --sidebar and --background to
+          the same white, which would hide the content card's rounded corner. */}
       <div
         data-slot="sidebar-wrapper"
         style={
@@ -129,7 +131,7 @@ function SidebarProvider({
             ...style
           } as React.CSSProperties
         }
-        className={cn('group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar', className)}
+        className={cn('group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-muted', className)}
         {...props}
       >
         {children}
