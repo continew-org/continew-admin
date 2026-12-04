@@ -130,13 +130,25 @@ class AdminGlobalExceptionHandlerTest {
     }
 
     @Test
+    void shouldTranslateBindingFailureInsteadOfExposingSpringMessage() {
+        BindException bindException = new BindException(new Object(), "req");
+        bindException.addError(new FieldError("req", "page", "abc", true,
+            new String[] {"typeMismatch"}, null, "Failed to convert value"));
+
+        R result = handler.handleBindException(bindException, request);
+
+        assertEquals("http.parameter.typeMismatch", result.getCode());
+        assertEquals("参数 'page' 类型不匹配", result.getMsg());
+    }
+
+    @Test
     void shouldReturnEmptyMessageWhenBindExceptionWithoutFieldError() {
         BindException bindException = new BindException(new Object(), "req");
 
         R result = handler.handleBindException(bindException, request);
 
-        assertEquals("400", result.getCode());
-        assertEquals("", result.getMsg());
+        assertEquals("http.body.invalid", result.getCode());
+        assertEquals("参数缺失或格式不正确", result.getMsg());
     }
 
     @Test
@@ -193,8 +205,8 @@ class AdminGlobalExceptionHandlerTest {
     void shouldReturnOriginalMessageWhenMultipartNotSizeExceeded() {
         R result = handler.handleMultipartException(new MultipartException("其他上传错误"), request);
 
-        assertEquals("400", result.getCode());
-        assertEquals("其他上传错误", result.getMsg());
+        assertEquals("http.upload.invalid", result.getCode());
+        assertEquals("上传文件失败，请重试", result.getMsg());
     }
 
     private HttpMessageNotReadableException unreadable(String message, Throwable cause) {

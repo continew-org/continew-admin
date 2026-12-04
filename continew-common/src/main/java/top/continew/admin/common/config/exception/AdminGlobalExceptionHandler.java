@@ -19,7 +19,6 @@ package top.continew.admin.common.config.exception;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -35,7 +34,6 @@ import org.springframework.web.servlet.NoHandlerFoundException;
 import tools.jackson.databind.exc.InvalidFormatException;
 import top.continew.admin.common.exception.PasswordExpiredException;
 import top.continew.admin.common.i18n.AdminMessages;
-import top.continew.starter.core.constant.StringConstants;
 import top.continew.starter.core.exception.BadRequestException;
 import top.continew.starter.core.exception.BaseException;
 import top.continew.starter.core.exception.BusinessException;
@@ -198,12 +196,17 @@ public class AdminGlobalExceptionHandler {
     public R handleBindException(BindException e, HttpServletRequest request) {
         log.warn(LOG_CLIENT_ERROR_TEMPLATE, request.getMethod(), request.getRequestURI(), e
             .getMessage());
-        String errorMsg = e.getFieldErrors()
-            .stream()
-            .findFirst()
-            .map(DefaultMessageSourceResolvable::getDefaultMessage)
-            .orElse(StringConstants.EMPTY);
-        return R.fail(String.valueOf(HttpStatus.BAD_REQUEST.value()), errorMsg);
+        var firstError = e.getFieldErrors().stream().findFirst().orElse(null);
+        if (firstError == null) {
+            return R.fail("http.body.invalid", AdminMessages.text("http.body.invalid"));
+        }
+        // 查询参数绑定失败时 Spring 只给出英文转换异常，不能直接作为用户提示。
+        if (firstError.isBindingFailure()) {
+            return R.fail("http.parameter.typeMismatch",
+                AdminMessages.text("http.parameter.typeMismatch", firstError.getField()));
+        }
+        return R.fail(String.valueOf(HttpStatus.BAD_REQUEST.value()),
+            firstError.getDefaultMessage());
     }
 
     /**
@@ -264,7 +267,7 @@ public class AdminGlobalExceptionHandler {
         log.warn(LOG_CLIENT_ERROR_TEMPLATE, request.getMethod(), request.getRequestURI(), e
             .getMessage());
         String msg = e.getMessage();
-        R defaultFail = R.fail(String.valueOf(HttpStatus.BAD_REQUEST.value()), msg);
+        R defaultFail = R.fail("http.upload.invalid", AdminMessages.text("http.upload.invalid"));
         if (CharSequenceUtil.isBlank(msg)) {
             return defaultFail;
         }
