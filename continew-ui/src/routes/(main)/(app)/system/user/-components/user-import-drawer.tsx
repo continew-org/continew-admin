@@ -23,7 +23,7 @@ import {
   type UserImportPolicy,
   type UserStatus
 } from '@/lib/api/user'
-import { reportError } from '@/lib/http'
+import { ApiError, reportError } from '@/lib/http'
 
 import type { LabelKey } from '@/lib/i18n/messages'
 
@@ -38,14 +38,9 @@ const STATUS_OPTIONS: { value: UserStatus; labelKey: LabelKey }[] = [
   { value: 2, labelKey: 'crud.disabled' }
 ]
 
-/** Import expiry has no distinct API code; either server locale can request a fresh upload. */
+/** The backend returns a stable business code; the message text may be localized. */
 function isImportExpired(error: unknown) {
-  return (
-    error instanceof Error &&
-    (error.message.includes('过期') ||
-      error.message.includes('重新上传') ||
-      error.message === 'The import has expired. Upload the file again.')
-  )
+  return error instanceof ApiError && error.code === 'validation.user.import.expired'
 }
 
 function Stat({ label, value }: { label: string; value: number }) {

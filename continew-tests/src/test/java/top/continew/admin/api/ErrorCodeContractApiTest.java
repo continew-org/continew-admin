@@ -59,7 +59,12 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
     /**
      * 业务异常响应码（CheckUtils/ValidationUtils 校验失败等 BusinessException）。
      */
-    private static final String BUSINESS_ERROR_CODE = "500";
+    private static final String USERNAME_DUPLICATE_CODE = "system.user.usernameDuplicate";
+
+    /**
+     * 角色编码重复的稳定业务码（消息键）。
+     */
+    private static final String ROLE_CODE_DUPLICATE_CODE = "system.role.codeDuplicate";
 
     /**
      * 全局兜底响应码（未被异常处理器定向接管的异常）。
@@ -120,7 +125,7 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
      * 依据：UserServiceImpl#beforeCreate 先解密密码（须传合法 RSA 密文）再执行
      * checkUsernameRepeat（UserServiceImpl.java:765-770，CheckUtils.throwIf 抛 BusinessException，
      * CheckUtils.java:35），AdminGlobalExceptionHandler 将 BusinessException 映射为
-     * R.fail("500", e.getMessage())；消息模板「用户名为 [{}] 的用户已存在」可精确断言。
+     * R.fail(消息键, e.getMessage())；消息模板「用户名为 [{}] 的用户已存在」可精确断言。
      * </p>
      */
     @Test
@@ -131,7 +136,7 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
         Response response = givenAuth().contentType(ContentType.JSON)
             .body(body)
             .post("/system/user");
-        assertErrorResponseContract(response, 200, BUSINESS_ERROR_CODE, "用户名为 [admin] 的用户已存在");
+        assertErrorResponseContract(response, 200, USERNAME_DUPLICATE_CODE, "用户名为 [admin] 的用户已存在");
     }
 
     /**
@@ -150,7 +155,8 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
         Response response = givenAuth().contentType(ContentType.JSON)
             .body(body)
             .post("/system/role");
-        assertErrorResponseContract(response, 200, BUSINESS_ERROR_CODE, "编码为 [super_admin] 的角色已存在");
+        assertErrorResponseContract(response, 200, ROLE_CODE_DUPLICATE_CODE,
+            "编码为 [super_admin] 的角色已存在");
     }
 
     /**

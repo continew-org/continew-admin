@@ -175,14 +175,29 @@ public final class AdminMessages {
      * @return 用户可见提示，未知异常保留其原文
      */
     public static String response(Throwable error) {
-        Throwable candidate = error;
-        if (!(candidate instanceof Localized) && error.getCause() instanceof Localized
-            && Objects.equals(error.getMessage(), error.getCause().getMessage())) {
-            candidate = error.getCause();
-        }
+        Throwable candidate = localizedCandidate(error);
         return candidate instanceof Localized localized
             ? localized.detail().render(currentSource(), currentLocale())
             : error.getMessage();
+    }
+
+    /**
+     * 应用自有异常的稳定业务码（即消息键）；未知异常没有稳定码。
+     *
+     * @param error 待生成响应的异常
+     * @return 消息键，未知异常返回 null
+     */
+    public static String code(Throwable error) {
+        Throwable candidate = localizedCandidate(error);
+        return candidate instanceof Localized localized ? localized.detail().getCode() : null;
+    }
+
+    private static Throwable localizedCandidate(Throwable error) {
+        if (!(error instanceof Localized) && error.getCause() instanceof Localized
+            && Objects.equals(error.getMessage(), error.getCause().getMessage())) {
+            return error.getCause();
+        }
+        return error;
     }
 
     private static Locale currentLocale() {
@@ -236,7 +251,10 @@ public final class AdminMessages {
             if (value != null) {
                 return value;
             }
-            return BUNDLES.getMessage(getCode(), getArguments(), "服务器异常，请联系管理员", locale);
+            String fallbackValue = BUNDLES.getMessage(getCode(), getArguments(), null, locale);
+            return fallbackValue != null
+                ? fallbackValue
+                : BUNDLES.getMessage("1", null, "服务器异常，请联系管理员", locale);
         }
     }
 

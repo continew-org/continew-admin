@@ -89,7 +89,8 @@ class I18nApiTest extends L3FixtureSupport {
             String clientId = readClientId(client);
             assertLoginErrors(Map.of("clientId", clientId, "authType", "EMAIL", "email",
                 "i18n@example.invalid", "captcha", "000000"), "该客户端暂未授权 [邮箱] 认证",
-                "This client is not authorized to use [Email] authentication.");
+                "This client is not authorized to use [Email] authentication.",
+                "auth.client.typeNotAuthorized");
             String first = login(owner, password);
             Map<String, String> cookies = getLoginCookies();
             String second = login(owner, password, clientId);
@@ -143,13 +144,18 @@ class I18nApiTest extends L3FixtureSupport {
     }
 
     private void assertLoginErrors(Map<String, String> body, String chinese, String english) {
+        assertLoginErrors(body, chinese, english, "400");
+    }
+
+    private void assertLoginErrors(Map<String, String> body, String chinese, String english,
+        String code) {
         for (Map.Entry<String, String> expectation : Map.of("zh-CN", chinese, "en-US", english)
             .entrySet()) {
             Response response = given().header(LANGUAGE, expectation.getKey())
                 .contentType(ContentType.JSON).body(body).post("/auth/login");
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.jsonPath().getBoolean("success")).isFalse();
-            assertThat(response.jsonPath().getString("code")).isEqualTo("400");
+            assertThat(response.jsonPath().getString("code")).isEqualTo(code);
             assertThat(response.jsonPath().getString("msg")).isEqualTo(expectation.getValue());
             assertThat(response.jsonPath().<Object>get("data")).isNull();
         }

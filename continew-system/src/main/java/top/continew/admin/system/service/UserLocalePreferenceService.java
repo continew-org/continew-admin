@@ -21,13 +21,12 @@ import org.redisson.api.RBucket;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.codec.StringCodec;
-import org.springframework.context.MessageSource;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.i18n.SupportedLocales;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.starter.core.exception.BusinessException;
@@ -57,13 +56,11 @@ public class UserLocalePreferenceService {
     private final UserMapper users;
     private final RedissonClient redis;
     private final TransactionTemplate transaction;
-    private final MessageSource messages;
 
     public UserLocalePreferenceService(UserMapper users, RedissonClient redis,
-        PlatformTransactionManager transactionManager, MessageSource messages) {
+        PlatformTransactionManager transactionManager) {
         this.users = users;
         this.redis = redis;
-        this.messages = messages;
         this.transaction = new TransactionTemplate(transactionManager);
         this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -130,12 +127,12 @@ public class UserLocalePreferenceService {
     public void update(Account account, String value) {
         Locale locale = SupportedLocales.normalize(value);
         if (locale == null) {
-            throw error("user.locale.unsupported", "请选择简体中文或英语");
+            throw error("user.locale.unsupported");
         }
         String key = account.key();
         RLock lock = redis.getLock(key + ":lock");
         if (!acquire(lock)) {
-            throw error("user.locale.busy", "语言偏好正在更新，请稍后重试");
+            throw error("user.locale.busy");
         }
         try {
             redis.getBucket(key, StringCodec.INSTANCE).delete();
@@ -144,7 +141,7 @@ public class UserLocalePreferenceService {
                 () -> transaction.executeWithoutResult(status -> {
                     if (users.updateLocale(account.userId(), tag) == 0
                         && !tag.equals(users.selectLocale(account.userId()))) {
-                        throw error("user.locale.accountMissing", "账号不存在");
+                        throw error("user.locale.accountMissing");
                     }
                 }));
         } finally {
@@ -152,9 +149,8 @@ public class UserLocalePreferenceService {
         }
     }
 
-    private BusinessException error(String key, String fallback) {
-        return new BusinessException(
-            messages.getMessage(key, null, fallback, LocaleContextHolder.getLocale()));
+    private BusinessException error(String key) {
+        return AdminMessages.business(key);
     }
 
     private boolean acquire(RLock lock) {

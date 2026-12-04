@@ -44,7 +44,6 @@ import org.redisson.api.RBucket;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.codec.StringCodec;
-import org.springframework.context.support.StaticMessageSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -85,7 +84,7 @@ class UserLocalePreferenceServiceTest {
     private final RLock lock = mock(RLock.class);
     private final Account account = new Account(8L, null);
     private final UserLocalePreferenceService service =
-        new UserLocalePreferenceService(users, redis, transactions, new StaticMessageSource());
+        new UserLocalePreferenceService(users, redis, transactions);
 
     @BeforeEach
     void setUp() throws InterruptedException {

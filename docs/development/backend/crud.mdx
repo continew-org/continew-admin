@@ -125,6 +125,7 @@ public class GoodsController extends BaseController<GoodsService, GoodsResp, Goo
 | 请求字段校验 | 在请求模型上写 `@NotBlank(message = "{validation.name.required}")` 或 `@Length(max = 30, message = "{validation.name.maxLength}")`。复用 `ValidationMessages` 中的键，两个文件都保留约束属性占位符（如 `{max}`）。 |
 | 业务拒绝 | 在 Service 里用 `AdminMessages.check` 保留业务异常语义，参数错误用 `AdminMessages.reject`。如菜单重名：`AdminMessages.check(exists, "system.menu.titleDuplicate", title)`，两份 `i18n/business` 都用 `{0}` 引用原始标题。日志与输入参数不做翻译。 |
 | 枚举字典 | 在 `i18n/business` 加 `enum.<字典编码>.<枚举常量名>`，例如 `enum.dis_enable_status_enum.ENABLE` 的值是「启用」/ `Enabled`。缺译时用原描述，不改枚举 `value`。 |
+| 错误码 | 应用自有异常的业务 `code` 就是消息键（如 `system.menu.titleDuplicate`），中英文下 `code` 不变、`msg` 随语言变化；前端按 `code` 做分支，不匹配 `msg` 文案。Bean Validation 仍返回 `400`，未知外部异常保留 `400/500` 和原文。 |
 
 对同一条失败请求分别指定 `?locale=zh-CN` 和 `?locale=en-US`，检查 `msg` 的文字、插入的参数和字段长度上限，再核对 HTTP 状态及业务 `code` 相同。消息语言不控制接口的成功与否；本人偏好和请求协商见 [HTTP 请求](/docs/admin/development/frontend/request)。
 

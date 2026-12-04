@@ -87,6 +87,11 @@ public class AdminGlobalExceptionHandler {
     private static final String LOG_CLIENT_ERROR_TEMPLATE = "[{}] {} - {}";
 
     /**
+     * Starter 限流器未提供消息键时的默认中文原文。
+     */
+    private static final String RATE_LIMIT_FALLBACK = "服务器限流异常，请稍候再试";
+
+    /**
      * 自定义异常
      *
      * @param e       自定义异常
@@ -96,12 +101,16 @@ public class AdminGlobalExceptionHandler {
     @ExceptionHandler(BaseException.class)
     public R handleBaseException(BaseException e, HttpServletRequest request) {
         log.error(LOG_REQUEST_TEMPLATE, request.getMethod(), request.getRequestURI(), e);
-        if (e instanceof RateLimiterException
-            && AdminMessages.CAPTCHA_RATE_LIMIT.equals(e.getMessage())) {
-            return R.fail(String.valueOf(HttpStatus.INTERNAL_SERVER_ERROR.value()),
-                AdminMessages.text("auth.captcha.rateLimited"));
+        if (e instanceof RateLimiterException) {
+            if (AdminMessages.CAPTCHA_RATE_LIMIT.equals(e.getMessage())) {
+                return R.fail("auth.captcha.rateLimited",
+                    AdminMessages.text("auth.captcha.rateLimited"));
+            }
+            if (RATE_LIMIT_FALLBACK.equals(e.getMessage())) {
+                return R.fail("http.rateLimited", AdminMessages.text("http.rateLimited"));
+            }
         }
-        return R.fail(String.valueOf(HttpStatus.INTERNAL_SERVER_ERROR.value()),
+        return R.fail(code(e, String.valueOf(HttpStatus.INTERNAL_SERVER_ERROR.value())),
             AdminMessages.response(e));
     }
 
@@ -115,7 +124,7 @@ public class AdminGlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public R handleBusinessException(BusinessException e, HttpServletRequest request) {
         log.error(LOG_REQUEST_TEMPLATE, request.getMethod(), request.getRequestURI(), e);
-        return R.fail(String.valueOf(HttpStatus.INTERNAL_SERVER_ERROR.value()),
+        return R.fail(code(e, String.valueOf(HttpStatus.INTERNAL_SERVER_ERROR.value())),
             AdminMessages.response(e));
     }
 
@@ -151,7 +160,8 @@ public class AdminGlobalExceptionHandler {
     public R handleBadRequestException(BadRequestException e, HttpServletRequest request) {
         log.warn(LOG_CLIENT_ERROR_TEMPLATE, request.getMethod(), request.getRequestURI(), e
             .getMessage());
-        return R.fail(String.valueOf(HttpStatus.BAD_REQUEST.value()), AdminMessages.response(e));
+        return R.fail(code(e, String.valueOf(HttpStatus.BAD_REQUEST.value())),
+            AdminMessages.response(e));
     }
 
     /**
@@ -170,7 +180,7 @@ public class AdminGlobalExceptionHandler {
         HttpServletRequest request) {
         log.warn(LOG_CLIENT_ERROR_TEMPLATE, request.getMethod(), request.getRequestURI(), e
             .getMessage());
-        return R.fail(String.valueOf(HttpStatus.BAD_REQUEST.value()),
+        return R.fail("http.parameter.missing",
             AdminMessages.text("http.parameter.missing", e.getParameterName()));
     }
 
@@ -211,7 +221,7 @@ public class AdminGlobalExceptionHandler {
         HttpServletRequest request) {
         log.warn(LOG_CLIENT_ERROR_TEMPLATE, request.getMethod(), request.getRequestURI(), e
             .getMessage());
-        return R.fail(String.valueOf(HttpStatus.BAD_REQUEST.value()),
+        return R.fail("http.parameter.typeMismatch",
             AdminMessages.text("http.parameter.typeMismatch", e.getName()));
     }
 
@@ -236,11 +246,10 @@ public class AdminGlobalExceptionHandler {
         // Jackson 3 反序列化参数类型不匹配时抛 InvalidFormatException，Spring MVC 将其包装为
         // HttpMessageNotReadableException 且 cause 链保留原始异常，据此还原出出错的具体取值
         if (e.getCause() instanceof InvalidFormatException invalidFormatException) {
-            return R.fail(String.valueOf(HttpStatus.BAD_REQUEST.value()), AdminMessages
+            return R.fail("http.parameter.typeMismatch", AdminMessages
                 .text("http.parameter.typeMismatch", invalidFormatException.getValue()));
         }
-        return R.fail(String.valueOf(HttpStatus.BAD_REQUEST.value()),
-            AdminMessages.text("http.body.invalid"));
+        return R.fail("http.body.invalid", AdminMessages.text("http.body.invalid"));
     }
 
     /**
@@ -271,9 +280,8 @@ public class AdminGlobalExceptionHandler {
         } else {
             return defaultFail;
         }
-        return R.fail(String.valueOf(HttpStatus.BAD_REQUEST.value()),
-            AdminMessages.text("http.upload.tooLarge", FileUtil
-                .readableFileSize(Long.parseLong(sizeLimit))));
+        return R.fail("http.upload.tooLarge", AdminMessages.text("http.upload.tooLarge", FileUtil
+            .readableFileSize(Long.parseLong(sizeLimit))));
     }
 
     /**
@@ -287,9 +295,8 @@ public class AdminGlobalExceptionHandler {
     public R handleNoHandlerFoundException(NoHandlerFoundException e, HttpServletRequest request) {
         log.warn(LOG_CLIENT_ERROR_TEMPLATE, request.getMethod(), request.getRequestURI(), e
             .getMessage());
-        return R.fail(String.valueOf(HttpStatus.NOT_FOUND.value()),
-            AdminMessages.text("http.url.notFound", request
-                .getRequestURI()));
+        return R.fail("http.url.notFound", AdminMessages.text("http.url.notFound", request
+            .getRequestURI()));
     }
 
     /**
@@ -304,7 +311,12 @@ public class AdminGlobalExceptionHandler {
         HttpServletRequest request) {
         log.warn(LOG_CLIENT_ERROR_TEMPLATE, request.getMethod(), request.getRequestURI(), e
             .getMessage());
-        return R.fail(String.valueOf(HttpStatus.METHOD_NOT_ALLOWED.value()),
+        return R.fail("http.method.unsupported",
             AdminMessages.text("http.method.unsupported", e.getMethod()));
+    }
+
+    private static String code(Throwable error, String fallback) {
+        String code = AdminMessages.code(error);
+        return code == null ? fallback : code;
     }
 }

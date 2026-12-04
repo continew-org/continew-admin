@@ -238,21 +238,25 @@ class AdminMessageBundleTest {
                 .setControllerAdvice(new AdminGlobalExceptionHandler(),
                     new GlobalResponseBodyAdvice(config, new DefaultGlobalResponseFactory(), ctx))
                 .build();
-            assertLoginError(mvc, "en-US", "invalid", "Email address is not in a valid format.");
+            assertLoginError(mvc, "en-US", "invalid", "Email address is not in a valid format.",
+                "400");
             assertLoginError(mvc, "en-US", "user@example.invalid",
-                "This client is not authorized to use [Email] authentication.");
-            assertLoginError(mvc, "zh-CN", "user@example.invalid", "该客户端暂未授权 [邮箱] 认证");
+                "This client is not authorized to use [Email] authentication.",
+                "auth.client.typeNotAuthorized");
+            assertLoginError(mvc, "zh-CN", "user@example.invalid", "该客户端暂未授权 [邮箱] 认证",
+                "auth.client.typeNotAuthorized");
         });
     }
 
     private static void assertLoginError(MockMvc mvc, String language, String email,
-        String expected) throws Exception {
+        String expected, String expectedCode) throws Exception {
         mvc.perform(post("/auth/login").header(HttpHeaders.ACCEPT_LANGUAGE, language)
             .contentType(MediaType.APPLICATION_JSON).content("""
                 {"authType":"EMAIL","clientId":"account-client","captcha":"000000","email":"%s"}
                 """.formatted(email)))
             .andExpect(status().isOk()).andExpect(jsonPath("$.success").value(false))
-            .andExpect(jsonPath("$.code").value("400")).andExpect(jsonPath("$.msg").value(expected))
+            .andExpect(jsonPath("$.code").value(expectedCode))
+            .andExpect(jsonPath("$.msg").value(expected))
             .andExpect(jsonPath("$.data").doesNotExist());
     }
 

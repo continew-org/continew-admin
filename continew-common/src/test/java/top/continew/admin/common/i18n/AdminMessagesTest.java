@@ -61,7 +61,7 @@ class AdminMessagesTest {
             () -> AdminMessages.check(true, "system.menu.titleDuplicate", title));
         assertThat(error.getMessage()).isEqualTo("标题为 [" + title + "] 的菜单已存在");
         R english = handler.handleBusinessException(error, request);
-        assertThat(english.getCode()).isEqualTo("500");
+        assertThat(english.getCode()).isEqualTo("system.menu.titleDuplicate");
         assertThat(english.getMsg()).isEqualTo("A menu titled [" + title + "] already exists.");
         LocaleContextHolder.resetLocaleContext();
         assertThat(handler.handleBusinessException(error, request).getMsg())
@@ -83,7 +83,7 @@ class AdminMessagesTest {
         BaseException error = AdminMessages.failure(new IllegalStateException("provider"),
             "system.file.partSizeMismatch", 3, 1048576L, 1024L);
         R result = handler.handleBaseException(error, request);
-        assertThat(result.getCode()).isEqualTo("500");
+        assertThat(result.getCode()).isEqualTo("system.file.partSizeMismatch");
         assertThat(result.getMsg())
             .isEqualTo("Part size mismatch: partNumber=3, expected=1048576, actual=1024");
         assertThat(error.getCause()).hasMessage("provider");
@@ -114,5 +114,21 @@ class AdminMessagesTest {
         assertThat(handler.handleBaseException(
             new RateLimiterException(AdminMessages.CAPTCHA_RATE_LIMIT), request).getMsg())
             .isEqualTo("Too many verification code requests. Try again later.");
+    }
+
+    @Test
+    void rateLimitFallbackUsesALocalizedCodeAndMessage() {
+        LocaleContextHolder.setLocale(Locale.US);
+        R result = handler
+            .handleBaseException(new RateLimiterException("服务器限流异常，请稍候再试"), request);
+        assertThat(result.getCode()).isEqualTo("http.rateLimited");
+        assertThat(result.getMsg()).isEqualTo("Too many requests. Please try again later.");
+    }
+
+    @Test
+    void missingApplicationMessageFallsBackToTheLocalizedServerError() {
+        LocaleContextHolder.setLocale(Locale.US);
+        assertThat(AdminMessages.text("missing.application.message"))
+            .isEqualTo("Server error. Please contact the administrator.");
     }
 }

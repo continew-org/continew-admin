@@ -102,7 +102,7 @@ class AdminGlobalExceptionHandlerTest {
                     "id", "long"),
                 request);
 
-        assertEquals("400", result.getCode());
+        assertEquals("http.parameter.missing", result.getCode());
         assertEquals("参数 'id' 缺失", result.getMsg());
     }
 
@@ -113,7 +113,7 @@ class AdminGlobalExceptionHandlerTest {
                 Long.class, "id", null, null);
         R result = handler.handleMethodArgumentTypeMismatchException(exception, request);
 
-        assertEquals("400", result.getCode());
+        assertEquals("http.parameter.typeMismatch", result.getCode());
         assertEquals("参数 'id' 类型不匹配", result.getMsg());
     }
 
@@ -145,7 +145,7 @@ class AdminGlobalExceptionHandlerTest {
         R result = handler.handleHttpMessageNotReadableException(this
             .unreadable("bad body", cause), request);
 
-        assertEquals("400", result.getCode());
+        assertEquals("http.parameter.typeMismatch", result.getCode());
         assertEquals("参数 'abc' 类型不匹配", result.getMsg());
     }
 
@@ -154,7 +154,7 @@ class AdminGlobalExceptionHandlerTest {
         R result = handler.handleHttpMessageNotReadableException(this
             .unreadable("bad body", null), request);
 
-        assertEquals("400", result.getCode());
+        assertEquals("http.body.invalid", result.getCode());
         assertEquals("参数缺失或格式不正确", result.getMsg());
     }
 
@@ -164,7 +164,7 @@ class AdminGlobalExceptionHandlerTest {
         R result = handler.handleNoHandlerFoundException(new NoHandlerFoundException("GET",
             "/x/not-exist", new HttpHeaders()), request);
 
-        assertEquals("404", result.getCode());
+        assertEquals("http.url.notFound", result.getCode());
         assertEquals("请求 URL '/x/not-exist' 不存在", result.getMsg());
     }
 
@@ -175,7 +175,7 @@ class AdminGlobalExceptionHandlerTest {
                 "DELETE"),
             request);
 
-        assertEquals("405", result.getCode());
+        assertEquals("http.method.unsupported", result.getCode());
         assertEquals("请求方式 'DELETE' 不支持", result.getMsg());
     }
 
@@ -185,7 +185,7 @@ class AdminGlobalExceptionHandlerTest {
             handler.handleMultipartException(new MultipartException("上传失败 larger than 1048576"),
                 request);
 
-        assertEquals("400", result.getCode());
+        assertEquals("http.upload.tooLarge", result.getCode());
         assertEquals("请上传小于 1 MB 的文件", result.getMsg());
     }
 
