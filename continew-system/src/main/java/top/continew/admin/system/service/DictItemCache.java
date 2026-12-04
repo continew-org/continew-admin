@@ -81,20 +81,39 @@ public class DictItemCache {
         if (cached != null) {
             return cached;
         }
-        fillLock.lock();
+        try {
+            fillLock.lock();
+        } catch (RuntimeException e) {
+            // Redis 暂不可用时仍允许本次请求直接读库，只是不发布到共享缓存。
+            log.warn("字典缓存锁不可用，本次直接读取数据库：{}", e.getClass().getSimpleName());
+            return loader.get();
+        }
         try {
             if (pendingInvalidation.get() != 0) {
                 return loader.get();
             }
-            cached = entries.get(code);
+            try {
+                cached = entries.get(code);
+            } catch (RuntimeException e) {
+                log.warn("字典远程缓存不可读，本次直接读取数据库：{}", e.getClass().getSimpleName());
+                return loader.get();
+            }
             if (cached == null) {
                 cached = new ArrayList<>(loader.get());
-                entries.fastPut(code, cached);
-                entries.expireIfNotSet(Duration.ofDays(1));
+                try {
+                    entries.fastPut(code, cached);
+                    entries.expireIfNotSet(Duration.ofDays(1));
+                } catch (RuntimeException e) {
+                    log.warn("字典缓存回填失败，本次跳过共享缓存：{}", e.getClass().getSimpleName());
+                }
             }
             return cached;
         } finally {
-            fillLock.unlock();
+            try {
+                fillLock.unlock();
+            } catch (RuntimeException e) {
+                log.warn("字典缓存锁释放失败：{}", e.getClass().getSimpleName());
+            }
         }
     }
 

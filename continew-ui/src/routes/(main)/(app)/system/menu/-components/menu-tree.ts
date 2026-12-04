@@ -174,6 +174,7 @@ export function menuMatchesKeyword(node: MenuResp, lowerKeyword: string): boolea
   if (!lowerKeyword) return true
   return (
     node.title.toLowerCase().includes(lowerKeyword) ||
+    Boolean(node.titleEn?.toLowerCase().includes(lowerKeyword)) ||
     Boolean(node.path?.toLowerCase().includes(lowerKeyword)) ||
     Boolean(node.permission?.toLowerCase().includes(lowerKeyword))
   )

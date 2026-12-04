@@ -153,7 +153,12 @@ export function SearchDialog() {
 
   return (
     <>
-      <CommandDialog open={open} onOpenChange={handleOpenChange}>
+      <CommandDialog
+        open={open}
+        onOpenChange={handleOpenChange}
+        title={t('shell.commandTitle')}
+        description={t('shell.commandDescription')}
+      >
         <Command>
           <CommandInput placeholder={t('shell.searchDirectory')} value={query} onValueChange={setQuery} />
           <FadingCommandList>

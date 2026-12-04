@@ -77,6 +77,34 @@ class DictItemCacheTest {
     private final Map<String, List<DictItemDO>> firstLocal = new ConcurrentHashMap<>();
 
     @Test
+    void coldReadFallsBackToDatabaseWhenTheFillLockIsUnavailable() {
+        DictItemCache cache = node(firstMap, firstLocal);
+        doThrow(new IllegalStateException("redis down")).when(lock).lock();
+        List<DictItemDO> database = rows("Database");
+        assertThat(cache.get(CODE, () -> database)).isSameAs(database);
+        verify(firstMap, never()).get(CODE);
+    }
+
+    @Test
+    void coldReadFallsBackToDatabaseWhenTheRemoteCacheIsUnreadable() {
+        DictItemCache cache = node(firstMap, firstLocal);
+        when(firstMap.get(CODE)).thenThrow(new IllegalStateException("redis down"));
+        List<DictItemDO> database = rows("Database");
+        assertThat(cache.get(CODE, () -> database)).isSameAs(database);
+        verify(lock).unlock();
+    }
+
+    @Test
+    void coldReadReturnsDatabaseRowsWhenFillingTheSharedCacheFails() {
+        DictItemCache cache = node(firstMap, firstLocal);
+        when(firstMap.get(CODE)).thenReturn(null);
+        when(firstMap.fastPut(eq(CODE), any())).thenThrow(new IllegalStateException("redis down"));
+        List<DictItemDO> database = rows("Database");
+        assertThat(cache.get(CODE, () -> database)).isEqualTo(database);
+        verify(lock).unlock();
+    }
+
+    @Test
     void hotReadsNeverLockAndTransactionsNeverPublishTheirSnapshots() {
         DictItemCache cache = node(firstMap, firstLocal);
         List<DictItemDO> shared = rows("Committed");

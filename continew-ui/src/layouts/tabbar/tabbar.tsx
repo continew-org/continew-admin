@@ -416,7 +416,7 @@ export function Tabbar() {
     >
       <div ref={stripRef} className="flex min-w-0 flex-1">
         {overflow && (
-          <TabbarTool label="向左滚动页签" disabled={atStart} onClick={() => scrollPage(-1)}>
+          <TabbarTool label={t('tabs.scrollLeft')} disabled={atStart} onClick={() => scrollPage(-1)}>
             <ChevronLeft />
           </TabbarTool>
         )}
@@ -455,7 +455,7 @@ export function Tabbar() {
           </div>
         </DragDropProvider>
         {overflow && (
-          <TabbarTool label="向右滚动页签" disabled={atEnd} onClick={() => scrollPage(1)}>
+          <TabbarTool label={t('tabs.scrollRight')} disabled={atEnd} onClick={() => scrollPage(1)}>
             <ChevronRight />
           </TabbarTool>
         )}

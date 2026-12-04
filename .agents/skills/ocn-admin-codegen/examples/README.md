@@ -4,6 +4,9 @@
 `top.continew.admin`、业务模块 `continew-system`）；全局改过包名/模块名的仓，先按 SKILL.md §2 的换算规则
 以实际值替换 `top/continew/admin` 与模块前缀，再放置文件。
 
+平铺单表 demo 完整演示中英资源、双语校验消息和菜单 `title_en`；树表/主从表样例聚焦结构与事务，
+接入 i18n 时按同一规则补充前端资源、后端校验消息和菜单 `title_en`。
+
 | 样例 | 形态 | 入口 | 覆盖点 |
 |:--|:--|:--|:--|
 | `backend/`、`frontend/`、`db/` | 单表 | 已有表 `biz_demo` | 标准 CRUD、JSON 列、日期时间、菜单 |

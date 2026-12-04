@@ -129,20 +129,25 @@ export function RankBarChart({ data, vertical = false, className }: RankBarChart
 
 export function DistributionPieChart({ data, className }: { data: DashboardChartItem[]; className?: string }) {
   const { t } = useI18n()
+  // The backend adds a synthetic "其他" bucket; translate it here so a language switch updates it immediately.
+  const displayData = data.map(item => ({
+    ...item,
+    name: item.name === '其他' || item.name === 'Other' ? t('analysis.other') : item.name
+  }))
   return (
     <div className={cn('flex flex-col', className)}>
       <ChartContainer config={getValueConfig(t)} debounce={220} className="aspect-auto h-48 w-full">
         <PieChart>
           <ChartTooltip content={<ChartTooltipContent nameKey="name" />} />
-          <Pie data={data} dataKey="value" nameKey="name" innerRadius={48} outerRadius={80} paddingAngle={2}>
-            {data.map((item, index) => (
+          <Pie data={displayData} dataKey="value" nameKey="name" innerRadius={48} outerRadius={80} paddingAngle={2}>
+            {displayData.map((item, index) => (
               <Cell key={item.name} fill={dashboardChartColor(index)} />
             ))}
           </Pie>
         </PieChart>
       </ChartContainer>
       <div className="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1">
-        {data.map((item, index) => (
+        {displayData.map((item, index) => (
           <div key={item.name} className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <span className="size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: dashboardChartColor(index) }} />
             <span className="max-w-24 truncate">{item.name}</span>

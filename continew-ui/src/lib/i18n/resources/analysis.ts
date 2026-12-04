@@ -7,6 +7,7 @@ export const analysis = {
   'analysis.dailyTrend': ['按日访问走势', 'Daily traffic'],
   'analysis.trendPeriod': ['访问趋势统计周期', 'Traffic trend period'],
   'analysis.noVisits': ['暂无访问数据', 'No traffic data'],
+  'analysis.other': ['其他', 'Other'],
   'analysis.timeslots': ['访问时段', 'Traffic by time of day'],
   'analysis.timeslotDescription': ['按两小时划分的访问分布', 'Traffic in two-hour intervals'],
   'analysis.topModules': ['模块访问 Top10', 'Top 10 modules'],

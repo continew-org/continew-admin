@@ -17,6 +17,8 @@ export const shell = {
   'shell.search': ['搜索', 'Search'],
   'shell.searchDirectory': ['搜索目录', 'Search navigation'],
   'shell.searchEmpty': ['没有找到结果', 'No results found'],
+  'shell.commandTitle': ['命令面板', 'Command palette'],
+  'shell.commandDescription': ['搜索要执行的命令', 'Search for a command to run'],
   'shell.other': ['其他', 'Other'],
   'shell.help': ['需要帮助', 'Help'],
   'shell.helpTitle': ['需要帮助？', 'Need help?'],
@@ -59,6 +61,8 @@ export const shell = {
   'tabs.more': ['更多操作', 'More tab actions'],
   'tabs.refresh': ['刷新', 'Refresh'],
   'tabs.restore': ['还原', 'Restore'],
+  'tabs.scrollLeft': ['向左滚动页签', 'Scroll tabs left'],
+  'tabs.scrollRight': ['向右滚动页签', 'Scroll tabs right'],
   'tabs.maximize': ['最大化', 'Maximize'],
   'shell.lockHelp': [
     '设置一个临时解锁密码，离开时保护当前页面。',
