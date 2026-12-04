@@ -149,13 +149,13 @@ it('distinguishes notice titles and publisher names from the message center’s 
   expect(markup).toContain('>Unread</span>')
   expect(markup).toContain('>未读</span>')
   expect(markup).toContain('>我的公告<')
-  expect(markup).toContain('Mar 8, 2026, 2:30:00 AM')
+  expect(markup).toContain('2026-03-08 02:30:00')
 })
 
 it('keeps local clock times and date buckets independent of the browser time zone', () => {
   expect(formatLocalMinute('2026-03-08 02:30:05', 'zh-CN', true)).toBe('03-08 02:30')
-  expect(formatLocalMinute('2026-03-08 02:30:05', 'en-US', true)).toBe('Mar 8, 2:30 AM')
-  expect(formatLocalDate('2026-03-08', 'en-US')).toBe('Mar 8, 2026')
+  expect(formatLocalMinute('2026-03-08 02:30:05', 'en-US', true)).toBe('03-08 02:30')
+  expect(formatLocalDate('2026-03-08', 'en-US')).toBe('2026-03-08')
   expect(formatLocalDate('2026-03-08', 'zh-CN', true)).toBe('03-08')
   expect(formatLocalDate('2026-02-30', 'en-US')).toBe('2026-02-30')
   for (const value of ['2025-02-30 09:00:00', '2024-02-29 24:00:00', '2025-01-01 01:02:70']) {

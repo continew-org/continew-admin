@@ -91,8 +91,8 @@ describe('management screens', () => {
   it('formats local date-time values without shifting date, clock time or missing values', () => {
     const raw = '2026-03-08 02:30:05'
     expect(formatLocalDateTime(raw, 'zh-CN')).toBe(raw)
-    expect(formatLocalDateTime(raw, 'en-US')).toBe('Mar 8, 2026, 2:30:05 AM')
-    expect(formatLocalDateTime('2026-03-08 14:30', 'en-US')).toBe('Mar 8, 2026, 2:30 PM')
+    expect(formatLocalDateTime(raw, 'en-US')).toBe('2026-03-08 02:30:05')
+    expect(formatLocalDateTime('2026-03-08 14:30', 'en-US')).toBe('2026-03-08 14:30:00')
     expect(formatLocalDateTime(null, 'en-US')).toBe('')
     expect(formatLocalDateTime('not a date', 'en-US')).toBe('not a date')
   })

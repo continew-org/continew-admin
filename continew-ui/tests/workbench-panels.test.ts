@@ -99,7 +99,7 @@ describe('workbench panels', () => {
         ]
       })
       expect(markup).toContain('Hello, 工作台')
-      expect(markup).toContain('Mar 8, 2026, 2:30:05 AM')
+      expect(markup).toContain('2026-03-08 02:30:05')
       expect(markup).toContain('Recent commits')
       expect(markup).toContain('Release notes')
       expect(markup).toContain('All releases')
