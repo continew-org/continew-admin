@@ -27,15 +27,14 @@ interface DateRangeFilterProps {
  * can decide whether a range applies by default.
  */
 export function DateRangeFilter({ value, onChange, placeholder: placeholderProp, className }: DateRangeFilterProps) {
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   const placeholder = placeholderProp ?? t('date.choose')
   const [open, setOpen] = React.useState(false)
   const isMobile = useIsMobile()
   let label = placeholder
 
   if (value?.from) {
-    const displayDate = (date: Date) =>
-      locale === 'zh-CN' ? format(date, 'yyyy-MM-dd') : date.toLocaleDateString(locale)
+    const displayDate = (date: Date) => format(date, 'yyyy-MM-dd')
     const from = displayDate(value.from)
     label = value.to ? `${from} - ${displayDate(value.to)}` : from
   }
