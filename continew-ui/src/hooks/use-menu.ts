@@ -1,16 +1,18 @@
 import { useMemo } from 'react'
 
-import { CancelledError, queryOptions, useQuery } from '@tanstack/react-query'
+import { CancelledError, type QueryClient, queryOptions, useQuery } from '@tanstack/react-query'
 
 import { getUserRoutes } from '@/lib/api/auth'
 import type { RouteResp } from '@/lib/api/types'
-import { getAuthGeneration } from '@/lib/auth-session'
+import { getAccessToken, getAuthGeneration } from '@/lib/auth-session'
 import { ApiError } from '@/lib/http'
 import { useI18n } from '@/lib/i18n'
 import { getLocaleState, type LocaleScope } from '@/lib/i18n/locale'
 import { clearCachedMenu, getCachedMenu, MENU_QUERY_KEY, menuQueryKey, setCachedMenu } from '@/lib/menu-cache'
 import { DEFAULT_STALE_TIME_MS, queryClient } from '@/lib/query-client'
+import { menuKeys, roleKeys } from '@/lib/query-keys'
 import { toMenuGroups } from '@/navigation/menu'
+import { useAuthStore } from '@/stores/auth/auth-provider'
 import { getAuthStore } from '@/stores/auth/auth-store'
 
 export { MENU_QUERY_KEY }
@@ -38,17 +40,35 @@ function menuQueryOptions(scope: LocaleScope | null) {
 
 let menuRevision = 0
 
-/** Menu mutations must invalidate both display languages, including the on-disk copy. */
-export async function invalidateMenuRoutes() {
+/**
+ * Call after the menu table changes: drops the persisted sidebar routes and invalidates the sidebar
+ * menu, the management tree, menu details and the role permission tree, which all derive from it.
+ * Invalidate instead of refetch so inactive queries refresh on their next mount.
+ */
+export async function refreshMenus(client: QueryClient) {
   menuRevision++
-  const cancelled = queryClient.cancelQueries({ queryKey: MENU_QUERY_KEY })
+  const cancelled = client.cancelQueries({ queryKey: MENU_QUERY_KEY })
   clearCachedMenu()
-  await Promise.all([cancelled, queryClient.invalidateQueries({ queryKey: MENU_QUERY_KEY })])
+  await Promise.all([
+    cancelled,
+    client.invalidateQueries({ queryKey: MENU_QUERY_KEY }),
+    client.invalidateQueries({ queryKey: menuKeys.all }),
+    client.invalidateQueries({ queryKey: roleKeys.permissions() })
+  ])
+}
+
+/** Menu mutations must invalidate both display languages, including the on-disk copy. */
+export function invalidateMenuRoutes() {
+  return refreshMenus(queryClient)
 }
 
 export function useMenuRoutes() {
   const { scope } = useI18n()
-  return useQuery(menuQueryOptions(scope))
+  const status = useAuthStore(state => state.status)
+  return useQuery({
+    ...menuQueryOptions(scope),
+    enabled: scope !== null && status === 'authenticated' && Boolean(getAccessToken())
+  })
 }
 
 /** Restore the authenticated owner and their saved language before consulting either menu cache. */
@@ -60,9 +80,13 @@ export async function ensureMenuLoaded(): Promise<RouteResp[]> {
     if (!scope || generation !== getAuthGeneration()) return []
     const options = menuQueryOptions(scope)
     const cached = queryClient.getQueryData<RouteResp[]>(options.queryKey) ?? getCachedMenu(scope)
-    if (cached && !queryClient.getQueryState(options.queryKey)?.isInvalidated) {
-      void queryClient.query(options).catch(() => undefined)
-      return cached
+    if (cached) {
+      if (!queryClient.getQueryData(options.queryKey))
+        queryClient.setQueryData(options.queryKey, cached, { updatedAt: 0 })
+      if (!queryClient.getQueryState(options.queryKey)?.isInvalidated) {
+        void queryClient.query(options).catch(() => undefined)
+        return cached
+      }
     }
     const routes = await queryClient.query(options)
     return generation === getAuthGeneration() && getLocaleState().scope === scope ? routes : []

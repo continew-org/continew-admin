@@ -51,6 +51,67 @@ export const demoKeys = {
 
 `api/<name>.ts` 末尾 re-export 该 keys。漏登记会导致 useQuery 缓存键不成体系。
 
+## 树表追加
+
+- API 增加 `getXTree(query?)`，请求 `/system/<name>/tree`；类型带 `children?: XResp[]`。
+- 列表照 `continew-ui/src/routes/(main)/(app)/system/dept/-components/dept-list.tsx`：
+  ```typescript
+  const table = useTable({
+    features: dataTableFeatures,
+    data: tree,
+    columns,
+    getSubRows: (row: XResp) => row.children,
+    getRowId: row => String(row.id),
+    autoResetExpanded: false,
+    manualPagination: true,
+    paginateExpandedRows: false,
+    state: { expanded, columnVisibility },
+    onExpandedChange: setExpanded,
+    onColumnVisibilityChange: setColumnVisibility
+  })
+  ```
+  不显示分页 footer，工具栏增加全部展开/收起。树数据异步到达时 `autoResetExpanded: false`
+  可以避免默认展开状态被重置。
+- 第一列照 `dept-columns.tsx`：`row.getCanExpand()` 时渲染 Chevron 按钮，按 `row.depth` 做左缩进，
+  叶子节点留等宽占位；节点图标用 lucide-react。
+- 表单用 `ParentTreeSelect` + `toXNodeData`（参考 `src/lib/dept-tree.ts`），`currentId` 会禁用自身子树；
+  根节点用 `allOptionLabel="根节点"`，提交时 `null` 转 `0`，回显时 `0` 转 `null`。
+- 删除弹窗对存在 `children` 的行禁用删除或提示先处理下级。
+
+## 主从表追加
+
+- API 类型：`XResp`、`XDetailResp`（含 `items`）、`XItemResp`、`XReq`（含 `items`）、`XItemReq`。
+- 表单用 TanStack Form 数组，不要引入 react-hook-form：
+  ```tsx
+  <form.Field name="items" mode="array">
+    {itemsField => (
+      <>
+        {itemsField.state.value.map((_, index) => (
+          <form.Field name={`items[${index}].productName`}>
+            {field => <Input value={field.state.value} onChange={e => field.handleChange(e.target.value)} />}
+          </form.Field>
+        ))}
+        <Button type="button" onClick={() => itemsField.pushValue(createEmptyItem())}>添加明细</Button>
+      </>
+    )}
+  </form.Field>
+  ```
+  数组级校验用 `formSchema.shape.items`，行级错误用嵌套 `form.Field` 的 `meta.errors`；
+  `pushValue`/`removeValue` 是 TanStack Form 的数组 API，不是 `useFieldArray`。
+- 数字字段在表单里存字符串，提交时转 `Number`，照 `demo-form-drawer.tsx` 的 `quantity` 写法。
+- 增加 `<name>-detail-drawer.tsx`：主表字段用 `DetailGrid`，子表用只读表格；列表行操作增加「详情」。
+  详情抽屉形态参考 `notice-detail-drawer.tsx`。
+- 删除弹窗提示「删除后将同时删除明细」。
+
+## 图片/文件字段
+
+- 仓库已有可复用的媒体上传组件就复用；没有就在模块的 `-components/` 生成一个
+  `media-upload-field.tsx`，不要引入第二套 UI 库。
+- 组件通过 `uploadFile`（`src/lib/api/common.ts`）上传到 `POST /system/common/file`，只保存返回的 `url`。
+- 图片显示预览，文件显示链接与文件名；支持清除、替换、上传中 Spinner；上传前校验 `accept` 与
+  `maxSizeMB`，失败用 toast 提示。
+- 业务表只存 URL 字符串；删除业务记录不会删除文件，文件生命周期由文件管理/回收站负责。
+
 ## 组件约束
 
 - 只用 `src/components/ui` 与 `src/components` 现成的，不引第二套 UI 库；图标用 lucide-react

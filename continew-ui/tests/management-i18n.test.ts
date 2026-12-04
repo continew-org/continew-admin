@@ -12,7 +12,6 @@ import { dictKeys } from '@/lib/query-keys'
 import { createDeptColumns } from '@/routes/(main)/(app)/system/dept/-components/dept-columns'
 import { createDictItemColumns } from '@/routes/(main)/(app)/system/dict/-components/dict-columns'
 import { fileTypeLabel } from '@/routes/(main)/(app)/system/file/-components/file-display'
-import { createMenuColumns } from '@/routes/(main)/(app)/system/menu/-components/menu-columns'
 import { useNoticeDicts } from '@/routes/(main)/(app)/system/notice/-components/use-notice-dicts'
 import { createRoleColumns } from '@/routes/(main)/(app)/system/role/-components/role-columns'
 import { createUserColumns } from '@/routes/(main)/(app)/system/user/-components/user-columns'
@@ -25,20 +24,15 @@ afterEach(() => {
 
 describe('management screens', () => {
   it.each([
-    ['zh-CN', '菜单名称', '英文标题', '英文标签', '昵称', '角色名称', '部门名称'],
-    ['en-US', 'Menu name', 'English title', 'English label', 'Nickname', 'Role name', 'Department name']
+    ['zh-CN', '英文标题', '英文标签', '昵称', '角色名称', '部门名称'],
+    ['en-US', 'English title', 'English label', 'Nickname', 'Role name', 'Department name']
   ] as const)(
     'builds table headers in %s without changing column identity',
-    (locale, menu, englishTitle, englishLabel, nickname, role, dept) => {
+    (locale, englishTitle, englishLabel, nickname, role, dept) => {
       const t = translator(locale)
       const action = vi.fn()
       const opts = { canUpdate: true, canDelete: true, onAction: action }
-      expect(createMenuColumns(action, t)).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ accessorKey: 'title', header: menu }),
-          expect.objectContaining({ accessorKey: 'titleEn', header: englishTitle })
-        ])
-      )
+      expect(t('menu.englishTitle')).toBe(englishTitle)
       expect(createDictItemColumns(opts, 0, t)).toContainEqual(
         expect.objectContaining({ accessorKey: 'labelEn', header: englishLabel })
       )

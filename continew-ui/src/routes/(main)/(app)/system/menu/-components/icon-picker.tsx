@@ -21,13 +21,27 @@ import { cn } from 'cn'
 
 import type { MessageKey } from '@/lib/i18n/messages'
 
+type IconCategoryKey = Extract<
+  MessageKey,
+  | 'menu.icons.common'
+  | 'menu.icons.users'
+  | 'menu.icons.devices'
+  | 'menu.icons.navigation'
+  | 'menu.icons.documents'
+  | 'menu.icons.charts'
+  | 'menu.icons.business'
+  | 'menu.icons.messages'
+  | 'menu.icons.design'
+  | 'menu.icons.media'
+>
+
 interface IconCategory {
   key: string
-  label: Extract<MessageKey, `menu.icons.${string}`>
+  label: IconCategoryKey
   keywords: string[]
 }
 
-const ICON_CATEGORIES = [
+const ICON_CATEGORIES: IconCategory[] = [
   {
     key: 'common',
     label: 'menu.icons.common',
@@ -353,7 +367,7 @@ const ICON_CATEGORIES = [
       'radio'
     ]
   }
-] as const satisfies IconCategory[]
+]
 
 function toKebabCase(string: string): string {
   return string
@@ -384,11 +398,6 @@ const ALL_ICONS: LucideIconMeta[] = Object.entries(icons).map(([pascal, componen
   }
 })
 
-const categoryCounts = ICON_CATEGORIES.map(category => ({
-  ...category,
-  count: ALL_ICONS.filter(icon => icon.categories.has(category.key)).length
-}))
-
 function getGridColumns() {
   if (window.matchMedia('(min-width: 1024px)').matches) return 10
   if (window.matchMedia('(min-width: 768px)').matches) return 8
@@ -417,7 +426,7 @@ function IconGridItem({ item, selected, onSelect }: IconGridItemProps) {
       )}
     >
       <Icon className="size-5 shrink-0 transition-transform group-hover:scale-110" />
-      <span className="w-full truncate text-center text-[11px] leading-tight text-foreground/80">{item.kebab}</span>
+      <span className="w-full truncate text-center text-xs leading-tight text-foreground/80">{item.kebab}</span>
       {selected && (
         <span className="absolute top-1 right-1 flex size-3 items-center justify-center rounded-full bg-primary text-primary-foreground">
           <Check className="size-2" />
@@ -487,23 +496,28 @@ function IconGrid({ items, value, onSelect }: IconGridProps) {
 }
 
 interface IconPickerProps {
+  readonly id?: string
   readonly value?: string | null
   readonly onChange: (value: string | null) => void
   readonly disabled?: boolean
 }
 
-export function IconPicker({ value, onChange, disabled = false }: IconPickerProps) {
+export function IconPicker({ id, value, onChange, disabled = false }: IconPickerProps) {
   const { t } = useI18n()
-  const categoryItems = useMemo(
-    () => [
-      { value: 'all', label: t('menu.icons.all', { count: ALL_ICONS.length }) },
-      ...categoryCounts.map(category => ({ value: category.key, label: `${t(category.label)} (${category.count})` }))
-    ],
-    [t]
-  )
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('common')
+
+  const categoryItems = useMemo(
+    () => [
+      { value: 'all', label: t('menu.icons.all', { count: ALL_ICONS.length }) },
+      ...ICON_CATEGORIES.map(category => ({
+        value: category.key,
+        label: `${t(category.label)} (${ALL_ICONS.filter(icon => icon.categories.has(category.key)).length})`
+      }))
+    ],
+    [t]
+  )
 
   /** Keep the identity stable, otherwise the grid resets its scroll position on unrelated renders. */
   const filteredIcons = useMemo(() => {
@@ -526,10 +540,11 @@ export function IconPicker({ value, onChange, disabled = false }: IconPickerProp
         <DialogTrigger
           render={
             <Button
+              id={id}
               type="button"
               variant="outline"
               disabled={disabled}
-              className="h-8 w-full justify-start gap-2 pr-8 font-normal"
+              className="h-8 w-full justify-start gap-2 pr-8 font-normal max-[769px]:text-base!"
             />
           }
         >
@@ -547,8 +562,8 @@ export function IconPicker({ value, onChange, disabled = false }: IconPickerProp
             type="button"
             variant="ghost"
             size="icon-xs"
-            className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             aria-label={t('menu.icons.clear')}
+            className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             onClick={() => onChange(null)}
           >
             <X />
@@ -559,7 +574,7 @@ export function IconPicker({ value, onChange, disabled = false }: IconPickerProp
       <DialogContent className="max-w-md sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t('menu.icons.title')}</DialogTitle>
-          <DialogDescription>{t('menu.icons.description')}</DialogDescription>
+          <DialogDescription className="sr-only">{t('menu.icons.title')}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3 pt-1">
@@ -573,6 +588,7 @@ export function IconPicker({ value, onChange, disabled = false }: IconPickerProp
                 value={search}
                 onChange={event => setSearch(event.target.value)}
                 autoFocus
+                className="max-[769px]:text-base!"
               />
               {search && (
                 <InputGroupAddon align="inline-end">
@@ -596,7 +612,7 @@ export function IconPicker({ value, onChange, disabled = false }: IconPickerProp
               }}
               items={categoryItems}
             >
-              <SelectTrigger>
+              <SelectTrigger className="max-[769px]:text-base!">
                 <SelectValue placeholder={t('menu.icons.category')} />
               </SelectTrigger>
               <SelectContent align="end">

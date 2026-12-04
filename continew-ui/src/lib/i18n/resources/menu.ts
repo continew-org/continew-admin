@@ -84,5 +84,70 @@ export const menu = {
   'menu.cacheCleared': ['菜单缓存已成功清除', 'Menu cache cleared'],
   'menu.search': ['搜索名称、路由、权限', 'Search names, routes or permissions'],
   'menu.page': ['菜单管理', 'Menus'],
-  'menu.description': ['配置系统目录、路由页面与按钮权限', 'Configure directories, routes and button permissions']
+  'menu.description': ['配置系统目录、路由页面与按钮权限', 'Configure directories, routes and button permissions'],
+  'menu.refreshTree': ['刷新菜单树', 'Refresh menu tree'],
+  'menu.cacheClearFailed': ['清除缓存失败，请重试', 'Couldn’t clear the menu cache. Try again.'],
+  'menu.noFilteredMenus': ['当前筛选条件下无匹配菜单', 'No menus match the current filters.'],
+  'menu.noMatches': ['未找到匹配菜单', 'No matching menus'],
+  'menu.noData': ['暂无菜单数据', 'No menu data yet'],
+  'menu.resetFilters': ['重置筛选', 'Reset filters'],
+  'menu.clearFilters': ['清除筛选', 'Clear filters'],
+  'menu.searchNav': ['搜索导航菜单', 'Search navigation'],
+  'menu.navTree': ['系统导航结构', 'Navigation structure'],
+  'menu.expandNode': ['展开{name}', 'Expand {name}'],
+  'menu.collapseNode': ['收起{name}', 'Collapse {name}'],
+  'menu.buttonCount': ['{count} 个按钮权限', '{count} button permissions'],
+  'menu.buttonCountShort': ['按钮数', 'Buttons'],
+  'menu.copyValue': ['复制{label}', 'Copy {label}'],
+  'menu.copiedValue': ['已复制{label}', 'Copied {label}'],
+  'menu.copyPermission': ['复制权限标识 {permission}', 'Copy permission code {permission}'],
+  'menu.permissionCopied': ['已复制权限标识', 'Permission code copied'],
+  'menu.selectHint': ['请选择左侧目录或菜单查看配置', 'Select a directory or menu on the left to view its settings.'],
+  'menu.noChildren': ['暂无按钮权限或子菜单', 'No button permissions or child menus yet.'],
+  'menu.noChildMenus': ['当前目录下暂无下级菜单', 'This directory has no child menus.'],
+  'menu.noFilteredChildren': ['未匹配到符合条件的下级节点', 'No child nodes match the filters.'],
+  'menu.buttonPermissions': ['按钮权限', 'Button permissions'],
+  'menu.directChildren': ['直属下级', 'Direct children'],
+  'menu.filteredCount': [
+    '已按左侧筛选条件显示 {shown} / {total} 项',
+    'Showing {shown} of {total} matching the left filters.'
+  ],
+  'menu.enterChildren': ['进入下级', 'Open children'],
+  'menu.pageCache': ['页面缓存', 'Page cache'],
+  'menu.routeOrPermission': ['路由 / 权限标识', 'Route / permission'],
+  'menu.buttonName': ['按钮名称', 'Button name'],
+  'menu.editDirectory': ['修改目录', 'Edit directory'],
+  'menu.editButton': ['修改按钮权限', 'Edit button permission'],
+  'menu.addButton': ['新增按钮权限', 'Add button permission'],
+  'menu.addChild': ['新增子菜单', 'Add child menu'],
+  'menu.chooseOwner': ['选择所属菜单', 'Choose the parent menu'],
+  'menu.permissionExample': ['例如：system:user:create', 'e.g. system:user:create'],
+  'menu.componentNameHint': [
+    '仅登记，前端路由不依赖；不可与其他目录或菜单重复',
+    'Recorded only; routes do not depend on it, and it must be unique.'
+  ],
+  'menu.componentPathHint': [
+    '仅登记，页面由路由地址对应的路由文件决定',
+    'Recorded only; the route path decides which page renders.'
+  ],
+  'menu.cacheRegisteredHint': [
+    '仅登记，当前页签切换没有组件级缓存',
+    'Recorded only; tab switches are not component-cached.'
+  ],
+  'menu.deleteCascade': ['级联删除菜单', 'Delete menu and children'],
+  'menu.confirmCascadeDelete': ['确认级联删除', 'Delete all'],
+  'menu.deleteCascadeIntro': [
+    '删除「{name}」将同时删除其下 {descendants}。',
+    'Deleting “{name}” also deletes {descendants}.'
+  ],
+  'menu.deleteCascadeNote': [
+    '已分配给角色的相关权限会一并失效，此操作不可撤回。',
+    'Permissions granted to roles will be revoked. This cannot be undone.'
+  ],
+  'menu.descendantNav': ['{count} 个下级目录或菜单', '{count} child menus'],
+  'menu.descendantButtons': ['{count} 个按钮权限', '{count} button permissions'],
+  'menu.descendantJoin': ['和', ' and '],
+  'menu.parentButton': ['按钮权限必须挂在菜单下', 'Button permissions must belong to a menu.'],
+  'menu.parentDirectory': ['目录只能挂在目录下', 'Directories can only belong to directories.'],
+  'menu.parentNotButton': ['上级不能是按钮权限', 'The parent cannot be a button permission.']
 } as const

@@ -73,6 +73,7 @@ export const Route = createFileRoute('/(main)/(app)/system/user')({
 核心行为：
 
 - 打开页面时经 `addTab` 追加页签，超出 `tabbar_max_count` 上限时按访问历史淘汰最久未访问的页签（0 表示不限）；
+- 页签放不下时，两侧显示箭头。每次点击滚动一屏页签，当前打开的页面保持不变；
 - 关闭当前页签时按访问历史回退到上一个页签（`closeTab` 返回的路径驱动导航）；
 - 支持关闭其他/左侧/右侧/全部、固定（固定页签排前且只能在自己区内排序）、拖拽排序（dnd-kit）；
 - 菜单变化后 `pruneTabs` 清掉已不在菜单里的页签；登出经 `resetTabs` 重置。

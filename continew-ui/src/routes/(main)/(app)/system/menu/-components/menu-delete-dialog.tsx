@@ -1,28 +1,40 @@
-import { invalidateMenuRoutes } from '@/hooks/use-menu'
+import { useQueryClient } from '@tanstack/react-query'
+
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { refreshMenus } from '@/hooks/use-menu'
+import { deleteMenu, type MenuResp } from '@/lib/api/menu'
 import { useI18n } from '@/lib/i18n'
-import { deleteMenu, menuKeys, type MenuResp } from '@/lib/api/menu'
+
+import { countDescendants } from './menu-tree'
 
 interface MenuDeleteDialogProps {
   readonly menu: MenuResp | null
   readonly open: boolean
   readonly onClose: () => void
+  readonly onDeleted?: (menu: MenuResp) => void
 }
 
-export function MenuDeleteDialog({ menu, open, onClose }: MenuDeleteDialogProps) {
+export function MenuDeleteDialog({ menu, open, onClose, onDeleted }: MenuDeleteDialogProps) {
   const { t } = useI18n()
+  const queryClient = useQueryClient()
   const shownMenu = useLastRecord(menu)
 
-  const childCount = shownMenu?.children?.length ?? 0
-  const hasChildren = childCount > 0
+  const { navCount, buttonCount } = shownMenu ? countDescendants(shownMenu) : { navCount: 0, buttonCount: 0 }
+  const hasDescendants = navCount + buttonCount > 0
+  const describeDescendants = () => {
+    const parts: string[] = []
+    if (navCount > 0) parts.push(t('menu.descendantNav', { count: navCount }))
+    if (buttonCount > 0) parts.push(t('menu.descendantButtons', { count: buttonCount }))
+    return parts.join(t('menu.descendantJoin'))
+  }
 
-  const description = hasChildren ? (
+  const description = hasDescendants ? (
     <span className="block space-y-1">
       <span className="font-medium text-destructive">
-        {t('menu.hasChildren', { name: shownMenu?.title ?? '', count: childCount })}
+        {t('menu.deleteCascadeIntro', { name: shownMenu?.title ?? '', descendants: describeDescendants() })}
       </span>
-      <span className="block text-xs text-muted-foreground">{t('menu.moveChildren')}</span>
+      <span className="block text-xs text-muted-foreground">{t('menu.deleteCascadeNote')}</span>
     </span>
   ) : (
     t('menu.confirmDelete', { name: shownMenu?.title ?? '' })
@@ -32,15 +44,17 @@ export function MenuDeleteDialog({ menu, open, onClose }: MenuDeleteDialogProps)
     <DeleteConfirmDialog
       open={open}
       onClose={onClose}
-      title={t('menu.delete')}
+      title={hasDescendants ? t('menu.deleteCascade') : t('menu.delete')}
       description={description}
+      confirmLabel={hasDescendants ? t('menu.confirmCascadeDelete') : t('crud.delete')}
       disabled={!menu}
-      showConfirm={!hasChildren}
       action={async () => {
-        if (menu && !hasChildren) await deleteMenu(menu.id)
+        if (menu) {
+          await deleteMenu(menu.id)
+          void refreshMenus(queryClient)
+          onDeleted?.(menu)
+        }
       }}
-      invalidateKeys={[menuKeys.all]}
-      onSuccess={() => void invalidateMenuRoutes()}
       errorMessage={t('crud.deleteRetry')}
       successMessage={menu ? t('menu.deleted', { name: menu.title }) : null}
     />

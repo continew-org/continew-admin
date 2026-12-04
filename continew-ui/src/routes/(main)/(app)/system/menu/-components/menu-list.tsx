@@ -1,93 +1,70 @@
-import { invalidateMenuRoutes } from '@/hooks/use-menu'
 import * as React from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type ColumnVisibilityState, type ExpandedState, useTable } from '@tanstack/react-table'
+import { cn } from 'cn'
+import { Maximize2, Minimize2, Plus, RefreshCw, Trash2 } from 'lucide-react'
 
-import { ChevronsDownUp, ChevronsUpDown, Plus, Search, Trash2, X } from 'lucide-react'
-
-import { DataTable } from '@/components/data-table'
-import { ListPageCard } from '@/components/list-page-card'
-import { TableToolbar } from '@/components/table-toolbar'
 import { Button } from '@/components/ui/button'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { useAvailableHeight } from '@/hooks/use-available-height'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
+import { refreshMenus } from '@/hooks/use-menu'
 import { usePermission } from '@/hooks/use-permission'
 import { useI18n } from '@/lib/i18n'
-import { t as translateNow } from '@/lib/i18n/messages'
-import { clearMenuCache, getMenuTree, menuKeys, type MenuResp } from '@/lib/api/menu'
-import { dataTableFeatures } from '@/lib/data-table-features'
+import { clearMenuCache, getMenuTree, MENU_TYPE, menuKeys, type MenuResp, type MenuType } from '@/lib/api/menu'
 import { reportError } from '@/lib/http'
-import { cn } from 'cn'
 
-import { createMenuColumns, type MenuAction } from './menu-columns'
 import { MenuDeleteDialog } from './menu-delete-dialog'
+import { MenuDetailWorkspace } from './menu-detail-workspace'
 import { MenuFormDrawer } from './menu-form-drawer'
-
-const DEFAULT_COLUMN_VISIBILITY: ColumnVisibilityState = {}
+import {
+  buildFilteredNavTree,
+  collectFilteredNavIds,
+  findAncestorIds,
+  findMenuNodeById,
+  type NavStatusFilter,
+  pickFallbackMenuId,
+  pickFirstFilteredMenuId,
+  resolveCreateTarget
+} from './menu-tree'
+import { MenuTreePanel } from './menu-tree-panel'
 
 const EMPTY_TREE: MenuResp[] = []
-
-/** Recursively filters tree nodes by title, path, or permission code, preserving parent paths. */
-export function filterMenuTree(nodes: MenuResp[], keyword: string): MenuResp[] {
-  const q = keyword.toLowerCase().trim()
-  if (!q) return nodes
-
-  function filterNode(node: MenuResp): MenuResp | null {
-    const matches =
-      node.title.toLowerCase().includes(q) ||
-      Boolean(node.titleEn?.toLowerCase().includes(q)) ||
-      Boolean(node.path?.toLowerCase().includes(q)) ||
-      Boolean(node.permission?.toLowerCase().includes(q))
-    const children = (node.children ?? []).flatMap(child => filterNode(child) ?? [])
-
-    return matches || children.length > 0 ? { ...node, children } : null
-  }
-
-  return nodes.flatMap(node => filterNode(node) ?? [])
-}
-
-/** Row filtering prunes children; actions must resolve the record against the complete tree. */
-export function findMenuRecord(nodes: MenuResp[], id: MenuResp['id'] | null): MenuResp | null {
-  if (id === null) return null
-  for (const node of nodes) {
-    if (node.id === id) return node
-    const child = node.children && findMenuRecord(node.children, id)
-    if (child) return child
-  }
-  return null
-}
 
 interface FormTarget {
   readonly menuId: string | number | null
   readonly parentId: string | number | null
+  readonly defaultType: MenuType
+  readonly lockType?: boolean
 }
 
-export function MenuList() {
+interface MenuListProps {
+  /** The selected node id, kept in the URL by the route so a refresh or a shared link restores it. */
+  readonly selectedId: string | null
+  readonly onSelectedIdChange: (id: string | null) => void
+}
+
+export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
   const { t } = useI18n()
   const queryClient = useQueryClient()
   const { hasPermission } = usePermission()
 
-  const hasCreatePermission = hasPermission('system:menu:create')
-  const hasClearCachePermission = hasPermission('system:menu:clearCache')
-
-  const [searchInput, setSearchInput] = React.useState('')
-  const keyword = searchInput.trim()
-
-  const [expanded, setExpanded] = React.useState<ExpandedState>({})
-  const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>(DEFAULT_COLUMN_VISIBILITY)
-
-  // One state per overlay: a null value means closed, so "which record" and "is it open" cannot drift apart.
-  const [formTarget, setFormTarget] = React.useState<FormTarget | null>(null)
-  const [deletingId, setDeletingId] = React.useState<MenuResp['id'] | null>(null)
+  const canCreate = hasPermission('system:menu:create')
+  const canUpdate = hasPermission('system:menu:update')
+  const canDelete = hasPermission('system:menu:delete')
+  const canClearCache = hasPermission('system:menu:clearCache')
 
   const fullscreen = useFullscreenTransition()
+  const workbenchRef = React.useRef<HTMLDivElement>(null)
+  const remeasureWorkbench = useAvailableHeight(workbenchRef, '--menu-workbench-height')
 
-  const tableAreaRef = React.useRef<HTMLDivElement>(null)
-  const remeasureTableArea = useAvailableHeight(tableAreaRef, '--table-available-height')
+  const [navKeyword, setNavKeyword] = React.useState('')
+  const [navStatusFilter, setNavStatusFilter] = React.useState<NavStatusFilter>('all')
+  const [expandedIds, setExpandedIds] = React.useState<Set<string>>(() => new Set())
+
+  const [formTarget, setFormTarget] = React.useState<FormTarget | null>(null)
+  const [deletingMenu, setDeletingMenu] = React.useState<MenuResp | null>(null)
 
   const query = useQuery({
     queryKey: menuKeys.trees(),
@@ -95,179 +72,253 @@ export function MenuList() {
   })
 
   const rawTree = query.data ?? EMPTY_TREE
-  const deletingMenu = findMenuRecord(rawTree, deletingId)
 
-  const filteredTree = React.useMemo(() => filterMenuTree(rawTree, keyword), [rawTree, keyword])
-
-  React.useEffect(() => {
-    if (keyword) {
-      setExpanded(true)
-    }
-  }, [keyword])
-
-  const handleRowAction = React.useCallback((action: MenuAction, menu: MenuResp) => {
-    if (action === 'edit') {
-      setFormTarget({ menuId: menu.id, parentId: null })
-      return
-    }
-
-    if (action === 'add-child') {
-      setFormTarget({ menuId: null, parentId: menu.id })
-      return
-    }
-
-    if (action === 'delete') {
-      setDeletingId(menu.id)
-    }
-  }, [])
-
-  const columns = React.useMemo(() => createMenuColumns(handleRowAction, t), [handleRowAction, t])
-
-  const table = useTable({
-    features: dataTableFeatures,
-    data: filteredTree,
-    columns,
-    getSubRows: (row: MenuResp) => row.children,
-    // Real IDs, so expanding or filtering keeps row identity and does not remount every row.
-    getRowId: row => String(row.id),
-    state: {
-      expanded,
-      columnVisibility
-    },
-    manualPagination: true,
-    paginateExpandedRows: false,
-    onExpandedChange: setExpanded,
-    onColumnVisibilityChange: setColumnVisibility
-  })
-
-  // Same as the department tree: expansion and filtering change the row count in the commit that
-  // paints the new rows, so measure before paint instead of letting the page overflow for one frame.
-  const rowCount = table.getRowModel().rows.length
   React.useLayoutEffect(() => {
-    remeasureTableArea()
-  }, [remeasureTableArea, rowCount])
+    remeasureWorkbench()
+  }, [remeasureWorkbench, query.isPending, rawTree.length])
+
+  // A node restored from the URL may sit in a collapsed branch; open its ancestors once, when data first arrives.
+  const restoredExpansionRef = React.useRef(false)
+  React.useEffect(() => {
+    if (restoredExpansionRef.current || rawTree.length === 0) return
+    restoredExpansionRef.current = true
+    if (selectedId === null) return
+    const ancestors = findAncestorIds(rawTree, selectedId)
+    if (ancestors.length > 0) setExpandedIds(new Set(ancestors))
+  }, [rawTree, selectedId])
+
+  const filteredNavTree = React.useMemo(
+    () => buildFilteredNavTree(rawTree, navKeyword, navStatusFilter),
+    [navKeyword, navStatusFilter, rawTree]
+  )
+  const isFiltering = navKeyword.trim() !== '' || navStatusFilter !== 'all'
+  const visibleNavIds = React.useMemo(() => collectFilteredNavIds(filteredNavTree), [filteredNavTree])
+
+  const effectiveSelectedId = React.useMemo(() => {
+    if (filteredNavTree.length === 0) return null
+    if (selectedId !== null && visibleNavIds.has(String(selectedId))) return selectedId
+    // Unfiltered, only top-level rows are guaranteed visible in the collapsed tree, so default to the first of them.
+    return isFiltering ? pickFirstFilteredMenuId(filteredNavTree) : filteredNavTree[0].node.id
+  }, [filteredNavTree, isFiltering, selectedId, visibleNavIds])
+
+  const selectedNode = React.useMemo(() => {
+    if (effectiveSelectedId === null) return null
+    return findMenuNodeById(rawTree, effectiveSelectedId)
+  }, [effectiveSelectedId, rawTree])
 
   const clearCacheMutation = useMutation({
     mutationFn: () => clearMenuCache(),
     onSuccess: () => {
-      toast.add({ title: translateNow('menu.cacheCleared'), type: 'success' })
-      void queryClient.invalidateQueries({ queryKey: menuKeys.all })
-      void invalidateMenuRoutes()
+      toast.add({ title: t('menu.cacheCleared'), type: 'success' })
+      void refreshMenus(queryClient)
     },
-    onError: error => reportError(error, translateNow('crud.cacheError'))
+    onError: error => reportError(error, t('menu.cacheClearFailed'))
   })
 
-  const isAllExpanded = expanded === true || (typeof expanded === 'object' && Object.keys(expanded).length > 0)
-  const handleToggleExpandAll = () => setExpanded(isAllExpanded ? {} : true)
+  const handleToggleExpand = React.useCallback((id: string) => {
+    setExpandedIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
 
-  const filters = (
-    <InputGroup className="w-full md:w-64">
-      <InputGroupAddon align="inline-start">
-        <Search className="size-3.5" />
-      </InputGroupAddon>
-      <InputGroupInput
-        className="text-sm"
-        placeholder={t('menu.search')}
-        value={searchInput}
-        onChange={event => setSearchInput(event.target.value)}
-      />
-      {searchInput ? (
-        <InputGroupAddon align="inline-end">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t('crud.clearSearch')}
-            onClick={() => setSearchInput('')}
-          >
-            <X className="size-3" />
-          </Button>
-        </InputGroupAddon>
-      ) : null}
-    </InputGroup>
+  const handleToggleExpandAll = React.useCallback((allDirIds: string[]) => {
+    setExpandedIds(prev => {
+      const allExpanded = allDirIds.length > 0 && allDirIds.every(id => prev.has(id))
+      return allExpanded ? new Set() : new Set(allDirIds)
+    })
+  }, [])
+
+  const handleSelectNode = React.useCallback(
+    (id: string | number) => {
+      onSelectedIdChange(String(id))
+      const ancestors = findAncestorIds(rawTree, id)
+      if (ancestors.length > 0) {
+        setExpandedIds(prev => {
+          const next = new Set(prev)
+          let changed = false
+          for (const ancestorId of ancestors) {
+            if (!next.has(ancestorId)) {
+              next.add(ancestorId)
+              changed = true
+            }
+          }
+          return changed ? next : prev
+        })
+      }
+    },
+    [onSelectedIdChange, rawTree]
   )
 
-  const actions = (
-    <TableToolbar
-      table={table}
-      isRefreshing={query.isFetching && !query.isPending}
-      isFullscreen={fullscreen.isFullscreen}
-      onRefresh={() => void query.refetch()}
-      onToggleFullscreen={fullscreen.toggleFullscreen}
-      onResetColumns={() => setColumnVisibility(DEFAULT_COLUMN_VISIBILITY)}
-      actions={
-        <>
-          {hasCreatePermission && (
-            <Button onClick={() => setFormTarget({ menuId: null, parentId: null })}>
-              <Plus />
-              {t('menu.create')}
-            </Button>
-          )}
+  const handleResetFilters = React.useCallback(() => {
+    setNavKeyword('')
+    setNavStatusFilter('all')
+  }, [])
 
-          {hasClearCachePermission && (
-            <Button
-              variant="outline"
-              disabled={clearCacheMutation.isPending}
-              onClick={() => clearCacheMutation.mutate()}
-              className="text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
-            >
-              {clearCacheMutation.isPending ? <Spinner /> : <Trash2 />}
-              {t('crud.clearCache')}
-            </Button>
-          )}
+  const handleCreate = () => {
+    setFormTarget({ menuId: null, ...resolveCreateTarget(selectedNode) })
+  }
 
-          <Button
-            aria-label={isAllExpanded ? t('crud.collapseAll') : t('crud.expandAll')}
-            variant="outline"
-            onClick={handleToggleExpandAll}
-            size="icon"
-          >
-            {isAllExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
-          </Button>
-        </>
+  const handleCreateChildMenu = React.useCallback((parent: MenuResp) => {
+    setFormTarget({ menuId: null, parentId: parent.id, defaultType: MENU_TYPE.MENU })
+  }, [])
+
+  const handleCreateButton = React.useCallback((parent: MenuResp) => {
+    setFormTarget({ menuId: null, parentId: parent.id, defaultType: MENU_TYPE.BUTTON, lockType: true })
+  }, [])
+
+  const handleEdit = React.useCallback((node: MenuResp) => {
+    setFormTarget({ menuId: node.id, parentId: node.parentId ?? null, defaultType: node.type })
+  }, [])
+
+  const handleDeleted = React.useCallback(
+    (deleted: MenuResp) => {
+      // The selection also needs the fallback when it sat anywhere inside the deleted subtree.
+      const ids = new Set<string>()
+      const collect = (node: MenuResp) => {
+        ids.add(String(node.id))
+        node.children?.forEach(collect)
       }
-    />
+      collect(deleted)
+
+      if (selectedId !== null && ids.has(String(selectedId))) {
+        const fallbackId = pickFallbackMenuId(rawTree, deleted.id)
+        onSelectedIdChange(fallbackId === null ? null : String(fallbackId))
+      }
+    },
+    [onSelectedIdChange, rawTree, selectedId]
   )
 
   return (
     <>
-      <ListPageCard
-        title={t('menu.page')}
-        description={t('menu.description')}
-        filters={filters}
-        actions={actions}
-        fullscreen={fullscreen}
+      {fullscreen.isFullscreen && <div ref={fullscreen.spacerRef} style={{ height: fullscreen.reservedHeight }} />}
+
+      <div
+        ref={fullscreen.fullscreenRef}
+        className={cn(
+          'flex min-h-0 flex-1 flex-col gap-4',
+          fullscreen.isFullscreen && 'h-screen bg-background p-4 md:p-6'
+        )}
       >
-        <div ref={tableAreaRef} className="flex min-h-0 flex-1 flex-col">
-          <DataTable
-            table={table}
+        {/* 页面顶栏：主标题与全局操作 */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+          <h1 className="font-heading text-xl font-semibold tracking-tight">{t('menu.page')}</h1>
+
+          <div className="flex items-center gap-2">
+            {canCreate && (
+              <Button type="button" size="sm" onClick={handleCreate}>
+                <Plus />
+                {t('menu.create')}
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label={t('menu.refreshTree')}
+              title={t('tabs.refresh')}
+              disabled={query.isFetching && !query.isPending}
+              onClick={() => void query.refetch()}
+            >
+              <RefreshCw className={cn(query.isFetching && !query.isPending && 'animate-spin')} />
+            </Button>
+
+            {canClearCache && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={clearCacheMutation.isPending}
+                onClick={() => clearCacheMutation.mutate()}
+              >
+                {clearCacheMutation.isPending ? <Spinner /> : <Trash2 />}
+                {t('crud.clearCache')}
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label={fullscreen.isFullscreen ? t('shell.exitFullscreen') : t('shell.fullscreen')}
+              title={fullscreen.isFullscreen ? t('shell.exitFullscreen') : t('shell.fullscreen')}
+              onClick={fullscreen.toggleFullscreen}
+            >
+              {fullscreen.isFullscreen ? <Minimize2 /> : <Maximize2 />}
+            </Button>
+          </div>
+        </div>
+
+        {/* 左右分栏工作台：< 1024px 上下堆叠，>= 1024px 贴合视口剩余高度双栏独立滚动 */}
+        <div
+          ref={workbenchRef}
+          className={cn(
+            'grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[296px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]',
+            !fullscreen.isFullscreen && 'lg:h-(--menu-workbench-height) lg:max-h-(--menu-workbench-height) lg:flex-none'
+          )}
+        >
+          <MenuTreePanel
+            filteredTree={filteredNavTree}
+            hasRawData={rawTree.length > 0}
+            keyword={navKeyword}
+            onKeywordChange={setNavKeyword}
+            statusFilter={navStatusFilter}
+            onStatusFilterChange={setNavStatusFilter}
             isLoading={query.isPending}
             isError={query.isError}
-            isShowingPreviousRows={query.isPlaceholderData}
             onRetry={() => void query.refetch()}
-            stickyHeader
-            showPagination={false}
-            skeletonWidths={['w-48', 'w-32', 'w-12', 'w-20']}
-            containerClassName={cn(
-              // The table fills the measured height, so it does not need the footer stand-in padding.
-              'pb-0',
-              fullscreen.isFullscreen
-                ? '*:data-[slot=table-container]:h-[calc(100vh-6.5rem)] *:data-[slot=table-container]:max-h-[calc(100vh-6.5rem)]'
-                : '*:data-[slot=table-container]:max-h-[var(--table-available-height)]'
-            )}
+            selectedId={selectedNode?.id ?? null}
+            expandedIds={expandedIds}
+            onToggleExpand={handleToggleExpand}
+            onToggleExpandAll={handleToggleExpandAll}
+            onSelect={handleSelectNode}
+            canCreate={canCreate}
+            canUpdate={canUpdate}
+            canDelete={canDelete}
+            onCreateChildMenu={handleCreateChildMenu}
+            onCreateButton={handleCreateButton}
+            onEdit={handleEdit}
+            onDelete={setDeletingMenu}
+          />
+
+          <MenuDetailWorkspace
+            node={selectedNode}
+            emptyTitle={rawTree.length > 0 && isFiltering ? t('menu.noFilteredMenus') : undefined}
+            isLoading={query.isPending}
+            keyword={navKeyword}
+            statusFilter={navStatusFilter}
+            onResetFilters={handleResetFilters}
+            canCreate={canCreate}
+            canUpdate={canUpdate}
+            canDelete={canDelete}
+            onSelectNode={handleSelectNode}
+            onEdit={handleEdit}
+            onDelete={setDeletingMenu}
+            onCreateChildMenu={handleCreateChildMenu}
+            onCreateButton={handleCreateButton}
           />
         </div>
-      </ListPageCard>
+      </div>
 
       <MenuFormDrawer
         menuId={formTarget?.menuId ?? null}
         defaultParentId={formTarget?.parentId ?? null}
+        defaultType={formTarget?.defaultType}
+        lockType={formTarget?.lockType}
         open={formTarget !== null}
         onClose={() => setFormTarget(null)}
         menuTree={rawTree}
       />
 
-      <MenuDeleteDialog menu={deletingMenu} open={deletingMenu !== null} onClose={() => setDeletingId(null)} />
+      <MenuDeleteDialog
+        menu={deletingMenu}
+        open={deletingMenu !== null}
+        onClose={() => setDeletingMenu(null)}
+        onDeleted={handleDeleted}
+      />
     </>
   )
 }

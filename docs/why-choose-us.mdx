@@ -43,9 +43,11 @@ public class DeptController extends BaseController<DeptService, DeptResp, DeptDe
 
 仓库内置 Agent 技能目录（[`.agents/skills/`](https://github.com/continew-org/continew-admin/tree/dev/.agents/skills)），各 AI 编程助手（DeepSeek Harness、Claude Code、Codex 等）共用同一事实源，人机协作同守一套工程约定，AI 按技能以仓库既定规范完成开发动作，产物直接过仓库门禁。
 
-当前提供 ocn-admin-codegen 脚手架技能：从业务描述引导设计建表或按既有数据表，经问答确认范围与字段映射后，在前后端双端生成一套配套的增删改查模块（后端 CRUD 套件全套文件、前端路由与页面组件、Liquibase 双份建表 SQL 与菜单 SQL），产物开箱即符合仓库分层与权限约定。
+当前提供 ocn-admin-codegen 脚手架技能：从业务描述引导设计建表或按既有数据表，经问答确认表形态（单表、树表、主从表）与字段映射后，在前后端双端生成一套配套的增删改查模块（后端 CRUD 套件全套文件、前端路由与页面组件、Liquibase 双份建表 SQL 与菜单 SQL），图片/文件字段可直接映射为上传组件，产物开箱即符合仓库分层与权限约定。
 
-技能系列持续扩充中：移除租户、切换数据库为 PostgreSQL、开发前清理（改包名、清理单元测试等）等场景技能已在规划。
+要把应用改用 PostgreSQL，可以直接告诉编程助手“只切默认 dev”或“所有环境都替换 MySQL”。`ocn-admin-mysql2pgsql` 先扫描，再预览；范围不明确时会先询问。两种模式的驱动和迁移入口见[切换到 PostgreSQL](/docs/admin/reference/deployment#切换到-postgresql)。
+
+技能系列持续扩充中：移除租户、开发前清理（改包名、清理单元测试等）等场景技能已在规划。
 
 ## 6. 提升开发体验
 

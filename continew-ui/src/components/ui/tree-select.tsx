@@ -11,6 +11,7 @@ import { buildTreeIndex, Tree, TreeSkeleton, type TreeKey, type TreeNodeData } f
 import { useTreeExpansion } from '@/hooks/use-tree-expansion'
 
 export interface TreeSelectProps<T = Record<string, unknown>> {
+  id?: string
   data: TreeNodeData<T>[]
   value?: TreeKey | null
   onChange?: (value: TreeKey | null, node: TreeNodeData<T> | null) => void
@@ -36,6 +37,7 @@ export interface TreeSelectProps<T = Record<string, unknown>> {
 }
 
 export function TreeSelect<T = Record<string, unknown>>({
+  id,
   data,
   value,
   onChange,
@@ -133,6 +135,7 @@ export function TreeSelect<T = Record<string, unknown>>({
             type="button"
             variant="outline"
             size={size}
+            id={id}
             disabled={disabled}
             aria-invalid={invalid}
             className={cn(

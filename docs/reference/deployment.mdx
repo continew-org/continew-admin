@@ -244,15 +244,18 @@ location / {
 
 ## 切换到 PostgreSQL
 
-新项目直接选择 PostgreSQL 时，需要改三处，只改 `database-id` 不够：
+仓库默认使用 MySQL。5.0.0 开发版内置 `ocn-admin-mysql2pgsql`，clone 后可让编程助手用它切换应用数据源。它先只读列出 profile、方言、迁移入口和驱动；如果没说清切换范围，会先询问，再展示将修改的文件。
 
-1. `application.yml` 的 `mybatis-plus.database-id` 改为 `pgsql`（分页方言靠它区分）；
-2. 数据源 URL 与驱动：`jdbc:postgresql://host:5432/db`，驱动 `org.postgresql.Driver`，`application-prod.yml` 与 `application-dev.yml` 都要改；
-3. Liquibase 的 `db.changelog-master.yaml` 把 MySQL 的 include 切到 PostgreSQL 的 include，两份脚本在 `db/changelog/mysql` 与 `db/changelog/postgresql`。
+| 你要部署的环境 | 配置落点 |
+|:--|:--|
+| 仅默认 dev 使用 PostgreSQL | dev 使用 P6Spy 的 PG URL，单独覆盖方言并引用 `db.changelog-dev-pgsql.yaml`。prod、共享配置和原 master 不变，保留两个 JDBC 驱动。 |
+| 所有运行环境都替换 MySQL | dev 仍用 P6Spy，prod 使用裸 `jdbc:postgresql://` 与 `org.postgresql.Driver`。共享方言和 `db.changelog-master.yaml` 都切 PG，`continew-common/pom.xml` 仅保留 PG 驱动。额外运行 profile 无法确定时，工具会列出路径并停止。 |
 
-<Callout type="info">
-已有 MySQL 库迁移到 PostgreSQL 属于数据迁移，不在文档范围。建库字符集建议 UTF8，排序规则与 MySQL 场景保持一致再校验分页与排序行为。
-</Callout>
+手动核对时看两个不同的键：`mybatis-plus.configuration.database-id` 取 `pgsql`，`mybatis-plus.extension.pagination.db-type` 取 `POSTGRE_SQL`。Liquibase 按原 master 已登记的顺序加载 `db/changelog/postgresql/` 下的同名脚本；未登记的 SQL 不会因为位于该目录而执行。
+
+在部署环境把 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER` 和 `DB_PWD` 指向已准备好的 PG 库。沿用仓内 PG URL 的会话时区和 `stringtype=unspecified` 参数；prod 的 `${DB_PWD}` 保持无默认值。Liquibase 默认复用业务数据源；若另设 `spring.liquibase.default-schema`，需与业务连接通过 `currentSchema` 或角色 `search_path` 实际选用的 schema 一致。
+
+改过驱动后用项目 Maven Wrapper 从仓根重新打包，在新制品中确认驱动，再用目标 profile 启动并核对 Liquibase 执行记录。静态预览不能验证连接或启动。Redis 和生产密钥仍按下方清单准备。切换不创建数据库、不迁移 MySQL 数据，也不修改 SQL 或仓库的测试与部署基建。
 
 ## 生产检查清单
 
@@ -277,7 +280,7 @@ location / {
 
 **基础设施**
 
-- [ ] MySQL 已建库（默认 `continew_admin`），字符集 utf8mb4；Liquibase 首次启动自动建表
+- [ ] 已在所选实例建库（默认 `continew_admin`），MySQL 用 utf8mb4 或 PostgreSQL 用 UTF8；Liquibase 首次启动自动建表
 - [ ] Redis 已设置密码，`bind` 不暴露公网
 - [ ] Nginx `client_max_body_size` 不小于后端上传上限
 - [ ] 日志目录（`/app/logs`）已挂载持久化，OOM 堆转储可回取

@@ -9,8 +9,6 @@ import { getJobTriggerTypeOptions } from '@/lib/api/job'
 import { messageKeys } from '@/lib/api/message'
 import { formatLocalDate, formatLocalDateTime, formatLocalMinute } from '@/lib/display-date'
 import { displayOption } from '@/routes/(main)/(app)/system/config/-components/use-option-form'
-import { filterMenuTree, findMenuRecord } from '@/routes/(main)/(app)/system/menu/-components/menu-list'
-import type { MenuResp } from '@/lib/api/menu'
 import { chooseAnonymousLocale } from '@/lib/i18n/locale'
 import { translator } from '@/lib/i18n/messages'
 import { Route as AnalysisRoute } from '@/routes/(main)/(app)/dashboard/analysis/route'
@@ -48,41 +46,6 @@ it('renders translated analysis metrics without relabeling the source series or 
   expect(english).toContain('>终端分布</span>')
   chooseAnonymousLocale('zh-CN')
   expect(renderToStaticMarkup(view)).toContain('>终端分布</h2>')
-})
-
-it('resolves a filtered English parent against the complete menu, without invoking a mutation', () => {
-  const leaf: MenuResp = {
-    id: 'leaf',
-    parentId: 'parent',
-    title: '明细',
-    type: 2,
-    path: '/detail',
-    name: null,
-    component: null,
-    redirect: null,
-    icon: null,
-    isExternal: false,
-    isCache: false,
-    isHidden: false,
-    permission: null,
-    sort: 1,
-    status: 1
-  }
-  const parent: MenuResp = {
-    ...leaf,
-    id: 'parent',
-    parentId: null,
-    type: 1,
-    title: '目录',
-    titleEn: 'Folder',
-    children: [leaf]
-  }
-  const raw = [parent]
-  const [row] = filterMenuTree(raw, 'Folder')
-  expect(row.children).toEqual([])
-  expect(findMenuRecord(raw, row.id)?.children).toEqual([leaf])
-  expect(findMenuRecord(raw, leaf.id)).toBe(leaf)
-  expect(findMenuRecord(raw, 'missing')).toBeNull()
 })
 
 it('localizes only unchanged built-in option metadata, never stored values or operator copy', () => {

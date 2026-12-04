@@ -33,4 +33,12 @@ public interface PackageMenuApi {
      * @return 菜单 ID 列表
      */
     List<Long> listMenuIdsByPackageId(Long packageId);
+
+    /**
+     * 根据菜单 ID 列表删除
+     *
+     * @param menuIds 菜单 ID 列表
+     * @since 5.0.0
+     */
+    void deleteByMenuIds(List<Long> menuIds);
 }

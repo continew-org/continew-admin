@@ -21,7 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -40,8 +42,11 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
+import top.continew.admin.common.api.tenant.PackageMenuApi;
+import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.enums.RoleCodeEnum;
@@ -51,14 +56,18 @@ import top.continew.admin.system.mapper.MenuMapper;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.query.MenuQuery;
 import top.continew.admin.system.model.req.MenuReq;
+import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.RoleService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
+import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import jakarta.validation.Validator;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 菜单业务实现单元测试。
@@ -75,10 +84,15 @@ class MenuServiceImplCreateUpdateTest {
 
     private MenuMapper menuMapper;
     private RoleService roleService;
+    private RoleMenuService roleMenuService;
+    private PackageMenuApi packageMenuApi;
+    private TenantApi tenantApi;
     private MenuServiceImpl menuService;
     private MockedStatic<SpringUtil> springUtilMock;
     private MockedStatic<CacheUtils> cacheUtilsMock;
     private MockedStatic<TenantContextHolder> tenantContextHolderMock;
+    private MockedStatic<TenantUtils> tenantUtilsMock;
+    private final List<Long> executedTenantIds = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -90,16 +104,32 @@ class MenuServiceImplCreateUpdateTest {
         springUtilMock.when(() -> SpringUtil.getBean(Validator.class)).thenReturn(validator);
         cacheUtilsMock = mockStatic(CacheUtils.class);
         tenantContextHolderMock = mockStatic(TenantContextHolder.class);
+        // TenantUtils.execute 的内部上下文切换不属于业务编排，单测以原样执行 runnable 短路
+        tenantUtilsMock = mockStatic(TenantUtils.class);
+        tenantUtilsMock.when(() -> TenantUtils.execute(nullable(Long.class), any(Runnable.class)))
+            .thenAnswer(invocation -> {
+                executedTenantIds.add(invocation.getArgument(0));
+                invocation.getArgument(1, Runnable.class).run();
+                return null;
+            });
         menuMapper = mock(MenuMapper.class);
         roleService = mock(RoleService.class);
+        roleMenuService = mock(RoleMenuService.class);
+        lenient().doReturn(Set.of()).when(roleMenuService).listRoleIdByMenuIds(any());
+        packageMenuApi = mock(PackageMenuApi.class);
+        tenantApi = mock(TenantApi.class);
         // CRUD 钩子（getById/create/update 的持久化层）以 spy 短路，仅验证业务编排
         menuService = spy(new MenuServiceImpl(new TenantExtensionProperties()));
         ReflectionTestUtils.setField(menuService, "roleService", roleService);
+        ReflectionTestUtils.setField(menuService, "roleMenuService", roleMenuService);
+        ReflectionTestUtils.setField(menuService, "packageMenuApi", packageMenuApi);
+        ReflectionTestUtils.setField(menuService, "tenantApi", tenantApi);
         ReflectionTestUtils.setField(menuService, "baseMapper", menuMapper);
     }
 
     @AfterEach
     void tearDown() {
+        tenantUtilsMock.close();
         tenantContextHolderMock.close();
         cacheUtilsMock.close();
         springUtilMock.close();
@@ -186,6 +216,10 @@ class MenuServiceImplCreateUpdateTest {
         menuService.delete(List.of(MENU_ID));
 
         verify(menuMapper).deleteByIds(List.of(MENU_ID, 40L));
+        // 关联清理收到的须是同一个「父+子」集合，漏掉子菜单会产生孤儿关联
+        verify(roleMenuService).listRoleIdByMenuIds(List.of(MENU_ID, 40L));
+        verify(roleMenuService).deleteByMenuIds(List.of(MENU_ID, 40L));
+        verify(packageMenuApi).deleteByMenuIds(List.of(MENU_ID, 40L));
         cacheUtilsMock.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
     }
 
@@ -196,6 +230,48 @@ class MenuServiceImplCreateUpdateTest {
         menuService.delete(List.of(MENU_ID));
 
         verify(menuMapper).deleteByIds(List.of(MENU_ID));
+    }
+
+    @Test
+    void shouldCleanRoleAndPackageMenuAssociationsOnDelete() {
+        stubChildQuery(List.of(), List.of());
+        doReturn(Set.of(3L)).when(roleMenuService).listRoleIdByMenuIds(List.of(MENU_ID));
+
+        menuService.delete(List.of(MENU_ID));
+
+        InOrder inOrder = inOrder(roleMenuService, packageMenuApi, menuMapper);
+        // 受影响角色须在关联删除前收集，删除后无法反查
+        inOrder.verify(roleMenuService).listRoleIdByMenuIds(List.of(MENU_ID));
+        inOrder.verify(roleMenuService).deleteByMenuIds(List.of(MENU_ID));
+        inOrder.verify(packageMenuApi).deleteByMenuIds(List.of(MENU_ID));
+        inOrder.verify(menuMapper).deleteByIds(List.of(MENU_ID));
+        // 测试环境无活动事务，afterCommit 直接执行：受影响角色的在线会话被刷新
+        verify(roleService).updateUserContext(3L);
+    }
+
+    @Test
+    void shouldCleanAssociationsInEveryTenantWhenTenantEnabled() {
+        tenantContextHolderMock.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
+        lenient().doReturn(List.of(100L, 200L)).when(tenantApi).listAllIds();
+        stubChildQuery(List.of(), List.of());
+
+        menuService.delete(List.of(MENU_ID));
+
+        // 只数次数无法区分「在 100/200/默认租户 0 各清理一次」与「对错误租户重复执行」；
+        // 执行顺序为清理阶段在前、会话刷新在后，前 3 次执行即为清理阶段
+        verify(roleMenuService, times(3)).deleteByMenuIds(List.of(MENU_ID));
+        verify(roleMenuService, times(3)).listRoleIdByMenuIds(List.of(MENU_ID));
+        verify(packageMenuApi, times(1)).deleteByMenuIds(List.of(MENU_ID));
+        assertEquals(List.of(100L, 200L, 0L), executedTenantIds.subList(0, 3));
+    }
+
+    @Test
+    void shouldNotRefreshSessionsWhenNoRoleIsAffected() {
+        stubChildQuery(List.of(), List.of());
+
+        menuService.delete(List.of(MENU_ID));
+
+        verify(roleService, never()).updateUserContext(any());
     }
 
     @Test

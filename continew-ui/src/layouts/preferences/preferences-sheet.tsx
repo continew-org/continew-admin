@@ -146,7 +146,7 @@ export function PreferencesSheet() {
         >
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className={cn('bg-popover px-4 pt-3 pb-2', sticky && 'sticky top-0 z-10')}>
-              <Tabs.List className="relative grid h-8 w-full grid-cols-4 items-center rounded-lg bg-muted p-[3px] text-sm text-muted-foreground">
+              <Tabs.List className="relative grid h-8 w-full grid-cols-4 items-center rounded-lg bg-muted p-0.5 text-sm text-muted-foreground">
                 {TABS.map(tab => (
                   <Tabs.Tab key={tab.value} value={tab.value} className={TAB_TRIGGER_CLASS}>
                     {t(tab.labelKey)}

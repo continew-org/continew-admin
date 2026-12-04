@@ -8,6 +8,19 @@ export const MENU_TYPE_KEYS = {
   3: 'menu.type.button'
 } as const
 
+export const MENU_TYPE = {
+  DIRECTORY: 1,
+  MENU: 2,
+  BUTTON: 3
+} as const satisfies Record<string, MenuType>
+
+export type MenuStatus = 1 | 2
+
+export const MENU_STATUS = {
+  ENABLED: 1,
+  DISABLED: 2
+} as const satisfies Record<string, MenuStatus>
+
 /** One row/node in `GET /system/menu/tree`. */
 export interface MenuResp {
   id: string | number
@@ -25,7 +38,7 @@ export interface MenuResp {
   isHidden: boolean
   permission: string | null
   sort: number
-  status: 1 | 2
+  status: MenuStatus
   createUserString?: string | null
   createTime?: string | null
   updateUserString?: string | null
@@ -41,7 +54,7 @@ export interface MenuReq {
   parentId?: string | number | null
   icon?: string | null
   sort: number
-  status: 1 | 2
+  status: MenuStatus
   permission?: string | null
   path?: string | null
   name?: string | null

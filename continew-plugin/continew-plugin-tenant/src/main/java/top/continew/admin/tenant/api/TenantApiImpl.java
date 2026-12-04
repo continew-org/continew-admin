@@ -99,4 +99,14 @@ public class TenantApiImpl implements TenantApi {
             .map(TenantDO::getId)
             .toList();
     }
+
+    @Override
+    public List<Long> listAllIds() {
+        return baseMapper.lambdaQuery()
+            .select(TenantDO::getId)
+            .list()
+            .stream()
+            .map(TenantDO::getId)
+            .toList();
+    }
 }
