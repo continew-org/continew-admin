@@ -35,6 +35,8 @@ import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
+import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.UserRoleService;
@@ -66,7 +68,8 @@ class RoleServiceImplUpdateContextTest {
     void setUp() {
         userRoleService = mock(UserRoleService.class);
         roleService =
-            spy(new RoleServiceImpl(mock(RoleMenuService.class), mock(RoleDeptService.class)));
+            spy(new RoleServiceImpl(mock(RoleMenuService.class), mock(RoleDeptService.class),
+                mock(RoleDataRuleMapper.class), mock(RoleDataFieldMapper.class)));
         ReflectionTestUtils.setField(roleService, "userRoleService", userRoleService);
         // 权限与角色集合由被测方法内部自取，此处只关注上下文写到哪里
         doReturn(Set.of()).when(roleService).listByUserId(anyLong());

@@ -1,0 +1,190 @@
+/*
+ * Copyright (c) 2022-present Charles7c Authors. All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package top.continew.admin.system.config;
+
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
+
+import cn.dev33.satoken.stp.StpUtil;
+import net.sf.jsqlparser.expression.Expression;
+import net.sf.jsqlparser.parser.CCJSqlParserUtil;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+import top.continew.admin.common.annotation.DataScopeResource;
+import top.continew.admin.common.context.RoleContext;
+import top.continew.admin.common.context.UserContext;
+import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.enums.DataScopeEnum;
+import top.continew.admin.system.model.entity.data.DataResourceDO;
+import top.continew.admin.system.model.entity.data.DataRuleDO;
+import top.continew.admin.system.service.DataResourceService;
+import top.continew.admin.system.service.DataRuleService;
+import top.continew.starter.extension.datapermission.annotation.DataPermission;
+import top.continew.starter.extension.datapermission.provider.DataPermissionUserDataProvider;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 数据权限处理器测试。
+ *
+ * @author Charles7c
+ * @since 5.0.0
+ */
+class AdminDataPermissionHandlerTest {
+
+    private static final String MAPPED_STATEMENT_ID =
+        TestMapper.class.getName() + ".selectList";
+
+    private DataResourceService dataResourceService;
+    private DataRuleService dataRuleService;
+    private DataRuleSqlBuilder dataRuleSqlBuilder;
+    private AdminDataPermissionHandler handler;
+    private MockedStatic<StpUtil> stpUtil;
+    private MockedStatic<UserContextHolder> userContextHolder;
+
+    @BeforeEach
+    void setUp() {
+        DataPermissionUserDataProvider provider = mock(DataPermissionUserDataProvider.class);
+        when(provider.isFilter()).thenReturn(false);
+        dataResourceService = mock(DataResourceService.class);
+        dataRuleService = mock(DataRuleService.class);
+        dataRuleSqlBuilder = mock(DataRuleSqlBuilder.class);
+        handler = new AdminDataPermissionHandler(provider, dataResourceService, dataRuleService,
+            dataRuleSqlBuilder);
+        stpUtil = mockStatic(StpUtil.class);
+        userContextHolder = mockStatic(UserContextHolder.class);
+    }
+
+    @AfterEach
+    void tearDown() {
+        stpUtil.close();
+        userContextHolder.close();
+    }
+
+    @Test
+    void shouldNotFilterWhenNotLogin() throws Exception {
+        stpUtil.when(StpUtil::isLogin).thenReturn(false);
+        Expression where = CCJSqlParserUtil.parseCondExpression("dept_id = 1");
+
+        assertSame(where, handler.getSqlSegment(where, MAPPED_STATEMENT_ID));
+    }
+
+    @Test
+    void shouldNotFilterForSuperAdmin() throws Exception {
+        stubLogin(context(true, false));
+        Expression where = CCJSqlParserUtil.parseCondExpression("dept_id = 1");
+
+        assertSame(where, handler.getSqlSegment(where, MAPPED_STATEMENT_ID));
+    }
+
+    @Test
+    void shouldNotFilterForExemptTenantAdmin() throws Exception {
+        stubLogin(context(false, true));
+        when(dataResourceService.getByKey("system.user")).thenReturn(resource(true));
+        Expression where = CCJSqlParserUtil.parseCondExpression("dept_id = 1");
+
+        assertSame(where, handler.getSqlSegment(where, MAPPED_STATEMENT_ID));
+    }
+
+    @Test
+    void shouldDenyTenantAdminWithoutRules() {
+        stubLogin(context(false, true));
+        when(dataResourceService.getByKey("system.user")).thenReturn(resource(false));
+        when(dataRuleService.listActiveRules(anyLong(), any())).thenReturn(List.of());
+
+        Expression expression = handler.getSqlSegment(null, MAPPED_STATEMENT_ID);
+
+        assertTrue(expression.toString().contains("1 = 0"));
+    }
+
+    @Test
+    void shouldApplyRulesAndIgnoreRoleScopeForTenantAdmin() {
+        stubLogin(context(false, true));
+        when(dataResourceService.getByKey("system.user")).thenReturn(resource(false));
+        stubRules();
+
+        Expression expression = handler.getSqlSegment(null, MAPPED_STATEMENT_ID);
+
+        assertTrue(expression.toString().contains("dept_id = 7"));
+    }
+
+    @Test
+    void shouldApplyAllDataScopeBeforeRules() throws Exception {
+        stubLogin(context(false, false, new RoleContext(1L, "role", DataScopeEnum.ALL)));
+        when(dataResourceService.getByKey("system.user")).thenReturn(resource(false));
+        stubRules();
+        Expression where = CCJSqlParserUtil.parseCondExpression("dept_id = 1");
+
+        assertSame(where, handler.getSqlSegment(where, MAPPED_STATEMENT_ID));
+    }
+
+    @Test
+    void shouldUnionLegacyScopeWithRulesForOrdinaryUser() {
+        stubLogin(context(false, false, new RoleContext(1L, "role", DataScopeEnum.SELF)));
+        when(dataResourceService.getByKey("system.user")).thenReturn(resource(false));
+        stubRules();
+
+        Expression expression = handler.getSqlSegment(null, MAPPED_STATEMENT_ID);
+
+        assertTrue(expression.toString().contains("dept_id = 7"));
+    }
+
+    private void stubLogin(UserContext context) {
+        stpUtil.when(StpUtil::isLogin).thenReturn(true);
+        userContextHolder.when(UserContextHolder::getContext).thenReturn(context);
+    }
+
+    private void stubRules() {
+        DataRuleDO rule = new DataRuleDO();
+        rule.setId(10L);
+        when(dataRuleService.listActiveRules(anyLong(), any())).thenReturn(List.of(rule));
+        when(dataRuleService.mapConditions(any())).thenReturn(Map.of());
+        when(dataRuleSqlBuilder.build(any(), any(), any(), any())).thenReturn("dept_id = 7");
+    }
+
+    private static DataResourceDO resource(boolean adminExempt) {
+        DataResourceDO resource = new DataResourceDO();
+        resource.setId(1L);
+        resource.setAdminExempt(adminExempt);
+        return resource;
+    }
+
+    private static UserContext context(boolean superAdmin, boolean tenantAdmin,
+        RoleContext... roles) {
+        UserContext context = mock(UserContext.class);
+        when(context.isSuperAdmin()).thenReturn(superAdmin);
+        when(context.isTenantAdmin()).thenReturn(tenantAdmin);
+        when(context.getRoles()).thenReturn(Set.of(roles));
+        return context;
+    }
+
+    private interface TestMapper {
+
+        @DataPermission
+        @DataScopeResource(value = "system.user", tableAlias = "t1")
+        List<Object> selectList();
+    }
+}

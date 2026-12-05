@@ -40,6 +40,7 @@ import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.entity.user.UserDO;
+import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
 import top.continew.admin.system.service.RoleService;
@@ -93,7 +94,7 @@ class UserServiceImplDeleteTest {
         onlineUserService = mock(OnlineUserService.class);
         userService = new UserServiceImpl(mock(PasswordEncoder.class), passwordHistoryService,
             userSocialService, userRoleService, mock(OptionService.class), mock(RoleService.class),
-            onlineUserService, mock(FileService.class));
+            onlineUserService, mock(FileService.class), mock(DataFieldPermissionService.class));
         ReflectionTestUtils.setField(userService, "baseMapper", userMapper);
     }
 

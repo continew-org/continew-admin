@@ -1,0 +1,378 @@
+/*
+ * Copyright (c) 2022-present Charles7c Authors. All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package top.continew.admin.system.service.impl;
+
+import cn.hutool.core.bean.BeanUtil;
+import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.ObjectUtil;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.system.enums.DataFieldAccessEnum;
+import top.continew.admin.system.enums.DataRuleLogicEnum;
+import top.continew.admin.system.mapper.data.DataRuleConditionMapper;
+import top.continew.admin.system.mapper.data.DataRuleMapper;
+import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
+import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
+import top.continew.admin.system.model.entity.RoleDO;
+import top.continew.admin.system.model.entity.data.DataResourceDO;
+import top.continew.admin.system.model.entity.data.DataResourceFieldDO;
+import top.continew.admin.system.model.entity.data.DataRuleConditionDO;
+import top.continew.admin.system.model.entity.data.DataRuleDO;
+import top.continew.admin.system.model.entity.data.RoleDataFieldDO;
+import top.continew.admin.system.model.entity.data.RoleDataRuleDO;
+import top.continew.admin.system.model.req.data.DataRuleConditionReq;
+import top.continew.admin.system.model.req.data.DataRuleReq;
+import top.continew.admin.system.model.req.data.RoleDataFieldReq;
+import top.continew.admin.system.model.req.data.RoleDataPermissionReq;
+import top.continew.admin.system.model.resp.data.DataResourceFieldResp;
+import top.continew.admin.system.model.resp.data.DataResourceResp;
+import top.continew.admin.system.model.resp.data.DataRuleConditionResp;
+import top.continew.admin.system.model.resp.data.DataRuleResp;
+import top.continew.admin.system.model.resp.data.RoleDataFieldResp;
+import top.continew.admin.system.model.resp.data.RoleDataPermissionResp;
+import top.continew.admin.system.service.DataResourceService;
+import top.continew.admin.system.service.DataRuleService;
+import top.continew.admin.system.service.RoleService;
+import top.continew.starter.core.util.CollUtils;
+import top.continew.starter.core.util.validation.CheckUtils;
+
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * 数据规则业务实现
+ *
+ * @author Charles7c
+ * @since 5.0.0
+ */
+@Service
+@RequiredArgsConstructor
+public class DataRuleServiceImpl implements DataRuleService {
+
+    private final DataRuleMapper baseMapper;
+    private final DataRuleConditionMapper conditionMapper;
+    private final RoleDataRuleMapper roleDataRuleMapper;
+    private final RoleDataFieldMapper roleDataFieldMapper;
+    private final DataResourceService dataResourceService;
+    private final RoleService roleService;
+
+    @Override
+    public List<DataRuleResp> list(Long resourceId) {
+        List<DataRuleDO> rules = baseMapper.lambdaQuery()
+            .eq(resourceId != null, DataRuleDO::getResourceId, resourceId)
+            .eq(DataRuleDO::getStatus, DisEnableStatusEnum.ENABLE)
+            .orderByAsc(DataRuleDO::getSort)
+            .orderByAsc(DataRuleDO::getId)
+            .list();
+        if (CollUtil.isEmpty(rules)) {
+            return Collections.emptyList();
+        }
+        List<DataResourceResp> resources = dataResourceService.list();
+        Map<Long, DataResourceResp> resourceMap = resources.stream()
+            .collect(Collectors.toMap(DataResourceResp::getId, Function.identity(), (a, b) -> a));
+        Map<Long, List<DataRuleConditionDO>> conditionMap =
+            this.mapConditions(CollUtils.mapToSet(rules, DataRuleDO::getId));
+        return rules.stream().map(rule -> this.toResp(rule, resourceMap, conditionMap)).toList();
+    }
+
+    @Override
+    public DataRuleResp get(Long id) {
+        DataRuleDO rule = this.getById(id);
+        DataResourceDO resource = dataResourceService.getById(rule.getResourceId());
+        Map<Long, List<DataRuleConditionDO>> conditionMap = this.mapConditions(List.of(id));
+        DataRuleResp resp = new DataRuleResp();
+        BeanUtil.copyProperties(rule, resp);
+        if (resource != null) {
+            resp.setResourceKey(resource.getResourceKey());
+            resp.setResourceName(resource.getName());
+        }
+        resp.setConditions(this.toConditionResp(conditionMap.getOrDefault(id, Collections
+            .emptyList()), dataResourceService.mapFields(rule.getResourceId())));
+        return resp;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long create(DataRuleReq req) {
+        DataResourceDO resource = this.getResource(req.getResourceId());
+        this.validateNameRepeat(req, null);
+        this.validateConditions(req, resource.getId());
+        DataRuleDO rule = BeanUtil.toBean(req, DataRuleDO.class);
+        rule.setSort(0);
+        baseMapper.insert(rule);
+        this.saveConditions(rule.getId(), req.getConditions());
+        return rule.getId();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void update(DataRuleReq req, Long id) {
+        DataRuleDO oldRule = this.getById(id);
+        DataResourceDO resource = this.getResource(req.getResourceId());
+        this.validateNameRepeat(req, id);
+        this.validateConditions(req, resource.getId());
+        DataRuleDO rule = BeanUtil.toBean(req, DataRuleDO.class);
+        rule.setId(id);
+        rule.setSort(oldRule.getSort());
+        baseMapper.updateById(rule);
+        conditionMapper.lambdaUpdate().eq(DataRuleConditionDO::getRuleId, id).remove();
+        this.saveConditions(id, req.getConditions());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void delete(List<Long> ids) {
+        if (CollUtil.isEmpty(ids)) {
+            return;
+        }
+        List<DataRuleDO> rules = baseMapper.selectByIds(ids);
+        this.checkAllExists(ids, CollUtils.mapToSet(rules, DataRuleDO::getId), "数据规则");
+        conditionMapper.lambdaUpdate().in(DataRuleConditionDO::getRuleId, ids).remove();
+        roleDataRuleMapper.lambdaUpdate().in(RoleDataRuleDO::getRuleId, ids).remove();
+        baseMapper.deleteByIds(ids);
+    }
+
+    @Override
+    public RoleDataPermissionResp getRolePermission(Long roleId) {
+        this.getRole(roleId);
+        RoleDataPermissionResp resp = new RoleDataPermissionResp();
+        resp.setResources(dataResourceService.list());
+        resp.setRules(this.list(null));
+        List<RoleDataRuleDO> roleRules = roleDataRuleMapper.lambdaQuery()
+            .eq(RoleDataRuleDO::getRoleId, roleId)
+            .list();
+        resp.setRuleIds(roleRules.stream().map(RoleDataRuleDO::getRuleId).toList());
+        resp.setFields(this.listRoleFieldsResp(roleId));
+        return resp;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateRolePermission(Long roleId, RoleDataPermissionReq req) {
+        RoleDO role = this.getRole(roleId);
+        CheckUtils.throwIf(Boolean.TRUE.equals(role.getIsSystem()), "[{}] 是系统内置角色，不允许修改数据权限",
+            role.getName());
+        List<Long> ruleIds = req.getRuleIds()
+            .stream()
+            .filter(ObjectUtil::isNotNull)
+            .distinct()
+            .toList();
+        if (CollUtil.isNotEmpty(ruleIds)) {
+            List<DataRuleDO> rules = baseMapper.selectByIds(ruleIds);
+            this.checkAllExists(ruleIds, CollUtils.mapToSet(rules, DataRuleDO::getId), "数据规则");
+        }
+        roleDataRuleMapper.lambdaUpdate().eq(RoleDataRuleDO::getRoleId, roleId).remove();
+        this.toRoleRules(roleId, ruleIds).forEach(roleDataRuleMapper::insert);
+        this.saveRoleFields(roleId, req.getFields());
+    }
+
+    @Override
+    public List<DataRuleDO> listActiveRules(Long resourceId, Collection<Long> roleIds) {
+        if (CollUtil.isEmpty(roleIds)) {
+            return Collections.emptyList();
+        }
+        List<RoleDataRuleDO> roleRules = roleDataRuleMapper.lambdaQuery()
+            .in(RoleDataRuleDO::getRoleId, roleIds)
+            .list();
+        if (CollUtil.isEmpty(roleRules)) {
+            return Collections.emptyList();
+        }
+        Set<Long> ruleIds = CollUtils.mapToSet(roleRules, RoleDataRuleDO::getRuleId);
+        return baseMapper.lambdaQuery()
+            .in(DataRuleDO::getId, ruleIds)
+            .eq(DataRuleDO::getResourceId, resourceId)
+            .eq(DataRuleDO::getStatus, DisEnableStatusEnum.ENABLE)
+            .orderByAsc(DataRuleDO::getSort)
+            .list();
+    }
+
+    @Override
+    public Map<Long, List<DataRuleConditionDO>> mapConditions(Collection<Long> ruleIds) {
+        if (CollUtil.isEmpty(ruleIds)) {
+            return Collections.emptyMap();
+        }
+        return conditionMapper.lambdaQuery()
+            .in(DataRuleConditionDO::getRuleId, ruleIds)
+            .orderByAsc(DataRuleConditionDO::getSort)
+            .orderByAsc(DataRuleConditionDO::getId)
+            .list()
+            .stream()
+            .collect(Collectors.groupingBy(DataRuleConditionDO::getRuleId));
+    }
+
+    private DataRuleDO getById(Long id) {
+        DataRuleDO rule = baseMapper.selectById(id);
+        CheckUtils.throwIfNull(rule, "数据规则不存在");
+        return rule;
+    }
+
+    private RoleDO getRole(Long roleId) {
+        RoleDO role = roleService.getById(roleId);
+        CheckUtils.throwIfNull(role, "角色不存在");
+        return role;
+    }
+
+    private DataResourceDO getResource(Long resourceId) {
+        DataResourceDO resource = dataResourceService.getById(resourceId);
+        CheckUtils.throwIfNull(resource, "数据资源不存在");
+        CheckUtils.throwIf(!DisEnableStatusEnum.ENABLE.equals(resource
+            .getStatus()), "数据资源已禁用");
+        return resource;
+    }
+
+    private void validateNameRepeat(DataRuleReq req, Long id) {
+        boolean exists = baseMapper.lambdaQuery()
+            .eq(DataRuleDO::getResourceId, req.getResourceId())
+            .eq(DataRuleDO::getName, req.getName())
+            .ne(id != null, DataRuleDO::getId, id)
+            .exists();
+        CheckUtils.throwIf(exists, "名称为 [{}] 的数据规则已存在", req.getName());
+    }
+
+    private void validateConditions(DataRuleReq req, Long resourceId) {
+        Map<String, DataResourceFieldDO> fieldMap = dataResourceService.mapFields(resourceId);
+        CheckUtils.throwIf(CollUtil.isEmpty(req.getConditions()), "数据规则条件不能为空");
+        for (DataRuleConditionReq condition : req.getConditions()) {
+            DataResourceFieldDO field = fieldMap.get(condition.getFieldKey());
+            CheckUtils.throwIfNull(field, "数据规则字段 [{}] 不存在", condition.getFieldKey());
+            CheckUtils.throwIf(!this.supportsOperator(field, condition), "字段 [{}] 不支持运算符 [{}]",
+                field.getFieldName(), condition.getOperator().getDescription());
+            CheckUtils.throwIf(!condition.getOperator()
+                .isValueIgnored() && ObjectUtil.isEmpty(condition.getValue()), "条件值不能为空");
+        }
+    }
+
+    private boolean supportsOperator(DataResourceFieldDO field, DataRuleConditionReq condition) {
+        if (ObjectUtil.isEmpty(field.getOperators())) {
+            return true;
+        }
+        return CollUtil.newArrayList(field.getOperators().split(","))
+            .contains(condition.getOperator().getValue());
+    }
+
+    private void saveConditions(Long ruleId, List<DataRuleConditionReq> conditions) {
+        for (int i = 0; i < conditions.size(); i++) {
+            DataRuleConditionReq req = conditions.get(i);
+            DataRuleConditionDO condition = BeanUtil.toBean(req, DataRuleConditionDO.class);
+            condition.setRuleId(ruleId);
+            condition.setSort(i);
+            if (condition.getLogic() == null) {
+                condition.setLogic(DataRuleLogicEnum.AND);
+            }
+            conditionMapper.insert(condition);
+        }
+    }
+
+    private List<RoleDataFieldDO> listRoleFields(Long roleId) {
+        return roleDataFieldMapper.lambdaQuery().eq(RoleDataFieldDO::getRoleId, roleId).list();
+    }
+
+    private List<RoleDataFieldResp> listRoleFieldsResp(Long roleId) {
+        List<DataResourceResp> resources = dataResourceService.list();
+        Map<Long, DataResourceFieldDO> fieldMap = resources.stream()
+            .flatMap(resource -> resource.getFields().stream())
+            .collect(Collectors.toMap(DataResourceFieldResp::getId, field -> {
+                DataResourceFieldDO entity = new DataResourceFieldDO();
+                entity.setId(field.getId());
+                entity.setFieldKey(field.getFieldKey());
+                entity.setFieldName(field.getFieldName());
+                entity.setMaskType(field.getMaskType());
+                return entity;
+            }, (a, b) -> a));
+        Map<Long, RoleDataFieldDO> roleFieldMap = this.listRoleFields(roleId)
+            .stream()
+            .collect(Collectors.toMap(RoleDataFieldDO::getResourceFieldId, Function.identity(),
+                (a, b) -> a));
+        return fieldMap.values().stream().map(field -> {
+            RoleDataFieldResp resp = new RoleDataFieldResp();
+            resp.setResourceFieldId(field.getId());
+            resp.setFieldKey(field.getFieldKey());
+            resp.setFieldName(field.getFieldName());
+            resp.setMaskType(field.getMaskType());
+            RoleDataFieldDO roleField = roleFieldMap.get(field.getId());
+            resp.setAccess(
+                roleField == null ? DataFieldAccessEnum.READ_WRITE : roleField.getAccess());
+            return resp;
+        }).toList();
+    }
+
+    private void saveRoleFields(Long roleId, List<RoleDataFieldReq> fields) {
+        roleDataFieldMapper.lambdaUpdate().eq(RoleDataFieldDO::getRoleId, roleId).remove();
+        if (CollUtil.isEmpty(fields)) {
+            return;
+        }
+        Set<Long> fieldIds = fields.stream()
+            .map(RoleDataFieldReq::getResourceFieldId)
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<DataResourceFieldDO> existingFields = dataResourceService.listFieldsByIds(fieldIds);
+        this.checkAllExists(fieldIds,
+            CollUtils.mapToSet(existingFields, DataResourceFieldDO::getId), "数据字段");
+        fields.forEach(req -> {
+            RoleDataFieldDO roleField = new RoleDataFieldDO();
+            roleField.setRoleId(roleId);
+            roleField.setResourceFieldId(req.getResourceFieldId());
+            roleField.setAccess(req.getAccess());
+            roleDataFieldMapper.insert(roleField);
+        });
+    }
+
+    private List<RoleDataRuleDO> toRoleRules(Long roleId, List<Long> ruleIds) {
+        return ruleIds.stream().map(ruleId -> {
+            RoleDataRuleDO roleRule = new RoleDataRuleDO();
+            roleRule.setRoleId(roleId);
+            roleRule.setRuleId(ruleId);
+            return roleRule;
+        }).toList();
+    }
+
+    private DataRuleResp toResp(DataRuleDO rule,
+        Map<Long, DataResourceResp> resourceMap,
+        Map<Long, List<DataRuleConditionDO>> conditionMap) {
+        DataRuleResp resp = BeanUtil.toBean(rule, DataRuleResp.class);
+        DataResourceResp resource = resourceMap.get(rule.getResourceId());
+        if (resource != null) {
+            resp.setResourceKey(resource.getResourceKey());
+            resp.setResourceName(resource.getName());
+        }
+        resp.setConditions(this.toConditionResp(conditionMap.getOrDefault(rule.getId(), Collections
+            .emptyList()), dataResourceService.mapFields(rule.getResourceId())));
+        return resp;
+    }
+
+    private List<DataRuleConditionResp> toConditionResp(List<DataRuleConditionDO> conditions,
+        Map<String, DataResourceFieldDO> fieldMap) {
+        return conditions.stream().map(condition -> {
+            DataRuleConditionResp resp = BeanUtil.toBean(condition, DataRuleConditionResp.class);
+            DataResourceFieldDO field = fieldMap.get(condition.getFieldKey());
+            resp.setFieldName(field == null ? condition.getFieldKey() : field.getFieldName());
+            return resp;
+        }).toList();
+    }
+
+    private void checkAllExists(Collection<Long> expected, Collection<Long> actual, String name) {
+        Collection<Long> missing = CollUtil.subtract(expected, actual);
+        CheckUtils.throwIfNotEmpty(missing, "所选{} [{}] 不存在", name, CollUtil.join(missing, ","));
+    }
+}

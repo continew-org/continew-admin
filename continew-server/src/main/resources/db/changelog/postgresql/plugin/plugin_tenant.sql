@@ -199,3 +199,24 @@ ALTER TABLE "sys_role_dept"
 DROP INDEX IF EXISTS "uk_user_id_role_id";
 CREATE UNIQUE INDEX "uk_user_id_role_id" ON "sys_user_role" ("tenant_id", "user_id", "role_id");
 
+
+-- changeset charles7c:data-permission-tenant-postgresql
+-- comment 数据规则相关表增加租户字段
+ALTER TABLE "sys_data_rule" ADD COLUMN "tenant_id" int8 NOT NULL DEFAULT 0;
+COMMENT ON COLUMN "sys_data_rule"."tenant_id" IS '租户ID';
+CREATE INDEX "idx_data_rule_tenant_id" ON "sys_data_rule" ("tenant_id");
+CREATE UNIQUE INDEX "uk_data_rule_name" ON "sys_data_rule" ("resource_id", "name", "deleted", "tenant_id");
+
+ALTER TABLE "sys_data_rule_condition" ADD COLUMN "tenant_id" int8 NOT NULL DEFAULT 0;
+COMMENT ON COLUMN "sys_data_rule_condition"."tenant_id" IS '租户ID';
+CREATE INDEX "idx_data_condition_tenant_id" ON "sys_data_rule_condition" ("tenant_id");
+
+ALTER TABLE "sys_role_data_rule" ADD COLUMN "tenant_id" int8 NOT NULL DEFAULT 0;
+COMMENT ON COLUMN "sys_role_data_rule"."tenant_id" IS '租户ID';
+CREATE INDEX "idx_role_data_rule_tenant_id" ON "sys_role_data_rule" ("tenant_id");
+CREATE UNIQUE INDEX "uk_role_data_rule" ON "sys_role_data_rule" ("role_id", "rule_id", "deleted", "tenant_id");
+
+ALTER TABLE "sys_role_data_field" ADD COLUMN "tenant_id" int8 NOT NULL DEFAULT 0;
+COMMENT ON COLUMN "sys_role_data_field"."tenant_id" IS '租户ID';
+CREATE INDEX "idx_role_data_field_tenant_id" ON "sys_role_data_field" ("tenant_id");
+CREATE UNIQUE INDEX "uk_role_data_field" ON "sys_role_data_field" ("role_id", "resource_field_id", "deleted", "tenant_id");

@@ -28,6 +28,7 @@ import org.mockito.MockedStatic;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.system.model.req.user.UserReq;
+import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
 import top.continew.admin.system.service.RoleService;
@@ -58,7 +59,8 @@ class UserServiceImplTest {
             mock(OptionService.class),
             mock(RoleService.class),
             mock(OnlineUserService.class),
-            mock(FileService.class));
+            mock(FileService.class),
+            mock(DataFieldPermissionService.class));
     }
 
     @Test

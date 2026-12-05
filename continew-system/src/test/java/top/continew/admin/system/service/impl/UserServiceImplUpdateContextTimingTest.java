@@ -45,6 +45,7 @@ import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.req.user.UserReq;
+import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
 import top.continew.admin.system.service.RoleService;
@@ -89,7 +90,8 @@ class UserServiceImplUpdateContextTimingTest {
             mock(OptionService.class),
             roleService,
             mock(OnlineUserService.class),
-            mock(FileService.class));
+            mock(FileService.class),
+            mock(DataFieldPermissionService.class));
         userMapper = mock(UserMapper.class);
         ReflectionTestUtils.setField(userService, "baseMapper", userMapper);
         when(roleService.listByUserId(anyLong())).thenReturn(Set.of());

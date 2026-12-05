@@ -48,6 +48,8 @@ import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.mapper.RoleMapper;
+import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
+import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.req.RoleReq;
 import top.continew.admin.system.service.MenuService;
@@ -104,7 +106,8 @@ class RoleServiceImplGuardTest {
         menuService = mock(MenuService.class);
         RoleMenuService roleMenuService = mock(RoleMenuService.class);
         RoleDeptService roleDeptService = mock(RoleDeptService.class);
-        roleService = spy(new RoleServiceImpl(roleMenuService, roleDeptService));
+        roleService = spy(new RoleServiceImpl(roleMenuService, roleDeptService,
+            mock(RoleDataRuleMapper.class), mock(RoleDataFieldMapper.class)));
         ReflectionTestUtils.setField(roleService, "userRoleService", userRoleService);
         ReflectionTestUtils.setField(roleService, "menuService", menuService);
         ReflectionTestUtils.setField(roleService, "baseMapper", roleMapper);

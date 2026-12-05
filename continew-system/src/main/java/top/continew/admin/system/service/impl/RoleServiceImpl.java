@@ -33,7 +33,11 @@ import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.mapper.RoleMapper;
+import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
+import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.model.entity.RoleDO;
+import top.continew.admin.system.model.entity.data.RoleDataFieldDO;
+import top.continew.admin.system.model.entity.data.RoleDataRuleDO;
 import top.continew.admin.system.model.query.RoleQuery;
 import top.continew.admin.system.model.req.RolePermissionUpdateReq;
 import top.continew.admin.system.model.req.RoleReq;
@@ -74,6 +78,8 @@ public class RoleServiceImpl
     private UserRoleService userRoleService;
     private final RoleMenuService roleMenuService;
     private final RoleDeptService roleDeptService;
+    private final RoleDataRuleMapper roleDataRuleMapper;
+    private final RoleDataFieldMapper roleDataFieldMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -131,6 +137,9 @@ public class RoleServiceImpl
         roleMenuService.deleteByRoleIds(ids);
         // 删除角色和部门关联
         roleDeptService.deleteByRoleIds(ids);
+        // 删除角色数据权限关联
+        roleDataRuleMapper.lambdaUpdate().in(RoleDataRuleDO::getRoleId, ids).remove();
+        roleDataFieldMapper.lambdaUpdate().in(RoleDataFieldDO::getRoleId, ids).remove();
     }
 
     @Override

@@ -58,6 +58,7 @@ import org.springframework.web.multipart.MultipartFile;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.constant.DataResourceConstants;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
@@ -82,6 +83,7 @@ import top.continew.admin.system.model.resp.user.UserDetailResp;
 import top.continew.admin.system.model.resp.user.UserImportParseResp;
 import top.continew.admin.system.model.resp.user.UserImportResp;
 import top.continew.admin.system.model.resp.user.UserResp;
+import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
@@ -145,6 +147,7 @@ public class UserServiceImpl
     private final RoleService roleService;
     private final OnlineUserService onlineUserService;
     private final FileService fileService;
+    private final DataFieldPermissionService dataFieldPermissionService;
 
     @Resource
     private DeptService deptService;
@@ -169,6 +172,7 @@ public class UserServiceImpl
         pageResp.getList().forEach(super::fill);
         // 头像批量装配：一次性解析全部头像 URL，避免分页逐行 N+1 查询
         this.fillAvatars(pageResp.getList());
+        dataFieldPermissionService.apply(DataResourceConstants.USER, pageResp.getList());
         return pageResp;
     }
 
@@ -185,6 +189,7 @@ public class UserServiceImpl
         List<UserDetailResp> list = this.list(query, sortQuery, this.getDetailClass());
         list.forEach(super::fill);
         this.fillAvatars(list);
+        dataFieldPermissionService.apply(DataResourceConstants.USER, list);
         ExcelUtils.export(list, "导出数据", this.getDetailClass(), response);
     }
 
@@ -237,6 +242,15 @@ public class UserServiceImpl
         } else if (obj instanceof UserDetailResp detailResp) {
             detailResp.setAvatar(fileService.resolveUrl(detailResp.getAvatar()));
         }
+    }
+
+    @Override
+    public UserDetailResp get(Long id) {
+        UserDetailResp resp = super.get(id);
+        if (resp != null) {
+            dataFieldPermissionService.apply(DataResourceConstants.USER, List.of(resp));
+        }
+        return resp;
     }
 
     @Override
@@ -532,6 +546,7 @@ public class UserServiceImpl
     public void updateRole(UserRoleUpdateReq req, Long id) {
         this.getById(id);
         List<Long> roleIds = req.getRoleIds();
+        this.checkAssignRolePermission(roleIds, userRoleService.listRoleIdByUserId(id));
         // 保存用户和角色关联
         userRoleService.assignRolesToUser(roleIds, id);
         // 更新用户上下文
@@ -681,6 +696,7 @@ public class UserServiceImpl
         List<UserResp> list = this.list(query, sortQuery, this.getListClass());
         list.forEach(super::fill);
         this.fillAvatars(list);
+        dataFieldPermissionService.apply(DataResourceConstants.USER, list);
         return list;
     }
 
@@ -979,7 +995,7 @@ public class UserServiceImpl
      * @return 用户信息
      */
     private UserDO getById(Long id) {
-        UserDO user = baseMapper.lambdaQuery().eq(UserDO::getId, id).one();
+        UserDO user = baseMapper.selectById(id);
         CheckUtils.throwIfNull(user, "用户不存在");
         return user;
     }
