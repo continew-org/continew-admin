@@ -8,6 +8,7 @@ import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/lib/i18n'
 import type { DataTableFeatures } from '@/lib/data-table-features'
+import { getPinnedCellStyle } from '@/lib/pinned-column-style'
 
 interface DataTableProps<TRow extends RowData> {
   readonly table: ReactTable<DataTableFeatures, TRow>
@@ -88,6 +89,7 @@ export function DataTable<TRow extends RowData>({
               {headerGroup.headers.map(header => (
                 <TableHead
                   key={header.id}
+                  style={getPinnedCellStyle(header.column, true)}
                   className={cn(
                     // A tinted band separates the header from the rows; `bg-background` would match
                     // the card in light mode, where `--card` and `--background` are the same colour.
@@ -118,7 +120,7 @@ export function DataTable<TRow extends RowData>({
             rows.map(row => (
               <TableRow key={row.id} className={cn(row.getIsSelected() && 'bg-muted/30')}>
                 {row.getVisibleCells().map(cell => (
-                  <TableCell key={cell.id} className="py-3.5">
+                  <TableCell key={cell.id} style={getPinnedCellStyle(cell.column)} className="py-3.5">
                     <table.FlexRender cell={cell} />
                   </TableCell>
                 ))}

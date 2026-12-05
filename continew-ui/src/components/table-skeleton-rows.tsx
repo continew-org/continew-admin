@@ -5,6 +5,7 @@ import { cn } from 'cn'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TableCell, TableRow } from '@/components/ui/table'
 import type { DataTableFeatures } from '@/lib/data-table-features'
+import { getPinnedCellStyle } from '@/lib/pinned-column-style'
 
 const DEFAULT_ROW_COUNT = 5
 const DEFAULT_WIDTH = 'w-24'
@@ -26,15 +27,15 @@ export function TableSkeletonRows<TRow extends RowData>({
   widths = [],
   rowCount = DEFAULT_ROW_COUNT
 }: TableSkeletonRowsProps<TRow>) {
-  const columnCount = table.getVisibleLeafColumns().length
+  const columns = table.getVisibleLeafColumns()
   const fallbackWidth = widths[widths.length - 1] ?? DEFAULT_WIDTH
 
   return (
     <>
       {Array.from({ length: rowCount }).map((_, rowIndex) => (
         <TableRow key={rowIndex} className="hover:bg-transparent">
-          {Array.from({ length: columnCount }).map((_, colIndex) => (
-            <TableCell key={colIndex} className="py-3.5 align-middle">
+          {columns.map((column, colIndex) => (
+            <TableCell key={column.id} style={getPinnedCellStyle(column)} className="py-3.5 align-middle">
               <Skeleton className={cn('h-4', widths[colIndex] ?? fallbackWidth)} />
             </TableCell>
           ))}
