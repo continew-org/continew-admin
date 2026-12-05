@@ -57,7 +57,7 @@ public class DataRuleController {
     private final DataRuleService dataRuleService;
 
     @Operation(summary = "查询数据资源列表", description = "查询数据资源及其可用字段")
-    @SaCheckPermission("system:role:dataPermission")
+    @SaCheckPermission("system:dataRule:list")
     @GetMapping("/system/data/resource")
     public List<DataResourceResp> listResource() {
         return dataResourceService.list();
@@ -65,7 +65,7 @@ public class DataRuleController {
 
     @Operation(summary = "查询数据规则列表", description = "查询数据规则列表")
     @Parameter(name = "resourceId", description = "资源 ID", example = "1", in = ParameterIn.QUERY)
-    @SaCheckPermission("system:role:dataPermission")
+    @SaCheckPermission("system:dataRule:list")
     @GetMapping("/system/data/rule")
     public List<DataRuleResp> listRule(
         @RequestParam(value = "resourceId", required = false) Long resourceId) {
@@ -74,14 +74,14 @@ public class DataRuleController {
 
     @Operation(summary = "查询数据规则详情", description = "查询数据规则详情")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
-    @SaCheckPermission("system:role:dataPermission")
+    @SaCheckPermission("system:dataRule:list")
     @GetMapping("/system/data/rule/{id}")
     public DataRuleResp getRule(@PathVariable("id") Long id) {
         return dataRuleService.get(id);
     }
 
     @Operation(summary = "新增数据规则", description = "新增数据规则")
-    @SaCheckPermission("system:role:dataPermission")
+    @SaCheckPermission("system:dataRule:create")
     @PostMapping("/system/data/rule")
     public Long createRule(@RequestBody @Valid DataRuleReq req) {
         return dataRuleService.create(req);
@@ -89,14 +89,14 @@ public class DataRuleController {
 
     @Operation(summary = "修改数据规则", description = "修改数据规则")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
-    @SaCheckPermission("system:role:dataPermission")
+    @SaCheckPermission("system:dataRule:update")
     @PutMapping("/system/data/rule/{id}")
     public void updateRule(@PathVariable("id") Long id, @RequestBody @Valid DataRuleReq req) {
         dataRuleService.update(req, id);
     }
 
     @Operation(summary = "删除数据规则", description = "删除数据规则")
-    @SaCheckPermission("system:role:dataPermission")
+    @SaCheckPermission("system:dataRule:delete")
     @DeleteMapping("/system/data/rule")
     public void deleteRule(
         @RequestBody @NotEmpty(message = "数据规则 ID 列表不能为空") List<Long> ids) {

@@ -303,3 +303,14 @@ INSERT INTO `sys_menu`
 (`id`, `title`, `parent_id`, `type`, `path`, `name`, `component`, `redirect`, `icon`, `is_external`, `is_cache`, `is_hidden`, `permission`, `sort`, `status`, `create_user`, `create_time`)
 VALUES
 (1039, '数据权限', 1030, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:role:dataPermission', 9, 1, 1, NOW());
+
+-- changeset charles7c:data-rule-menu-mysql
+-- comment 新增数据规则管理菜单
+INSERT INTO `sys_menu`
+(`id`, `title`, `parent_id`, `type`, `path`, `name`, `component`, `redirect`, `icon`, `is_external`, `is_cache`, `is_hidden`, `permission`, `sort`, `status`, `create_user`, `create_time`)
+VALUES
+(1270, '数据规则', 1000, 2, '/system/data-rule', 'SystemDataRule', 'system/data-rule/index', NULL, 'list-filter', b'0', b'0', b'0', NULL, 9, 1, 1, NOW()),
+(1271, '列表', 1270, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:dataRule:list', 1, 1, 1, NOW()),
+(1272, '新增', 1270, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:dataRule:create', 2, 1, 1, NOW()),
+(1273, '修改', 1270, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:dataRule:update', 3, 1, 1, NOW()),
+(1274, '删除', 1270, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:dataRule:delete', 4, 1, 1, NOW());

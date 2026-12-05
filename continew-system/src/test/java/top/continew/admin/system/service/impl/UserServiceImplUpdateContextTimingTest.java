@@ -145,6 +145,7 @@ class UserServiceImplUpdateContextTimingTest {
         oldUser.setIsSystem(false);
         LambdaQueryChainWrapper<UserDO> chain = mockChain(oldUser);
         when(userMapper.lambdaQuery()).thenReturn(chain);
+        when(userMapper.selectById(TARGET_USER_ID)).thenReturn(oldUser);
         when(userMapper.updateById(any(UserDO.class))).thenReturn(1);
         when(userRoleService.assignRolesToUser(any(), anyLong())).thenReturn(true);
         UserReq req = new UserReq();
@@ -169,6 +170,7 @@ class UserServiceImplUpdateContextTimingTest {
         oldUser.setIsSystem(false);
         LambdaQueryChainWrapper<UserDO> chain = mockChain(oldUser);
         when(userMapper.lambdaQuery()).thenReturn(chain);
+        when(userMapper.selectById(TARGET_USER_ID)).thenReturn(oldUser);
         when(userMapper.updateById(any(UserDO.class))).thenReturn(1);
         when(userRoleService.assignRolesToUser(any(), anyLong())).thenReturn(true);
         UserReq req = new UserReq();
