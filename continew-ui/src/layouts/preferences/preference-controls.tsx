@@ -46,7 +46,7 @@ function Row({
   return (
     <div
       className={cn(
-        'flex min-h-10 items-center justify-between gap-4 rounded-md px-2 py-1.5 transition-colors hover:bg-accent/50',
+        'flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md px-2 py-1.5 transition-colors hover:bg-accent/50',
         disabled && 'pointer-events-none opacity-50'
       )}
     >
@@ -54,7 +54,7 @@ function Row({
         <div className="text-sm">{label}</div>
         {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="max-w-full min-w-0">{children}</div>
     </div>
   )
 }
@@ -103,8 +103,9 @@ export function PreferenceSegmented<K extends KeysOf<string>>({
       <ToggleGroup
         aria-label={label}
         size="sm"
-        spacing={0}
+        spacing={1}
         variant="outline"
+        className="flex max-w-full flex-wrap justify-end"
         value={[value as string]}
         onValueChange={([next]) => next && setValue(next as PreferenceValueMap[K])}
       >
