@@ -5,9 +5,12 @@ import { queryClient } from './query-client'
 const ACCESS_TOKEN_KEY = 'continew.access-token'
 const TENANT_ID_KEY = 'continew.tenant-id'
 const OWNER_KEY = 'continew.session-owner'
+const ACTIVE_PREFIX = 'continew.session-active.'
 const REVOKED_PREFIX = 'continew.session-revoked.'
+const activeKey = (sid: string) => `${ACTIVE_PREFIX}${sid}`
 const revokedKey = (sid: string) => `${REVOKED_PREFIX}${sid}`
-const RECOVERABLE = 'ready'
+const ACTIVE = '1'
+const INACTIVE = '0'
 const REVOKED = '1'
 
 export type SessionClearScope = 'tab' | 'session'
@@ -39,14 +42,18 @@ function writeStored(key: string, value: string | null, persist?: boolean) {
   }
 }
 
-/** Reserve the SID's logout write before publishing a remembered bearer or restoring a legacy one. */
+/**
+ * Reserve the SID before publishing a remembered bearer or restoring a legacy one. The active
+ * marker never overwrites the revocation marker: hydration and logout can interleave, and a
+ * revocation written in that window must survive.
+ */
 function reserveRecovery(sid: string): boolean {
   try {
     const storage = window.localStorage
-    const key = revokedKey(sid)
-    const state = storage.getItem(key)
-    if (state !== null) return state === RECOVERABLE
-    storage.setItem(key, RECOVERABLE)
+    if (storage.getItem(revokedKey(sid)) !== null) return false
+    const state = storage.getItem(activeKey(sid))
+    if (state === INACTIVE) return false
+    if (state === null) storage.setItem(activeKey(sid), ACTIVE)
     return true
   } catch {
     return false
@@ -100,9 +107,12 @@ export function ownsBrowserSession(token = accessToken): boolean {
   const sid = getSessionId(token)
   if (!sid) return false
   try {
-    const state = window.localStorage.getItem(revokedKey(sid))
-    const memoryOnly = state === null && remember === null && getSessionId() === sid
-    return (state === RECOVERABLE || memoryOnly) && matchesBrowserSession(sid)
+    const storage = window.localStorage
+    if (storage.getItem(revokedKey(sid)) !== null) return false
+    const active = storage.getItem(activeKey(sid))
+    if (active === INACTIVE) return false
+    const memoryOnly = active === null && remember === null && getSessionId() === sid
+    return (active === ACTIVE || memoryOnly) && matchesBrowserSession(sid)
   } catch {
     return false
   }
@@ -177,17 +187,26 @@ export function setSession(next: { accessToken: string; tenantId?: string | numb
   }
   try {
     window.sessionStorage.setItem(OWNER_KEY, reserved ? sid : '')
+    const storage = window.localStorage
     if (!reserved) {
       window.sessionStorage.removeItem(ACCESS_TOKEN_KEY)
       window.sessionStorage.removeItem(TENANT_ID_KEY)
+      // A memory-only login must not leave the previous account's remembered bearer recoverable.
+      storage.removeItem(ACCESS_TOKEN_KEY)
+      storage.removeItem(TENANT_ID_KEY)
     }
-    const storage = window.localStorage
     storage.setItem(OWNER_KEY, sid)
     // Once a different SID owns the browser, that owner already prevents restoring older SIDs.
+    const keep = new Set([sid, storage.getItem(OWNER_KEY) ?? ''])
     for (let i = storage.length - 1; i >= 0; i--) {
       const key = storage.key(i)
-      if (key?.startsWith(REVOKED_PREFIX) && key !== revokedKey(storage.getItem(OWNER_KEY) ?? ''))
-        storage.removeItem(key)
+      if (!key) continue
+      const prefix = key.startsWith(ACTIVE_PREFIX)
+        ? ACTIVE_PREFIX
+        : key.startsWith(REVOKED_PREFIX)
+          ? REVOKED_PREFIX
+          : null
+      if (prefix && !keep.has(key.slice(prefix.length))) storage.removeItem(key)
     }
   } catch {
     /* A tab without shared storage can still use its bearer. */
@@ -199,11 +218,29 @@ export function clearSession(scope: SessionClearScope = 'session') {
   const menuScope = getLocaleState().scope
   const previousToken = accessToken
   const previousId = getSessionId()
-  if (scope === 'session' && previousId && matchesBrowserSession(previousId)) {
+  const ownsPrevious = scope === 'session' && previousId !== null && matchesBrowserSession(previousId)
+  if (ownsPrevious) {
+    const storage = window.localStorage
     try {
-      const storage = window.localStorage
-      const key = revokedKey(previousId)
-      if (storage.getItem(key) === RECOVERABLE) storage.setItem(key, REVOKED)
+      // Persist the tombstone before the queued cleanup: a tab closed right after navigating
+      // must still prevent another tab from restoring this SID.
+      storage.setItem(revokedKey(previousId), REVOKED)
+    } catch {
+      /* A full quota may reject a new key; the active marker and bearer removal still apply. */
+    }
+    try {
+      // Overwriting an existing marker keeps the same byte size, so this also works at quota.
+      if (storage.getItem(activeKey(previousId)) !== null) {
+        storage.setItem(activeKey(previousId), INACTIVE)
+      }
+    } catch {
+      /* A blocked store cannot persist the fallback marker. */
+    }
+    try {
+      if (getSessionId(storage.getItem(ACCESS_TOKEN_KEY)) === previousId) {
+        storage.removeItem(ACCESS_TOKEN_KEY)
+        storage.removeItem(TENANT_ID_KEY)
+      }
     } catch {
       /* A blocked store must not prevent this tab from signing out. */
     }
@@ -221,6 +258,18 @@ export function clearSession(scope: SessionClearScope = 'session') {
   if (scope === 'tab' || !previousToken) return
   void withSessionLock(async () => {
     const storage = window.localStorage
+    if (ownsPrevious && previousId) {
+      try {
+        // The synchronous write above can lose to a storage failure; repeat it once the lock
+        // proves no recovery is in progress.
+        storage.setItem(revokedKey(previousId), REVOKED)
+        if (storage.getItem(activeKey(previousId)) !== null) {
+          storage.setItem(activeKey(previousId), INACTIVE)
+        }
+      } catch {
+        /* A blocked store cannot persist the marker; local state is already cleared. */
+      }
+    }
     const owner = storage.getItem(OWNER_KEY)
     const stored = storage.getItem(ACCESS_TOKEN_KEY)
     if (owner && owner !== previousId) return

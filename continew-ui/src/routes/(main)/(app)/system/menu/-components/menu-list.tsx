@@ -173,6 +173,14 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
     setFormTarget({ menuId: node.id, parentId: node.parentId ?? null, defaultType: node.type })
   }, [])
 
+  const handleDelete = React.useCallback(
+    (node: MenuResp) => {
+      // Filtering can hide children; the cascade warning must count the stored subtree.
+      setDeletingMenu(findMenuNodeById(rawTree, node.id) ?? node)
+    },
+    [rawTree]
+  )
+
   const handleDeleted = React.useCallback(
     (deleted: MenuResp) => {
       // The selection also needs the fallback when it sat anywhere inside the deleted subtree.
@@ -281,7 +289,7 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
             onCreateChildMenu={handleCreateChildMenu}
             onCreateButton={handleCreateButton}
             onEdit={handleEdit}
-            onDelete={setDeletingMenu}
+            onDelete={handleDelete}
           />
 
           <MenuDetailWorkspace
@@ -296,7 +304,7 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
             canDelete={canDelete}
             onSelectNode={handleSelectNode}
             onEdit={handleEdit}
-            onDelete={setDeletingMenu}
+            onDelete={handleDelete}
             onCreateChildMenu={handleCreateChildMenu}
             onCreateButton={handleCreateButton}
           />

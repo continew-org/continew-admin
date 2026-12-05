@@ -72,12 +72,13 @@ export const createAuthStore = () => {
 
   return createStore<AuthState>()((set, get) => {
     const establishSession = async (
-      request: () => Promise<{ accessToken: string; tenantId?: string | number | null }>,
+      request: (signal: AbortSignal) => Promise<{ accessToken: string; tenantId?: string | number | null }>,
       persist?: boolean
     ) => {
+      // Captured before queueing, so a session cleared while this login waits cannot commit.
       const previous = getAuthGeneration()
-      const generation = await withSessionRequestLock(previous, async () => {
-        const session = await request()
+      const generation = await withSessionRequestLock(previous, async signal => {
+        const session = await request(signal)
         assertGeneration(previous)
         setSession({ accessToken: session.accessToken, tenantId: session.tenantId, persist })
         set({ ...anonymousState(), isLoadingUser: true })
@@ -107,7 +108,7 @@ export const createAuthStore = () => {
 
       login: ({ username, password, captcha, uuid, persist, tenantCode }) =>
         establishSession(
-          () =>
+          signal =>
             loginRequest(
               {
                 clientId: import.meta.env.VITE_CLIENT_ID,
@@ -117,19 +118,23 @@ export const createAuthStore = () => {
                 captcha,
                 uuid
               },
-              tenantCode
+              tenantCode,
+              signal
             ),
           persist
         ),
 
       socialLogin: params =>
         establishSession(
-          () =>
-            socialLoginRequest({
-              ...params,
-              clientId: import.meta.env.VITE_CLIENT_ID,
-              authType: 'SOCIAL'
-            }),
+          signal =>
+            socialLoginRequest(
+              {
+                ...params,
+                clientId: import.meta.env.VITE_CLIENT_ID,
+                authType: 'SOCIAL'
+              },
+              signal
+            ),
           true
         ),
 

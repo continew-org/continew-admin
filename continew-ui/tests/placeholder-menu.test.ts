@@ -43,6 +43,17 @@ describe('placeholder menu resolution', () => {
     })
     expect(render()).toContain('Extension menu')
   })
+  it('offers a retry instead of a spinner when an offline menu read is paused', async () => {
+    menu.mockReturnValue({
+      data: [],
+      isPending: false,
+      isError: false,
+      fetchStatus: 'paused',
+      refetch: vi.fn()
+    })
+    const render = await openPlaceholder()
+    expect(render()).toContain('重新加载')
+  })
   it.each([{ data: undefined }, { data: [] }])(
     'offers a retry after a failed menu read with cached data $data',
     async ({ data }) => {

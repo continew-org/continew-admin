@@ -136,6 +136,8 @@ interface EditTranslation {
   endpoint: string
   listPath: string
   showRow: () => Locator | Promise<Locator>
+  /** Menu management identifies rows by the primary title; its table has no translation column. */
+  expectEnglishCell?: boolean
 }
 
 function rowWithCell(page: Page, value: string): Locator {
@@ -164,8 +166,10 @@ async function editTranslation(page: Page, edit: EditTranslation): Promise<Reque
   await expect(drawer).not.toBeVisible()
   const refreshed = await edit.showRow()
   await expect(refreshed.getByText(edit.primary, { exact: true })).toBeVisible()
-  if (edit.next) await expect(refreshed.getByRole('cell', { name: edit.next, exact: true })).toBeVisible()
-  else await expect(refreshed.getByText(edit.previous, { exact: true })).toHaveCount(0)
+  if (edit.expectEnglishCell !== false) {
+    if (edit.next) await expect(refreshed.getByRole('cell', { name: edit.next, exact: true })).toBeVisible()
+    else await expect(refreshed.getByText(edit.previous, { exact: true })).toHaveCount(0)
+  }
   return put.request()
 }
 
@@ -191,16 +195,14 @@ test('英文菜单抽屉只编辑译名，清空后路由回退到原主标题',
   const tree = `${MENU}/tree`
   const [initial] = await Promise.all([apiResponse(page, 'GET', tree), page.goto('/system/menu')])
   await success(initial, en)
-  const parent = rowWithCell(page, '/system')
+  const parent = page.getByRole('treeitem').filter({ hasText: '系统管理' }).first()
   await expect(parent).toBeVisible()
   const search = page.getByPlaceholder('Search names, routes or permissions')
   await search.fill(path)
   await expect(search).toHaveValue(path)
   const showRow = async () => {
-    // 过滤保留祖先；表格取到新树后，父行可能恢复为折叠状态。
-    await expect(parent.getByRole('button', { name: /^(Expand|Collapse)$/ })).toBeVisible()
-    const expand = parent.getByRole('button', { name: 'Expand', exact: true })
-    if (await expand.isVisible()) await expand.click()
+    // 过滤会默认选中第一个菜单；回到父目录才能在其子菜单表格中编辑新菜单。
+    await parent.click()
     return rowWithCell(page, path)
   }
   let previous = 'Initial title'
@@ -209,13 +211,14 @@ test('英文菜单抽屉只编辑译名，清空后路由回退到原主标题',
       primary,
       previous,
       next,
-      action: 'Edit menu',
+      action: 'Edit',
       drawer: 'Edit menu',
       defaultField: /^Default title\s*\*$/,
       englishField: 'English title',
       endpoint: `${MENU}/${id}`,
       listPath: tree,
-      showRow
+      showRow,
+      expectEnglishCell: false
     })
     expect(put.postDataJSON()).toMatchObject({ title: primary, titleEn: next, path })
     expect(await records.read(`${MENU}/${id}`)).toMatchObject({ id, title: primary, titleEn: next || null, path })

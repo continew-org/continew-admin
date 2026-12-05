@@ -16,9 +16,10 @@ import type {
  * The password must already be RSA encrypted (see `@/lib/crypto`), and the caller
  * handles failures so it can refresh the captcha.
  */
-export function login(req: AccountLoginReq, tenantCode?: string) {
+export function login(req: AccountLoginReq, tenantCode?: string, signal?: AbortSignal) {
   return http.post<LoginResp>('/auth/login', req, {
     headers: tenantCode ? { 'X-Tenant-Code': tenantCode } : undefined,
+    signal,
     skipAuthRefresh: true,
     silent: true
   })
@@ -33,8 +34,9 @@ export function socialAuthorize(source: string) {
 }
 
 /** Completes a third-party login with the query the provider redirected back with. */
-export function socialLogin(req: SocialLoginReq) {
+export function socialLogin(req: SocialLoginReq, signal?: AbortSignal) {
   return http.post<LoginResp>('/auth/login', req, {
+    signal,
     skipAuthRefresh: true,
     silent: true
   })

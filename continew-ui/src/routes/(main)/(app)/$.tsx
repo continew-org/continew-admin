@@ -15,10 +15,17 @@ export const Route = createFileRoute('/(main)/(app)/$')({
 
 function PlaceholderPage() {
   const { t } = useI18n()
-  const pathname = useRouterState({ select: state => state.location.pathname })
+  // The router's location can already point at the next route while this placeholder is still
+  // mounted; the last committed match belongs to the page that is actually rendering.
+  const pathname = useRouterState({
+    select: state => state.matches.at(-1)?.pathname ?? state.location.pathname
+  })
   const { data, isPending, isError, fetchStatus, refetch } = useMenuRoutes()
   const entry = findMenuByPath(data ?? [], pathname)
   if (!entry) {
+    if (fetchStatus === 'paused') {
+      return <QueryState state="error" title={t('http.network')} onRetry={() => void refetch()} />
+    }
     if (isPending || fetchStatus !== 'idle') return <Spinner className="mx-auto my-8" />
     if (isError) return <QueryState state="error" onRetry={() => void refetch()} />
     throw notFound()
