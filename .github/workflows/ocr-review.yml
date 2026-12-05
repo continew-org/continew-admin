@@ -157,7 +157,9 @@ jobs:
           llm_reasoning_effort: ${{ steps.ocr-config.outputs.use_anthropic == 'false' && env.OCR_REASONING_EFFORT || '' }}
           # 在调用方归档，避免执行 composite 内固定的旧版上传 Action。
           upload_artifacts: 'false'
-          base_ref: ${{ steps.pr-context.outputs.base_ref }}
+          # 可选仓库变量可把评审起点固定到某个分支，用于超大 PR 的增量评审；
+          # 未设置时沿用事件解析出的基线。
+          base_ref: ${{ vars.OCR_BASE_REF || steps.pr-context.outputs.base_ref }}
           head_sha: ${{ steps.pr-context.outputs.head_sha }}
 
       - name: Check OCR diagnostic files
