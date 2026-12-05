@@ -17,7 +17,6 @@
 package top.continew.admin.common.config.exception;
 
 import cn.hutool.core.io.FileUtil;
-import cn.hutool.core.text.CharSequenceUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -29,6 +28,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import tools.jackson.databind.exc.InvalidFormatException;
@@ -41,6 +41,8 @@ import top.continew.starter.ratelimiter.exception.RateLimiterException;
 import top.continew.starter.web.model.R;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 全局异常处理器
@@ -98,6 +100,14 @@ public class AdminGlobalExceptionHandler {
      * 参数类型不匹配的错误码（同时作为消息键）。
      */
     private static final String CODE_PARAMETER_TYPE_MISMATCH = "http.parameter.typeMismatch";
+
+    private static final String CODE_UPLOAD_TOO_LARGE = "http.upload.tooLarge";
+
+    private static final Pattern UPLOAD_LIMIT = Pattern.compile(
+        "(?:larger than|maximum upload size exceeded|exceeds (?:its maximum permitted size of"
+            + "|the configured maximum|the maximum size(?: of)?))"
+            + "\\s*[(\\[]?(\\d+)?",
+        Pattern.CASE_INSENSITIVE);
 
     /**
      * 自定义异常
@@ -276,25 +286,39 @@ public class AdminGlobalExceptionHandler {
     public R handleMultipartException(MultipartException e, HttpServletRequest request) {
         log.warn(LOG_CLIENT_ERROR_TEMPLATE, request.getMethod(), request.getRequestURI(), e
             .getMessage());
-        String msg = e.getMessage();
-        R defaultFail = R.fail("http.upload.invalid", AdminMessages.text("http.upload.invalid"));
-        if (CharSequenceUtil.isBlank(msg)) {
-            return defaultFail;
+        boolean exceeded = false;
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof MaxUploadSizeExceededException maxSize) {
+                exceeded = true;
+                if (maxSize.getMaxUploadSize() >= 0) {
+                    return uploadTooLarge(maxSize.getMaxUploadSize());
+                }
+            }
+            String message = cause.getMessage();
+            if (message == null) {
+                continue;
+            }
+            Matcher matcher = UPLOAD_LIMIT.matcher(message);
+            if (matcher.find()) {
+                exceeded = true;
+                if (matcher.group(1) != null) {
+                    try {
+                        return uploadTooLarge(Long.parseLong(matcher.group(1)));
+                    } catch (NumberFormatException ignored) {
+                        // 容器文案中的上限可能超出 long 范围。
+                    }
+                }
+            }
         }
-        String sizeLimit;
-        Throwable cause = e.getCause();
-        if (cause != null) {
-            msg = msg.concat(cause.getMessage().toLowerCase());
+        if (exceeded) {
+            return R.fail(CODE_UPLOAD_TOO_LARGE, AdminMessages.text("http.upload.limitUnknown"));
         }
-        if (msg.contains("larger than")) {
-            sizeLimit = CharSequenceUtil.subAfter(msg, "larger than ", true);
-        } else if (msg.contains("size") && msg.contains("exceed")) {
-            sizeLimit = CharSequenceUtil.subBetween(msg, "the maximum size ", " for");
-        } else {
-            return defaultFail;
-        }
-        return R.fail("http.upload.tooLarge", AdminMessages.text("http.upload.tooLarge", FileUtil
-            .readableFileSize(Long.parseLong(sizeLimit))));
+        return R.fail("http.upload.invalid", AdminMessages.text("http.upload.invalid"));
+    }
+
+    private static R uploadTooLarge(long limit) {
+        return R.fail(CODE_UPLOAD_TOO_LARGE, AdminMessages.text(CODE_UPLOAD_TOO_LARGE, FileUtil
+            .readableFileSize(limit)));
     }
 
     /**

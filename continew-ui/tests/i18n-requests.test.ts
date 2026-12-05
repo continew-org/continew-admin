@@ -149,9 +149,7 @@ describe('admin requests and account locale', () => {
     expect(transport.mock.calls[2][1]?.credentials).toBe('omit')
     expect(requestHeaders(2).get('Authorization')).toBe(`Bearer ${token('a')}`)
     expect(requestHeaders(2).get('Accept-Language')).toBe('en-US')
-    expect(window.localStorage.getItem('continew.session-owner')).toBe('')
-    expect(window.localStorage.getItem('continew.access-token')).toBeNull()
-    expect(window.localStorage.getItem('continew.tenant-id')).toBeNull()
+    expect(ownsBrowserSession(token('a'))).toBe(false)
     expect(getCachedMenu({ owner: 'a', tenant: '0', locale: 'en-US' })).toBeNull()
     expect(getLocale()).toBe('zh-CN')
     expect(window.localStorage.getItem(ANONYMOUS_LOCALE_KEY)).toBeNull()
@@ -795,7 +793,7 @@ describe('admin requests and account locale', () => {
         })
       }
       // The page can disappear here: neither its network response nor its queued cleanup is released.
-      expect(shared.getItem('continew.access-token')).toBeNull()
+      expect(shared.getItem('continew.access-token')).toBe(token('first'))
       browserStorage()
       vi.stubGlobal('window', { localStorage: shared, sessionStorage: window.sessionStorage })
       vi.stubGlobal('self', window)
@@ -891,7 +889,7 @@ describe('admin requests and account locale', () => {
     vi.stubGlobal('window', oldTab)
     clearSession()
     expect(shared.getItem('continew.session-owner')).toBe('new')
-    expect(shared.getItem('continew.access-token')).toBe(state === 'active' ? token('new') : null)
+    expect(shared.getItem('continew.access-token')).toBe(token('new'))
     expect(ownsBrowserSession(token('new'))).toBe(state === 'active')
     vi.stubGlobal('window', newTab)
     peer.hydrateSession()
@@ -1009,7 +1007,7 @@ describe('admin requests and account locale', () => {
     transport.mockResolvedValueOnce(envelope(null))
     const revoked = getAuthStore().getState().logout()
     expect(getAccessToken()).toBeNull()
-    expect(window.localStorage.getItem('continew.access-token')).toBeNull()
+    expect(window.localStorage.getItem('continew.access-token')).toBe(token('first'))
     window.localStorage.setItem('continew.session-owner', 'next')
     window.localStorage.setItem('continew.access-token', token('next'))
     window.localStorage.setItem('continew.tenant-id', '9')
@@ -1023,7 +1021,55 @@ describe('admin requests and account locale', () => {
     expect(window.localStorage.getItem('continew.session-owner')).toBe('next')
     expect(window.localStorage.getItem('continew.tenant-id')).toBe('9')
   })
+  it.each([true, false])('preserves a peer login published during sign-out (Web Locks: %s)', async locks => {
+    session('old')
+    const originalWindow = window
+    const shared = window.localStorage
+    browserStorage()
+    const peerWindow = { localStorage: shared, sessionStorage: window.sessionStorage }
+    vi.resetModules()
+    const peer = await import('@/lib/auth-session')
+    vi.stubGlobal('window', originalWindow)
+    const gate = deferred<void>()
+    let cleanup = gate.promise
+    if (locks) {
+      vi.stubGlobal('navigator', {
+        locks: {
+          request: (_key: string, _options: LockOptions, work: () => Promise<void>) =>
+            (cleanup = gate.promise.then(work))
+        }
+      })
+    }
+    const publishPeer = () => {
+      vi.stubGlobal('window', peerWindow)
+      peer.setSession({ accessToken: token('new'), tenantId: '9' })
+      vi.stubGlobal('window', originalWindow)
+    }
+    // An unlocked read may return the old SID even though another tab has since published a new one.
+    const read = shared.getItem.bind(shared)
+    let published = false
+    vi.spyOn(shared, 'getItem').mockImplementation(key => {
+      const value = read(key)
+      if (key === 'continew.access-token' && !published) {
+        published = true
+        publishPeer()
+      }
+      return value
+    })
+    clearSession()
+    if (!published) {
+      published = true
+      publishPeer()
+    }
+    gate.resolve()
+    await cleanup
+    vi.stubGlobal('window', peerWindow)
+    peer.hydrateSession()
+    expect(peer.getAccessToken()).toBe(token('new'))
+    expect(peer.getTenantId()).toBe('9')
+  })
   it('reports unconfirmed server sign-out without keeping local credentials', async () => {
+    browserLock()
     session('first')
     transport.mockRejectedValueOnce(new TypeError('offline'))
     await expect(getAuthStore().getState().logout()).rejects.toThrow('offline')

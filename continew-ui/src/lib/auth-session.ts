@@ -229,7 +229,7 @@ export function clearSession(scope: SessionClearScope = 'session') {
       // must still prevent another tab from restoring this SID.
       storage.setItem(revokedKey(previousId), REVOKED)
     } catch {
-      /* A full quota may reject a new key; the active marker and bearer removal still apply. */
+      /* A full quota may reject a new key; overwriting the reserved active marker needs no extra space. */
     }
     try {
       // Overwriting an existing marker keeps the same byte size, so this also works at quota.
@@ -238,14 +238,6 @@ export function clearSession(scope: SessionClearScope = 'session') {
       }
     } catch {
       /* A blocked store cannot persist the fallback marker. */
-    }
-    try {
-      if (getSessionId(storage.getItem(ACCESS_TOKEN_KEY)) === previousId) {
-        storage.removeItem(ACCESS_TOKEN_KEY)
-        storage.removeItem(TENANT_ID_KEY)
-      }
-    } catch {
-      /* A blocked store must not prevent this tab from signing out. */
     }
   }
   accessToken = null
@@ -261,23 +253,13 @@ export function clearSession(scope: SessionClearScope = 'session') {
   if (scope === 'tab' || !previousToken) return
   void withSessionLock(async () => {
     const storage = window.localStorage
-    if (ownsPrevious && previousId) {
-      try {
-        // The synchronous write above can lose to a storage failure; repeat it once the lock
-        // proves no recovery is in progress.
-        storage.setItem(revokedKey(previousId), REVOKED)
-        if (storage.getItem(activeKey(previousId)) !== null) {
-          storage.setItem(activeKey(previousId), INACTIVE)
-        }
-      } catch {
-        /* A blocked store cannot persist the marker; local state is already cleared. */
-      }
-    }
     const owner = storage.getItem(OWNER_KEY)
     const stored = storage.getItem(ACCESS_TOKEN_KEY)
     if (owner && owner !== previousId) return
     if (stored && stored !== previousToken && (!previousId || getSessionId(stored) !== previousId)) return
     clearCachedMenu(menuScope)
+    // Without a cross-tab lock only SID-scoped revocation is safe; a peer may already be publishing its login.
+    if (!navigator.locks) return
     if (previousId && owner === previousId) storage.setItem(OWNER_KEY, '')
     storage.removeItem(ACCESS_TOKEN_KEY)
     storage.removeItem(TENANT_ID_KEY)

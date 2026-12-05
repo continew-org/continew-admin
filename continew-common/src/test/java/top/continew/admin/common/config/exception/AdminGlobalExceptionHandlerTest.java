@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.mock.http.MockHttpInputMessage;
@@ -29,6 +31,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import tools.jackson.databind.exc.InvalidFormatException;
@@ -199,6 +202,46 @@ class AdminGlobalExceptionHandlerTest {
 
         assertEquals("http.upload.tooLarge", result.getCode());
         assertEquals("请上传小于 1 MB 的文件", result.getMsg());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"The field file exceeds its maximum permitted size of 1048576 bytes.",
+        "the request was rejected because its size (2097152) exceeds the configured maximum (1048576)",
+        "The field file exceeds the maximum size 1048576 for a single part"})
+    void shouldReportContainerLimitInsideSpringException(String message) {
+        Throwable cause = new IllegalStateException(null, new IllegalStateException(message));
+        R result = handler.handleMultipartException(new MaxUploadSizeExceededException(-1, cause),
+            request);
+
+        assertEquals("http.upload.tooLarge", result.getCode());
+        assertEquals("请上传小于 1 MB 的文件", result.getMsg());
+    }
+
+    @Test
+    void shouldUseSpringLimitWithoutContainerMessage() {
+        R result = handler.handleMultipartException(new MaxUploadSizeExceededException(1048576),
+            request);
+
+        assertEquals("http.upload.tooLarge", result.getCode());
+        assertEquals("请上传小于 1 MB 的文件", result.getMsg());
+    }
+
+    @Test
+    void shouldKeepSizeErrorCodeWithoutKnownLimit() {
+        R result =
+            handler.handleMultipartException(new MaxUploadSizeExceededException(-1), request);
+
+        assertEquals("http.upload.tooLarge", result.getCode());
+        assertEquals("上传文件大小超过限制", result.getMsg());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Maximum upload size exceeded", "larger than 9999999999999999999999"})
+    void shouldKeepSizeErrorCodeWithoutParseableLimit(String message) {
+        R result = handler.handleMultipartException(new MultipartException(message), request);
+
+        assertEquals("http.upload.tooLarge", result.getCode());
+        assertEquals("上传文件大小超过限制", result.getMsg());
     }
 
     @Test
