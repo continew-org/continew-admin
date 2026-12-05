@@ -49,12 +49,12 @@ public class CacheConstants {
     /**
      * 角色菜单缓存键前缀
      */
-    public static final String ROLE_MENU_KEY_PREFIX = "ROLE_MENU_V2" + DELIMITER;
+    public static final String ROLE_MENU_KEY_PREFIX = "ROLE_MENU" + DELIMITER;
 
     /**
      * 字典缓存键前缀
      */
-    public static final String DICT_KEY_PREFIX = "DICT_V2" + DELIMITER;
+    public static final String DICT_KEY_PREFIX = "DICT" + DELIMITER;
 
     /**
      * 参数缓存键前缀

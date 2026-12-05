@@ -340,7 +340,7 @@ class DictItemCacheTest {
         RedissonClient redis = mock(RedissonClient.class);
         when(redis.<String, List<DictItemDO>>getLocalCachedMap(any(LocalCachedMapOptions.class)))
             .thenReturn(map);
-        when(redis.getLock("DICT_V2:fill-lock")).thenReturn(lock);
+        when(redis.getLock("DICT:fill-lock")).thenReturn(lock);
         when(map.getCachedMap()).thenReturn(local);
         return new DictItemCache(redis);
     }
