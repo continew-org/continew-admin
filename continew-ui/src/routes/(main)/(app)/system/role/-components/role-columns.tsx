@@ -1,6 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table'
 
-import { Eye, KeyRound, PenLine, ShieldCheck, Trash2, Users } from 'lucide-react'
+import { Eye, KeyRound, PenLine, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 
 import { FlagBadge, TypeBadge, type TypeTone } from '@/components/data-badge'
 import { RowActionsMenu } from '@/components/row-actions-menu'
@@ -11,7 +11,7 @@ import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 
 /** The row actions the table raises. */
-export type RoleAction = 'detail' | 'edit' | 'permission' | 'members' | 'delete'
+export type RoleAction = 'detail' | 'edit' | 'permission' | 'dataPermission' | 'members' | 'delete'
 
 const DATA_SCOPE_TONES: Record<DataScope, TypeTone> = {
   1: 'blue',
@@ -60,6 +60,10 @@ function RowActions({ role, onAction }: { role: RoleResp; onAction: (action: Rol
         <DropdownMenuItem disabled={isSystem} onClick={() => onAction('permission', role)}>
           <KeyRound />
           功能权限
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={isSystem} onClick={() => onAction('dataPermission', role)}>
+          <SlidersHorizontal />
+          数据权限
         </DropdownMenuItem>
         <DropdownMenuItem disabled={isSystem} onClick={() => onAction('members', role)}>
           <Users />

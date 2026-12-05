@@ -17,6 +17,7 @@ import { listRoles, roleKeys, type RoleResp } from '@/lib/api/role'
 import { dataTableFeatures } from '@/lib/data-table-features'
 
 import { createRoleColumns, type RoleAction } from './role-columns'
+import { RoleDataPermissionDrawer } from './role-data-permission-drawer'
 import { RoleDeleteDialog } from './role-delete-dialog'
 import { RoleDetailDrawer } from './role-detail-drawer'
 import { RoleFormDrawer } from './role-form-drawer'
@@ -42,6 +43,7 @@ export function RoleList() {
   const [detailRoleId, setDetailRoleId] = React.useState<string | number | null>(null)
   const [formTarget, setFormTarget] = React.useState<{ roleId: string | number | null } | null>(null)
   const [permissionRole, setPermissionRole] = React.useState<RoleResp | null>(null)
+  const [dataPermissionRole, setDataPermissionRole] = React.useState<RoleResp | null>(null)
   const [userRole, setUserRole] = React.useState<RoleResp | null>(null)
   const [deletingRole, setDeletingRole] = React.useState<RoleResp | null>(null)
 
@@ -77,6 +79,11 @@ export function RoleList() {
 
     if (action === 'permission') {
       setPermissionRole(role)
+      return
+    }
+
+    if (action === 'dataPermission') {
+      setDataPermissionRole(role)
       return
     }
 
@@ -154,6 +161,11 @@ export function RoleList() {
         role={permissionRole}
         open={permissionRole !== null}
         onClose={() => setPermissionRole(null)}
+      />
+      <RoleDataPermissionDrawer
+        role={dataPermissionRole}
+        open={dataPermissionRole !== null}
+        onClose={() => setDataPermissionRole(null)}
       />
       <RoleUserDrawer role={userRole} open={userRole !== null} onClose={() => setUserRole(null)} />
       <RoleDeleteDialog role={deletingRole} open={deletingRole !== null} onClose={() => setDeletingRole(null)} />

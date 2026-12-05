@@ -189,4 +189,112 @@ export function unassignRoleFromUsers(userRoleIds: Array<string | number>) {
   return http.del<void>('/system/role/user', { body: userRoleIds })
 }
 
+/** 字段访问权限：1 读写，2 只读，3 脱敏，4 隐藏 */
+export type DataFieldAccess = 1 | 2 | 3 | 4
+
+export const DATA_FIELD_ACCESS_OPTIONS = [
+  { value: 1 as const, label: '读写' },
+  { value: 2 as const, label: '只读' },
+  { value: 3 as const, label: '脱敏' },
+  { value: 4 as const, label: '隐藏' }
+] as const
+
+export type DataRuleOperator =
+  | 'EQ'
+  | 'NE'
+  | 'GT'
+  | 'GE'
+  | 'LT'
+  | 'LE'
+  | 'LIKE'
+  | 'NOT_LIKE'
+  | 'IN'
+  | 'NOT_IN'
+  | 'IS_NULL'
+  | 'IS_NOT_NULL'
+
+export type DataValueSource = 'FIXED' | 'CURRENT_USER' | 'CURRENT_DEPT' | 'CURRENT_ROLE'
+
+/** One condition of a data rule, used to describe what the rule filters. */
+export interface DataRuleConditionResp {
+  id: number
+  fieldKey: string
+  fieldName: string
+  operator: DataRuleOperator
+  valueType: string
+  valueSource: DataValueSource
+  value: string | null
+  logic: 'AND' | 'OR'
+  sort: number
+}
+
+/** One data rule that can be bound to a role. */
+export interface DataRuleResp {
+  id: number
+  resourceId: number
+  resourceKey: string
+  resourceName: string
+  name: string
+  description: string | null
+  status: number
+  sort: number
+  conditions: DataRuleConditionResp[]
+}
+
+/** One field registered under a data resource. */
+export interface DataResourceFieldResp {
+  id: number
+  fieldKey: string
+  fieldName: string
+  valueType: string
+  operators: string | null
+  maskType: string
+  sort: number
+}
+
+/** One data resource with its registered fields. */
+export interface DataResourceResp {
+  id: number
+  resourceKey: string
+  name: string
+  description: string | null
+  adminExempt: boolean
+  status: number
+  sort: number
+  fields: DataResourceFieldResp[]
+}
+
+/** One field policy already bound to the role. */
+export interface RoleDataFieldResp {
+  resourceFieldId: number
+  fieldKey: string
+  fieldName: string
+  maskType: string
+  access: DataFieldAccess
+}
+
+/** Everything the role data-permission drawer renders. */
+export interface RoleDataPermissionResp {
+  resources: DataResourceResp[]
+  rules: DataRuleResp[]
+  ruleIds: number[]
+  fields: RoleDataFieldResp[]
+}
+
+/** Payload for `PUT /system/role/{id}/dataPermission`. */
+export interface RoleDataPermissionUpdateReq {
+  ruleIds: number[]
+  fields: Array<{ resourceFieldId: number; access: DataFieldAccess }>
+}
+
+/** Fetches rows, rules and field policies bound to one role. */
+export function getRoleDataPermission(id: string | number, signal?: AbortSignal) {
+  return http.get<RoleDataPermissionResp>(`/system/role/${id}/dataPermission`, { signal })
+}
+
+/** Replaces the role's data rules and field policies. */
+export function updateRoleDataPermission(id: string | number, body: RoleDataPermissionUpdateReq) {
+  return http.put<void>(`/system/role/${id}/dataPermission`, body)
+}
+
 export { roleKeys } from '@/lib/query-keys'
