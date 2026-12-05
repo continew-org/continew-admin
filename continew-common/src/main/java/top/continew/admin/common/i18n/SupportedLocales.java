@@ -125,23 +125,29 @@ public final class SupportedLocales {
             if (!matcher.matches()) {
                 continue;
             }
-            String tag = matcher.group(1);
-            Locale range = "*".equals(tag) ? Locale.ROOT : normalize(tag);
-            boolean regionalTag = tag.indexOf('-') >= 0 || tag.indexOf('_') >= 0;
-            Double weight = parseWeight(matcher.group(2));
-            if (range != null && weight != null && (regionalTag || !regional.contains(range))) {
-                // 地区范围决定该候选的权重，包括 q=0；泛语言仅在未指定地区时生效。
-                if (regionalTag && regional.add(range)) {
-                    weights.remove(range);
-                }
-                if (weight > weights.getOrDefault(range, -1.0)) {
-                    // 同等具体的范围按最高权重首次出现的位置参与同权排序。
-                    weights.remove(range);
-                    weights.put(range, weight);
-                }
-            }
+            addWeight(matcher, weights, regional);
         }
         return weights;
+    }
+
+    private static void addWeight(Matcher matcher, Map<Locale, Double> weights,
+        Set<Locale> regional) {
+        String tag = matcher.group(1);
+        Locale range = "*".equals(tag) ? Locale.ROOT : normalize(tag);
+        boolean regionalTag = tag.indexOf('-') >= 0 || tag.indexOf('_') >= 0;
+        Double weight = parseWeight(matcher.group(2));
+        if (range == null || weight == null || (!regionalTag && regional.contains(range))) {
+            return;
+        }
+        // 地区范围决定该候选的权重，包括 q=0；泛语言仅在未指定地区时生效。
+        if (regionalTag && regional.add(range)) {
+            weights.remove(range);
+        }
+        if (weight > weights.getOrDefault(range, -1.0)) {
+            // 同等具体的范围按最高权重首次出现的位置参与同权排序。
+            weights.remove(range);
+            weights.put(range, weight);
+        }
     }
 
     /**
