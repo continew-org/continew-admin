@@ -12,6 +12,8 @@ description: 角色的功能权限、数据权限与关联用户分配，以及�
 | 列表/详情/新增/修改/删除 | `@CrudRequestMapping("/system/role")` 自动生成 | `system:role:list` 等 |
 | 查询角色权限树 | `GET /system/role/permission/tree` | `system:role:updatePermission` |
 | 修改功能权限 | `PUT /system/role/{id}/permission` | `system:role:updatePermission` |
+| 查询数据权限 | `GET /system/role/{id}/dataPermission` | `system:role:dataPermission` |
+| 修改数据权限 | `PUT /system/role/{id}/dataPermission` | `system:role:dataPermission` |
 | 分页查询关联用户 | `GET /system/role/{id}/user` | `system:role:list` |
 | 分配用户 | `POST /system/role/{id}/user` | `system:role:assign` |
 | 取消分配用户 | `DELETE /system/role/user` | `system:role:unassign` |
@@ -50,6 +52,20 @@ description: 角色的功能权限、数据权限与关联用户分配，以及�
 | 5 | 自定义数据权限 |
 
 取值为 5 时，可见部门集合来自 `sys_role_dept` 表（`dept_check_strictly` 控制勾选联动）。实现上由 `continew-starter-extension-datapermission-mp` 在 SQL 层追加条件，当前用户的数据范围由 `DefaultDataPermissionUserDataProvider` 提供，已接入的 Mapper 有 `UserMapper`、`AppMapper`。机制细节见 [ContiNew Starter 数据权限文档](/docs/starter/modules/extension/data-permission)。
+
+角色行菜单里的「数据权限」打开数据规则与字段权限抽屉，用来在数据范围之上再叠加一层更细的配置。
+
+### 数据规则
+
+抽屉按数据资源分组列出已启用的规则，勾选后保存即可绑定。规则先在「系统管理 -> 数据规则」中创建，绑定关系不改变规则本身，同一条规则可以绑定多个角色。未绑定任何规则时，该角色继续沿用上面的数据范围设置。
+
+普通用户的最终条件是「角色数据范围条件 OR 已绑定的规则条件」；租户管理员对未豁免的资源只应用规则，资源未绑定规则时查询不到任何行；超级管理员不受限制。规则按资源区分，只能使用该资源注册过的字段与运算符。
+
+### 字段权限
+
+同一抽屉下半部分按资源列出已注册字段，每个字段可选读写、只读、脱敏、隐藏，默认读写。脱敏与隐藏只影响读取出口，用户列表使用内置脱敏展示，详情与导出按字段配置处理；隐藏字段在响应中置空。多个角色对同一字段的配置按「隐藏优先，其次脱敏，最后只读」合并。
+
+规则与字段配置在每次查询时从数据库读取，保存后下一次请求即生效。数据范围（`data_scope`）随 `UserContext` 缓存，修改后需要重新登录或刷新令牌。
 
 ## 分配用户
 

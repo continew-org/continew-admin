@@ -1,13 +1,19 @@
 ---
 title: 数据权限
-description: 通过 DataPermissionMapper 与角色数据范围配置，让查询与删除自动按部门、本人或自定义部门集合过滤行级数据。
+description: 角色数据范围、数据规则与字段访问策略如何在 Mapper 查询和响应出口叠加生效，以及新业务资源的接入步骤。
 ---
 
-功能权限管「能不能调接口」，数据权限管「能看哪些行」。ContiNew Admin 的数据权限由 ContiNew Starter 的 `continew-starter-extension-datapermission-mp` 提供 MyBatis-Plus 拦截器实现，admin 侧负责提供当前用户的数据范围。业务表接入只需让 Mapper 继承 common 的 `DataPermissionMapper`，不需要改 Service 与 XML。
+功能权限管「能不能调接口」，数据权限管「能看哪些行、哪些字段」。ContiNew Admin 的数据权限由三层组成：
+
+1. **角色数据范围**：Starter 提供的五种范围，按角色配置，控制部门与本人维度。
+2. **数据规则**：admin 在资源上维护的行级条件，可绑定到角色，按业务字段自由组合。
+3. **字段访问策略**：按角色控制资源字段的读写、只读、脱敏与隐藏，在响应出口处理。
+
+前两层在 SQL 层追加 WHERE 条件，第三层在查询结果返回前改写字段值。
 
 ## 五种数据范围
 
-`DataScopeEnum`（common `enums` 包）定义五种数据范围，在「角色管理」按角色配置。
+`DataScopeEnum`（common `enums` 包）定义五种范围，在「角色管理」按角色配置。
 
 | 枚举 | 值 | 含义 | 拼接到 SQL 的条件 |
 |:-----|:---|:-----|:------------------|
@@ -17,95 +23,119 @@ description: 通过 DataPermissionMapper 与角色数据范围配置，让查询
 | `SELF` | 4 | 仅本人 | `create_user = 当前用户 ID` |
 | `CUSTOM` | 5 | 自定义 | `dept_id IN (SELECT dept_id FROM sys_role_dept WHERE role_id = ?)` |
 
-`CUSTOM` 的部门集合来自角色的「数据权限」配置，保存时写入 `sys_role_dept` 关联表（`RoleDeptService`），登录后角色与数据范围随 `RoleContext` 进入 `UserContext`。用户持多个角色时，各角色的条件按 OR 归并；任一角色为 `ALL` 时直接放行全部数据。
+`CUSTOM` 的部门集合来自角色的「数据权限」配置，保存时写入 `sys_role_dept` 关联表。用户持多个角色时，各角色的条件按 OR 归并；任一角色为 `ALL` 时直接放行全部数据。
 
 ## 过滤入口
 
-`DefaultDataPermissionHandler`（starter 侧）实现 MyBatis-Plus 的 `DataPermissionHandler`，对每个标注 `@DataPermission` 的 Mapper 方法在 SQL 解析后追加 WHERE 条件。admin 侧在 `MybatisPlusConfiguration` 注册 `DefaultDataPermissionUserDataProvider` 提供两类输入。
+Starter 的 `DefaultDataPermissionHandler` 对标注 `@DataPermission` 的 Mapper 方法追加数据范围条件。它的自动配置带 `@ConditionalOnMissingBean`，admin 在 `DataPermissionConfiguration` 注册自己的 `DataPermissionHandler` 后替换默认实现，因此接入数据规则不需要等 Starter 发版。
 
-```java
-@Override
-public boolean isFilter() {
-    return !UserContextHolder.isSuperAdmin() && !UserContextHolder.isTenantAdmin();
-}
+`AdminDataPermissionHandler` 同时处理两种方法：
 
-@Override
-public UserData getUserData() {
-    UserContext userContext = UserContextHolder.getContext();
-    UserData userData = new UserData();
-    userData.setUserId(userContext.getId());
-    userData.setDeptId(userContext.getDeptId());
-    userData.setRoles(CollUtils.mapToSet(userContext.getRoles(),
-        r -> new RoleData(r.getId(), DataScope.valueOf(r.getDataScope().name()))));
-    return userData;
-}
-```
+- 只标了 `@DataPermission` 的方法，直接委托 `DefaultDataPermissionHandler`，行为与原来一致。
+- 同时标了 `@DataScopeResource` 的方法，在角色数据范围之外读取资源上绑定的规则，按身份合并。
 
-`isFilter` 返回 `false` 时整个拦截器短路。admin 的实现让超级管理员与租户管理员两种内置角色跳过过滤，这与界面上的「全部数据」语义一致。数据权限属于安全边界：`getUserData` 返回空或非法、Mapper 反射失败、数据范围或数据库不受支持、表达式构造发生异常时，拦截器统一抛 `DataPermissionException` 并中断查询（fail-close），不会退回未过滤的原始 SQL。
+带资源标记的方法，过滤逻辑如下。
 
-## 业务表接入
+| 当前身份 | 资源配置 | 追加的条件 |
+|:---------|:---------|:-----------|
+| 未登录（登录、刷新令牌等场景） | 任意 | 不追加，避免用户尚未建立上下文时误过滤 |
+| 超级管理员 | 任意 | 不追加 |
+| 租户管理员 | `admin_exempt = 1` | 不追加 |
+| 租户管理员 | 未豁免且未绑定规则 | `1 = 0`，查询不到任何行 |
+| 租户管理员 | 未豁免且绑定了规则 | 仅规则条件 |
+| 普通用户 | 任一角色为 `ALL` | 不追加 |
+| 普通用户 | 无规则 | 原有角色数据范围条件 |
+| 普通用户 | 有规则 | `(角色数据范围条件) OR (规则条件)`，多个规则之间再按 OR 合并 |
+
+「未登录」判断放在 admin 侧：`StpUtil.isLogin()` 与 `UserContextHolder.getContext()` 都包在 `SaTokenException` 捕获里，登录、刷新令牌等尚未建立登录态的查询不会因为读取用户上下文失败而中断。
+
+规则条件构造失败、字段或运算符不受支持、列名不合法时统一抛 `DataPermissionException`，查询直接中断（fail-close），不会退回未过滤的 SQL。
+
+## 数据资源与规则
+
+规则挂在一个数据资源下，资源在数据库中注册，界面只能使用已注册的字段与运算符。
+
+| 表 | 作用 | 租户隔离 |
+|:---|:-----|:---------|
+| `sys_data_resource` | 资源定义，记录资源标识、表名、部门列、归属人列、租户管理员是否豁免 | 平台全局 |
+| `sys_data_resource_field` | 资源字段，记录字段标识、列名、值类型、支持的运算符、脱敏类型 | 平台全局 |
+| `sys_data_rule` | 规则主体，按资源分组 | 租户内 |
+| `sys_data_rule_condition` | 规则条件，按顺序保存逻辑关系与值来源 | 租户内 |
+| `sys_role_data_rule` | 角色与规则的绑定 | 租户内 |
+| `sys_role_data_field` | 角色与字段访问策略的绑定 | 租户内 |
+
+资源表登记在 `continew-starter.tenant.ignore-tables`，所有租户共用同一份资源与字段定义；规则、条件与绑定关系带 `tenant_id`，各租户只能看到和维护自己的规则。内置资源 `system.user` 的 `admin_exempt` 为真，租户管理员在用户数据上不受规则约束。
+
+条件支持的值来源有 `FIXED`、`CURRENT_USER`、`CURRENT_DEPT`、`CURRENT_ROLE`，后三种在查询时从当前用户上下文取值。`IN`、`NOT_IN` 的固定值按英文逗号拆分；条件值为空时，`IN` 生成 `1 = 0`，`NOT_IN` 生成 `1 = 1`。
+
+`DataRuleSqlBuilder` 负责把规则转成 SQL 片段，只接受白名单内的标识符、数值与日期格式，字符串做转义，不拼接用户直接输入的 SQL。规则之间用 `OR` 连接，规则内部条件按保存的 `AND` / `OR` 顺序连接。
+
+## 业务资源接入
 
 <Steps>
 <Step>
 
-确认表结构。数据权限按 `dept_id` 与 `create_user` 两列过滤，业务表至少要有其中一列，列名不同则在注解参数里改写。
+注册资源与字段。向 `sys_data_resource` 插入资源标识、表名及列名，向 `sys_data_resource_field` 插入允许筛选的字段。字段的 `operators` 决定界面上可选的运算符，`mask_type` 决定脱敏方式。资源标识建议沿用 `模块.实体` 形式，并在 common 的 `DataResourceConstants` 中加常量。
 
 </Step>
 <Step>
 
-Mapper 继承 `DataPermissionMapper<T>`。基类已对 `selectList`（两个重载）与 `deleteById` 标注 `@DataPermission`，继承后这三个方法的查询与删除自动过滤。
-
-```java
-public interface GoodsMapper extends DataPermissionMapper<GoodsDO> {
-}
-```
-
-</Step>
-<Step>
-
-自定义查询方法按需加注解。XML 里写了别名的语句用 `tableAlias` 指定主表别名，拦截器拼条件时会带上别名前缀，多表 JOIN 不会拼错列。
+在 Mapper 方法上同时标注 `@DataPermission` 与 `@DataScopeResource`。`value` 填资源标识，`tableAlias` 与 XML 中主表别名一致。
 
 ```java
 @DataPermission(tableAlias = "t1")
+@DataScopeResource(value = DataResourceConstants.GOODS, tableAlias = "t1")
 IPage<GoodsDetailResp> selectGoodsPage(@Param("page") IPage<GoodsDO> page,
     @Param(Constants.WRAPPER) Wrapper<GoodsDO> queryWrapper);
 ```
 
-`UserMapper.selectUserPage` 就是这样标注的。未加注解的自定义方法不过滤，写新方法时默认都要加，除非确认该语句不该受数据范围约束。
+`@DataScopeResource` 由处理器按 `MappedStatement` 的 Mapper 类与方法名反射读取，只对显式标注的方法生效。`DataPermissionMapper` 继承来的 `selectList`、`selectById`、`deleteById` 等方法如果要叠加规则，需要在 Mapper 中重写并补上注解，否则只应用角色数据范围。
 
 </Step>
 <Step>
 
-配置角色数据范围。在「角色管理」编辑角色，「数据权限」选五种范围之一；选「自定义」时勾选可见部门，保存进 `sys_role_dept`。重新登录或刷新令牌后生效（数据范围随 `UserContext` 缓存）。
+在响应出口应用字段策略。查询结果完成填充后、序列化或导出前调用 `DataFieldPermissionService.apply(resourceKey, list)`。
+
+```java
+List<GoodsDetailResp> list = this.list(query, sortQuery, this.getDetailClass());
+list.forEach(super::fill);
+dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
+```
+
+列表、详情、导出等每个出口都要调用，漏掉的出口不会受字段策略保护。
+
+</Step>
+<Step>
+
+在「系统管理 -> 数据规则」创建规则，再到「角色管理 -> 数据权限」绑定。规则与字段策略每次查询时从数据库读取，保存后下一次请求生效；角色数据范围仍随 `UserContext` 缓存，修改后需要重新登录或刷新令牌。
 
 </Step>
 </Steps>
 
-## 注解参数与默认列名
+## 字段访问策略
 
-`@DataPermission` 的全部参数都有默认值，列名与 admin 建表约定一致时才可省略。
+`sys_role_data_field.access` 取值 1 到 4，对应读写、只读、脱敏、隐藏。用户持多个角色时按以下顺序合并：
 
-| 参数 | 默认值 | 用途 |
-|:-----|:-------|:-----|
-| `tableAlias` | 空 | 主表别名 |
-| `id` | `id` | 部门表主键列名（`DEPT_AND_CHILD` 子查询用） |
-| `deptId` | `dept_id` | 部门 ID 列名 |
-| `userId` | `create_user` | 用户 ID 列名（`SELF` 用） |
-| `roleId` | `role_id` | 角色 ID 列名（`CUSTOM` 子查询用） |
-| `deptTableAlias` | `sys_dept` | 部门表表名 |
-| `roleDeptTableAlias` | `sys_role_dept` | 角色-部门关联表表名 |
+- 全部为隐藏时结果为隐藏。
+- 存在读写或只读时结果为只读。
+- 其余情况为脱敏。
 
-<Callout type="info">
-`DEPT_AND_CHILD` 依赖 `sys_dept.ancestors` 列做层级匹配，MySQL 用 `find_in_set`，PostgreSQL用 `concat + LIKE`。默认处理器目前只支持这两种数据库；其他数据库使用该范围时会抛 `DataPermissionException` 并中断查询，需要自定义 `DataPermissionHandler` 实现对应方言。
-</Callout>
+应用结果时，隐藏字段在响应对象中置空；脱敏按字段注册的 `mask_type` 调用 `DesensitizedUtil` 处理。列表响应 `UserResp` 已由 `@JsonMask` 统一脱敏，字段策略只处理详情与导出等使用原始值的出口。未登录与超级管理员直接跳过。
 
 ## 使用现状
 
-admin 内置两处使用方。`UserMapper` 让用户列表按角色的数据范围过滤，`AppMapper`（能力开放插件）让应用列表受同一套规则约束。新增业务模块时按上面的接入步骤套用即可，不需要再写过滤逻辑。
+`UserMapper` 的分页、列表、详情、更新与删除方法都标了 `@DataScopeResource(DataResourceConstants.USER)`，用户业务在分页、列表、详情与导出出口调用 `DataFieldPermissionService`，因此用户管理同时具备数据范围、数据规则与字段策略。`AppMapper` 仍只继承 `DataPermissionMapper`，只受角色数据范围约束。
+
+后续业务模块按上面的接入步骤套用即可，不需要在 Service 里手写过滤逻辑。规则与绑定关系的管理接口位于 `/system/data/rule` 与 `/system/role/{id}/dataPermission`，使用说明见[数据规则](/docs/admin/manual/system/data-rule)与[角色管理](/docs/admin/manual/system/role)。
 
 ## 完整参考实现
 
+- [AdminDataPermissionHandler（范围与规则合并）](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/config/AdminDataPermissionHandler.java)
+- [DataScopeResource（资源标记注解）](https://github.com/continew-org/continew-admin/blob/dev/continew-common/src/main/java/top/continew/admin/common/annotation/DataScopeResource.java)
+- [DataRuleSqlBuilder（规则转 SQL）](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/config/DataRuleSqlBuilder.java)
+- [DataFieldPermissionServiceImpl（字段策略合并与应用）](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/service/impl/DataFieldPermissionServiceImpl.java)
+- [DataRuleController（规则与资源接口）](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/controller/DataRuleController.java)
 - [DataPermissionMapper（Mapper 基类）](https://github.com/continew-org/continew-admin/blob/dev/continew-common/src/main/java/top/continew/admin/common/base/mapper/DataPermissionMapper.java)
 - [DefaultDataPermissionUserDataProvider（用户数据提供）](https://github.com/continew-org/continew-admin/blob/dev/continew-common/src/main/java/top/continew/admin/common/config/mybatis/DefaultDataPermissionUserDataProvider.java)
-- [UserMapper（@DataPermission 实际用法）](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/mapper/user/UserMapper.java)
-- [DefaultDataPermissionHandler（starter，SQL 拼接）](https://github.com/continew-org/continew-starter/blob/dev/continew-starter-extension/continew-starter-extension-datapermission/continew-starter-extension-datapermission-mp/src/main/java/top/continew/starter/extension/datapermission/handler/DefaultDataPermissionHandler.java)
+- [UserMapper（注解实际用法）](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/mapper/user/UserMapper.java)
+- [DefaultDataPermissionHandler（Starter，SQL 拼接）](https://github.com/continew-org/continew-starter/blob/dev/continew-starter-extension/continew-starter-extension-datapermission/continew-starter-extension-datapermission-mp/src/main/java/top/continew/starter/extension/datapermission/handler/DefaultDataPermissionHandler.java)
