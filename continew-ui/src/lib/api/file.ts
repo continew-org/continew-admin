@@ -8,14 +8,14 @@ export type FileType = 0 | 1 | 2 | 3 | 4 | 5
 /** 左侧按类型筛选时不包含“目录”。 */
 export type FileFilterType = Exclude<FileType, 0>
 
-export const FILE_TYPE_LABELS: Record<FileType, string> = {
-  0: '文件夹',
-  1: '其他',
-  2: '图片',
-  3: '文档',
-  4: '视频',
-  5: '音频'
-}
+export const FILE_TYPE_KEYS = {
+  0: 'file.folder',
+  1: 'shell.other',
+  2: 'file.image',
+  3: 'file.document',
+  4: 'file.video',
+  5: 'file.audio'
+} as const satisfies Record<FileType, string>
 
 export interface FileResp {
   id: string | number

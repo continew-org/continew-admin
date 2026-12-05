@@ -19,9 +19,9 @@ package top.continew.admin.tenant.config;
 import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
 import top.continew.admin.common.config.TenantExtensionProperties;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.tenant.service.TenantService;
 import top.continew.starter.core.util.ServletUtils;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.extension.tenant.config.TenantProvider;
 import top.continew.starter.extension.tenant.context.TenantContext;
 
@@ -70,7 +70,7 @@ public class DefaultTenantProvider implements TenantProvider {
                 return context;
             }
             Long id = tenantService.getIdByCode(tenantCode);
-            CheckUtils.throwIfNull(id, "编码为 [%s] 的租户不存在".formatted(tenantCode));
+            AdminMessages.check(id == null, "tenant.account.codeNotFound", tenantCode);
             tenantId = id;
         } else {
             // 指定租户

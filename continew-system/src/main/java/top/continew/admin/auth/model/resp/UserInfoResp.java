@@ -62,6 +62,12 @@ public class UserInfoResp implements Serializable {
     private String nickname;
 
     /**
+     * 账号已保存的界面语言，不随请求的临时语言变化。
+     */
+    @Schema(description = "账号语言偏好，未设置时为空", example = "en-US", nullable = true)
+    private String locale;
+
+    /**
      * 性别
      */
     @Schema(description = "性别", example = "1")

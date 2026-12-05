@@ -19,8 +19,11 @@ package top.continew.admin.auth.handler;
 import cn.hutool.core.date.DatePattern;
 import cn.hutool.core.date.LocalDateTimeUtil;
 import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.extra.servlet.JakartaServletUtil;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.MessageSourceResolvable;
+import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import top.continew.admin.auth.AbstractLoginHandler;
@@ -29,13 +32,12 @@ import top.continew.admin.auth.model.req.AccountLoginReq;
 import top.continew.admin.auth.model.resp.LoginResp;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.constant.GlobalConstants;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.util.SecureUtils;
 import top.continew.admin.system.enums.PasswordPolicyEnum;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.resp.ClientResp;
 import top.continew.starter.cache.redisson.util.RedisUtils;
-import top.continew.starter.core.util.validation.CheckUtils;
-import top.continew.starter.core.util.validation.ValidationUtils;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -61,7 +63,8 @@ public class AccountLoginHandler extends AbstractLoginHandler<AccountLoginReq> {
         HttpServletResponse response) {
         // 解密密码
         String password =
-            SecureUtils.decryptPasswordByRsaPrivateKey(req.getPassword(), "密码解密失败");
+            SecureUtils.decryptPasswordByRsaPrivateKey(req.getPassword(),
+                "auth.password.decryptFailed");
         // 验证用户名密码
         String username = req.getUsername();
         UserDO user = userService.getByUsername(username);
@@ -69,7 +72,7 @@ public class AccountLoginHandler extends AbstractLoginHandler<AccountLoginReq> {
             ObjectUtil.isNull(user) || !passwordEncoder.matches(password, user.getPassword());
         // 检查账号锁定状态
         this.checkUserLocked(req.getUsername(), request, isError);
-        ValidationUtils.throwIf(isError, "用户名或密码不正确");
+        AdminMessages.reject(isError, "auth.login.credentialsInvalid");
         // 执行认证
         return super.authenticate(user, client, request, response);
     }
@@ -81,13 +84,13 @@ public class AccountLoginHandler extends AbstractLoginHandler<AccountLoginReq> {
         // 校验验证码
         int loginCaptchaEnabled = optionService.getValueByCode2Int("LOGIN_CAPTCHA_ENABLED");
         if (GlobalConstants.Boolean.YES.equals(loginCaptchaEnabled)) {
-            ValidationUtils.throwIfBlank(req.getCaptcha(), "验证码不能为空");
-            ValidationUtils.throwIfBlank(req.getUuid(), "验证码标识不能为空");
+            AdminMessages.reject(StrUtil.isBlank(req.getCaptcha()), "validation.captcha.required");
+            AdminMessages.reject(StrUtil.isBlank(req.getUuid()), "auth.captcha.idRequired");
             String captchaKey = CacheConstants.CAPTCHA_KEY_PREFIX + req.getUuid();
             String captcha = RedisUtils.get(captchaKey);
-            ValidationUtils.throwIfBlank(captcha, CAPTCHA_EXPIRED);
+            AdminMessages.reject(StrUtil.isBlank(captcha), CAPTCHA_EXPIRED);
             RedisUtils.delete(captchaKey);
-            ValidationUtils.throwIfNotEqualIgnoreCase(req.getCaptcha(), captcha,
+            AdminMessages.reject(!StrUtil.equalsIgnoreCase(req.getCaptcha(), captcha),
                 CAPTCHA_ERROR);
         }
     }
@@ -116,9 +119,9 @@ public class AccountLoginHandler extends AbstractLoginHandler<AccountLoginReq> {
             + RedisUtils.formatKey(username, JakartaServletUtil
                 .getClientIP(request));
         Integer currentErrorCount = ObjectUtil.defaultIfNull(RedisUtils.get(key), 0);
-        CheckUtils.throwIf(currentErrorCount >= maxErrorCount,
-            PasswordPolicyEnum.PASSWORD_ERROR_LOCK_MINUTES.getMsg()
-                .formatted(this.getUnlockTime(key)));
+        if (currentErrorCount >= maxErrorCount) {
+            throw AdminMessages.business("auth.password.locked", this.getUnlockTime(key));
+        }
         // 登录成功清除计数
         if (!isError) {
             RedisUtils.delete(key);
@@ -129,9 +132,10 @@ public class AccountLoginHandler extends AbstractLoginHandler<AccountLoginReq> {
         int lockMinutes =
             optionService.getValueByCode2Int(PasswordPolicyEnum.PASSWORD_ERROR_LOCK_MINUTES.name());
         RedisUtils.set(key, currentErrorCount, Duration.ofMinutes(lockMinutes));
-        CheckUtils.throwIf(currentErrorCount >= maxErrorCount,
-            PasswordPolicyEnum.PASSWORD_ERROR_LOCK_COUNT.getMsg()
-                .formatted(maxErrorCount, lockMinutes, this.getUnlockTime(key)));
+        if (currentErrorCount >= maxErrorCount) {
+            throw AdminMessages.business("auth.password.lockedAfterAttempts", maxErrorCount,
+                lockMinutes, this.getUnlockTime(key));
+        }
     }
 
     /**
@@ -140,12 +144,17 @@ public class AccountLoginHandler extends AbstractLoginHandler<AccountLoginReq> {
      * @param key 键
      * @return 解锁时间
      */
-    private String getUnlockTime(String key) {
+    private MessageSourceResolvable getUnlockTime(String key) {
         long timeToLive = RedisUtils.getTimeToLive(key);
-        // 与其余业务时间戳保持同一时区，避免 JVM 默认时区不同导致展示时间偏移
-        return timeToLive > 0
-            ? LocalDateTimeUtil.format(LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID)
-                .plus(Duration.ofMillis(timeToLive)), DatePattern.CHINESE_DATE_TIME_PATTERN)
-            : "";
+        if (timeToLive <= 0) {
+            return new DefaultMessageSourceResolvable(null, null, "");
+        }
+        // 时间按业务时区计算；模板只排列显示字段，不以 JVM 默认时区重新解释时间戳。
+        LocalDateTime time = LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID)
+            .plus(Duration.ofMillis(timeToLive));
+        String[] fields = LocalDateTimeUtil.format(time, DatePattern.NORM_DATETIME_PATTERN)
+            .split("[- :]");
+        return new DefaultMessageSourceResolvable(new String[] {"auth.password.unlockTime"}, fields,
+            LocalDateTimeUtil.format(time, DatePattern.CHINESE_DATE_TIME_PATTERN));
     }
 }

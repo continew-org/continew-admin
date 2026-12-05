@@ -13,7 +13,7 @@ import { RequiredMark } from '@/components/required-mark'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { DrawerFooter } from '@/components/ui/drawer'
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -21,6 +21,9 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toast'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
+import { LocalFieldError } from '@/components/local-field-error'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import {
   createStorage,
   getStorage,
@@ -53,31 +56,31 @@ const MB_SUFFIX_CLASS = 'pointer-events-none absolute inset-y-0 right-3 flex ite
  * A create has to carry a secret, but an edit leaves the field empty to mean "keep the stored one".
  * The object schema cannot express that, so the rule only sits on the field for a create.
  */
-const createSecretKeyRule = z.string().trim().min(1, '请输入 Secret Key')
+const createSecretKeyRule = z.string().trim().min(1, 'validation.secretKey')
 
 const formSchema = z
   .object({
     type: z.number().int().min(1).max(2),
-    name: z.string().trim().min(1, '请输入名称').max(100, '名称长度不能超过 100 个字符'),
-    code: z.string().trim().regex(CODE_PATTERN, '编码长度为 2-30 个字符，支持大小写字母、数字、下划线，以字母开头'),
-    accessKey: z.string().trim().max(255, 'Access Key 长度不能超过 255 个字符'),
-    secretKey: z.string().max(255, 'Secret Key 长度不能超过 255 个字符'),
-    endpoint: z.string().trim().max(255, 'Endpoint 长度不能超过 255 个字符'),
-    bucketName: z.string().trim().max(255, 'Bucket/存储路径长度不能超过 255 个字符'),
-    domain: z.string().trim().max(255, '域名/访问路径长度不能超过 255 个字符'),
+    name: z.string().trim().min(1, 'validation.fileName').max(100, 'validation.storageNameLength'),
+    code: z.string().trim().regex(CODE_PATTERN, 'validation.storageCode'),
+    accessKey: z.string().trim().max(255, 'validation.storageAccessKeyLength'),
+    secretKey: z.string().max(255, 'validation.storageSecretKeyLength'),
+    endpoint: z.string().trim().max(255, 'validation.endpointLength'),
+    bucketName: z.string().trim().max(255, 'validation.bucketLength'),
+    domain: z.string().trim().max(255, 'validation.storageDomainLength'),
     multipartUploadThreshold: z
-      .number({ message: '请输入有效的分片阈值' })
+      .number({ message: 'validation.multipartThreshold' })
       .optional()
-      .refine(value => value === undefined || value > 0, '分片阈值必须大于 0'),
+      .refine(value => value === undefined || value > 0, 'validation.multipartThresholdMin'),
     multipartUploadPartSize: z
-      .number({ message: '请输入有效的分片大小' })
+      .number({ message: 'validation.multipartSize' })
       .optional()
-      .refine(value => value === undefined || value > 0, '分片大小必须大于 0'),
-    multipartTempDir: z.string().trim().max(255, '本地分片临时目录长度不能超过 255 个字符'),
+      .refine(value => value === undefined || value > 0, 'validation.multipartSizeMin'),
+    multipartTempDir: z.string().trim().max(255, 'validation.tempPathLength'),
     recycleBinEnabled: z.boolean(),
-    recycleBinPath: z.string().trim().max(255, '回收站路径长度不能超过 255 个字符'),
-    sort: z.number().int({ message: '排序必须为整数' }).min(1, '排序必须大于 0'),
-    description: z.string().trim().max(200, '描述长度不能超过 200 个字符'),
+    recycleBinPath: z.string().trim().max(255, 'validation.recyclePathLength'),
+    sort: z.number().int({ message: 'validation.sortWhole' }).min(1, 'validation.sortPositive'),
+    description: z.string().trim().max(200, 'validation.descriptionLength'),
     status: z.number().int().min(1).max(2)
   })
   .superRefine((values, ctx) => {
@@ -88,31 +91,31 @@ const formSchema = z
 
     if (isOss) {
       if (!values.accessKey) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['accessKey'], message: '请输入 Access Key' })
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['accessKey'], message: 'validation.accessKey' })
       }
       if (!values.endpoint) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endpoint'], message: '请输入 Endpoint' })
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endpoint'], message: 'validation.endpoint' })
       } else if (!ENDPOINT_PATTERN.test(values.endpoint)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['endpoint'],
-          message: 'Endpoint 需以 http:// 或 https:// 开头'
+          message: 'validation.endpointScheme'
         })
       }
       if (!values.bucketName) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['bucketName'], message: '请输入 Bucket' })
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['bucketName'], message: 'validation.bucket' })
       }
     } else {
       if (!values.bucketName) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['bucketName'], message: '请输入存储路径' })
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['bucketName'], message: 'validation.storagePath' })
       }
       if (!values.domain) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['domain'], message: '请输入访问路径' })
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['domain'], message: 'validation.storageAccessPath' })
       }
     }
 
     if (values.recycleBinEnabled && !values.recycleBinPath) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['recycleBinPath'], message: '请输入回收站路径' })
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['recycleBinPath'], message: 'validation.recyclePath' })
     }
 
     const partSize = values.multipartUploadPartSize
@@ -122,7 +125,7 @@ const formSchema = z
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['multipartUploadPartSize'],
-          message: `分片大小不能小于 ${minPartSize} MB`
+          message: 'storage.minPartSize'
         })
       }
     }
@@ -132,7 +135,7 @@ const formSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['multipartUploadThreshold'],
-        message: '分片阈值不能小于分片大小'
+        message: 'validation.thresholdPartSize'
       })
     }
   })
@@ -206,6 +209,7 @@ function toStorageReq(values: FormValues): StorageReq {
 }
 
 function StorageFormSkeleton({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n()
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
@@ -229,9 +233,9 @@ function StorageFormSkeleton({ onClose }: { onClose: () => void }) {
 
       <DrawerFooter>
         <Button type="button" variant="outline" onClick={onClose}>
-          取消
+          {t('crud.cancel')}
         </Button>
-        <Button disabled>保存</Button>
+        <Button disabled>{t('crud.save')}</Button>
       </DrawerFooter>
     </div>
   )
@@ -259,6 +263,7 @@ interface StorageFormDrawerProps {
  * edits in MB.
  */
 export function StorageFormDrawer({ storageId, storageType, open, onClose }: StorageFormDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const isEdit = storageId !== null
   const formRef = React.useRef<HTMLFormElement>(null)
@@ -283,7 +288,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
           payload.secretKey = encryptByRsa(secretKey)
         } catch {
           // Encryption happens locally, so the HTTP layer is not there to report it.
-          toast.add({ title: 'Secret Key 加密失败，请刷新页面后重试', type: 'error' })
+          toast.add({ title: translateNow('storage.encryptionFailed'), type: 'error' })
           return
         }
       }
@@ -301,7 +306,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
 
       onClose()
       void queryClient.invalidateQueries({ queryKey: storageKeys.all })
-      toast.add({ title: isEdit ? '修改成功' : '新增成功', type: 'success' })
+      toast.add({ title: isEdit ? translateNow('crud.updated') : translateNow('crud.created'), type: 'success' })
     }
   })
 
@@ -351,13 +356,13 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
     })
   }
 
-  const typeLabel = storageTypeLabel(activeType)
+  const typeLabel = storageTypeLabel(activeType, t)
 
   return (
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={`${isEdit ? '修改' : '新增'}${typeLabel}`}
+      title={t(isEdit ? 'storage.editType' : 'storage.addType', { type: typeLabel })}
       icon={isOss ? <Cloud className="size-4" /> : <HardDrive className="size-4" />}
       width={36}
       closeDisabled={isSubmitting}
@@ -382,7 +387,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel>
-                        名称
+                        {t('crud.name')}
                         <RequiredMark />
                       </FieldLabel>
                       <Input
@@ -391,11 +396,11 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                         onChange={event => field.handleChange(event.target.value)}
                         onBlur={field.handleBlur}
                         maxLength={100}
-                        placeholder="例如：本地文件存储"
+                        placeholder={t('storage.exampleName')}
                         disabled={isSubmitting}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -408,7 +413,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel>
-                        编码
+                        {t('crud.code')}
                         <RequiredMark />
                       </FieldLabel>
                       <Input
@@ -417,14 +422,14 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                         onChange={event => field.handleChange(event.target.value)}
                         onBlur={field.handleBlur}
                         maxLength={30}
-                        placeholder="请输入存储编码"
+                        placeholder={t('storage.enterCode')}
                         disabled={isEdit || isSubmitting}
                         aria-invalid={invalid}
                       />
                       {invalid ? (
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       ) : isEdit ? (
-                        <FieldDescription>编码创建后不可修改</FieldDescription>
+                        <FieldDescription>{t('crud.codeLocked')}</FieldDescription>
                       ) : null}
                     </Field>
                   )
@@ -449,12 +454,12 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                             onChange={event => field.handleChange(event.target.value)}
                             onBlur={field.handleBlur}
                             maxLength={255}
-                            placeholder="请输入 Access Key"
+                            placeholder={t('validation.accessKey')}
                             autoComplete="off"
                             disabled={isSubmitting}
                             aria-invalid={invalid}
                           />
-                          <FieldError errors={field.state.meta.errors} />
+                          <LocalFieldError errors={field.state.meta.errors} />
                         </Field>
                       )
                     }}
@@ -479,15 +484,15 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                             onChange={event => field.handleChange(event.target.value)}
                             onBlur={field.handleBlur}
                             maxLength={255}
-                            placeholder={isEdit ? '保持 Secret Key 为空将不更改' : '请输入 Secret Key'}
+                            placeholder={isEdit ? t('storage.keepSecret') : t('validation.secretKey')}
                             autoComplete="new-password"
                             disabled={isSubmitting}
                             aria-invalid={invalid}
                           />
                           {invalid ? (
-                            <FieldError errors={field.state.meta.errors} />
+                            <LocalFieldError errors={field.state.meta.errors} />
                           ) : (
-                            <FieldDescription>提交前使用 RSA 公钥加密，服务端解密后保存</FieldDescription>
+                            <FieldDescription>{t('storage.secretHint')}</FieldDescription>
                           )}
                         </Field>
                       )
@@ -510,11 +515,11 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                             onChange={event => field.handleChange(event.target.value)}
                             onBlur={field.handleBlur}
                             maxLength={255}
-                            placeholder="请输入 Endpoint"
+                            placeholder={t('validation.endpoint')}
                             disabled={isSubmitting}
                             aria-invalid={invalid}
                           />
-                          <FieldError errors={field.state.meta.errors} />
+                          <LocalFieldError errors={field.state.meta.errors} />
                         </Field>
                       )
                     }}
@@ -536,11 +541,11 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                             onChange={event => field.handleChange(event.target.value)}
                             onBlur={field.handleBlur}
                             maxLength={255}
-                            placeholder="请输入 Bucket"
+                            placeholder={t('validation.bucket')}
                             disabled={isSubmitting}
                             aria-invalid={invalid}
                           />
-                          <FieldError errors={field.state.meta.errors} />
+                          <LocalFieldError errors={field.state.meta.errors} />
                         </Field>
                       )
                     }}
@@ -552,21 +557,21 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
 
                       return (
                         <Field className="gap-1.5" data-invalid={invalid}>
-                          <FieldLabel>域名</FieldLabel>
+                          <FieldLabel>{t('crud.domain')}</FieldLabel>
                           <Input
                             name="domain"
                             value={field.state.value}
                             onChange={event => field.handleChange(event.target.value)}
                             onBlur={field.handleBlur}
                             maxLength={255}
-                            placeholder="请输入域名"
+                            placeholder={t('storage.enterDomain')}
                             disabled={isSubmitting}
                             aria-invalid={invalid}
                           />
                           {invalid ? (
-                            <FieldError errors={field.state.meta.errors} />
+                            <LocalFieldError errors={field.state.meta.errors} />
                           ) : (
-                            <FieldDescription>为空时由 Endpoint 与 Bucket 推导访问前缀</FieldDescription>
+                            <FieldDescription>{t('storage.domainHint')}</FieldDescription>
                           )}
                         </Field>
                       )
@@ -582,7 +587,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                       return (
                         <Field className="gap-1.5" data-invalid={invalid}>
                           <FieldLabel>
-                            存储路径
+                            {t('storage.path')}
                             <RequiredMark />
                           </FieldLabel>
                           <Input
@@ -591,11 +596,11 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                             onChange={event => field.handleChange(event.target.value)}
                             onBlur={field.handleBlur}
                             maxLength={255}
-                            placeholder="请输入存储路径"
+                            placeholder={t('validation.storagePath')}
                             disabled={isSubmitting}
                             aria-invalid={invalid}
                           />
-                          <FieldError errors={field.state.meta.errors} />
+                          <LocalFieldError errors={field.state.meta.errors} />
                         </Field>
                       )
                     }}
@@ -608,7 +613,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                       return (
                         <Field className="gap-1.5" data-invalid={invalid}>
                           <FieldLabel>
-                            访问路径
+                            {t('storage.accessPath')}
                             <RequiredMark />
                           </FieldLabel>
                           <Input
@@ -617,11 +622,11 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                             onChange={event => field.handleChange(event.target.value)}
                             onBlur={field.handleBlur}
                             maxLength={255}
-                            placeholder="请输入访问路径"
+                            placeholder={t('validation.storageAccessPath')}
                             disabled={isSubmitting}
                             aria-invalid={invalid}
                           />
-                          <FieldError errors={field.state.meta.errors} />
+                          <LocalFieldError errors={field.state.meta.errors} />
                         </Field>
                       )
                     }}
@@ -637,9 +642,9 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                     data-invalid={field.state.meta.errors.length > 0}
                   >
                     <FieldContent>
-                      <FieldLabel>启用回收站</FieldLabel>
+                      <FieldLabel>{t('storage.enableRecycle')}</FieldLabel>
                       <FieldDescription>
-                        {isEdit ? '回收站配置创建后不可修改' : '删除文件时移动至回收站目录，而不是直接移除'}
+                        {isEdit ? t('storage.recycleImmutable') : t('storage.recycleHint')}
                       </FieldDescription>
                     </FieldContent>
                     <Switch
@@ -660,7 +665,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                     return (
                       <Field className="gap-1.5" data-invalid={invalid}>
                         <FieldLabel>
-                          回收站路径
+                          {t('storage.recyclePath')}
                           <RequiredMark />
                         </FieldLabel>
                         <Input
@@ -669,11 +674,11 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                           onChange={event => field.handleChange(event.target.value)}
                           onBlur={field.handleBlur}
                           maxLength={255}
-                          placeholder="请输入回收站路径"
+                          placeholder={t('validation.recyclePath')}
                           disabled={isEdit || isSubmitting}
                           aria-invalid={invalid}
                         />
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
@@ -686,7 +691,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
 
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
-                      <FieldLabel>排序</FieldLabel>
+                      <FieldLabel>{t('crud.sort')}</FieldLabel>
                       <Input
                         name="sort"
                         type="number"
@@ -700,7 +705,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                         disabled={isSubmitting}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -712,7 +717,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
 
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
-                      <FieldLabel>描述</FieldLabel>
+                      <FieldLabel>{t('crud.description')}</FieldLabel>
                       <Textarea
                         name="description"
                         value={field.state.value}
@@ -720,11 +725,11 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                         onBlur={field.handleBlur}
                         rows={3}
                         maxLength={200}
-                        placeholder="选填"
+                        placeholder={t('crud.optional')}
                         disabled={isSubmitting}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -738,13 +743,13 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                     data-invalid={field.state.meta.errors.length > 0}
                   >
                     <FieldContent>
-                      <FieldLabel>状态</FieldLabel>
+                      <FieldLabel>{t('crud.status')}</FieldLabel>
                       <FieldDescription>
                         {isDefaultStorage
-                          ? '默认存储不允许禁用'
+                          ? t('storage.defaultCannotDisable')
                           : field.state.value === 1
-                            ? '启用后该存储可以接收上传的文件'
-                            : '禁用后该存储不再接收上传的文件'}
+                            ? t('storage.enabledHint')
+                            : t('storage.disabledHint')}
                       </FieldDescription>
                     </FieldContent>
                     <Switch
@@ -760,7 +765,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
               <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
                 <CollapsibleTrigger render={<Button variant="ghost" className="group justify-start gap-1" />}>
                   <ChevronRight className="transition-transform group-data-panel-open:rotate-90" />
-                  高级配置
+                  {t('crud.advanced')}
                 </CollapsibleTrigger>
 
                 <CollapsibleContent>
@@ -774,7 +779,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
 
                         return (
                           <Field className="gap-1.5" data-invalid={invalid}>
-                            <FieldLabel>分片阈值</FieldLabel>
+                            <FieldLabel>{t('storage.threshold')}</FieldLabel>
                             <div className="relative">
                               <Input
                                 name="multipartUploadThreshold"
@@ -786,7 +791,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                                   field.handleChange(event.target.value === '' ? undefined : event.target.valueAsNumber)
                                 }
                                 onBlur={field.handleBlur}
-                                placeholder="为空则使用默认配置"
+                                placeholder={t('storage.useDefault')}
                                 className="pr-12"
                                 disabled={isSubmitting}
                                 aria-invalid={invalid}
@@ -794,9 +799,9 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                               <span className={MB_SUFFIX_CLASS}>MB</span>
                             </div>
                             {invalid ? (
-                              <FieldError errors={field.state.meta.errors} />
+                              <LocalFieldError errors={field.state.meta.errors} />
                             ) : (
-                              <FieldDescription>上传文件超过该大小后走分片上传</FieldDescription>
+                              <FieldDescription>{t('storage.thresholdHint')}</FieldDescription>
                             )}
                           </Field>
                         )
@@ -812,7 +817,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
 
                         return (
                           <Field className="gap-1.5" data-invalid={invalid}>
-                            <FieldLabel>分片大小</FieldLabel>
+                            <FieldLabel>{t('storage.partSize')}</FieldLabel>
                             <div className="relative">
                               <Input
                                 name="multipartUploadPartSize"
@@ -824,7 +829,7 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                                   field.handleChange(event.target.value === '' ? undefined : event.target.valueAsNumber)
                                 }
                                 onBlur={field.handleBlur}
-                                placeholder="为空则使用默认配置"
+                                placeholder={t('storage.useDefault')}
                                 className="pr-12"
                                 disabled={isSubmitting}
                                 aria-invalid={invalid}
@@ -832,10 +837,22 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
                               <span className={MB_SUFFIX_CLASS}>MB</span>
                             </div>
                             {invalid ? (
-                              <FieldError errors={field.state.meta.errors} />
+                              <LocalFieldError
+                                errors={field.state.meta.errors}
+                                formatError={code =>
+                                  code === 'storage.minPartSize'
+                                    ? t('storage.minPartSize', {
+                                        min: activeType === 2 ? OSS_MIN_PART_SIZE_MB : LOCAL_MIN_PART_SIZE_MB
+                                      })
+                                    : undefined
+                                }
+                              />
                             ) : (
                               <FieldDescription>
-                                对象存储不能小于 {OSS_MIN_PART_SIZE_MB} MB，本地存储不能小于 {LOCAL_MIN_PART_SIZE_MB} MB
+                                {t('storage.partSizeHint', {
+                                  oss: OSS_MIN_PART_SIZE_MB,
+                                  local: LOCAL_MIN_PART_SIZE_MB
+                                })}
                               </FieldDescription>
                             )}
                           </Field>
@@ -850,21 +867,21 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
 
                           return (
                             <Field className="gap-1.5" data-invalid={invalid}>
-                              <FieldLabel>分片临时目录</FieldLabel>
+                              <FieldLabel>{t('storage.tempPath')}</FieldLabel>
                               <Input
                                 name="multipartTempDir"
                                 value={field.state.value}
                                 onChange={event => field.handleChange(event.target.value)}
                                 onBlur={field.handleBlur}
                                 maxLength={255}
-                                placeholder="为空则使用默认配置"
+                                placeholder={t('storage.useDefault')}
                                 disabled={isSubmitting}
                                 aria-invalid={invalid}
                               />
                               {invalid ? (
-                                <FieldError errors={field.state.meta.errors} />
+                                <LocalFieldError errors={field.state.meta.errors} />
                               ) : (
-                                <FieldDescription>仅本地存储使用，合并分片时的临时目录</FieldDescription>
+                                <FieldDescription>{t('storage.tempPathHint')}</FieldDescription>
                               )}
                             </Field>
                           )
@@ -879,16 +896,16 @@ export function StorageFormDrawer({ storageId, storageType, open, onClose }: Sto
 
           <DrawerFooter>
             <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-              取消
+              {t('crud.cancel')}
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
                   <Spinner />
-                  保存中
+                  {t('crud.saving')}
                 </>
               ) : (
-                '保存'
+                t('crud.save')
               )}
             </Button>
           </DrawerFooter>

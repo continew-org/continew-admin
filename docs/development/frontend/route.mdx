@@ -44,16 +44,18 @@ export const Route = createFileRoute('/(main)/(app)/system/user')({
 → 建文件 src/routes/(main)/(app)/system/goods/route.tsx
 ```
 
-菜单里配了入口但文件还没建时，访问该路径会显示一张 Construction 卡片，标注菜单标题与建议文件路径，不是 404。这是刻意设计：菜单先配、页面渐进补齐，缺口一目了然。
+菜单里配了入口但文件还没建时，占位页会显示菜单标题与建议文件路径。如果当前语言的菜单缓存里找不到该路径，占位页会等正在进行的菜单查询结束。读取失败时可以点「重新加载」；读取成功后仍找不到才显示 404。
 
 ## 菜单加载与守卫
 
-菜单来自 `GET /auth/user/route`（`src/lib/api/auth.ts` 的 `getUserRoutes`），后端已按当前用户权限过滤。加载逻辑在 `src/hooks/use-menu.ts`：查询键 `MENU_QUERY_KEY = ['auth', 'menu']`（`use-menu.ts:15`），请求结果写入 localStorage 缓存（`src/lib/menu-cache.ts`，键 `continew.menu-cache`），下次进入应用先用缓存渲染、后台静默重新校验，只有首次登录才等待网络请求。
+菜单来自 `GET /auth/user/route`，后端按当前用户权限过滤。二开模块调用 `AuthService.buildRouteTree(userId)` 仍取主标题；需要英文展示时，调用带 `Locale` 的重载。`ensureMenuLoaded` 先恢复本人资料与语言，身份未确认时不读取持久菜单。TanStack Query 用 `['auth', 'menu', owner, tenant, locale]` 查内存；localStorage 键为 `continew.menu-cache.` 拼接 `JSON.stringify([owner, tenant, locale])`。其中 `owner` 是用户 ID 的字符串，读取时还会核对存储内容中的这三项，旧版无归属的菜单不参与恢复。
+
+同一账号、租户和语言已有菜单时先返回缓存，再按查询的新鲜度后台校验。菜单编辑显式失效后，即使另一种语言的旧菜单还在内存中，守卫也会等待重新查询。两套缓存的键都由 `src/lib/menu-cache.ts` 生成。
 
 守卫链挂在 `(main)/(app)/route.tsx` 的 `beforeLoad`（`src/routes/(main)/(app)/route.tsx:14`），按顺序执行三步。
 
 1. **登录判定**：`requireAuth`（`src/lib/auth-guard.ts`）检查 Access Token，没有就跳 `/auth/login` 并带上目标地址 `redirect` 参数；`/auth`、`/unauthorized` 是公开路径不拦。
-2. **菜单加载**：`ensureMenuLoaded` 等菜单就绪。菜单决定「这个用户有哪些页面」，必须先于页面渲染落定；菜单请求期间会话过期的话，第二步的 `requireAuth` 会再次兜底。
+2. **菜单加载**：`withCurrentMenu` 等 `ensureMenuLoaded` 取得菜单。等待期间如果切换账号、租户、语言，或显式失效了菜单，就重新读取当前菜单，再调用 `requireAuth`。
 3. **访问控制**：`requireRouteAccess`（`src/lib/route-access.ts`）核对当前路径是否在菜单里。菜单由后端按权限过滤过，不在菜单里等于没权限，跳 `/unauthorized`。两种情况放行：`$` 兜底路由自己处理未知路径；菜单为空也放行（菜单接口偶发失败时不能把所有用户锁在门外，让页面自己的请求去回答 403）。
 
 `src/navigation/menu.ts` 的 `toMenuGroups` 把仪表盘放在后台菜单之前。它是应用自带的一级目录，包含工作台和分析页，不需要配置 `sys_menu`。在默认的「侧边导航」和「垂直」布局中，仪表盘和后台一级目录都显示为分组标题，页面链接列在标题下；切到「经典」布局，一级目录可以展开、收起。水平菜单和双列菜单也使用相同的一级目录。

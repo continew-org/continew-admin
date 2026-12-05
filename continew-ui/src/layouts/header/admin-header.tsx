@@ -1,9 +1,11 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { useShallow } from 'zustand/react/shallow'
 
+import { LanguageSwitcher } from '@/components/language-switcher'
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import { useSiteOptions } from '@/hooks/use-site-options'
 import type { MenuRoot } from '@/navigation/menu'
@@ -19,6 +21,7 @@ import { ThemeSwitcher } from './theme-switcher'
 import { HOME_PATH } from '@/navigation/route-titles'
 
 function HeaderBrand({ wide }: { wide: boolean }) {
+  const { t } = useI18n()
   const { title, logo } = useSiteOptions()
   const { state } = useSidebar()
   const { variant, collapsible } = usePreferencesStore(
@@ -33,8 +36,9 @@ function HeaderBrand({ wide }: { wide: boolean }) {
 
   return (
     <Link
+      title={title}
       to={HOME_PATH}
-      aria-label={title || '返回仪表盘'}
+      aria-label={title || t('shell.dashboardLink')}
       className={cn(
         'flex shrink-0 items-center gap-2 overflow-hidden font-semibold',
         aligned && 'transition-[width] duration-200 ease-linear motion-reduce:transition-none',
@@ -108,7 +112,7 @@ export const AdminHeader = React.memo(function AdminHeader({
         hidden && '-translate-y-full'
       )}
     >
-      <div className="flex shrink-0 items-center gap-1 lg:gap-2">
+      <div className="flex min-w-0 items-center gap-1 lg:gap-2">
         {showBrand && <HeaderBrand wide={brandAlignsSidebar} />}
         {showSidebarToggle && <SidebarTrigger className="-ml-1" />}
         {showBreadcrumb && <AppBreadcrumb className="hidden md:flex" />}
@@ -124,13 +128,14 @@ export const AdminHeader = React.memo(function AdminHeader({
         {menu && <HeaderMenu {...menu} />}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
         {w.search && <SearchTrigger />}
         <GithubHelp />
         {w.refresh && <RefreshButton />}
         {w.notification && <NotificationButton />}
         {showPreferences && <PreferencesButton />}
         {w.lock && <LockScreenButton />}
+        <LanguageSwitcher className="hidden sm:inline-flex" />
         {w.theme && <ThemeSwitcher />}
         {w.fullscreen && <FullscreenToggle />}
         <UserMenu showPreferences={!showPreferences} />

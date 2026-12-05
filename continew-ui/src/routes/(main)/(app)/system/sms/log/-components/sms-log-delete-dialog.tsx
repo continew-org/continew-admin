@@ -1,5 +1,6 @@
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
 import { deleteSmsLog, smsLogKeys, type SmsLogResp } from '@/lib/api/sms-log'
 
 interface SmsLogDeleteDialogProps {
@@ -13,18 +14,15 @@ interface SmsLogDeleteDialogProps {
  * Confirms deleting one SMS log; the rows the backend protects never reach the dialog.
  */
 export function SmsLogDeleteDialog({ log, open, onClose }: SmsLogDeleteDialogProps) {
+  const { t } = useI18n()
   const shownLog = useLastRecord(log)
 
   return (
     <DeleteConfirmDialog
       open={open}
       onClose={onClose}
-      title="删除短信日志"
-      description={
-        shownLog?.phone
-          ? `是否确定删除手机号为「${shownLog.phone}」的短信日志？删除后不可恢复`
-          : '是否确定删除该条短信日志？删除后不可恢复'
-      }
+      title={t('sms.deleteLog')}
+      description={shownLog?.phone ? t('sms.deleteLogNamed', { phone: shownLog.phone }) : t('sms.deleteLogConfirm')}
       disabled={!log}
       action={async () => {
         if (log) await deleteSmsLog(log.id)

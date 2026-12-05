@@ -1,3 +1,5 @@
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { Eye } from 'lucide-react'
 
 import { CopyableText } from '@/components/copyable-text'
@@ -93,6 +95,7 @@ interface UserDetailDrawerProps {
 }
 
 export function UserDetailDrawer({ userId, open, onClose }: UserDetailDrawerProps) {
+  const { t } = useI18n()
   // The read-only drawer can reuse the short detail cache; edit and role flows force a fresh read.
   const query = useUserDetail(userId, { enabled: open })
 
@@ -101,42 +104,42 @@ export function UserDetailDrawer({ userId, open, onClose }: UserDetailDrawerProp
   const detail = query.data ?? (open ? null : lastDetail)
 
   return (
-    <EntityDrawer open={open} onClose={onClose} title="用户详情" icon={<Eye className="size-4" />}>
+    <EntityDrawer open={open} onClose={onClose} title={t('user.details')} icon={<Eye className="size-4" />}>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
         <DetailGate
           query={query}
           data={detail}
           requireFresh={false}
-          errorTitle="用户加载失败"
+          errorTitle={t('user.loadError')}
           skeleton={<UserDetailSkeleton />}
         >
           {record => (
             <DetailGrid>
               <DetailField label="ID" className="sm:col-span-2">
-                <CopyableText value={String(record.id)} label="复制 ID" />
+                <CopyableText value={String(record.id)} label={t('crud.copyId')} />
               </DetailField>
-              <DetailField label="用户名">{record.username}</DetailField>
-              <DetailField label="昵称">{record.nickname}</DetailField>
-              <DetailField label="性别">{genderLabel(record.gender)}</DetailField>
-              <DetailField label="状态">
+              <DetailField label={t('login.username')}>{record.username}</DetailField>
+              <DetailField label={t('profile.nickname')}>{record.nickname}</DetailField>
+              <DetailField label={t('profile.gender')}>{genderLabel(record.gender, t)}</DetailField>
+              <DetailField label={t('crud.status')}>
                 <StatusCell status={record.status} />
               </DetailField>
               {/* The detail endpoint returns plain values (the list one is masked by @JsonMask), so mask here. */}
-              <DetailField label="手机号">
+              <DetailField label={t('user.mobile')}>
                 {record.phone ? <SensitiveText value={record.phone} type="phone" /> : EMPTY_PLACEHOLDER}
               </DetailField>
-              <DetailField label="邮箱">
+              <DetailField label={t('user.email')}>
                 {record.email ? <SensitiveText value={record.email} type="email" /> : EMPTY_PLACEHOLDER}
               </DetailField>
-              <TextDetail label="所属部门" value={record.deptName} />
-              <DetailField label="角色">
+              <TextDetail label={t('user.department')} value={record.deptName} />
+              <DetailField label={t('user.roles')}>
                 <TagList items={record.roleNames} />
               </DetailField>
-              <TextDetail label="描述" value={record.description} className="sm:col-span-2" />
-              <TextDetail label="创建人" value={record.createUserString} />
-              <TextDetail label="修改人" value={record.updateUserString} />
-              <TextDetail label="创建时间" value={record.createTime} />
-              <TextDetail label="修改时间" value={record.updateTime} />
+              <TextDetail label={t('crud.description')} value={record.description} className="sm:col-span-2" />
+              <TextDetail label={t('crud.createdBy')} value={record.createUserString} />
+              <TextDetail label={t('crud.updatedBy')} value={record.updateUserString} />
+              <TextDetail label={t('crud.createdAt')} value={formatLocalDateTime(record.createTime)} />
+              <TextDetail label={t('crud.updatedAt')} value={formatLocalDateTime(record.updateTime)} />
             </DetailGrid>
           )}
         </DetailGate>

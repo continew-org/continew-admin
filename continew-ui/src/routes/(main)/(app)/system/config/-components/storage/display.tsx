@@ -1,19 +1,18 @@
 import { DefaultBadge, StatusBadge } from '@/components/status-cell'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import type { StorageResp, StorageType } from '@/lib/api/storage'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 
-const TYPE_LABELS: Record<StorageType, string> = {
-  1: '本地存储',
-  2: '对象存储'
-}
-
-export function storageTypeLabel(type: StorageType) {
-  return TYPE_LABELS[type] ?? '未知存储'
+export function storageTypeLabel(type: StorageType, t: Translator) {
+  if (type === 1) return t('storage.local')
+  if (type === 2) return t('storage.object')
+  return t('storage.unknown')
 }
 
 /** What the backend registers for the type, shown under the drawer title. */
-export function storageTypeDescription(type: StorageType) {
-  return type === 1 ? '文件保存在服务器本地目录' : '文件保存在对象存储，走 S3 兼容协议'
+export function storageTypeDescription(type: StorageType, t: Translator) {
+  return type === 1 ? t('storage.localDescription') : t('storage.objectDescription')
 }
 
 /** The name with its code underneath, plus the default marker the row menu keys off. */
@@ -47,7 +46,13 @@ export function MonoCell({ value }: { value?: string | null }) {
 }
 
 export function RecycleBinCell({ enabled }: { enabled?: boolean | null }) {
-  return <StatusBadge tone={enabled ? 'success' : 'neutral'} label={enabled ? '已启用' : '未启用'} />
+  const { t } = useI18n()
+  return (
+    <StatusBadge
+      tone={enabled ? 'success' : 'neutral'}
+      label={enabled ? t('storage.recycleEnabled') : t('storage.recycleDisabled')}
+    />
+  )
 }
 
 const BYTES_PER_MEGABYTE = 1024 * 1024

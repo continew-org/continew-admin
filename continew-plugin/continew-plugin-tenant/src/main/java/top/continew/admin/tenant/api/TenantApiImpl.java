@@ -16,19 +16,20 @@
 
 package top.continew.admin.tenant.api;
 
+import cn.hutool.core.util.ObjectUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.tenant.constant.TenantCacheConstants;
 import top.continew.admin.tenant.mapper.PackageMapper;
 import top.continew.admin.tenant.mapper.TenantMapper;
 import top.continew.admin.tenant.model.entity.PackageDO;
 import top.continew.admin.tenant.model.entity.TenantDO;
 import top.continew.starter.cache.redisson.util.RedisUtils;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.extension.crud.model.entity.BaseIdDO;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
@@ -56,7 +57,7 @@ public class TenantApiImpl implements TenantApi {
         // 这也能阻断“租户功能关闭期间签发的旧 Refresh Session”在重新开启租户功能后
         // 绕过租户状态校验继续换取 Access Token。
         if (tenantId == null) {
-            CheckUtils.throwIf(TenantContextHolder.isTenantEnabled(), "租户信息不存在");
+            AdminMessages.check(TenantContextHolder.isTenantEnabled(), "tenant.context.missing");
             return;
         }
         if (tenantExtensionProperties.getDefaultTenantId() != null
@@ -64,17 +65,19 @@ public class TenantApiImpl implements TenantApi {
             return;
         }
         TenantDO tenant = baseMapper.selectById(tenantId);
-        CheckUtils.throwIfNull(tenant, "租户不存在");
+        AdminMessages.check(tenant == null, "tenant.account.notFound");
         // 状态为空（异常数据）视为禁用，避免 throwIfEqual(DISABLE, null) 放行未知状态租户
-        CheckUtils.throwIf(tenant.getStatus() == null
-            || DisEnableStatusEnum.DISABLE.equals(tenant.getStatus()), "租户已被禁用");
-        CheckUtils.throwIf(tenant.getExpireTime() != null && tenant.getExpireTime()
-            .isBefore(LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID)), "租户已过期");
+        AdminMessages.check(tenant.getStatus() == null
+            || DisEnableStatusEnum.DISABLE.equals(tenant.getStatus()), "tenant.account.disabled");
+        AdminMessages.check(tenant.getExpireTime() != null && tenant.getExpireTime()
+            .isBefore(LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID)),
+            "tenant.account.expired");
 
         PackageDO tenantPackage = packageMapper.selectById(tenant.getPackageId());
-        CheckUtils.throwIfNull(tenantPackage, "租户套餐不存在");
-        CheckUtils.throwIfEqual(DisEnableStatusEnum.DISABLE, tenantPackage.getStatus(),
-            "租户套餐已被禁用");
+        AdminMessages.check(tenantPackage == null, "tenant.package.notFound");
+        AdminMessages.check(
+            ObjectUtil.equal(DisEnableStatusEnum.DISABLE, tenantPackage.getStatus()),
+            "tenant.package.disabled");
     }
 
     @Override

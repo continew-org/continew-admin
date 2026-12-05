@@ -115,6 +115,20 @@ public class GoodsController extends BaseController<GoodsService, GoodsResp, Goo
 </Step>
 </Steps>
 
+## 给校验和业务提示配上中英文
+
+自 5.0.0 起，`application.yml` 开启 `continew-starter.web.response.i18n`，`spring.messages.basename` 加载 `i18n/messages,i18n/business,ValidationMessages`。三组资源都在 `continew-common/src/main/resources/`，不带后缀的是中文，英文文件名以 `_en_US.properties` 结尾。按提示的来源选包：
+
+| 提示来源 | 写法 |
+|:---------|:-----|
+| 默认成功或失败 | `i18n/messages` 里的 `0` 和 `1` 对应默认业务码；例如 `0` 的英文是 `Operation successful`。Starter 对没有对应键的默认响应保留原文，不把裸键当消息。 |
+| 请求字段校验 | 在请求模型上写 `@NotBlank(message = "{validation.name.required}")` 或 `@Length(max = 30, message = "{validation.name.maxLength}")`。复用 `ValidationMessages` 中的键，两个文件都保留约束属性占位符（如 `{max}`）。 |
+| 业务拒绝 | 在 Service 里用 `AdminMessages.check` 保留业务异常语义，参数错误用 `AdminMessages.reject`。如菜单重名：`AdminMessages.check(exists, "system.menu.titleDuplicate", title)`，两份 `i18n/business` 都用 `{0}` 引用原始标题。日志与输入参数不做翻译。 |
+| 枚举字典 | 在 `i18n/business` 加 `enum.<字典编码>.<枚举常量名>`，例如 `enum.dis_enable_status_enum.ENABLE` 的值是「启用」/ `Enabled`。缺译时用原描述，不改枚举 `value`。 |
+| 错误码 | 应用自有异常的业务 `code` 就是消息键（如 `system.menu.titleDuplicate`），中英文下 `code` 不变、`msg` 随语言变化；前端按 `code` 做分支，不匹配 `msg` 文案。Bean Validation 仍返回 `400`，未知外部异常保留 `400/500` 和原文。 |
+
+对同一条失败请求分别指定 `?locale=zh-CN` 和 `?locale=en-US`，检查 `msg` 的文字、插入的参数和字段长度上限，再核对 HTTP 状态及业务 `code` 相同。消息语言不控制接口的成功与否；本人偏好和请求协商见 [HTTP 请求](/docs/admin/development/frontend/request)。
+
 ## 自定义接口
 
 资源特有的接口直接写在同一个控制器里，用常规 Spring MVC 注解映射，并用 `@SaCheckPermission` 显式声明权限码。`UserController` 的重置密码接口是标准写法。
@@ -136,6 +150,7 @@ public void resetPassword(@RequestBody @Valid UserPasswordResetReq req, @PathVar
 
 ## 完整参考实现
 
+- [AdminMessages（业务错误的参数和响应渲染）](https://github.com/continew-org/continew-admin/blob/dev/continew-common/src/main/java/top/continew/admin/common/i18n/AdminMessages.java)
 - [UserController（含自定义接口）](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/controller/UserController.java)
 - [BaseController（权限校验入口）](https://github.com/continew-org/continew-admin/blob/dev/continew-common/src/main/java/top/continew/admin/common/base/controller/BaseController.java)
 - [CrudApiPermissionPrefixCache（权限前缀解析）](https://github.com/continew-org/continew-admin/blob/dev/continew-common/src/main/java/top/continew/admin/common/config/crud/CrudApiPermissionPrefixCache.java)

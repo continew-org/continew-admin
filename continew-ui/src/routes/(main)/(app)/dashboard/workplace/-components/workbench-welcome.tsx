@@ -3,14 +3,16 @@ import { ExternalLink } from 'lucide-react'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { buttonVariants } from '@/components/ui/button'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { getInitials } from '@/lib/utils'
 import { PROJECT_LINKS } from '@/navigation/route-titles'
 import { useAuthStore } from '@/stores/auth/auth-provider'
 
 const WELCOME_LINKS = [
-  { label: '常见问题', href: PROJECT_LINKS.faq },
-  { label: '为什么选我们', href: PROJECT_LINKS.whyChooseUs },
-  { label: '支持我们', href: PROJECT_LINKS.sponsor }
+  { label: 'workplace.faq', href: PROJECT_LINKS.faq },
+  { label: 'workplace.why', href: PROJECT_LINKS.whyChooseUs },
+  { label: 'workplace.support', href: PROJECT_LINKS.sponsor }
 ] as const
 
 const linkClass = cn(
@@ -20,8 +22,9 @@ const linkClass = cn(
 
 /** Workbench greeting, project links and current session details. */
 export function WorkbenchWelcome() {
+  const { t, locale } = useI18n()
   const user = useAuthStore(state => state.user)
-  const displayName = user?.nickname || user?.username || '朋友'
+  const displayName = user?.nickname || user?.username || t('workplace.friend')
 
   return (
     <header className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-4 rounded-xl border bg-card p-4 text-card-foreground sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-6 sm:py-5">
@@ -32,27 +35,27 @@ export function WorkbenchWelcome() {
       <div className="min-w-0 space-y-1">
         <h1
           className="truncate font-heading text-xl leading-6 font-semibold tracking-tight sm:text-2xl sm:leading-7"
-          title={`你好，${displayName}`}
+          title={t('workplace.hello', { name: displayName })}
         >
-          你好，{displayName}
+          {t('workplace.hello', { name: displayName })}
         </h1>
-        <nav aria-label="项目链接" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <nav aria-label={t('workplace.projectLinks')} className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {WELCOME_LINKS.map(link => (
             <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer" className={linkClass}>
-              {link.label}
+              {t(link.label)}
               <ExternalLink aria-hidden className="opacity-60" />
             </a>
           ))}
         </nav>
       </div>
       <dl
-        aria-label="本次登录信息"
+        aria-label={t('workplace.session')}
         className="col-span-full grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs leading-5 tabular-nums sm:col-span-1 sm:max-w-72"
       >
-        <dt className="text-muted-foreground">登录 IP</dt>
+        <dt className="text-muted-foreground">{t('workplace.ip')}</dt>
         <dd className="wrap-anywhere">{user?.loginIp?.trim() || '—'}</dd>
-        <dt className="text-muted-foreground">登录时间</dt>
-        <dd>{user?.loginTime?.trim() || '—'}</dd>
+        <dt className="text-muted-foreground">{t('workplace.time')}</dt>
+        <dd>{formatLocalDateTime(user?.loginTime?.trim(), locale) || '—'}</dd>
       </dl>
     </header>
   )

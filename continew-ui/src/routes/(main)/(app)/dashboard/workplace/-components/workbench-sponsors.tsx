@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { useQuery } from '@tanstack/react-query'
@@ -31,13 +32,10 @@ interface SponsorFeed {
 }
 
 /** Always available, shown before the feed resolves and kept when it fails. */
-const STATIC_ITEMS: readonly PromoItem[] = [
-  {
-    name: '公众号',
-    img: `${SPONSOR_BASE}/images/home/join-group.webp`,
-    url: SPONSOR_BASE
-  }
-]
+const communityBanner = {
+  img: `${SPONSOR_BASE}/images/home/join-group.webp`,
+  url: SPONSOR_BASE
+}
 
 /** Sponsor images are either absolute URLs or file names inside the partners folder. */
 function toImageUrl(img: string) {
@@ -121,6 +119,7 @@ function ActiveDot({ index, count }: { readonly index: number; readonly count: n
 
 /** Rotates current partner banners and the official community link, independently of the Hub. */
 export function WorkbenchSponsors() {
+  const { t } = useI18n()
   const feed = useQuery({
     queryKey: ['workbench', 'sponsors'],
     queryFn: async ({ signal }) => {
@@ -132,7 +131,10 @@ export function WorkbenchSponsors() {
     retry: 0
   })
 
-  const items = React.useMemo(() => [...sponsorsToItems(feed.data ?? null), ...STATIC_ITEMS], [feed.data])
+  const items = React.useMemo(
+    () => [...sponsorsToItems(feed.data ?? null), { ...communityBanner, name: t('workplace.officialAccount') }],
+    [feed.data, t]
+  )
 
   const [index, setIndex] = React.useState(0)
   const [hovered, setHovered] = React.useState(false)
@@ -162,10 +164,10 @@ export function WorkbenchSponsors() {
       className="group/sponsors relative mx-auto w-full max-w-sm min-w-0 overflow-hidden rounded-xl bg-card text-card-foreground"
     >
       <h2 id="workbench-sponsors" className="sr-only">
-        赞助与支持
+        {t('workplace.sponsors')}
       </h2>
       <p id="workbench-sponsor-description" className="sr-only">
-        感谢赞助伙伴对开源社区的支持。
+        {t('workplace.sponsorsThanks')}
       </p>
       <div>
         <a
@@ -184,7 +186,7 @@ export function WorkbenchSponsors() {
                   key={step}
                   type="button"
                   className="grid size-6 cursor-pointer place-items-center rounded-full bg-black/30 text-white group-focus-within/sponsors:pointer-events-auto group-hover/sponsors:pointer-events-auto hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-white"
-                  aria-label={step < 0 ? '上一张' : '下一张'}
+                  aria-label={step < 0 ? t('workplace.prevSlide') : t('workplace.nextSlide')}
                   onClick={() => setIndex((current + step + count) % count)}
                 >
                   {step < 0 ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />}
@@ -193,7 +195,7 @@ export function WorkbenchSponsors() {
             </div>
             <div
               role="group"
-              aria-label="选择轮播图"
+              aria-label={t('workplace.selectSlide')}
               className="absolute bottom-0 left-1/2 max-w-[calc(100%-1rem)] -translate-x-1/2 overflow-x-auto"
             >
               <div className="relative flex w-max">
@@ -201,7 +203,7 @@ export function WorkbenchSponsors() {
                   <button
                     key={position}
                     type="button"
-                    aria-label={`切换到第 ${position + 1} 张：${slide.name}`}
+                    aria-label={t('workplace.goToSlide', { index: position + 1, name: slide.name })}
                     aria-current={position === current ? 'true' : undefined}
                     onClick={() => setIndex(position)}
                     className="grid h-6 w-4 cursor-pointer place-items-center rounded-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white pointer-coarse:w-6"

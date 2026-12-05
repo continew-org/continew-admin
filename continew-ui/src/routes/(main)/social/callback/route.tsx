@@ -4,6 +4,8 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 
 import { Loader2Icon } from 'lucide-react'
 
+import { useI18n } from '@/lib/i18n'
+import { t as currentMessage } from '@/lib/i18n/messages'
 import { toast } from '@/components/ui/toast'
 import { safeLocalHref } from '@/lib/route-access'
 import { useAuthStore } from '@/stores/auth/auth-provider'
@@ -18,6 +20,7 @@ export const Route = createFileRoute('/(main)/social/callback')({
  * callback parameters; they are forwarded to `POST /auth/login` as an `SOCIAL` login.
  */
 function SocialLoginCallback() {
+  const { t } = useI18n()
   const navigate = useNavigate()
   const socialLogin = useAuthStore(state => state.socialLogin)
   const search = Route.useSearch()
@@ -39,13 +42,16 @@ function SocialLoginCallback() {
 
     socialLogin({ ...rest, source })
       .then(() => {
-        toast.add({ title: '登录成功', type: 'success' })
+        toast.add({ title: currentMessage('login.success'), type: 'success' })
         const target = safeLocalHref(redirect)
         return navigate({ href: target, replace: true })
       })
       .catch(error => {
         // The login endpoints are silent, so this page owns the failure message.
-        toast.add({ title: error instanceof Error ? error.message : '第三方登录失败', type: 'error' })
+        toast.add({
+          title: error instanceof Error ? error.message : currentMessage('login.socialFailure'),
+          type: 'error'
+        })
         void navigate({ to: '/auth/login', replace: true })
       })
   }, [navigate, search, socialLogin])
@@ -53,7 +59,7 @@ function SocialLoginCallback() {
   return (
     <div className="flex min-h-svh items-center justify-center">
       <Loader2Icon className="size-6 animate-spin text-muted-foreground" />
-      <span className="sr-only">正在登录，请稍候</span>
+      <span className="sr-only">{t('login.waiting')}</span>
     </div>
   )
 }

@@ -18,6 +18,8 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { jobLogKeys, retryJobLog, stopJobLog, type JobLogResp } from '@/lib/api/job-log'
 
 export interface JobLogActionTarget {
@@ -34,6 +36,7 @@ interface JobLogActionDialogProps {
 
 /** Confirms stopping or retrying one job batch. */
 export function JobLogActionDialog({ action, open, onClose }: JobLogActionDialogProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const shownAction = useLastRecord(action)
@@ -55,7 +58,10 @@ export function JobLogActionDialog({ action, open, onClose }: JobLogActionDialog
 
       onClose()
       void queryClient.invalidateQueries({ queryKey: jobLogKeys.lists() })
-      toast.add({ title: action.type === 'stop' ? '停止成功' : '重试成功', type: 'success' })
+      toast.add({
+        title: action.type === 'stop' ? translateNow('job.stopped') : translateNow('job.retried'),
+        type: 'success'
+      })
     } catch {
       // The HTTP layer already reported the failure.
     } finally {
@@ -78,19 +84,19 @@ export function JobLogActionDialog({ action, open, onClose }: JobLogActionDialog
           <AlertDialogMedia className={isStop ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'}>
             {isStop ? <Square /> : <RotateCcw />}
           </AlertDialogMedia>
-          <AlertDialogTitle>{isStop ? '停止任务' : '重试任务'}</AlertDialogTitle>
+          <AlertDialogTitle>{isStop ? t('job.stopJob') : t('job.retryJob')}</AlertDialogTitle>
           <AlertDialogDescription>
             {shownAction
               ? isStop
-                ? `是否确定停止任务「${shownAction.log.jobName}」的本次执行？`
-                : `是否确定重试任务「${shownAction.log.jobName}」的本次执行？`
+                ? t('job.stopNamed', { name: shownAction.log.jobName })
+                : t('job.retryNamed', { name: shownAction.log.jobName })
               : isStop
-                ? '是否确定停止本次执行？'
-                : '是否确定重试本次执行？'}
+                ? t('job.confirmStop')
+                : t('job.confirmRetry')}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={isSubmitting}>取消</AlertDialogCancel>
+          <AlertDialogCancel disabled={isSubmitting}>{t('crud.cancel')}</AlertDialogCancel>
           <AlertDialogAction
             variant={isStop ? 'destructive' : 'default'}
             disabled={isSubmitting}
@@ -99,12 +105,12 @@ export function JobLogActionDialog({ action, open, onClose }: JobLogActionDialog
             {isSubmitting ? (
               <>
                 <Spinner />
-                {isStop ? '停止中' : '重试中'}
+                {isStop ? t('job.stopping') : t('job.retrying')}
               </>
             ) : isStop ? (
-              '停止'
+              t('job.stop')
             ) : (
-              '重试'
+              t('crud.retry')
             )}
           </AlertDialogAction>
         </AlertDialogFooter>

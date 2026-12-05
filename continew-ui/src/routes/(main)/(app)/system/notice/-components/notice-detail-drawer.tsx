@@ -1,3 +1,5 @@
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { FileText } from 'lucide-react'
 
 import { DetailField, DetailGrid } from '@/components/detail-field'
@@ -40,12 +42,19 @@ interface NoticeDetailDrawerProps {
 
 /** The Vue DetailDrawer's fields, laid out as a two-column drawer. */
 export function NoticeDetailDrawer({ noticeId, open, onClose }: NoticeDetailDrawerProps) {
+  const { t } = useI18n()
   const dicts = useNoticeDicts()
   const query = useNoticeDetail(noticeId, { enabled: open })
   const detail = query.data
 
   return (
-    <EntityDrawer open={open} onClose={onClose} title="公告详情" icon={<FileText className="size-4" />} width={40}>
+    <EntityDrawer
+      open={open}
+      onClose={onClose}
+      title={t('notice.details')}
+      icon={<FileText className="size-4" />}
+      width={40}
+    >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
         {query.isPending ? (
           <NoticeDetailSkeleton />
@@ -56,24 +65,26 @@ export function NoticeDetailDrawer({ noticeId, open, onClose }: NoticeDetailDraw
             <DetailField label="ID" className="sm:col-span-2">
               {detail.id}
             </DetailField>
-            <TextDetail label="标题" value={detail.title} />
-            <DetailField label="分类">
+            <TextDetail label={t('crud.title')} value={detail.title} />
+            <DetailField label={t('notice.category')}>
               <NoticeTypeBadge type={detail.type} options={dicts.typeOptions} />
             </DetailField>
-            <DetailField label="通知范围">{noticeOptionLabel(dicts.scopeOptions, detail.noticeScope)}</DetailField>
-            <DetailField label="通知方式">
+            <DetailField label={t('notice.scope')}>
+              {noticeOptionLabel(dicts.scopeOptions, detail.noticeScope)}
+            </DetailField>
+            <DetailField label={t('notice.methods')}>
               <NoticeMethodTags methods={detail.noticeMethods} options={dicts.methodOptions} />
             </DetailField>
-            <DetailField label="是否定时">{detail.isTiming ? '是' : '否'}</DetailField>
-            <TextDetail label="发布时间" value={detail.publishTime} />
-            <DetailField label="是否置顶">{detail.isTop ? '是' : '否'}</DetailField>
-            <DetailField label="状态">
+            <DetailField label={t('notice.scheduled')}>{detail.isTiming ? t('crud.yes') : t('crud.no')}</DetailField>
+            <TextDetail label={t('notice.publishTime')} value={formatLocalDateTime(detail.publishTime)} />
+            <DetailField label={t('notice.isPinned')}>{detail.isTop ? t('crud.yes') : t('crud.no')}</DetailField>
+            <DetailField label={t('crud.status')}>
               <NoticeStatusBadge status={detail.status} options={dicts.statusOptions} />
             </DetailField>
-            <TextDetail label="创建人" value={detail.createUserString} />
-            <TextDetail label="创建时间" value={detail.createTime} />
-            <TextDetail label="修改人" value={detail.updateUserString} />
-            <TextDetail label="修改时间" value={detail.updateTime} />
+            <TextDetail label={t('crud.createdBy')} value={detail.createUserString} />
+            <TextDetail label={t('crud.createdAt')} value={formatLocalDateTime(detail.createTime)} />
+            <TextDetail label={t('crud.updatedBy')} value={detail.updateUserString} />
+            <TextDetail label={t('crud.updatedAt')} value={formatLocalDateTime(detail.updateTime)} />
           </DetailGrid>
         )}
       </div>

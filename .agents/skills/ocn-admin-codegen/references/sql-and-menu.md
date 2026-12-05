@@ -27,9 +27,8 @@
 
 ## 2. 菜单数据
 
-- 生成 `sys_menu` 的 INSERT SQL（目录 type=1 / 页面 type=2 / 按钮 type=3），
-  存放 `db/changelog/mysql/<domain>/<name>_menu.sql`（MySQL 语法），并按第 1 节同法登记变更集；
-  PostgreSQL 环境按 `postgresql/main_data.sql` 既有风格把 `b'0'` 改为 `false` 后另存一份，两份同步提供
+- `sys_menu` 的目录、页面、按钮分别写 `title` 与 `title_en`。示例页面保存 `'示例管理', 'Examples'`，不另设英文路由；预置数据库字典项同理配对 `label`、`label_en`，保留 `value`。用户填写的业务名称不加翻译列。
+- 示例菜单 INSERT 使用两库都支持的 `FALSE` 和小写列名，分别放到 `db/changelog/{mysql,postgresql}/<domain>/<name>_menu.sql`，在各方言的 `i18n.sql` 之后登记。已执行过的模块只新增变更集，不回改旧 INSERT。
 - 页面菜单的 path 填前端路由 URL（如 `/system/goods`），挂载点按字段映射轮选项
   （挂「系统管理」目录 / 新建目录）；**component 字段不参与新前端路由解析，
   填与不填都不影响页面渲染，但为兼容旧约定仍按 `<module>/<name>/index` 填**

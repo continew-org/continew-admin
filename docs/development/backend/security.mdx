@@ -25,7 +25,7 @@ Refresh Token 的密钥来自独立环境变量 `REFRESH_TOKEN_SECRET`，配置�
 
 ### 注销
 
-`POST /auth/logout` 同时撤销 Refresh Session 与当前 Access Token，并清除 Cookie。只丢 Access Token 不撤销 Refresh Session 等于没退出，前端仍能静默换新令牌。
+`POST /auth/logout` 撤销当前 Access Token 关联的 Refresh Session，并注销该 Access Token。自 5.0.0 起，浏览器在刷新和注销时可以用可选的 `expectedSessionId` 指定预期会话。它只限制操作对象，不能代替凭据或 Cookie 来源校验。正常的同会话注销仍会清除 Cookie；若随请求到达的 Refresh Token 与 Bearer 不属于同一会话，服务端只处理 Bearer，不清除另一个会话的 Cookie。仅使用 Refresh Token 的既有 Cookie 或 BODY 客户端无需增加字段。
 
 ### 用户上下文与线程本地
 

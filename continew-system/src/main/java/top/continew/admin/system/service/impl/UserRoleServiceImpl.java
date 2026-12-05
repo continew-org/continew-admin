@@ -18,6 +18,7 @@ package top.continew.admin.system.service.impl;
 
 import cn.crane4j.annotation.AutoOperate;
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -27,6 +28,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.enums.RoleCodeEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.mapper.UserRoleMapper;
 import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.entity.UserRoleDO;
@@ -37,7 +39,6 @@ import top.continew.admin.system.service.RoleService;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.admin.system.service.UserService;
 import top.continew.starter.core.util.CollUtils;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.data.util.QueryWrapperHelper;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
@@ -94,17 +95,17 @@ public class UserRoleServiceImpl implements UserRoleService {
         // 角色无变更的幂等重放不触发系统内置用户守卫
         this.checkSystemUserChange(isRoleChanged ? Set.of(userId) : Set.of());
         // 超级管理员和租户管理员角色不允许分配
-        CheckUtils.throwIfEmpty(roleIds, "所属角色不能为空");
-        CheckUtils.throwIf(roleIds.stream().anyMatch(Objects::isNull), "角色不存在或无权限");
+        AdminMessages.check(ObjectUtil.isEmpty(roleIds), "validation.user.roles.required");
+        AdminMessages.check(roleIds.stream().anyMatch(Objects::isNull), "system.role.unavailable");
         Set<Long> distinctRoleIds = CollUtil.newHashSet(roleIds);
-        CheckUtils.throwIf(distinctRoleIds.size() != roleIds.size(), "角色 ID 重复");
+        AdminMessages.check(distinctRoleIds.size() != roleIds.size(), "system.role.duplicateIds");
         List<RoleDO> roles = roleService.listByIds(roleIds);
-        CheckUtils.throwIf(roles.size() != distinctRoleIds.size(), "角色不存在或无权限");
+        AdminMessages.check(roles.size() != distinctRoleIds.size(), "system.role.unavailable");
         Set<String> roleCodes = CollUtils.mapToSet(roles, RoleDO::getCode);
-        CheckUtils.throwIf(roleCodes.contains(RoleCodeEnum.SUPER_ADMIN.getCode()),
-            "不允许分配超级管理员角色");
-        CheckUtils.throwIf(roleCodes.contains(RoleCodeEnum.TENANT_ADMIN.getCode()),
-            "不允许分配系统管理员角色");
+        AdminMessages.check(roleCodes.contains(RoleCodeEnum.SUPER_ADMIN.getCode()),
+            "system.role.superAdminAssignment");
+        AdminMessages.check(roleCodes.contains(RoleCodeEnum.TENANT_ADMIN.getCode()),
+            "system.role.tenantAdminAssignment");
         // 检查是否有变更
         if (!isRoleChanged) {
             return false;
@@ -212,7 +213,7 @@ public class UserRoleServiceImpl implements UserRoleService {
         }
         List<UserDO> users = userService.listByIds(userIds);
         Optional<UserDO> systemUser = users.stream().filter(UserDO::getIsSystem).findFirst();
-        CheckUtils.throwIf(systemUser::isPresent, "[{}] 是系统内置用户，不允许变更角色",
+        AdminMessages.check(systemUser.isPresent(), "system.user.builtInRoles",
             systemUser.orElseGet(UserDO::new).getNickname());
     }
 }

@@ -46,6 +46,7 @@ import top.continew.admin.auth.model.resp.CaptchaResp;
 import top.continew.admin.common.config.CaptchaProperties;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.constant.GlobalConstants;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.OptionCategoryEnum;
 import top.continew.admin.system.model.entity.SmsConfigDO;
 import top.continew.admin.system.service.OptionService;
@@ -164,19 +165,24 @@ public class CaptchaController {
     @RateLimiters({
         @RateLimiter(name = CacheConstants.CAPTCHA_KEY_PREFIX + "MIN",
             key = "#email + ':' + T(cn.hutool.extra.spring.SpringUtil).getProperty('captcha.mail.templatePath')",
-            rate = 2, interval = 1, unit = TimeUnit.MINUTES, message = "获取验证码操作太频繁，请稍后再试"),
+            rate = 2, interval = 1, unit = TimeUnit.MINUTES,
+            message = AdminMessages.CAPTCHA_RATE_LIMIT),
         @RateLimiter(name = CacheConstants.CAPTCHA_KEY_PREFIX + "HOUR",
             key = "#email + ':' + T(cn.hutool.extra.spring.SpringUtil).getProperty('captcha.mail.templatePath')",
-            rate = 8, interval = 1, unit = TimeUnit.HOURS, message = "获取验证码操作太频繁，请稍后再试"),
+            rate = 8, interval = 1, unit = TimeUnit.HOURS,
+            message = AdminMessages.CAPTCHA_RATE_LIMIT),
         @RateLimiter(name = CacheConstants.CAPTCHA_KEY_PREFIX + "DAY'",
             key = "#email + ':' + T(cn.hutool.extra.spring.SpringUtil).getProperty('captcha.mail.templatePath')",
-            rate = 20, interval = 24, unit = TimeUnit.HOURS, message = "获取验证码操作太频繁，请稍后再试"),
+            rate = 20, interval = 24, unit = TimeUnit.HOURS,
+            message = AdminMessages.CAPTCHA_RATE_LIMIT),
         @RateLimiter(name = CacheConstants.CAPTCHA_KEY_PREFIX, key = "#email", rate = 100,
-            interval = 24, unit = TimeUnit.HOURS, message = "获取验证码操作太频繁，请稍后再试"),
+            interval = 24, unit = TimeUnit.HOURS, message = AdminMessages.CAPTCHA_RATE_LIMIT),
         @RateLimiter(name = CacheConstants.CAPTCHA_KEY_PREFIX, key = "#email", rate = 30,
             interval = 1, unit = TimeUnit.MINUTES, type = LimitType.IP,
-            message = "获取验证码操作太频繁，请稍后再试")})
-    public R getMailCaptcha(@NotBlank(message = "邮箱不能为空") @Email(message = "邮箱格式不正确") String email,
+            message = AdminMessages.CAPTCHA_RATE_LIMIT)})
+    public R getMailCaptcha(
+        @NotBlank(message = "{validation.email.required}") @Email(
+            message = "{validation.email.format}") String email,
         CaptchaVO captchaReq) throws MessagingException {
         // 行为验证码校验
         CaptchaService behaviorCaptchaService = SpringUtil.getBean(CaptchaService.class);
@@ -201,7 +207,7 @@ public class CaptchaController {
         // 保存验证码
         String captchaKey = CacheConstants.CAPTCHA_KEY_PREFIX + email;
         RedisUtils.set(captchaKey, captcha, Duration.ofMinutes(expirationInMinutes));
-        return R.ok("发送成功，验证码有效期 %s 分钟".formatted(expirationInMinutes));
+        return R.ok(AdminMessages.text("auth.captcha.sent", expirationInMinutes));
     }
 
     /**
@@ -223,19 +229,22 @@ public class CaptchaController {
     @RateLimiters({
         @RateLimiter(name = CacheConstants.CAPTCHA_KEY_PREFIX + "MIN",
             key = "#phone + ':' + T(cn.hutool.extra.spring.SpringUtil).getProperty('captcha.sms.templateId')",
-            rate = 2, interval = 1, unit = TimeUnit.MINUTES, message = "获取验证码操作太频繁，请稍后再试"),
+            rate = 2, interval = 1, unit = TimeUnit.MINUTES,
+            message = AdminMessages.CAPTCHA_RATE_LIMIT),
         @RateLimiter(name = CacheConstants.CAPTCHA_KEY_PREFIX + "HOUR",
             key = "#phone + ':' + T(cn.hutool.extra.spring.SpringUtil).getProperty('captcha.sms.templateId')",
-            rate = 8, interval = 1, unit = TimeUnit.HOURS, message = "获取验证码操作太频繁，请稍后再试"),
+            rate = 8, interval = 1, unit = TimeUnit.HOURS,
+            message = AdminMessages.CAPTCHA_RATE_LIMIT),
         @RateLimiter(name = CacheConstants.CAPTCHA_KEY_PREFIX + "DAY'",
             key = "#phone + ':' + T(cn.hutool.extra.spring.SpringUtil).getProperty('captcha.sms.templateId')",
-            rate = 20, interval = 24, unit = TimeUnit.HOURS, message = "获取验证码操作太频繁，请稍后再试"),
+            rate = 20, interval = 24, unit = TimeUnit.HOURS,
+            message = AdminMessages.CAPTCHA_RATE_LIMIT),
         @RateLimiter(name = CacheConstants.CAPTCHA_KEY_PREFIX, key = "#phone", rate = 100,
-            interval = 24, unit = TimeUnit.HOURS, message = "获取验证码操作太频繁，请稍后再试"),
+            interval = 24, unit = TimeUnit.HOURS, message = AdminMessages.CAPTCHA_RATE_LIMIT),
         @RateLimiter(name = CacheConstants.CAPTCHA_KEY_PREFIX, key = "#phone", rate = 30,
             interval = 1, unit = TimeUnit.MINUTES, type = LimitType.IP,
-            message = "获取验证码操作太频繁，请稍后再试")})
-    public R getSmsCaptcha(@NotBlank(message = "手机号不能为空") @Mobile String phone,
+            message = AdminMessages.CAPTCHA_RATE_LIMIT)})
+    public R getSmsCaptcha(@NotBlank(message = "{validation.phone.required}") @Mobile String phone,
         CaptchaVO captchaReq) {
         // 行为验证码校验
         CaptchaService behaviorCaptchaService = SpringUtil.getBean(CaptchaService.class);
@@ -258,10 +267,10 @@ public class CaptchaController {
         // 发送验证码
         SmsResponse smsResponse =
             smsBlend.sendMessage(phone, (LinkedHashMap<String, String>) templateParams);
-        CheckUtils.throwIf(!smsResponse.isSuccess(), "验证码发送失败");
+        AdminMessages.check(!smsResponse.isSuccess(), "auth.captcha.sendFailed");
         // 保存验证码
         String captchaKey = CacheConstants.CAPTCHA_KEY_PREFIX + phone;
         RedisUtils.set(captchaKey, captcha, Duration.ofMinutes(expirationInMinutes));
-        return R.ok("发送成功，验证码有效期 %s 分钟".formatted(expirationInMinutes));
+        return R.ok(AdminMessages.text("auth.captcha.sent", expirationInMinutes));
     }
 }

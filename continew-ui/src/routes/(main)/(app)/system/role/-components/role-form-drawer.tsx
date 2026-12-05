@@ -1,3 +1,6 @@
+import { LocalFieldError } from '@/components/local-field-error'
+import { t as translateNow } from '@/lib/i18n/messages'
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { revalidateLogic, useForm, useSelector } from '@tanstack/react-form'
@@ -12,7 +15,7 @@ import { QueryState } from '@/components/query-state'
 import { RequiredMark } from '@/components/required-mark'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter } from '@/components/ui/drawer'
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -31,26 +34,20 @@ const CODE_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{1,29}$/
 
 const formSchema = z
   .object({
-    name: z
-      .string()
-      .min(1, '角色名称不能为空')
-      .regex(NAME_PATTERN, '角色名称长度为 2-30 个字符，支持中文、字母、数字、下划线、短横线'),
-    code: z
-      .string()
-      .min(1, '角色编码不能为空')
-      .regex(CODE_PATTERN, '角色编码长度为 2-30 个字符，支持大小写字母、数字、下划线，且以字母开头'),
-    sort: z.number().int().min(1, '排序最小值为 1'),
+    name: z.string().min(1, 'validation.roleNameRequired').regex(NAME_PATTERN, 'validation.roleNamePattern'),
+    code: z.string().min(1, 'validation.roleCodeRequired').regex(CODE_PATTERN, 'validation.roleCodePattern'),
+    sort: z.number().int().min(1, 'validation.sortMin'),
     dataScope: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
     deptIds: z.array(z.union([z.string(), z.number()])),
     deptCheckStrictly: z.boolean(),
-    description: z.string().max(200, '描述长度不能超过 200 个字符').optional().nullable()
+    description: z.string().max(200, 'validation.descriptionLength').optional().nullable()
   })
   .superRefine((data, ctx) => {
     if (data.dataScope === 5 && data.deptIds.length === 0) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['deptIds'],
-        message: '自定义数据权限下必须至少选择一个部门'
+        message: 'validation.roleScope'
       })
     }
   })
@@ -66,8 +63,6 @@ const EMPTY_FORM: FormValues = {
   deptCheckStrictly: false,
   description: ''
 }
-
-const DATA_SCOPE_ITEMS = DATA_SCOPE_OPTIONS.map(opt => ({ value: String(opt.value), label: opt.label }))
 
 function toCheckableDeptNodes(nodes: DeptResp[]): CheckableTreeNode[] {
   return nodes.map(node => ({
@@ -85,6 +80,7 @@ interface RoleFormDrawerProps {
 }
 
 export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const isCreate = roleId === null
   const formRef = React.useRef<HTMLFormElement>(null)
@@ -97,6 +93,7 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
     enabled: open
   })
 
+  const dataScopeItems = DATA_SCOPE_OPTIONS.map(opt => ({ value: String(opt.value), label: t(opt.labelKey) }))
   const deptTreeData = React.useMemo(() => toCheckableDeptNodes(depts.data ?? []), [depts.data])
 
   const form = useForm({
@@ -117,10 +114,10 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
       try {
         if (roleId === null) {
           await createRole(payload)
-          toast.add({ title: '新增角色成功', type: 'success' })
+          toast.add({ title: translateNow('role.created'), type: 'success' })
         } else {
           await updateRole(roleId, payload)
-          toast.add({ title: '修改角色成功', type: 'success' })
+          toast.add({ title: translateNow('role.updated'), type: 'success' })
         }
       } catch {
         // The HTTP layer already reported the failure.
@@ -199,7 +196,7 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
               placeholder={input.placeholder}
               aria-invalid={invalid}
             />
-            <FieldError errors={field.state.meta.errors} />
+            <LocalFieldError errors={field.state.meta.errors} />
           </Field>
         )
       }}
@@ -213,7 +210,7 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isCreate ? '新增角色' : '修改角色'}
+      title={isCreate ? t('role.create') : t('role.edit')}
       icon={<UserShield className="size-4" />}
       width={32}
       closeDisabled={isSubmitting}
@@ -240,10 +237,10 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
         >
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
             <FieldGroup>
-              {renderTextField('name', '角色名称', { placeholder: '请输入角色名称' })}
+              {renderTextField('name', t('role.name'), { placeholder: t('role.enterName') })}
 
-              {renderTextField('code', '角色编码', {
-                placeholder: '请输入角色编码',
+              {renderTextField('code', t('role.code'), {
+                placeholder: t('role.enterCode'),
                 disabled: !isCreate && Boolean(detail.data?.isSystem)
               })}
 
@@ -253,7 +250,7 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
 
                   return (
                     <Field data-invalid={invalid}>
-                      <FieldLabel>排序</FieldLabel>
+                      <FieldLabel>{t('crud.sort')}</FieldLabel>
                       <Input
                         name="sort"
                         type="number"
@@ -262,10 +259,10 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
                         onChange={event => field.handleChange(event.target.valueAsNumber || 1)}
                         onBlur={field.handleBlur}
                         disabled={isSubmitting}
-                        placeholder="数值越小越靠前"
+                        placeholder={t('crud.sortHint')}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -277,9 +274,9 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
 
                   return (
                     <Field data-invalid={invalid}>
-                      <FieldLabel>数据权限</FieldLabel>
+                      <FieldLabel>{t('role.scope')}</FieldLabel>
                       <Select
-                        items={DATA_SCOPE_ITEMS}
+                        items={dataScopeItems}
                         value={String(field.state.value)}
                         onValueChange={val => field.handleChange(Number(val) as DataScope)}
                       >
@@ -288,7 +285,7 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
                         </SelectTrigger>
                         <SelectContent align="start" alignItemWithTrigger={false}>
                           <SelectGroup>
-                            {DATA_SCOPE_ITEMS.map(item => (
+                            {dataScopeItems.map(item => (
                               <SelectItem key={item.value} value={item.value}>
                                 {item.label}
                               </SelectItem>
@@ -296,7 +293,7 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
                           </SelectGroup>
                         </SelectContent>
                       </Select>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -309,9 +306,9 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
                     {field => (
                       <Field orientation="horizontal" className="items-center justify-between">
                         <FieldContent>
-                          <FieldLabel>父子联动</FieldLabel>
+                          <FieldLabel>{t('role.cascade')}</FieldLabel>
                           <FieldDescription>
-                            {field.state.value ? '已开启独立选择（不联动）' : '勾选父部门时自动勾选全部子部门'}
+                            {field.state.value ? t('role.independentHint') : t('role.deptCascadeHint')}
                           </FieldDescription>
                         </FieldContent>
                         <Switch
@@ -330,7 +327,7 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
                       return (
                         <Field data-invalid={invalid}>
                           <FieldLabel>
-                            选择权限部门
+                            {t('role.selectDepts')}
                             <RequiredMark />
                           </FieldLabel>
                           {/* The tree has no `disabled` prop of its own, so `inert` blocks both the
@@ -345,11 +342,11 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
                               onCheckedChange={field.handleChange}
                               checkStrictly={deptCheckStrictly}
                               loading={depts.isPending}
-                              searchPlaceholder="搜索部门"
-                              emptyText="未找到相关部门"
+                              searchPlaceholder={t('crud.searchDepts')}
+                              emptyText={t('crud.noMatchingDepts')}
                             />
                           </div>
-                          <FieldError errors={field.state.meta.errors} />
+                          <LocalFieldError errors={field.state.meta.errors} />
                         </Field>
                       )
                     }}
@@ -363,7 +360,7 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
 
                   return (
                     <Field data-invalid={invalid}>
-                      <FieldLabel>描述</FieldLabel>
+                      <FieldLabel>{t('crud.description')}</FieldLabel>
                       <Textarea
                         name="description"
                         value={field.state.value ?? ''}
@@ -372,10 +369,10 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
                         disabled={isSubmitting}
                         maxLength={200}
                         rows={3}
-                        placeholder="请输入角色描述信息（选填）"
+                        placeholder={t('role.enterDescription')}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -385,16 +382,16 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
 
           <DrawerFooter>
             <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-              取消
+              {t('crud.cancel')}
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
                   <Spinner />
-                  保存中
+                  {t('crud.saving')}
                 </>
               ) : (
-                '保存'
+                t('crud.save')
               )}
             </Button>
           </DrawerFooter>

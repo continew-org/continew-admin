@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 
+import { useI18n } from '@/lib/i18n'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 
 export interface PasswordInputProps extends Omit<React.ComponentProps<'input'>, 'type'> {
@@ -8,6 +9,7 @@ export interface PasswordInputProps extends Omit<React.ComponentProps<'input'>, 
 }
 
 export function PasswordInput({ className, disabled, ...props }: PasswordInputProps) {
+  const { t } = useI18n()
   const [visible, setVisible] = React.useState(false)
 
   return (
@@ -19,7 +21,7 @@ export function PasswordInput({ className, disabled, ...props }: PasswordInputPr
           size="icon-xs"
           disabled={disabled}
           onClick={() => setVisible(v => !v)}
-          aria-label={visible ? '隐藏密码' : '显示密码'}
+          aria-label={visible ? t('crud.hidePassword') : t('crud.showPassword')}
           tabIndex={-1}
         >
           {visible ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}

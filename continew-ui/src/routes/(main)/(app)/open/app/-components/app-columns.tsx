@@ -7,6 +7,9 @@ import { StatusCell } from '@/components/status-cell'
 import { TextCell } from '@/components/text-cell'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import type { AppResp } from '@/lib/api/app'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 
@@ -21,11 +24,18 @@ function textColumn(key: TextColumnKey, header: string): ColumnDef<DataTableFeat
   return {
     accessorKey: key,
     header,
-    cell: ({ row }) => <TextCell value={row.original[key]} />
+    cell: ({ row }) => (
+      <TextCell
+        value={
+          key === 'createTime' || key === 'updateTime' ? formatLocalDateTime(row.original[key]) : row.original[key]
+        }
+      />
+    )
   }
 }
 
 function RowActions({ app, onAction }: { app: AppResp; onAction: (action: AppAction, app: AppResp) => void }) {
+  const { t } = useI18n()
   const isLocked = Boolean(app.disabled)
 
   return (
@@ -35,8 +45,8 @@ function RowActions({ app, onAction }: { app: AppResp; onAction: (action: AppAct
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="应用详情"
-            title="应用详情"
+            aria-label={t('app.details')}
+            title={t('app.details')}
             onClick={() => onAction('detail', app)}
           >
             <Eye />
@@ -46,21 +56,21 @@ function RowActions({ app, onAction }: { app: AppResp; onAction: (action: AppAct
         <DropdownMenuGroup>
           <DropdownMenuItem disabled={isLocked} onClick={() => onAction('edit', app)}>
             <Pen />
-            修改应用
+            {t('app.edit')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => onAction('secret', app)}>
             <KeyRound />
-            查看密钥
+            {t('app.viewKey')}
           </DropdownMenuItem>
           <DropdownMenuItem disabled={isLocked} onClick={() => onAction('resetSecret', app)}>
             <RotateCcw />
-            重置密钥
+            {t('app.resetKey')}
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" disabled={isLocked} onClick={() => onAction('delete', app)}>
           <Trash2 />
-          删除
+          {t('crud.delete')}
         </DropdownMenuItem>
       </RowActionsMenu>
     </div>
@@ -70,17 +80,21 @@ function RowActions({ app, onAction }: { app: AppResp; onAction: (action: AppAct
 /**
  * Builds the app table columns; `rowOffset` keeps the serial number continuous across pages.
  */
-export function createAppColumns(onAction: (action: AppAction, app: AppResp) => void, rowOffset: number) {
+export function createAppColumns(
+  onAction: (action: AppAction, app: AppResp) => void,
+  rowOffset: number,
+  t: Translator
+) {
   const columns: ColumnDef<DataTableFeatures, AppResp>[] = [
     {
       id: 'index',
-      header: '序号',
+      header: t('crud.index'),
       enableHiding: false,
       cell: ({ row }) => <div className="tabular-nums">{rowOffset + row.index + 1}</div>
     },
     {
       accessorKey: 'name',
-      header: '应用名称',
+      header: t('app.name'),
       cell: ({ row }) => <span className="font-medium text-foreground">{row.original.name}</span>
     },
     {
@@ -90,22 +104,22 @@ export function createAppColumns(onAction: (action: AppAction, app: AppResp) => 
     },
     {
       accessorKey: 'status',
-      header: '状态',
+      header: t('crud.status'),
       cell: ({ row }) => <StatusCell status={row.original.status} />
     },
     {
       accessorKey: 'expireTime',
-      header: '失效时间',
+      header: t('app.expires'),
       cell: ({ row }) => <ExpireTimeCell expireTime={row.original.expireTime} />
     },
-    textColumn('description', '描述'),
-    textColumn('createUserString', '创建人'),
-    textColumn('createTime', '创建时间'),
-    textColumn('updateUserString', '修改人'),
-    textColumn('updateTime', '修改时间'),
+    textColumn('description', t('crud.description')),
+    textColumn('createUserString', t('crud.createdBy')),
+    textColumn('createTime', t('crud.createdAt')),
+    textColumn('updateUserString', t('crud.updatedBy')),
+    textColumn('updateTime', t('crud.updatedAt')),
     {
       id: 'actions',
-      header: '操作',
+      header: t('crud.actions'),
       enableHiding: false,
       cell: ({ row }) => <RowActions app={row.original} onAction={onAction} />
     }

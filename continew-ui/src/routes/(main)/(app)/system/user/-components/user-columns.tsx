@@ -1,3 +1,6 @@
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Eye, KeyRound, Pen, ShieldCheck, Trash2 } from 'lucide-react'
 
@@ -31,7 +34,13 @@ function textColumn(key: TextColumnKey, header: string): ColumnDef<DataTableFeat
   return {
     accessorKey: key,
     header,
-    cell: ({ row }) => <TextCell value={row.original[key]} />
+    cell: ({ row }) => (
+      <TextCell
+        value={
+          key === 'createTime' || key === 'updateTime' ? formatLocalDateTime(row.original[key]) : row.original[key]
+        }
+      />
+    )
   }
 }
 
@@ -60,6 +69,7 @@ function RowActions({
   onAction: (action: UserAction, user: UserResp) => void
   permissions: readonly string[]
 }) {
+  const { t } = useI18n()
   const isLocked = Boolean(user.disabled)
   const canUpdate = hasPermission(permissions, 'system:user:update')
   const canResetPassword = hasPermission(permissions, 'system:user:resetPwd')
@@ -74,8 +84,8 @@ function RowActions({
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="用户详情"
-          title="用户详情"
+          aria-label={t('user.details')}
+          title={t('user.details')}
           onClick={() => onAction('detail', user)}
         >
           <Eye />
@@ -86,7 +96,7 @@ function RowActions({
         <DropdownMenuGroup>
           <DropdownMenuItem disabled={isLocked} onClick={() => onAction('edit', user)}>
             <Pen />
-            修改用户
+            {t('user.edit')}
           </DropdownMenuItem>
         </DropdownMenuGroup>
       )}
@@ -97,13 +107,13 @@ function RowActions({
             {canResetPassword && (
               <DropdownMenuItem disabled={isLocked} onClick={() => onAction('resetPassword', user)}>
                 <KeyRound />
-                重置密码
+                {t('user.resetPassword')}
               </DropdownMenuItem>
             )}
             {canAssignRoles && (
               <DropdownMenuItem disabled={isLocked} onClick={() => onAction('assignRoles', user)}>
                 <ShieldCheck />
-                分配角色
+                {t('user.assignRoles')}
               </DropdownMenuItem>
             )}
           </DropdownMenuGroup>
@@ -114,7 +124,7 @@ function RowActions({
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" disabled={isLocked} onClick={() => onAction('delete', user)}>
             <Trash2 />
-            删除
+            {t('crud.delete')}
           </DropdownMenuItem>
         </>
       )}
@@ -125,56 +135,59 @@ function RowActions({
 export function createUserColumns(
   onAction: (action: UserAction, user: UserResp) => void,
   rowOffset: number,
-  permissions: readonly string[]
+  permissions: readonly string[],
+  t: Translator
 ) {
   const columns: ColumnDef<DataTableFeatures, UserResp>[] = [
     {
       id: 'index',
-      header: '序号',
+      header: t('crud.index'),
       enableHiding: false,
       cell: ({ row }) => <div className="tabular-nums">{rowOffset + row.index + 1}</div>
     },
     {
       accessorKey: 'nickname',
-      header: '昵称',
+      header: t('profile.nickname'),
       cell: ({ row }) => <NicknameCell user={row.original} />
     },
     {
       accessorKey: 'username',
-      header: '用户名',
+      header: t('login.username'),
       cell: ({ row }) => row.original.username
     },
     {
       accessorKey: 'status',
-      header: '状态',
+      header: t('crud.status'),
       cell: ({ row }) => <StatusCell status={row.original.status} />
     },
     {
       accessorKey: 'gender',
-      header: '性别',
-      cell: ({ row }) => genderLabel(row.original.gender)
+      header: t('profile.gender'),
+      cell: ({ row }) => genderLabel(row.original.gender, t)
     },
-    textColumn('deptName', '所属部门'),
+    textColumn('deptName', t('user.department')),
     {
       accessorKey: 'roleNames',
-      header: '角色',
+      header: t('user.roles'),
       cell: ({ row }) => <TagList items={row.original.roleNames} max={1} />
     },
-    textColumn('phone', '手机号'),
-    textColumn('email', '邮箱'),
+    textColumn('phone', t('user.mobile')),
+    textColumn('email', t('user.email')),
     {
       accessorKey: 'isSystem',
-      header: '系统内置',
-      cell: ({ row }) => <FlagBadge active={row.original.isSystem} activeLabel="内置" inactiveLabel="自定义" />
+      header: t('crud.systemBuiltIn'),
+      cell: ({ row }) => (
+        <FlagBadge active={row.original.isSystem} activeLabel={t('crud.builtIn')} inactiveLabel={t('crud.custom')} />
+      )
     },
-    textColumn('description', '描述'),
-    textColumn('createUserString', '创建人'),
-    textColumn('createTime', '创建时间'),
-    textColumn('updateUserString', '修改人'),
-    textColumn('updateTime', '修改时间'),
+    textColumn('description', t('crud.description')),
+    textColumn('createUserString', t('crud.createdBy')),
+    textColumn('createTime', t('crud.createdAt')),
+    textColumn('updateUserString', t('crud.updatedBy')),
+    textColumn('updateTime', t('crud.updatedAt')),
     {
       id: 'actions',
-      header: '操作',
+      header: t('crud.actions'),
       enableHiding: false,
       cell: ({ row }) => <RowActions user={row.original} onAction={onAction} permissions={permissions} />
     }

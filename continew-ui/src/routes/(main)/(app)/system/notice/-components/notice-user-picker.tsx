@@ -2,6 +2,7 @@ import * as React from 'react'
 
 import { UserPlus } from 'lucide-react'
 
+import { useI18n } from '@/lib/i18n'
 import { UserPicker } from '@/components/user-picker'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,6 +23,7 @@ interface NoticeUserPickerProps {
 
 /** The Vue page uses a user-selection modal; this is the same picker in the project's dialog style. */
 export function NoticeUserPicker({ open, selected, onClose, onConfirm }: NoticeUserPickerProps) {
+  const { t } = useI18n()
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set())
 
   React.useEffect(() => {
@@ -55,19 +57,19 @@ export function NoticeUserPicker({ open, selected, onClose, onConfirm }: NoticeU
         <DialogHeader>
           <div className="flex items-center gap-2">
             <UserPlus className="size-4" />
-            <DialogTitle>选择通知用户</DialogTitle>
+            <DialogTitle>{t('notice.chooseRecipients')}</DialogTitle>
           </div>
-          <DialogDescription>通知范围选择“指定用户”时，公告只发送给这里选中的用户</DialogDescription>
+          <DialogDescription>{t('notice.chooseRecipientsHint')}</DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-3">
           <UserPicker open={open} selectedIds={selectedIds} onToggle={toggleSelect} />
 
           <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
-            <span>已选 {selectedIds.size} 名用户</span>
+            <span>{t('notice.selectedCount', { count: selectedIds.size })}</span>
             {selectedIds.size > 0 ? (
               <Button type="button" variant="ghost" size="xs" onClick={() => setSelectedIds(new Set())}>
-                清空
+                {t('crud.clear')}
               </Button>
             ) : null}
           </div>
@@ -75,10 +77,10 @@ export function NoticeUserPicker({ open, selected, onClose, onConfirm }: NoticeU
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
-            取消
+            {t('crud.cancel')}
           </Button>
           <Button type="button" onClick={() => onConfirm(Array.from(selectedIds))}>
-            确定
+            {t('crud.confirm')}
           </Button>
         </DialogFooter>
       </DialogContent>

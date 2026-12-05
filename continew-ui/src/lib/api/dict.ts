@@ -38,6 +38,7 @@ export type DictItemQuery = {
 export interface DictItemResp {
   id: string | number
   label: string
+  labelEn?: string | null
   value: string
   color: string | null
   status: DisEnableStatus
@@ -52,6 +53,7 @@ export interface DictItemResp {
 
 export interface DictItemReq {
   label: string
+  labelEn?: string | null
   value: string
   color?: string
   sort: number

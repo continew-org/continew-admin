@@ -3,6 +3,7 @@ import { FileText, Folder } from 'lucide-react'
 import type { TypeTone } from '@/components/data-badge'
 import type { TreeNodeData } from '@/components/ui/tree'
 import { MENU_STATUS, MENU_TYPE, type MenuResp, type MenuType } from '@/lib/api/menu'
+import { t } from '@/lib/i18n/messages'
 import { resolveMenuIcon } from '@/navigation/menu-icons'
 
 export const MENU_TYPE_TONES: Record<MenuType, TypeTone> = {
@@ -23,9 +24,9 @@ export function isValidParent(parent: MenuResp | null, type: MenuType): boolean 
 
 /** Why `isValidParent` fails, phrased for the parent field. */
 export function parentErrorMessage(type: MenuType): string {
-  if (type === MENU_TYPE.BUTTON) return '按钮权限必须挂在菜单下'
-  if (type === MENU_TYPE.DIRECTORY) return '目录只能挂在目录下'
-  return '上级不能是按钮权限'
+  if (type === MENU_TYPE.BUTTON) return t('menu.parentButton')
+  if (type === MENU_TYPE.DIRECTORY) return t('menu.parentDirectory')
+  return t('menu.parentNotButton')
 }
 
 /**
@@ -173,6 +174,7 @@ export function menuMatchesKeyword(node: MenuResp, lowerKeyword: string): boolea
   if (!lowerKeyword) return true
   return (
     node.title.toLowerCase().includes(lowerKeyword) ||
+    Boolean(node.titleEn?.toLowerCase().includes(lowerKeyword)) ||
     Boolean(node.path?.toLowerCase().includes(lowerKeyword)) ||
     Boolean(node.permission?.toLowerCase().includes(lowerKeyword))
   )

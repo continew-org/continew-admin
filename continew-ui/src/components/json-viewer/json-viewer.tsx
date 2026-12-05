@@ -1,6 +1,7 @@
 import * as React from 'react'
 
 import { cn } from 'cn'
+import { useI18n } from '@/lib/i18n'
 import { Check, ChevronRight, Copy, CopyPlus, FoldHorizontal, Search, UnfoldHorizontal, X } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
@@ -118,6 +119,7 @@ interface JsonNodeProps {
 }
 
 function JsonNode({ keyName, value, path, depth, searchQuery, collapsedPaths, onToggle, isLast }: JsonNodeProps) {
+  const { t } = useI18n()
   const theme = useThemeColors()
   const type = typeOf(value)
   const isExpandable = type === 'object' || type === 'array'
@@ -258,7 +260,7 @@ function JsonNode({ keyName, value, path, depth, searchQuery, collapsedPaths, on
           variant="ghost"
           size="icon-xs"
           onClick={handleCopyPath}
-          aria-label={`Copy path: ${path}`}
+          aria-label={t('crud.copyPath', { path })}
           className={copyIconClass}
           style={theme ? { color: theme.fg } : undefined}
         >
@@ -269,7 +271,7 @@ function JsonNode({ keyName, value, path, depth, searchQuery, collapsedPaths, on
           variant="ghost"
           size="icon-xs"
           onClick={handleCopyValue}
-          aria-label={`Copy value: ${path}`}
+          aria-label={t('crud.copyValue', { path })}
           className={copyIconClass}
           style={theme ? { color: theme.fg } : undefined}
         >
@@ -312,7 +314,7 @@ function JsonNode({ keyName, value, path, depth, searchQuery, collapsedPaths, on
           variant="ghost"
           size="icon-xs"
           onClick={handleToggle}
-          aria-label={isExpanded ? 'Collapse' : 'Expand'}
+          aria-label={isExpanded ? t('crud.collapse') : t('crud.expand')}
           className="size-4 shrink-0"
           style={theme ? { color: theme.punctuation } : undefined}
         >
@@ -330,7 +332,7 @@ function JsonNode({ keyName, value, path, depth, searchQuery, collapsedPaths, on
                 className={cn('mx-1 text-[10px]', !theme && 'text-muted-foreground/60')}
                 style={theme ? { color: `${theme.fg}60` } : undefined}
               >
-                {count} {count === 1 ? 'item' : 'items'}
+                {t('crud.itemCount', { count })}
               </span>
               <TokenSpan token="punctuation">
                 {closeBracket}
@@ -344,7 +346,7 @@ function JsonNode({ keyName, value, path, depth, searchQuery, collapsedPaths, on
           variant="ghost"
           size="icon-xs"
           onClick={handleCopyPath}
-          aria-label={`Copy path: ${path}`}
+          aria-label={t('crud.copyPath', { path })}
           className={copyIconClass}
           style={theme ? { color: theme.fg } : undefined}
         >
@@ -355,7 +357,7 @@ function JsonNode({ keyName, value, path, depth, searchQuery, collapsedPaths, on
           variant="ghost"
           size="icon-xs"
           onClick={handleCopyValue}
-          aria-label={`Copy value: ${path}`}
+          aria-label={t('crud.copyValue', { path })}
           className={copyIconClass}
           style={theme ? { color: theme.fg } : undefined}
         >
@@ -469,6 +471,7 @@ function JsonViewer({
   className,
   ...props
 }: JsonViewerProps) {
+  const { t } = useI18n()
   const resolved = resolveTheme(colorTheme)
 
   const [collapsedPaths, setCollapsedPaths] = React.useState<Set<string>>(() => {
@@ -546,7 +549,9 @@ function JsonViewer({
                 variant="secondary"
                 className="h-auto rounded-full px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
               >
-                {countEntries(data)} {type === 'array' ? 'items' : 'keys'}
+                {type === 'array'
+                  ? t('crud.itemCount', { count: countEntries(data) })
+                  : t('crud.keyCount', { count: countEntries(data) })}
               </Badge>
             )}
             {statusCode !== null && statusCode !== undefined && (
@@ -564,7 +569,7 @@ function JsonViewer({
               variant="ghost"
               size="icon-xs"
               onClick={toggleSearch}
-              aria-label={searchOpen ? 'Close search' : 'Search'}
+              aria-label={searchOpen ? t('crud.closeSearch') : t('shell.search')}
               className={cn('text-muted-foreground', searchOpen && 'bg-muted text-foreground')}
             >
               <Search className="size-3.5" />
@@ -574,7 +579,7 @@ function JsonViewer({
               variant="ghost"
               size="icon-xs"
               onClick={expandAll}
-              aria-label="Expand all"
+              aria-label={t('crud.expandAll')}
               className="text-muted-foreground"
             >
               <UnfoldHorizontal className="size-3.5" />
@@ -584,7 +589,7 @@ function JsonViewer({
               variant="ghost"
               size="icon-xs"
               onClick={collapseAll}
-              aria-label="Collapse all"
+              aria-label={t('crud.collapseAll')}
               className="text-muted-foreground"
             >
               <FoldHorizontal className="size-3.5" />
@@ -594,7 +599,7 @@ function JsonViewer({
               variant="ghost"
               size="icon-xs"
               onClick={copyJson}
-              aria-label="Copy JSON"
+              aria-label={t('crud.copyJson')}
               className="text-muted-foreground"
             >
               {copiedAll ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
@@ -610,7 +615,7 @@ function JsonViewer({
               ref={searchRef}
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              placeholder="筛选键或值"
+              placeholder={t('crud.searchJson')}
               className={SEARCH_INPUT_CLASS}
             />
             {searchQuery && (
@@ -619,7 +624,7 @@ function JsonViewer({
                 variant="ghost"
                 size="icon-xs"
                 onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
+                aria-label={t('crud.clearSearch')}
                 className="text-muted-foreground"
               >
                 <X className="size-3" />

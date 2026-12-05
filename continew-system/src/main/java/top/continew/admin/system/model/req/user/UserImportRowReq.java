@@ -45,33 +45,33 @@ public class UserImportRowReq implements Serializable {
     /**
      * 用户名
      */
-    @NotBlank(message = "用户名不能为空")
-    @Pattern(regexp = RegexConstants.USERNAME, message = "用户名长度为 4-64 个字符，支持大小写字母、数字、下划线，以字母开头")
+    @NotBlank(message = "{validation.username.required}")
+    @Pattern(regexp = RegexConstants.USERNAME, message = "{validation.username.pattern}")
     private String username;
 
     /**
      * 昵称
      */
-    @NotBlank(message = "昵称不能为空")
-    @Pattern(regexp = RegexConstants.GENERAL_NAME, message = "昵称长度为 2-30 个字符，支持中文、字母、数字、下划线，短横线")
+    @NotBlank(message = "{validation.nickname.required}")
+    @Pattern(regexp = RegexConstants.GENERAL_NAME, message = "{validation.nickname.pattern}")
     private String nickname;
 
     /**
      * 密码
      */
-    @NotBlank(message = "密码不能为空", groups = CrudValidationGroup.Create.class)
+    @NotBlank(message = "{validation.password.required}", groups = CrudValidationGroup.Create.class)
     private String password;
 
     /**
      * 部门名称
      */
-    @NotBlank(message = "所属部门不能为空")
+    @NotBlank(message = "{validation.user.dept.required}")
     private String deptName;
 
     /**
      * 角色
      */
-    @NotBlank(message = "所属角色不能为空")
+    @NotBlank(message = "{validation.user.roles.required}")
     private String roleName;
 
     /**
@@ -82,8 +82,8 @@ public class UserImportRowReq implements Serializable {
     /**
      * 邮箱
      */
-    @Length(max = 255, message = "邮箱长度不能超过 {max} 个字符")
-    @Email(message = "邮箱格式不正确")
+    @Length(max = 255, message = "{validation.email.maxLength}")
+    @Email(message = "{validation.email.format}")
     private String email;
 
     /**

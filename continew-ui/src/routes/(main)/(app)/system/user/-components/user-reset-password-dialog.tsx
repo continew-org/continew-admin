@@ -1,3 +1,6 @@
+import { LocalFieldError } from '@/components/local-field-error'
+import { t as translateNow } from '@/lib/i18n/messages'
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { revalidateLogic, useForm, useSelector } from '@tanstack/react-form'
@@ -16,23 +19,23 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { useLastRecord } from '@/hooks/use-last-record'
 import { resetUserPassword, userKeys, type UserResp } from '@/lib/api/user'
 import { encryptByRsa } from '@/lib/crypto'
-import { PASSWORD_HINT, PASSWORD_PATTERN } from '@/lib/password'
+import { PASSWORD_PATTERN } from '@/lib/password'
 
 import { userLabel } from './user-display'
 
 const formSchema = z
   .object({
-    newPassword: z.string().regex(PASSWORD_PATTERN, PASSWORD_HINT),
-    confirmPassword: z.string().min(1, '请再次输入新密码')
+    newPassword: z.string().regex(PASSWORD_PATTERN, 'validation.userPasswordPolicy'),
+    confirmPassword: z.string().min(1, 'validation.confirmPassword')
   })
   .refine(values => values.newPassword === values.confirmPassword, {
-    message: '两次输入的密码不一致',
+    message: 'validation.passwordConfirmation',
     path: ['confirmPassword']
   })
 
@@ -48,6 +51,7 @@ interface UserResetPasswordDialogProps {
 }
 
 export function UserResetPasswordDialog({ user, open, onClose }: UserResetPasswordDialogProps) {
+  const { t } = useI18n()
   const [isSubmitting, setIsSubmitting] = React.useState(false)
 
   // Keep the last user during the close animation, matching the delete dialog.
@@ -76,10 +80,10 @@ export function UserResetPasswordDialog({ user, open, onClose }: UserResetPasswo
         <DialogHeader>
           <div className="flex items-center gap-2">
             <KeyRound className="size-4" />
-            <DialogTitle>重置密码</DialogTitle>
+            <DialogTitle>{t('user.resetPassword')}</DialogTitle>
           </div>
           <DialogDescription>
-            {shownUser ? `为用户「${shownLabel}」设置新的登录密码` : '为该用户设置新的登录密码'}
+            {shownUser ? t('user.resetNamed', { name: shownLabel }) : t('user.resetHint')}
           </DialogDescription>
         </DialogHeader>
 
@@ -97,6 +101,7 @@ interface ResetPasswordFormProps {
 
 /** Mounted with the dialog body, so every opening starts from `EMPTY_FORM`. */
 function ResetPasswordForm({ user, onClose, onSubmittingChange }: ResetPasswordFormProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const formRef = React.useRef<HTMLFormElement>(null)
 
@@ -114,7 +119,7 @@ function ResetPasswordForm({ user, onClose, onSubmittingChange }: ResetPasswordF
         newPassword = encryptByRsa(value.newPassword)
       } catch {
         // Encryption happens locally, so the HTTP layer is not there to report it.
-        toast.add({ title: '密码加密失败，请刷新页面后重试', type: 'error' })
+        toast.add({ title: translateNow('profile.encryptionFailed'), type: 'error' })
         return
       }
 
@@ -129,7 +134,7 @@ function ResetPasswordForm({ user, onClose, onSubmittingChange }: ResetPasswordF
       // A reset moves `pwdResetTime`, which only the detail response carries, so that one
       // record is invalidated and the list is left alone.
       void queryClient.invalidateQueries({ queryKey: userKeys.detail(user.id) })
-      toast.add({ title: '密码重置成功', type: 'success' })
+      toast.add({ title: translateNow('user.passwordReset'), type: 'success' })
     }
   })
 
@@ -167,7 +172,7 @@ function ResetPasswordForm({ user, onClose, onSubmittingChange }: ResetPasswordF
 
             return (
               <Field data-invalid={invalid}>
-                <FieldLabel htmlFor="user-password-new">新密码</FieldLabel>
+                <FieldLabel htmlFor="user-password-new">{t('profile.newPassword')}</FieldLabel>
                 <PasswordInput
                   id="user-password-new"
                   name="newPassword"
@@ -176,12 +181,12 @@ function ResetPasswordForm({ user, onClose, onSubmittingChange }: ResetPasswordF
                   onBlur={field.handleBlur}
                   maxLength={32}
                   autoComplete="new-password"
-                  placeholder="请输入新密码"
+                  placeholder={t('user.enterNewPassword')}
                   disabled={isSubmitting}
                   aria-invalid={invalid}
                 />
-                <FieldDescription>{PASSWORD_HINT}</FieldDescription>
-                <FieldError errors={field.state.meta.errors} />
+                <FieldDescription>{t('validation.userPasswordPolicy')}</FieldDescription>
+                <LocalFieldError errors={field.state.meta.errors} />
               </Field>
             )
           }}
@@ -193,7 +198,7 @@ function ResetPasswordForm({ user, onClose, onSubmittingChange }: ResetPasswordF
 
             return (
               <Field data-invalid={invalid}>
-                <FieldLabel htmlFor="user-password-confirm">确认密码</FieldLabel>
+                <FieldLabel htmlFor="user-password-confirm">{t('user.confirmPassword')}</FieldLabel>
                 <PasswordInput
                   id="user-password-confirm"
                   name="confirmPassword"
@@ -202,11 +207,11 @@ function ResetPasswordForm({ user, onClose, onSubmittingChange }: ResetPasswordF
                   onBlur={field.handleBlur}
                   maxLength={32}
                   autoComplete="new-password"
-                  placeholder="请再次输入新密码"
+                  placeholder={t('validation.confirmPassword')}
                   disabled={isSubmitting}
                   aria-invalid={invalid}
                 />
-                <FieldError errors={field.state.meta.errors} />
+                <LocalFieldError errors={field.state.meta.errors} />
               </Field>
             )
           }}
@@ -215,16 +220,16 @@ function ResetPasswordForm({ user, onClose, onSubmittingChange }: ResetPasswordF
 
       <DialogFooter>
         <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-          取消
+          {t('crud.cancel')}
         </Button>
         <Button type="submit" disabled={isSubmitting}>
           {isSubmitting ? (
             <>
               <Spinner />
-              保存中
+              {t('crud.saving')}
             </>
           ) : (
-            '保存'
+            t('crud.save')
           )}
         </Button>
       </DialogFooter>

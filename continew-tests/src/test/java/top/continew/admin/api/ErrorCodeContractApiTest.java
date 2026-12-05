@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import top.continew.admin.api.support.ApiTestSupport;
@@ -59,7 +60,12 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
     /**
      * 业务异常响应码（CheckUtils/ValidationUtils 校验失败等 BusinessException）。
      */
-    private static final String BUSINESS_ERROR_CODE = "500";
+    private static final String USERNAME_DUPLICATE_CODE = "system.user.usernameDuplicate";
+
+    /**
+     * 角色编码重复的稳定业务码（消息键）。
+     */
+    private static final String ROLE_CODE_DUPLICATE_CODE = "system.role.codeDuplicate";
 
     /**
      * 全局兜底响应码（未被异常处理器定向接管的异常）。
@@ -90,7 +96,7 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
     void createUserWithoutUsernameReturnsValidationContract() {
         Map<String, Object> body = Map.of("nickname", "qa_contract_probe", "password",
             "qa-placeholder-pwd", "gender", 1, "deptId", 1, "roleIds", List.of(2));
-        Response response = givenAuth().contentType(ContentType.JSON)
+        Response response = givenAuthZh().contentType(ContentType.JSON)
             .body(body)
             .post("/system/user");
         assertErrorResponseContract(response, 200, BAD_REQUEST_CODE, "用户名不能为空");
@@ -107,7 +113,7 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
     @Test
     void createRoleWithoutCodeReturnsValidationContract() {
         Map<String, Object> body = Map.of("name", "qa_contract_probe");
-        Response response = givenAuth().contentType(ContentType.JSON)
+        Response response = givenAuthZh().contentType(ContentType.JSON)
             .body(body)
             .post("/system/role");
         assertErrorResponseContract(response, 200, BAD_REQUEST_CODE, "编码不能为空");
@@ -120,7 +126,7 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
      * 依据：UserServiceImpl#beforeCreate 先解密密码（须传合法 RSA 密文）再执行
      * checkUsernameRepeat（UserServiceImpl.java:765-770，CheckUtils.throwIf 抛 BusinessException，
      * CheckUtils.java:35），AdminGlobalExceptionHandler 将 BusinessException 映射为
-     * R.fail("500", e.getMessage())；消息模板「用户名为 [{}] 的用户已存在」可精确断言。
+     * R.fail(消息键, e.getMessage())；消息模板「用户名为 [{}] 的用户已存在」可精确断言。
      * </p>
      */
     @Test
@@ -128,10 +134,10 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
         Map<String, Object> body = Map.of("username", "admin", "nickname", "qa_contract_dup_probe",
             "password", encryptByRsa("QaContract#2025"), "gender", 1, "deptId", 1, "roleIds", List
                 .of(2));
-        Response response = givenAuth().contentType(ContentType.JSON)
+        Response response = givenAuthZh().contentType(ContentType.JSON)
             .body(body)
             .post("/system/user");
-        assertErrorResponseContract(response, 200, BUSINESS_ERROR_CODE, "用户名为 [admin] 的用户已存在");
+        assertErrorResponseContract(response, 200, USERNAME_DUPLICATE_CODE, "用户名为 [admin] 的用户已存在");
     }
 
     /**
@@ -147,10 +153,11 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
     void createDuplicateRoleCodeReturnsConflictContract() {
         Map<String, Object> body = Map
             .of("name", "qa_contract_dup_role", "code", "super_admin");
-        Response response = givenAuth().contentType(ContentType.JSON)
+        Response response = givenAuthZh().contentType(ContentType.JSON)
             .body(body)
             .post("/system/role");
-        assertErrorResponseContract(response, 200, BUSINESS_ERROR_CODE, "编码为 [super_admin] 的角色已存在");
+        assertErrorResponseContract(response, 200, ROLE_CODE_DUPLICATE_CODE,
+            "编码为 [super_admin] 的角色已存在");
     }
 
     /**
@@ -166,7 +173,7 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
      */
     @Test
     void getNonExistentUserDetailReturnsEmptySuccessContract() {
-        Response response = givenAuth().get("/system/user/999999999");
+        Response response = givenAuthZh().get("/system/user/999999999");
         assertThat(response.statusCode()).as("查询不存在详情的 HTTP 状态码应为 200")
             .isEqualTo(200);
         assertThat(response.jsonPath().getString("code")).as("查询不存在详情的业务码应为 0")
@@ -193,8 +200,17 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
      */
     @Test
     void requestNonExistentUrlReturnsDefaultErrorContract() {
-        Response response = givenAuth().get("/system/nonexistent-qa-probe");
+        Response response = givenAuthZh().get("/system/nonexistent-qa-probe");
         assertErrorResponseContract(response, 200, DEFAULT_ERROR_CODE, DEFAULT_ERROR_MSG);
+    }
+
+    /**
+     * 固定中文响应，避免管理员账号已保存其他语言偏好时影响 msg 断言。
+     *
+     * @return 中文请求
+     */
+    private RequestSpecification givenAuthZh() {
+        return givenAuth().queryParam("locale", "zh-CN");
     }
 
     /**

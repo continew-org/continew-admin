@@ -1,3 +1,6 @@
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import type { ColumnDef } from '@tanstack/react-table'
 
 import { Building2, ChevronRight, PenLine, Plus, Trash2 } from 'lucide-react'
@@ -20,11 +23,17 @@ function textColumn(key: TextColumnKey, header: string): ColumnDef<DataTableFeat
   return {
     accessorKey: key,
     header,
-    cell: ({ row }) => <span>{row.original[key] || EMPTY_PLACEHOLDER}</span>
+    cell: ({ row }) => (
+      <span>
+        {(key === 'createTime' || key === 'updateTime' ? formatLocalDateTime(row.original[key]) : row.original[key]) ||
+          EMPTY_PLACEHOLDER}
+      </span>
+    )
   }
 }
 
 function RowActions({ dept, onAction }: { dept: DeptResp; onAction: (action: DeptAction, dept: DeptResp) => void }) {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
 
   return (
@@ -34,13 +43,13 @@ function RowActions({ dept, onAction }: { dept: DeptResp; onAction: (action: Dep
           {hasPermission('system:dept:update') && (
             <DropdownMenuItem onClick={() => onAction('edit', dept)}>
               <PenLine />
-              修改部门
+              {t('dept.edit')}
             </DropdownMenuItem>
           )}
           {hasPermission('system:dept:create') && (
             <DropdownMenuItem onClick={() => onAction('add-child', dept)}>
               <Plus />
-              添加下级
+              {t('crud.addChild')}
             </DropdownMenuItem>
           )}
         </DropdownMenuGroup>
@@ -50,7 +59,7 @@ function RowActions({ dept, onAction }: { dept: DeptResp; onAction: (action: Dep
             <DropdownMenuGroup>
               <DropdownMenuItem variant="destructive" disabled={dept.isSystem} onClick={() => onAction('delete', dept)}>
                 <Trash2 />
-                {dept.isSystem ? '内置部门' : '删除'}
+                {dept.isSystem ? t('dept.builtIn') : t('crud.delete')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </>
@@ -61,12 +70,13 @@ function RowActions({ dept, onAction }: { dept: DeptResp; onAction: (action: Dep
 }
 
 export function createDeptColumns(
-  onAction: (action: DeptAction, dept: DeptResp) => void
+  onAction: (action: DeptAction, dept: DeptResp) => void,
+  t: Translator
 ): ColumnDef<DataTableFeatures, DeptResp>[] {
   return [
     {
       accessorKey: 'name',
-      header: '部门名称',
+      header: t('dept.name'),
       enableHiding: false,
       cell: ({ row }) => {
         const dept = row.original
@@ -79,6 +89,7 @@ export function createDeptColumns(
             {canExpand ? (
               <button
                 type="button"
+                aria-label={isExpanded ? t('crud.collapse') : t('crud.expand')}
                 onClick={e => {
                   e.stopPropagation()
                   row.toggleExpanded()
@@ -104,27 +115,29 @@ export function createDeptColumns(
     },
     {
       accessorKey: 'status',
-      header: '状态',
+      header: t('crud.status'),
       cell: ({ row }) => <StatusCell status={row.original.status} />
     },
     {
       accessorKey: 'sort',
-      header: '排序',
+      header: t('crud.sort'),
       cell: ({ row }) => <span>{row.original.sort}</span>
     },
     {
       accessorKey: 'isSystem',
-      header: '系统内置',
-      cell: ({ row }) => <FlagBadge active={row.original.isSystem} activeLabel="内置" inactiveLabel="自定义" />
+      header: t('crud.systemBuiltIn'),
+      cell: ({ row }) => (
+        <FlagBadge active={row.original.isSystem} activeLabel={t('crud.builtIn')} inactiveLabel={t('crud.custom')} />
+      )
     },
-    textColumn('description', '描述'),
-    textColumn('createUserString', '创建人'),
-    textColumn('createTime', '创建时间'),
-    textColumn('updateUserString', '修改人'),
-    textColumn('updateTime', '修改时间'),
+    textColumn('description', t('crud.description')),
+    textColumn('createUserString', t('crud.createdBy')),
+    textColumn('createTime', t('crud.createdAt')),
+    textColumn('updateUserString', t('crud.updatedBy')),
+    textColumn('updateTime', t('crud.updatedAt')),
     {
       id: 'actions',
-      header: () => <div className="text-center">操作</div>,
+      header: () => <div className="text-center">{t('crud.actions')}</div>,
       enableHiding: false,
       cell: ({ row }) => <RowActions dept={row.original} onAction={onAction} />
     }

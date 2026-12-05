@@ -1,5 +1,6 @@
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
 import { deleteClients, type ClientResp } from '@/lib/api/client'
 import { clientKeys } from '@/lib/query-keys'
 
@@ -10,6 +11,7 @@ interface ClientDeleteDialogProps {
 }
 
 export function ClientDeleteDialog({ client, open, onClose }: ClientDeleteDialogProps) {
+  const { t } = useI18n()
   // Keep the client named after the dialog starts closing and `client` is already null.
   const shownClient = useLastRecord(client)
 
@@ -17,14 +19,14 @@ export function ClientDeleteDialog({ client, open, onClose }: ClientDeleteDialog
     <DeleteConfirmDialog
       open={open}
       onClose={onClose}
-      title="确认删除客户端配置"
-      description={`确认删除客户端「${shownClient?.clientId}」吗？删除后相关客户端将无法从此通道换取 Token 或调用系统接口。`}
+      title={t('client.confirmDelete')}
+      description={t('client.deleteNamed', { name: shownClient?.clientId ?? '' })}
       disabled={!client}
       action={async () => {
         if (client) await deleteClients([client.id])
       }}
       invalidateKeys={[clientKeys.all]}
-      successMessage="删除客户端成功"
+      successMessage={t('client.deleted')}
     />
   )
 }

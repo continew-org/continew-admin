@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page, type Response } from '@playwright/test'
 
 import { loginButton, passwordInput, usernameInput } from './selectors'
 
@@ -102,6 +102,44 @@ export async function loginViaUi(page: Page): Promise<void> {
   await passwordInput(page).fill(E2E_PASSWORD)
   await loginButton(page).click()
   await expect(page).toHaveURL(/\/dashboard/)
+}
+
+/** 监听浏览器实际发出的单个 API 操作；错误响应也要捕获并由调用方断言。 */
+export function apiResponse(page: Page, method: string, pathname: string): Promise<Response> {
+  return page.waitForResponse(r => r.request().method() === method && isApiPath(r.url(), pathname))
+}
+
+/** 同一 bearer 登出前能读取本人，真实 POST 成功后必须失效；不经过客户端的自动续期。 */
+export async function verifyLogout(page: Page, item: Locator, info: Response, username: string, message: string) {
+  const authorization = await info.request().headerValue('authorization')
+  if (!authorization?.startsWith('Bearer ')) throw new Error('本人资料请求缺少 bearer')
+  const headers = { authorization, 'X-Tenant-Id': (await info.request().headerValue('x-tenant-id')) ?? '0' }
+  const readOwner = () => page.request.get('/api/auth/user/info', { headers })
+  const before = await readOwner()
+  expect(before.status()).toBe(200)
+  const owner = (await before.json()) as ApiEnvelope<{ id: string | number; username: string }>
+  expect(owner).toMatchObject({ code: '0', success: true, data: { username } })
+  expect(String(owner.data.id)).toMatch(/^[1-9]\d*$/)
+
+  // Chrome 可能在切回登录页后释放原响应体；先保存真实回包，再把同一回包交还页面。
+  let payload: unknown
+  await page.route(
+    '**/api/auth/logout',
+    async route => {
+      const response = await route.fetch({ maxRedirects: 0 })
+      payload = await response.json()
+      await route.fulfill({ response })
+    },
+    { times: 1 }
+  )
+  const [logout] = await Promise.all([apiResponse(page, 'POST', '/api/auth/logout'), item.click()])
+  expect((await logout.request().headerValue('authorization')) === authorization).toBe(true)
+  expect(logout.status()).toBe(200)
+  expect(payload).toMatchObject({ code: '0', success: true, msg: message })
+  expect(String((payload as ApiEnvelope<unknown>).data)).toBe(String(owner.data.id))
+  const after = await readOwner()
+  expect(after.status()).toBe(401)
+  expect(await after.json()).toMatchObject({ code: '401', success: false })
 }
 
 /** 确保认证态目录存在（storageState 落盘前调用）。 */

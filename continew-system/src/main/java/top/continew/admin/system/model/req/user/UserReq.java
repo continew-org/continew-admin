@@ -51,31 +51,31 @@ public class UserReq implements Serializable {
      * 用户名
      */
     @Schema(description = "用户名", example = "zhangsan")
-    @NotBlank(message = "用户名不能为空")
-    @Pattern(regexp = RegexConstants.USERNAME, message = "用户名长度为 4-64 个字符，支持大小写字母、数字、下划线，以字母开头")
+    @NotBlank(message = "{validation.username.required}")
+    @Pattern(regexp = RegexConstants.USERNAME, message = "{validation.username.pattern}")
     private String username;
 
     /**
      * 昵称
      */
     @Schema(description = "昵称", example = "张三")
-    @NotBlank(message = "昵称不能为空")
-    @Pattern(regexp = RegexConstants.GENERAL_NAME, message = "昵称长度为 2-30 个字符，支持中文、字母、数字、下划线，短横线")
+    @NotBlank(message = "{validation.nickname.required}")
+    @Pattern(regexp = RegexConstants.GENERAL_NAME, message = "{validation.nickname.pattern}")
     private String nickname;
 
     /**
      * 密码
      */
     @Schema(description = "密码", example = "RSA 公钥加密的密码")
-    @NotBlank(message = "密码不能为空", groups = CrudValidationGroup.Create.class)
+    @NotBlank(message = "{validation.password.required}", groups = CrudValidationGroup.Create.class)
     private String password;
 
     /**
      * 邮箱
      */
     @Schema(description = "邮箱", example = "123456789@qq.com")
-    @Length(max = 255, message = "邮箱长度不能超过 {max} 个字符")
-    @Email(message = "邮箱格式不正确")
+    @Length(max = 255, message = "{validation.email.maxLength}")
+    @Email(message = "{validation.email.format}")
     private String email;
 
     /**
@@ -89,28 +89,28 @@ public class UserReq implements Serializable {
      * 性别
      */
     @Schema(description = "性别", example = "1")
-    @NotNull(message = "性别无效")
+    @NotNull(message = "{validation.user.gender.invalid}")
     private GenderEnum gender;
 
     /**
      * 所属部门
      */
     @Schema(description = "所属部门", example = "5")
-    @NotNull(message = "所属部门不能为空")
+    @NotNull(message = "{validation.user.dept.required}")
     private Long deptId;
 
     /**
      * 所属角色
      */
     @Schema(description = "所属角色", example = "2")
-    @NotEmpty(message = "所属角色不能为空")
+    @NotEmpty(message = "{validation.user.roles.required}")
     private List<Long> roleIds;
 
     /**
      * 描述
      */
     @Schema(description = "描述", example = "张三描述信息")
-    @Length(max = 200, message = "描述长度不能超过 {max} 个字符")
+    @Length(max = 200, message = "{validation.description.maxLength}")
     private String description;
 
     /**

@@ -5,6 +5,7 @@ import { Eye, EyeOff } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useI18n } from '@/lib/i18n'
 import { maskText, type MaskRule, type MaskType } from '@/lib/mask'
 
 export interface SensitiveTextProps {
@@ -32,6 +33,7 @@ export function SensitiveText({
   className,
   textClassName
 }: SensitiveTextProps) {
+  const { t } = useI18n()
   const [revealed, setRevealed] = React.useState(defaultRevealed)
   // A reused instance (drawer switching records) must not show the next value in plain text.
   const [shownValue, setShownValue] = React.useState(value)
@@ -56,7 +58,7 @@ export function SensitiveText({
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label={revealed ? '隐藏敏感信息' : '显示敏感信息'}
+              aria-label={revealed ? t('crud.hideSensitive') : t('crud.showSensitive')}
               onClick={event => {
                 // Sensitive text often sits inside clickable rows.
                 event.stopPropagation()
@@ -67,7 +69,7 @@ export function SensitiveText({
         >
           {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
         </TooltipTrigger>
-        <TooltipContent side="top">{revealed ? '隐藏' : '显示'}</TooltipContent>
+        <TooltipContent side="top">{revealed ? t('crud.hide') : t('crud.show')}</TooltipContent>
       </Tooltip>
     </span>
   )

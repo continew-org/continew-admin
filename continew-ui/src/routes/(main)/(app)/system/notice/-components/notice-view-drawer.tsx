@@ -6,6 +6,8 @@ import { RichTextContent } from '@/components/rich-text-editor'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 
 import { useUserNoticeDetail } from '@/routes/(main)/(app)/user/message/-components/use-messages'
@@ -25,13 +27,20 @@ interface NoticeViewDrawerProps {
 
 /** The reader view: title, publisher, publish time, then the body. */
 export function NoticeViewDrawer({ noticeId, open, onClose, source = 'manage' }: NoticeViewDrawerProps) {
+  const { t } = useI18n()
   const manageQuery = useNoticeDetail(source === 'manage' ? noticeId : null, { enabled: open })
   const selfQuery = useUserNoticeDetail(source === 'self' ? noticeId : null, { enabled: open })
   const detailQuery = source === 'self' ? selfQuery : manageQuery
   const detail = detailQuery.data
 
   return (
-    <EntityDrawer open={open} onClose={onClose} title="查看公告" icon={<Eye className="size-4" />} width={44}>
+    <EntityDrawer
+      open={open}
+      onClose={onClose}
+      title={t('shell.noticeView')}
+      icon={<Eye className="size-4" />}
+      width={44}
+    >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
         {detailQuery.isPending ? (
           <div className="flex flex-col gap-3">
@@ -52,13 +61,13 @@ export function NoticeViewDrawer({ noticeId, open, onClose, source = 'manage' }:
                 <h2 className="min-w-0 flex-1 text-xl leading-snug font-semibold">{detail.title}</h2>
                 {detail.isTop ? (
                   <Badge variant="secondary" className="shrink-0 font-normal">
-                    置顶
+                    {t('shell.pinned')}
                   </Badge>
                 ) : null}
               </div>
               <p className="text-xs text-muted-foreground">{detail.createUserString || EMPTY_PLACEHOLDER}</p>
               <p className="text-xs text-muted-foreground">
-                {detail.updateTime || detail.createTime || EMPTY_PLACEHOLDER}
+                {formatLocalDateTime(detail.updateTime || detail.createTime) || EMPTY_PLACEHOLDER}
               </p>
             </div>
 

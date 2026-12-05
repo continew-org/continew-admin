@@ -17,8 +17,10 @@ import { toast } from '@/components/ui/toast'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { useListTable } from '@/hooks/use-list-table'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import {
-  JOB_STATUS_OPTIONS,
+  getJobStatusOptions,
   jobKeys,
   listJobGroups,
   listJobs,
@@ -52,6 +54,7 @@ const SKELETON_WIDTHS: Record<string, string> = {
 }
 
 export function JobList() {
+  const { t } = useI18n()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { hasPermission } = usePermission()
@@ -98,14 +101,17 @@ export function JobList() {
   }, [groups.isSuccess, groups.isError, groups.data])
 
   const groupItems = React.useMemo(
-    () => [{ value: 'all', label: '全部' }, ...(groups.data ?? []).map(group => ({ value: group, label: group }))],
-    [groups.data]
+    () => [
+      { value: 'all', label: t('crud.all') },
+      ...(groups.data ?? []).map(group => ({ value: group, label: group }))
+    ],
+    [groups.data, t]
   )
 
   const handleToggleStatus = React.useCallback(
     async (job: JobResp, next: JobStatus) => {
       await updateJobStatus(job.id, { jobStatus: next })
-      toast.add({ title: next === 1 ? '启用成功' : '禁用成功', type: 'success' })
+      toast.add({ title: next === 1 ? translateNow('job.enabled') : translateNow('job.disabled'), type: 'success' })
       void queryClient.invalidateQueries({ queryKey: jobKeys.lists() })
     },
     [queryClient]
@@ -157,17 +163,20 @@ export function JobList() {
 
   const buildColumns = React.useCallback(
     (rowOffset: number) =>
-      createJobColumns({
-        rowOffset,
-        canGet,
-        canTrigger,
-        canUpdate,
-        canViewLogs,
-        canDelete,
-        onAction: handleAction,
-        onToggleStatus: handleToggleStatus
-      }),
-    [canGet, canTrigger, canUpdate, canViewLogs, canDelete, handleAction, handleToggleStatus]
+      createJobColumns(
+        {
+          rowOffset,
+          canGet,
+          canTrigger,
+          canUpdate,
+          canViewLogs,
+          canDelete,
+          onAction: handleAction,
+          onToggleStatus: handleToggleStatus
+        },
+        t
+      ),
+    [canGet, canTrigger, canUpdate, canViewLogs, canDelete, handleAction, handleToggleStatus, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<JobResp, PageResp<JobResp>>({
@@ -208,20 +217,20 @@ export function JobList() {
     <>
       <TableSearch
         className="col-span-2 h-8 w-full sm:w-64"
-        placeholder="搜索任务名称"
+        placeholder={t('job.search')}
         clearable
         onSearch={handleKeywordSearch}
       />
       <FilterSelect
-        label="任务组"
+        label={t('job.group')}
         options={groupItems}
         value={groupName ?? 'all'}
         onValueChange={handleGroupChange}
         className="w-full sm:w-40"
       />
       <FilterSelect
-        label="状态"
-        options={JOB_STATUS_OPTIONS}
+        label={t('crud.status')}
+        options={getJobStatusOptions(t)}
         value={jobStatus === undefined ? 'all' : String(jobStatus)}
         onValueChange={handleStatusChange}
         className="w-full sm:w-32"
@@ -238,12 +247,12 @@ export function JobList() {
       onRefresh={() => void query.refetch()}
       onToggleFullscreen={fullscreen.toggleFullscreen}
       onResetColumns={resetColumns}
-      columnLabels={{ jobStatus: '状态' }}
+      columnLabels={{ jobStatus: t('crud.status') }}
       actions={
         canCreate ? (
           <Button className="w-full sm:w-auto" onClick={() => setFormTarget({ job: null })}>
             <Plus />
-            新增任务
+            {t('job.add')}
           </Button>
         ) : null
       }
@@ -253,8 +262,8 @@ export function JobList() {
   return (
     <>
       <ListPageCard
-        title="任务管理"
-        description="管理定时任务、调度策略与执行状态"
+        title={t('job.title')}
+        description={t('job.description')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

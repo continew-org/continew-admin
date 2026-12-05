@@ -26,6 +26,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.OptionCategoryEnum;
 import top.continew.admin.system.enums.PasswordPolicyEnum;
 import top.continew.admin.system.mapper.OptionMapper;
@@ -39,8 +40,6 @@ import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.constant.StringConstants;
 import top.continew.starter.core.util.CollUtils;
-import top.continew.starter.core.util.validation.CheckUtils;
-import top.continew.starter.core.util.validation.ValidationUtils;
 import top.continew.starter.data.util.QueryWrapperHelper;
 
 import java.util.List;
@@ -88,9 +87,9 @@ public class OptionServiceImpl implements OptionService {
                 (existing, replacement) -> existing));
         for (OptionReq req : options) {
             OptionDO option = optionByCode.get(req.getCode());
-            ValidationUtils.throwIfNull(option, "参数 [{}] 不存在", req.getCode());
+            AdminMessages.reject(option == null, "system.option.notFound", req.getCode());
             if (StrUtil.isNotBlank(option.getDefaultValue())) {
-                ValidationUtils.throwIfBlank(req.getValue(), "参数 [{}] 的值不能为空",
+                AdminMessages.reject(StrUtil.isBlank(req.getValue()), "system.option.valueRequired",
                     option.getName());
             }
         }
@@ -104,7 +103,10 @@ public class OptionServiceImpl implements OptionService {
             .entrySet()) {
             String code = passwordPolicyOptionEntry.getKey();
             String value = passwordPolicyOptionEntry.getValue();
-            ValidationUtils.throwIf(!NumberUtil.isNumber(value), "参数 [%s] 的值必须为数字", code);
+            if (!NumberUtil.isNumber(value)) {
+                throw AdminMessages.badRequestWithDiagnostic("参数 [%s] 的值必须为数字",
+                    "system.option.numberRequired", code);
+            }
             PasswordPolicyEnum passwordPolicy = PasswordPolicyEnum.valueOf(code);
             passwordPolicy.validateRange(Integer.parseInt(value), passwordPolicyValueByCode);
         }
@@ -116,7 +118,8 @@ public class OptionServiceImpl implements OptionService {
     public void resetValue(OptionValueResetReq req) {
         String category = req.getCategory();
         List<String> codes = req.getCode();
-        ValidationUtils.throwIf(StrUtil.isBlank(category) && CollUtil.isEmpty(codes), "键列表不能为空");
+        AdminMessages.reject(StrUtil.isBlank(category) && CollUtil.isEmpty(codes),
+            "system.option.keysRequired");
         LambdaUpdateChainWrapper<OptionDO> updateWrapper =
             baseMapper.lambdaUpdate().set(OptionDO::getValue, null);
         if (StrUtil.isNotBlank(category)) {
@@ -161,9 +164,9 @@ public class OptionServiceImpl implements OptionService {
             .eq(OptionDO::getCode, code)
             .select(OptionDO::getValue, OptionDO::getDefaultValue)
             .one();
-        CheckUtils.throwIfNull(option, "参数 [{}] 不存在", code);
+        AdminMessages.check(option == null, "system.option.notFound", code);
         value = StrUtil.nullToDefault(option.getValue(), option.getDefaultValue());
-        CheckUtils.throwIfBlank(value, "参数 [{}] 数据不正确", code);
+        AdminMessages.check(StrUtil.isBlank(value), "system.option.invalidData", code);
         RedisUtils.set(CacheConstants.OPTION_KEY_PREFIX + code, value);
         return mapper.apply(value);
     }

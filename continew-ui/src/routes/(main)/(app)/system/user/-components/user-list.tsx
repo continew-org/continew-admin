@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { type ColumnVisibilityState, type PaginationState } from '@tanstack/react-table'
@@ -39,12 +40,13 @@ const HIDDEN_BY_DEFAULT: ColumnVisibilityState = {
 const DEFAULT_SORT = 't1.id,desc'
 
 const STATUS_OPTIONS = [
-  { value: 'all', label: '全部' },
-  { value: '1', label: '启用' },
-  { value: '2', label: '禁用' }
-]
+  { value: 'all', labelKey: 'crud.all' },
+  { value: '1', labelKey: 'crud.enabled' },
+  { value: '2', labelKey: 'crud.disabled' }
+] as const
 
 export function UserList() {
+  const { t } = useI18n()
   const [deptId, setDeptId] = React.useState<string | number | undefined>(undefined)
   const [status, setStatus] = React.useState<UserStatus | undefined>(undefined)
   const [keyword, setKeyword] = React.useState('')
@@ -104,8 +106,8 @@ export function UserList() {
   )
 
   const buildColumns = React.useCallback(
-    (rowOffset: number) => createUserColumns(handleRowAction, rowOffset, permissions),
-    [handleRowAction, permissions]
+    (rowOffset: number) => createUserColumns(handleRowAction, rowOffset, permissions, t),
+    [handleRowAction, permissions, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<UserResp, PageResp<UserResp>>({
@@ -138,20 +140,20 @@ export function UserList() {
 
   const filters = (
     <>
-      <TableSearch className="col-span-2 sm:w-64" placeholder="搜索用户名、昵称、描述" onSearch={handleSearch} />
+      <TableSearch className="col-span-2 sm:w-64" placeholder={t('user.search')} onSearch={handleSearch} />
       <DeptTreeSelect
-        triggerPrefix="部门"
-        placeholder="全部部门"
+        triggerPrefix={t('profile.department')}
+        placeholder={t('user.allDepts')}
         placeholderColor="foreground"
         showAllOption
-        allOptionLabel="全部部门"
+        allOptionLabel={t('user.allDepts')}
         value={deptId}
         onChange={handleDeptChange}
         className="sm:w-44"
       />
       <FilterSelect
-        label="状态"
-        options={STATUS_OPTIONS}
+        label={t('crud.status')}
+        options={STATUS_OPTIONS.map(option => ({ value: option.value, label: t(option.labelKey) }))}
         value={status === undefined ? 'all' : String(status)}
         onValueChange={handleStatusChange}
         className="sm:w-32"
@@ -173,22 +175,28 @@ export function UserList() {
           {hasPermission('system:user:create') && (
             <Button onClick={() => setFormTarget({ userId: null })}>
               <Plus />
-              新增用户
+              {t('user.create')}
             </Button>
           )}
           {hasPermission('system:user:import') && (
             <Button
               size="icon"
               variant="outline"
-              aria-label="导入用户"
-              title="导入用户"
+              aria-label={t('user.import')}
+              title={t('user.import')}
               onClick={() => setImportOpen(true)}
             >
               <Upload />
             </Button>
           )}
           {hasPermission('system:user:export') && (
-            <Button size="icon" variant="outline" disabled={isExporting} onClick={() => void exportData(queryFilters)}>
+            <Button
+              size="icon"
+              aria-label={t('crud.export')}
+              variant="outline"
+              disabled={isExporting}
+              onClick={() => void exportData(queryFilters)}
+            >
               {isExporting ? <Spinner /> : <Download />}
             </Button>
           )}
@@ -200,8 +208,8 @@ export function UserList() {
   return (
     <>
       <ListPageCard
-        title="用户管理"
-        description="对当前系统用户的基本信息进行管理"
+        title={t('user.page')}
+        description={t('user.pageDescription')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

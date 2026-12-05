@@ -1,3 +1,4 @@
+import type { LabelKey, Translator } from '@/lib/i18n/messages'
 import { http } from '@/lib/http'
 import type { PageResp } from '@/lib/api/types'
 
@@ -30,46 +31,48 @@ export type JobLogQuery = {
   datetimeRange?: string
 }
 
-export const JOB_EXECUTE_STATUS_LABELS: Record<JobExecuteStatus, string> = {
-  1: '待处理',
-  2: '运行中',
-  3: '成功',
-  4: '已失败',
-  5: '已停止',
-  6: '已取消'
+const JOB_EXECUTE_STATUS_KEYS = {
+  1: 'job.pending',
+  2: 'job.running',
+  3: 'crud.success',
+  4: 'job.failed',
+  5: 'job.statusStopped',
+  6: 'job.cancelled'
+} as const satisfies Record<JobExecuteStatus, LabelKey>
+
+export function getJobExecuteStatusLabel(value: JobExecuteStatus, t: Translator) {
+  const key = JOB_EXECUTE_STATUS_KEYS[value]
+  return key ? t(key) : undefined
 }
 
-export const JOB_EXECUTE_STATUS_OPTIONS = [
-  { value: 'all', label: '全部' },
-  { value: '1', label: '待处理' },
-  { value: '2', label: '运行中' },
-  { value: '3', label: '成功' },
-  { value: '4', label: '已失败' },
-  { value: '5', label: '已停止' },
-  { value: '6', label: '已取消' }
-]
+export function getJobExecuteStatusOptions(t: Translator) {
+  return [
+    { value: 'all', label: t('crud.all') },
+    ...Object.entries(JOB_EXECUTE_STATUS_KEYS).map(([value, key]) => ({ value, label: t(key) }))
+  ]
+}
 
-export const JOB_EXECUTE_REASON_LABELS: Record<number, string> = {
-  0: '无',
-  1: '任务执行超时',
-  2: '无客户端节点',
-  3: '任务已关闭',
-  4: '任务丢弃',
-  5: '任务被覆盖',
-  6: '无可执行任务项',
-  7: '任务执行期间发生非预期异常',
-  8: '手动停止',
-  9: '条件节点执行异常',
-  10: '任务中断',
-  11: '回调节点执行异常',
-  12: '无需处理',
-  13: '节点关闭跳过执行',
-  14: '判定未通过',
-  15: '任务已完成',
-  16: '任务正在执行',
-  17: '任务等待执行',
-  18: '任务执行失败',
-  19: '任务执行成功'
+export const JOB_EXECUTE_REASON_KEYS: Readonly<Partial<Record<number, LabelKey>>> = {
+  0: 'crud.none',
+  1: 'job.reason.timeout',
+  2: 'job.reason.noClient',
+  3: 'job.reason.closed',
+  4: 'job.reason.discarded',
+  5: 'job.reason.replaced',
+  6: 'job.reason.empty',
+  7: 'job.reason.exception',
+  8: 'job.reason.manualStop',
+  9: 'job.reason.conditionError',
+  10: 'job.reason.interrupted',
+  11: 'job.reason.callbackError',
+  12: 'job.reason.noAction',
+  13: 'job.reason.disabledNode',
+  14: 'job.reason.conditionFailed',
+  15: 'job.reason.complete',
+  16: 'job.reason.running',
+  17: 'job.reason.waiting',
+  18: 'job.reason.failed',
+  19: 'job.reason.success'
 }
 
 /** One page of job logs. */

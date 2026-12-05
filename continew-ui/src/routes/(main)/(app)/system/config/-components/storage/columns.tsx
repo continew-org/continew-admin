@@ -6,6 +6,8 @@ import { RowActionsMenu } from '@/components/row-actions-menu'
 import { StatusCell } from '@/components/status-cell'
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import type { StorageResp } from '@/lib/api/storage'
 
 import { MonoCell, RecycleBinCell, StorageNameCell } from './display'
@@ -38,25 +40,31 @@ export const LOCAL_TABLE_MIN_WIDTH = 'min-w-[1200px]'
 /** Sum of the object-storage column widths. */
 export const OSS_TABLE_MIN_WIDTH = 'min-w-[1584px]'
 
-const NAME_COLUMN: StorageColumn = {
-  id: 'name',
-  header: '名称',
-  width: 'w-64',
-  cell: storage => <StorageNameCell storage={storage} />
+function getNameColumn(t: Translator): StorageColumn {
+  return {
+    id: 'name',
+    header: t('crud.name'),
+    width: 'w-64',
+    cell: storage => <StorageNameCell storage={storage} />
+  }
 }
 
-const STATUS_COLUMN: StorageColumn = {
-  id: 'status',
-  header: '状态',
-  width: 'w-28',
-  cell: storage => <StatusCell status={storage.status} />
+function getStatusColumn(t: Translator): StorageColumn {
+  return {
+    id: 'status',
+    header: t('crud.status'),
+    width: 'w-28',
+    cell: storage => <StatusCell status={storage.status} />
+  }
 }
 
-const RECYCLE_BIN_COLUMN: StorageColumn = {
-  id: 'recycleBin',
-  header: '回收站',
-  width: 'w-28',
-  cell: storage => <RecycleBinCell enabled={storage.recycleBinEnabled} />
+function getRecycleBinColumn(t: Translator): StorageColumn {
+  return {
+    id: 'recycleBin',
+    header: t('file.recycleBin'),
+    width: 'w-28',
+    cell: storage => <RecycleBinCell enabled={storage.recycleBinEnabled} />
+  }
 }
 
 function RowActions({
@@ -66,6 +74,7 @@ function RowActions({
   storage: StorageResp
   onAction: (action: StorageAction, storage: StorageResp) => void
 }) {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   // The backend refuses to disable or delete the default storage, and only an enabled one can
   // become the default.
@@ -85,13 +94,13 @@ function RowActions({
             {canPromote && (
               <DropdownMenuItem disabled={!isEnabled} onClick={() => onAction('setDefault', storage)}>
                 <Star />
-                设为默认
+                {t('crud.setDefault')}
               </DropdownMenuItem>
             )}
             {canEdit && (
               <DropdownMenuItem onClick={() => onAction('edit', storage)}>
                 <PenLine />
-                修改
+                {t('crud.edit')}
               </DropdownMenuItem>
             )}
           </DropdownMenuGroup>
@@ -103,7 +112,7 @@ function RowActions({
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={() => onAction('toggleStatus', storage)}>
                 {isEnabled ? <CircleSlash /> : <CircleCheck />}
-                {isEnabled ? '禁用' : '启用'}
+                {isEnabled ? t('crud.disable') : t('crud.enable')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </>
@@ -115,7 +124,7 @@ function RowActions({
             <DropdownMenuGroup>
               <DropdownMenuItem variant="destructive" onClick={() => onAction('delete', storage)}>
                 <Trash2 />
-                删除
+                {t('crud.delete')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </>
@@ -125,10 +134,10 @@ function RowActions({
   )
 }
 
-function actionsColumn(onAction: (action: StorageAction, storage: StorageResp) => void): StorageColumn {
+function actionsColumn(onAction: (action: StorageAction, storage: StorageResp) => void, t: Translator): StorageColumn {
   return {
     id: 'actions',
-    header: '操作',
+    header: t('crud.actions'),
     width: 'w-20',
     headerClassName: 'text-right',
     cell: storage => <RowActions storage={storage} onAction={onAction} />
@@ -136,32 +145,32 @@ function actionsColumn(onAction: (action: StorageAction, storage: StorageResp) =
 }
 
 /** 本地存储: the two paths the Vue client's `StorageLocal.vue` shows, plus the recycle bin. */
-export function createLocalStorageColumns(options: StorageColumnOptions): StorageColumn[] {
+export function createLocalStorageColumns(options: StorageColumnOptions, t: Translator): StorageColumn[] {
   return [
-    NAME_COLUMN,
-    STATUS_COLUMN,
+    getNameColumn(t),
+    getStatusColumn(t),
     {
       id: 'bucketName',
-      header: '存储路径',
+      header: t('storage.path'),
       width: 'w-80',
       cell: storage => <MonoCell value={storage.bucketName} />
     },
     {
       id: 'domain',
-      header: '访问路径',
+      header: t('storage.accessPath'),
       width: 'w-80',
       cell: storage => <MonoCell value={storage.domain} />
     },
-    RECYCLE_BIN_COLUMN,
-    actionsColumn(options.onAction)
+    getRecycleBinColumn(t),
+    actionsColumn(options.onAction, t)
   ]
 }
 
 /** 对象存储: the credentials and addresses the Vue client's `StorageOss.vue` shows. */
-export function createOssStorageColumns(options: StorageColumnOptions): StorageColumn[] {
+export function createOssStorageColumns(options: StorageColumnOptions, t: Translator): StorageColumn[] {
   return [
-    NAME_COLUMN,
-    STATUS_COLUMN,
+    getNameColumn(t),
+    getStatusColumn(t),
     {
       id: 'accessKey',
       header: 'Access Key',
@@ -182,11 +191,11 @@ export function createOssStorageColumns(options: StorageColumnOptions): StorageC
     },
     {
       id: 'domain',
-      header: '自定义域名',
+      header: t('storage.customDomain'),
       width: 'w-72',
       cell: storage => <MonoCell value={storage.domain} />
     },
-    RECYCLE_BIN_COLUMN,
-    actionsColumn(options.onAction)
+    getRecycleBinColumn(t),
+    actionsColumn(options.onAction, t)
   ]
 }

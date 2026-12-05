@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.schedule.annotation.ConditionalOnEnabledScheduleJob;
 import top.continew.admin.schedule.model.query.JobQuery;
 import top.continew.admin.schedule.model.req.JobReq;
@@ -39,7 +40,6 @@ import top.continew.admin.schedule.model.req.JobStatusReq;
 import top.continew.admin.schedule.model.req.JobTriggerReq;
 import top.continew.admin.schedule.model.resp.JobResp;
 import top.continew.admin.schedule.service.JobService;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.extension.crud.model.resp.PageResp;
 import top.continew.starter.extension.crud.validation.CrudValidationGroup;
 import top.continew.starter.log.annotation.Log;
@@ -75,7 +75,7 @@ public class JobController {
     @PostMapping
     @Validated(CrudValidationGroup.Create.class)
     public void create(@RequestBody @Valid JobReq req) {
-        CheckUtils.throwIf(!baseService.create(req), "任务创建失败");
+        AdminMessages.check(!baseService.create(req), "schedule.job.createFailed");
     }
 
     @Operation(summary = "修改任务", description = "修改任务")
@@ -84,14 +84,14 @@ public class JobController {
     @PutMapping("/{id}")
     @Validated(CrudValidationGroup.Update.class)
     public void update(@RequestBody @Valid JobReq req, @PathVariable Long id) {
-        CheckUtils.throwIf(!baseService.update(req, id), "任务修改失败");
+        AdminMessages.check(!baseService.update(req, id), "schedule.job.updateFailed");
     }
 
     @Operation(summary = "修改任务状态", description = "修改任务状态")
     @SaCheckPermission("schedule:job:update")
     @PatchMapping("/{id}/status")
     public void updateStatus(@RequestBody @Valid JobStatusReq req, @PathVariable Long id) {
-        CheckUtils.throwIf(!baseService.updateStatus(req, id), "任务状态修改失败");
+        AdminMessages.check(!baseService.updateStatus(req, id), "schedule.job.statusFailed");
     }
 
     @Operation(summary = "删除任务", description = "删除任务")
@@ -99,7 +99,7 @@ public class JobController {
     @SaCheckPermission("schedule:job:delete")
     @DeleteMapping("/{id}")
     public void delete(@PathVariable Long id) {
-        CheckUtils.throwIf(!baseService.delete(id), "任务删除失败");
+        AdminMessages.check(!baseService.delete(id), "schedule.job.deleteFailed");
     }
 
     /**
@@ -114,7 +114,7 @@ public class JobController {
     public void trigger(@PathVariable Long id) {
         JobTriggerReq req = new JobTriggerReq();
         req.setJobId(id);
-        CheckUtils.throwIf(!baseService.trigger(req), "任务执行失败");
+        AdminMessages.check(!baseService.trigger(req), "schedule.job.triggerFailed");
     }
 
     @Log(ignore = true)

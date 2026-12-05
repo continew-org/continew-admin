@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts'
@@ -24,6 +25,7 @@ interface FileTypeChartProps {
  * stays a feature component instead of adding a ui/chart primitive only this screen would use.
  */
 export function FileTypeChart({ stats, isLoading }: FileTypeChartProps) {
+  const { t } = useI18n()
   const [metric, setMetric] = React.useState<ChartMetric>('size')
 
   const typeStats = new Map(
@@ -37,7 +39,7 @@ export function FileTypeChart({ stats, isLoading }: FileTypeChartProps) {
 
     return {
       type,
-      name: fileTypeLabel(type),
+      name: fileTypeLabel(type, t),
       size,
       number,
       value: metric === 'size' ? size : number,
@@ -50,8 +52,8 @@ export function FileTypeChart({ stats, isLoading }: FileTypeChartProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">分类占比</CardTitle>
-        <CardDescription>{metric === 'size' ? '按文件大小统计' : '按文件数量统计'}</CardDescription>
+        <CardTitle className="text-base">{t('file.breakdown')}</CardTitle>
+        <CardDescription>{metric === 'size' ? t('file.bySize') : t('file.byCount')}</CardDescription>
         <CardAction>
           <ToggleGroup
             variant="outline"
@@ -65,8 +67,8 @@ export function FileTypeChart({ stats, isLoading }: FileTypeChartProps) {
               }
             }}
           >
-            <ToggleGroupItem value="size">大小</ToggleGroupItem>
-            <ToggleGroupItem value="count">数量</ToggleGroupItem>
+            <ToggleGroupItem value="size">{t('file.size')}</ToggleGroupItem>
+            <ToggleGroupItem value="count">{t('file.count')}</ToggleGroupItem>
           </ToggleGroup>
         </CardAction>
       </CardHeader>
@@ -79,7 +81,7 @@ export function FileTypeChart({ stats, isLoading }: FileTypeChartProps) {
             <Skeleton className="h-3 w-2/3" />
           </div>
         ) : data.length === 0 ? (
-          <div className="flex h-44 items-center justify-center text-xs text-muted-foreground">暂无统计数据</div>
+          <div className="flex h-44 items-center justify-center text-xs text-muted-foreground">{t('file.noStats')}</div>
         ) : (
           <>
             <div className="relative h-44 w-full">
@@ -101,7 +103,9 @@ export function FileTypeChart({ stats, isLoading }: FileTypeChartProps) {
                   </Pie>
                   <RechartsTooltip
                     cursor={false}
-                    formatter={value => (metric === 'size' ? formatFileSize(Number(value)) : `${Number(value)} 个`)}
+                    formatter={value =>
+                      metric === 'size' ? formatFileSize(Number(value)) : t('file.countLabel', { count: Number(value) })
+                    }
                     contentStyle={{
                       borderRadius: 8,
                       borderColor: 'var(--border)',
@@ -112,9 +116,9 @@ export function FileTypeChart({ stats, isLoading }: FileTypeChartProps) {
                 </PieChart>
               </ResponsiveContainer>
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-xs text-muted-foreground">总计</span>
+                <span className="text-xs text-muted-foreground">{t('crud.total')}</span>
                 <span className="text-lg font-semibold tabular-nums">
-                  {metric === 'size' ? formatFileSize(total) : `${total} 个`}
+                  {metric === 'size' ? formatFileSize(total) : t('file.countLabel', { count: total })}
                 </span>
               </div>
             </div>
@@ -127,7 +131,7 @@ export function FileTypeChart({ stats, isLoading }: FileTypeChartProps) {
                     <span className="truncate text-muted-foreground">{item.name}</span>
                   </span>
                   <span className="shrink-0 tabular-nums">
-                    {metric === 'size' ? formatFileSize(item.size) : `${item.number} 个`}
+                    {metric === 'size' ? formatFileSize(item.size) : t('file.countLabel', { count: item.number })}
                   </span>
                 </div>
               ))}

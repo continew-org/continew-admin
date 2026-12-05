@@ -18,6 +18,8 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { kickoutOnlineUser, onlineUserKeys, type OnlineUserResp } from '@/lib/api/online'
 
 interface OnlineUserKickoutDialogProps {
@@ -28,6 +30,7 @@ interface OnlineUserKickoutDialogProps {
 }
 
 export function OnlineUserKickoutDialog({ user, open, onClose }: OnlineUserKickoutDialogProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const [isKicking, setIsKicking] = React.useState(false)
   const shownUser = useLastRecord(user)
@@ -50,7 +53,7 @@ export function OnlineUserKickoutDialog({ user, open, onClose }: OnlineUserKicko
       onClose()
       // The session disappears from every cached page, not just the current one.
       void queryClient.invalidateQueries({ queryKey: onlineUserKeys.all })
-      toast.add({ title: '强退成功', type: 'success' })
+      toast.add({ title: translateNow('monitor.kicked'), type: 'success' })
     } catch {
       // The HTTP layer already reported the failure.
     } finally {
@@ -73,23 +76,21 @@ export function OnlineUserKickoutDialog({ user, open, onClose }: OnlineUserKicko
           <AlertDialogMedia className="bg-destructive/10 text-destructive">
             <LogOut />
           </AlertDialogMedia>
-          <AlertDialogTitle>强退在线用户</AlertDialogTitle>
+          <AlertDialogTitle>{t('monitor.kickSession')}</AlertDialogTitle>
           <AlertDialogDescription>
-            {shownUser
-              ? `是否确定强退「${shownTarget}」的登录会话？强退后该会话立即失效，用户需要重新登录。`
-              : '是否确定强退该登录会话？强退后该会话立即失效，用户需要重新登录。'}
+            {shownUser ? t('monitor.kickNamed', { name: shownTarget }) : t('monitor.kickConfirm')}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={isKicking}>取消</AlertDialogCancel>
+          <AlertDialogCancel disabled={isKicking}>{t('crud.cancel')}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" disabled={isKicking} onClick={() => void handleKickout()}>
             {isKicking ? (
               <>
                 <Spinner />
-                强退中
+                {t('monitor.signingOut')}
               </>
             ) : (
-              '强退'
+              t('monitor.forceSignOut')
             )}
           </AlertDialogAction>
         </AlertDialogFooter>

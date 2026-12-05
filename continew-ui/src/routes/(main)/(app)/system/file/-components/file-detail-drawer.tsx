@@ -1,3 +1,5 @@
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { CopyableText } from '@/components/copyable-text'
 import { DetailField, DetailGrid } from '@/components/detail-field'
 import { EntityDrawer } from '@/components/entity-drawer'
@@ -16,6 +18,7 @@ interface FileDetailDrawerProps {
 
 /** Read-only field panel for one file or folder. */
 export function FileDetailDrawer({ file, open, onClose }: FileDetailDrawerProps) {
+  const { t } = useI18n()
   // Keep the last file during the exit animation, because the parent clears the prop when it closes.
   const shownFile = useLastRecord(file)
 
@@ -23,7 +26,7 @@ export function FileDetailDrawer({ file, open, onClose }: FileDetailDrawerProps)
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title="文件详情"
+      title={t('file.details')}
       icon={<FileTypeIcon type={shownFile?.type} className="size-4" />}
       width={38}
     >
@@ -42,20 +45,26 @@ export function FileDetailDrawer({ file, open, onClose }: FileDetailDrawerProps)
               <DetailField label="ID">
                 <CopyableText value={String(shownFile.id)} />
               </DetailField>
-              <DetailField label="原始名称">{shownFile.originalName || EMPTY_PLACEHOLDER}</DetailField>
-              <DetailField label="类型">{fileTypeLabel(shownFile.type)}</DetailField>
-              <DetailField label="大小">{shownFile.type === 0 ? '—' : formatFileSize(shownFile.size)}</DetailField>
-              <DetailField label="扩展名">{shownFile.extension || EMPTY_PLACEHOLDER}</DetailField>
-              <DetailField label="内容类型">{shownFile.contentType || EMPTY_PLACEHOLDER}</DetailField>
-              <DetailField label="存储">{shownFile.storageName || EMPTY_PLACEHOLDER}</DetailField>
-              <DetailField label="路径">
+              <DetailField label={t('file.originalName')}>{shownFile.originalName || EMPTY_PLACEHOLDER}</DetailField>
+              <DetailField label={t('crud.type')}>{fileTypeLabel(shownFile.type, t)}</DetailField>
+              <DetailField label={t('file.size')}>
+                {shownFile.type === 0 ? '—' : formatFileSize(shownFile.size)}
+              </DetailField>
+              <DetailField label={t('file.extension')}>{shownFile.extension || EMPTY_PLACEHOLDER}</DetailField>
+              <DetailField label={t('file.contentType')}>{shownFile.contentType || EMPTY_PLACEHOLDER}</DetailField>
+              <DetailField label={t('file.storage')}>{shownFile.storageName || EMPTY_PLACEHOLDER}</DetailField>
+              <DetailField label={t('file.path')}>
                 <CopyableText value={shownFile.path} />
               </DetailField>
               <DetailField label="SHA256" className="sm:col-span-2">
                 {shownFile.sha256 ? <CopyableText value={shownFile.sha256} /> : EMPTY_PLACEHOLDER}
               </DetailField>
-              <DetailField label="创建时间">{shownFile.createTime || EMPTY_PLACEHOLDER}</DetailField>
-              <DetailField label="修改时间">{shownFile.updateTime || EMPTY_PLACEHOLDER}</DetailField>
+              <DetailField label={t('crud.createdAt')}>
+                {formatLocalDateTime(shownFile.createTime) || EMPTY_PLACEHOLDER}
+              </DetailField>
+              <DetailField label={t('crud.updatedAt')}>
+                {formatLocalDateTime(shownFile.updateTime) || EMPTY_PLACEHOLDER}
+              </DetailField>
             </DetailGrid>
           </div>
         ) : null}

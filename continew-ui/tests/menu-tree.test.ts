@@ -42,6 +42,7 @@ const tree: MenuResp[] = [
     children: [
       menu(2, 2, {
         title: '用户管理',
+        titleEn: 'Users',
         path: '/system/user',
         sort: 2,
         children: [menu(3, 3, { title: '删除', permission: 'system:user:delete' })]
@@ -71,6 +72,12 @@ describe('buildFilteredNavTree', () => {
 
   it('keeps ancestors of a menu that matches through its button permission', () => {
     const result = buildFilteredNavTree(tree, 'user:delete', 'all')
+    expect(result.map(item => item.node.id)).toEqual([1])
+    expect(result[0].children.map(item => item.node.id)).toEqual([2])
+  })
+
+  it('matches a menu by its English title and keeps the ancestor path', () => {
+    const result = buildFilteredNavTree(tree, 'users', 'all')
     expect(result.map(item => item.node.id)).toEqual([1])
     expect(result[0].children.map(item => item.node.id)).toEqual([2])
   })

@@ -40,7 +40,7 @@ public class SocialLoginReq extends LoginReq {
      * 第三方登录平台
      */
     @Schema(description = "第三方登录平台", example = "gitee")
-    @NotBlank(message = "第三方登录平台不能为空")
+    @NotBlank(message = "{validation.social.provider.required}")
     private String source;
 
     /**
@@ -48,13 +48,13 @@ public class SocialLoginReq extends LoginReq {
      */
     @Schema(description = "授权码",
         example = "a08d33e9e577fb339de027499784ed4e871d6f62ae65b459153e906ab546bd56")
-    @NotBlank(message = "授权码不能为空")
+    @NotBlank(message = "{validation.social.code.required}")
     private String code;
 
     /**
      * 状态码
      */
     @Schema(description = "状态码", example = "2ca8d8baf437eb374efaa1191a3d")
-    @NotBlank(message = "状态码不能为空")
+    @NotBlank(message = "{validation.social.state.required}")
     private String state;
 }

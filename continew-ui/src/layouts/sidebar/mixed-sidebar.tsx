@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { cn } from 'cn'
@@ -37,6 +38,7 @@ interface MixedSidebarProps {
  * sidebar and folds away when it leaves.
  */
 export function MixedSidebar({ entries, selectedId, onSelect, topOffset, showBrand }: MixedSidebarProps) {
+  const { t } = useI18n()
   const { pinned, showPinButton, setPreference } = usePreferencesStore(
     useShallow(state => ({
       pinned: !state.values.sidebar_extra_collapsed,
@@ -79,7 +81,7 @@ export function MixedSidebar({ entries, selectedId, onSelect, topOffset, showBra
     >
       <nav
         data-slot="mixed-sidebar-root"
-        aria-label="一级菜单"
+        aria-label={t('shell.primaryMenu')}
         className="flex w-(--app-sidebar-mixed-width) scrollbar-none flex-col items-stretch gap-1 overflow-y-auto border-r bg-sidebar px-1.5 py-2 text-sidebar-foreground"
       >
         {showBrand && (
@@ -151,7 +153,7 @@ export function MixedSidebar({ entries, selectedId, onSelect, topOffset, showBra
               >
                 {pinned ? <PinOff /> : <Pin />}
               </TooltipTrigger>
-              <TooltipContent side="right">{pinned ? '取消固定' : '固定'}</TooltipContent>
+              <TooltipContent side="right">{pinned ? t('shell.unpin') : t('shell.pin')}</TooltipContent>
             </Tooltip>
           )}
         </div>

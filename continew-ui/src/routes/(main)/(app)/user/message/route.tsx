@@ -8,6 +8,7 @@ import { cn } from 'cn'
 
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useI18n } from '@/lib/i18n'
 import { useIsMobile } from '@/hooks/use-mobile'
 
 import { MessageList } from './-components/message-list'
@@ -24,13 +25,14 @@ export const Route = createFileRoute('/(main)/(app)/user/message')({
 })
 
 function MessageCenterPage() {
+  const { t } = useI18n()
   const { tab = 'message' } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const isMobile = useIsMobile()
   const { messageCount, noticeCount } = useUnreadCounts()
   const tabs = [
-    { value: 'message', label: '我的消息', icon: <Mail />, count: messageCount },
-    { value: 'notice', label: '我的公告', icon: <Bell />, count: noticeCount }
+    { value: 'message', label: t('message.inbox'), icon: <Mail />, count: messageCount },
+    { value: 'notice', label: t('message.notices'), icon: <Bell />, count: noticeCount }
   ] as const
 
   // Keep a visited tab mounted so switching back keeps its filters and page.
@@ -40,8 +42,8 @@ function MessageCenterPage() {
   return (
     <div className="flex flex-col gap-4 pb-4" data-content-padding="false">
       <div className="px-4 pt-4 md:px-6">
-        <h1 className="text-xl font-semibold tracking-tight">消息中心</h1>
-        <p className="mt-1 text-sm text-muted-foreground">查看系统消息与公告，未读内容会实时更新</p>
+        <h1 className="text-xl font-semibold tracking-tight">{t('nav.messages')}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{t('message.centerDescription')}</p>
       </div>
 
       <Tabs

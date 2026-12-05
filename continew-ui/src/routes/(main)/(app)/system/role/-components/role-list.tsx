@@ -13,6 +13,7 @@ import { TableToolbar } from '@/components/table-toolbar'
 import { Button } from '@/components/ui/button'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { usePageClamp } from '@/hooks/use-page-clamp'
+import { useI18n } from '@/lib/i18n'
 import { listRoles, roleKeys, type RoleResp } from '@/lib/api/role'
 import { dataTableFeatures } from '@/lib/data-table-features'
 
@@ -33,6 +34,7 @@ const DEFAULT_SORT = 'sort,asc,id,desc'
 const EMPTY_ROWS: RoleResp[] = []
 
 export function RoleList() {
+  const { t } = useI18n()
   const [pagination, setPagination] = React.useState<PaginationState>({ pageIndex: 0, pageSize: 10 })
   const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>(HIDDEN_BY_DEFAULT)
   const [keyword, setKeyword] = React.useState('')
@@ -90,7 +92,7 @@ export function RoleList() {
     }
   }, [])
 
-  const columns = React.useMemo(() => createRoleColumns(handleRowAction), [handleRowAction])
+  const columns = React.useMemo(() => createRoleColumns(handleRowAction, t), [handleRowAction, t])
 
   const table = useTable({
     features: dataTableFeatures,
@@ -103,7 +105,7 @@ export function RoleList() {
     getRowId: row => String(row.id)
   })
 
-  const filters = <TableSearch className="h-8" placeholder="搜索角色名称、编码" onSearch={handleSearch} />
+  const filters = <TableSearch className="h-8" placeholder={t('role.search')} onSearch={handleSearch} />
 
   const actions = (
     <TableToolbar
@@ -116,7 +118,7 @@ export function RoleList() {
       actions={
         <Button onClick={() => setFormTarget({ roleId: null })}>
           <Plus />
-          新增角色
+          {t('role.create')}
         </Button>
       }
     />
@@ -125,8 +127,8 @@ export function RoleList() {
   return (
     <>
       <ListPageCard
-        title="角色管理"
-        description="管理系统角色、数据权限范围及关联角色"
+        title={t('role.page')}
+        description={t('role.description')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

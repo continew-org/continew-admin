@@ -1,3 +1,5 @@
+import { t as translateNow } from '@/lib/i18n/messages'
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -29,8 +31,9 @@ interface FileNameDialogProps {
 
 /** Creates a directory or renames a file, both of which are just a name in this API. */
 export function FileNameDialog({ open, mode, parentPath, file, onClose, onCompleted }: FileNameDialogProps) {
+  const { t } = useI18n()
   const [name, setName] = React.useState('')
-  const [error, setError] = React.useState<string | null>(null)
+  const [error, setError] = React.useState<'validation.fileName' | 'validation.fileNameSeparator' | null>(null)
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const isCreate = mode === 'createDir'
 
@@ -47,12 +50,12 @@ export function FileNameDialog({ open, mode, parentPath, file, onClose, onComple
     const trimmed = name.trim()
 
     if (!trimmed) {
-      setError('请输入名称')
+      setError('validation.fileName')
       return
     }
 
     if (/[\\/]/.test(trimmed)) {
-      setError('名称不能包含 / 或 \\')
+      setError('validation.fileNameSeparator')
       return
     }
 
@@ -69,7 +72,7 @@ export function FileNameDialog({ open, mode, parentPath, file, onClose, onComple
         await updateFile(file.id, { originalName: trimmed, parentPath: file.parentPath })
       }
 
-      toast.add({ title: isCreate ? '创建成功' : '修改成功', type: 'success' })
+      toast.add({ title: isCreate ? translateNow('file.created') : translateNow('crud.updated'), type: 'success' })
       onCompleted()
       onClose()
     } catch {
@@ -90,9 +93,11 @@ export function FileNameDialog({ open, mode, parentPath, file, onClose, onComple
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{isCreate ? '新建文件夹' : '重命名'}</DialogTitle>
+          <DialogTitle>{isCreate ? t('file.createFolder') : t('file.rename')}</DialogTitle>
           <DialogDescription>
-            {isCreate ? `在 ${parentPath === '/' ? '根目录' : parentPath} 下创建文件夹` : '修改文件或文件夹的显示名称'}
+            {isCreate
+              ? t('file.createAt', { path: parentPath === '/' ? t('crud.root') : parentPath })
+              : t('file.renameHint')}
           </DialogDescription>
         </DialogHeader>
 
@@ -104,36 +109,37 @@ export function FileNameDialog({ open, mode, parentPath, file, onClose, onComple
           }}
         >
           <Field className="gap-1.5" data-invalid={Boolean(error)}>
-            <FieldLabel htmlFor="file-name">名称</FieldLabel>
+            <FieldLabel htmlFor="file-name">{t('crud.name')}</FieldLabel>
             <Input
               id="file-name"
               value={name}
               autoFocus
               disabled={isSubmitting}
               aria-invalid={Boolean(error)}
-              placeholder={isCreate ? '请输入文件夹名称' : '请输入名称'}
+              aria-describedby={error ? 'file-name-error' : undefined}
+              placeholder={isCreate ? t('file.enterFolderName') : t('validation.fileName')}
               onChange={event => {
                 setName(event.target.value)
                 setError(null)
               }}
             />
-            {error ? <FieldError>{error}</FieldError> : null}
+            {error ? <FieldError id="file-name-error">{t(error)}</FieldError> : null}
           </Field>
 
           <DialogFooter>
             <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-              取消
+              {t('crud.cancel')}
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
                   <Spinner />
-                  {isCreate ? '创建中' : '保存中'}
+                  {isCreate ? t('crud.creating') : t('crud.saving')}
                 </>
               ) : isCreate ? (
-                '创建'
+                t('crud.create')
               ) : (
-                '保存'
+                t('crud.save')
               )}
             </Button>
           </DialogFooter>

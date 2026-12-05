@@ -5,6 +5,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { motion, useReducedMotion } from 'motion/react'
 
 import { Button } from '@/components/ui/button'
+import { useI18n } from '@/lib/i18n'
 import {
   CONTENT_LAYOUT_VALUES,
   LAYOUT_MODE_OPTIONS,
@@ -73,6 +74,7 @@ function LayoutPreview({ layout }: { layout: LayoutMode }) {
 }
 
 export function LayoutModePicker() {
+  const { t } = useI18n()
   const [layout, setLayout] = usePreferenceField('layout')
 
   return (
@@ -81,8 +83,8 @@ export function LayoutModePicker() {
         <ChoiceTile
           key={option.value}
           active={layout === option.value}
-          label={option.label}
-          title={option.description}
+          label={t(option.labelKey)}
+          title={t(option.descriptionKey)}
           onClick={() => setLayout(option.value)}
         >
           <LayoutPreview layout={option.value} />
@@ -96,6 +98,7 @@ export function LayoutModePicker() {
 }
 
 export function ContentModePicker() {
+  const { t } = useI18n()
   const [mode, setMode] = usePreferenceField('content_layout')
 
   return (
@@ -104,7 +107,7 @@ export function ContentModePicker() {
         <ChoiceTile
           key={value}
           active={mode === value}
-          label={value === 'full-width' ? '流式' : '定宽'}
+          label={value === 'full-width' ? t('preferences.fluid') : t('preferences.fixedWidth')}
           onClick={() => setMode(value)}
         >
           <svg viewBox="0 0 104 66" className="h-14 w-full" fill="none" aria-hidden>
@@ -133,18 +136,19 @@ export function ContentModePicker() {
 }
 
 const THEME_MODES = [
-  { value: 'light', label: '浅色', icon: Sun },
-  { value: 'dark', label: '深色', icon: Moon },
-  { value: 'system', label: '跟随系统', icon: Monitor }
+  { value: 'light', labelKey: 'preferences.light', icon: Sun },
+  { value: 'dark', labelKey: 'preferences.dark', icon: Moon },
+  { value: 'system', labelKey: 'preferences.system', icon: Monitor }
 ] as const
 
 export function ThemeModePicker() {
+  const { t } = useI18n()
   const [mode, setMode] = usePreferenceField('theme_mode')
 
   return (
     <div className="grid grid-cols-3 gap-3 px-2 py-1">
-      {THEME_MODES.map(({ value, label, icon: Icon }) => (
-        <ChoiceTile key={value} active={mode === value} label={label} onClick={() => setMode(value)}>
+      {THEME_MODES.map(({ value, labelKey, icon: Icon }) => (
+        <ChoiceTile key={value} active={mode === value} label={t(labelKey)} onClick={() => setMode(value)}>
           <span className="flex h-12 items-center justify-center">
             <Icon className="size-5" />
           </span>
@@ -156,6 +160,7 @@ export function ThemeModePicker() {
 
 /** Built-in palettes. Picking one clears a custom primary colour so the palette shows through. */
 export function ThemeColorGrid() {
+  const { t } = useI18n()
   const { color, dark, setPreferences } = usePreferencesStore(
     useShallow(state => ({
       color: state.values.theme_color,
@@ -173,7 +178,7 @@ export function ThemeColorGrid() {
           <ChoiceTile
             key={option.value}
             active={active}
-            label={option.label}
+            label={t(option.labelKey)}
             onClick={() => setPreferences({ theme_color: option.value, theme_color_primary: '' })}
           >
             <span className="flex h-9 w-full items-center justify-center">
@@ -196,20 +201,22 @@ function toHex(value: string, fallback: string) {
 }
 
 const SEMANTIC_COLORS = [
-  { field: 'theme_color_primary', label: '主色', fallback: '#3b82f6', cssVar: '--primary' },
-  { field: 'theme_color_success', label: '成功色', fallback: '#10b981', cssVar: '--status-success' },
-  { field: 'theme_color_warning', label: '警告色', fallback: '#f59e0b', cssVar: '--status-warning' },
-  { field: 'theme_color_destructive', label: '危险色', fallback: '#ef4444', cssVar: '--destructive' }
-] as const satisfies readonly { field: keyof PreferenceValueMap; label: string; fallback: string; cssVar: string }[]
+  { field: 'theme_color_primary', labelKey: 'preferences.primary', fallback: '#3b82f6', cssVar: '--primary' },
+  { field: 'theme_color_success', labelKey: 'preferences.success', fallback: '#10b981', cssVar: '--status-success' },
+  { field: 'theme_color_warning', labelKey: 'preferences.warning', fallback: '#f59e0b', cssVar: '--status-warning' },
+  { field: 'theme_color_destructive', labelKey: 'preferences.danger', fallback: '#ef4444', cssVar: '--destructive' }
+] as const satisfies readonly { field: keyof PreferenceValueMap; labelKey: string; fallback: string; cssVar: string }[]
 
-function ColorField({ field, label, fallback, cssVar }: (typeof SEMANTIC_COLORS)[number]) {
+function ColorField({ field, labelKey, fallback, cssVar }: (typeof SEMANTIC_COLORS)[number]) {
+  const { t } = useI18n()
+  const label = t(labelKey)
   const [value, setValue] = usePreferenceField(field)
 
   return (
     <div className="flex min-h-10 items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent/50">
       <span className="text-sm">{label}</span>
       <div className="flex items-center gap-1.5">
-        <span className="text-xs text-muted-foreground uppercase">{value || '默认'}</span>
+        <span className="font-mono text-xs text-muted-foreground uppercase">{value || t('crud.default')}</span>
         <label className="relative size-7 cursor-pointer overflow-hidden rounded-md border shadow-xs">
           <span className="absolute inset-0" style={{ backgroundColor: value || `var(${cssVar})` }} />
           <input
@@ -224,7 +231,7 @@ function ColorField({ field, label, fallback, cssVar }: (typeof SEMANTIC_COLORS)
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label={`重置${label}`}
+          aria-label={t('preferences.resetColor', { label })}
           disabled={!value}
           onClick={() => setValue('')}
           className={cn(!value && 'invisible')}
@@ -266,6 +273,7 @@ export function RadiusPicker() {
 }
 
 export function TransitionPicker() {
+  const { t } = useI18n()
   const [name, setName] = usePreferenceField('transition_name')
   const reduceMotion = useReducedMotion()
 
@@ -275,7 +283,7 @@ export function TransitionPicker() {
         <ChoiceTile
           key={option.value}
           active={name === option.value}
-          label={option.label}
+          label={t(option.labelKey)}
           onClick={() => setName(option.value)}
         >
           <span className="flex h-12 w-full items-center justify-center">

@@ -1,6 +1,7 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 
+import { getLocale } from '@/lib/i18n/locale'
+import { translate } from '@/lib/i18n/messages'
 import { toast } from '@/components/ui/toast'
 import { endSession } from '@/lib/end-session'
 import { LOCK_SCREEN_KEY } from '@/lib/constants'
@@ -13,23 +14,34 @@ interface LogoutOptions {
 
 export function useLogout() {
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const logout = useAuthStore(state => state.logout)
   const clearLocalSession = useAuthStore(state => state.clearLocalSession)
   const resetTabs = useTabsStore(state => state.resetTabs)
 
   return async ({ revokeOnServer = true }: LogoutOptions = {}) => {
+    // Signing out resets the account locale; keep this action's result in the language it was taken in.
+    const locale = getLocale()
     // A lock set by this user must not greet the next one who signs in on this tab.
     sessionStorage.removeItem(LOCK_SCREEN_KEY)
-    try {
-      await endSession({
-        clearAuthSession: revokeOnServer ? logout : clearLocalSession,
-        queryClient,
-        resetTabs,
-        navigate
+    let revocation: Promise<boolean> | undefined
+    await endSession({
+      clearAuthSession: () => {
+        if (revokeOnServer)
+          revocation = logout().then(
+            () => true,
+            () => false
+          )
+        else clearLocalSession()
+      },
+      resetTabs,
+      navigate
+    })
+    if (revocation) {
+      const confirmed = await revocation
+      toast.add({
+        title: translate(locale, confirmed ? 'login.signedOut' : 'login.localSignOut'),
+        type: confirmed ? 'success' : 'warning'
       })
-    } finally {
-      if (revokeOnServer) toast.add({ title: '已退出登录', type: 'success' })
     }
   }
 }

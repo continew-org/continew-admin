@@ -15,7 +15,7 @@ import { RequiredMark } from '@/components/required-mark'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter } from '@/components/ui/drawer'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -25,24 +25,27 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toast'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
+import { LocalFieldError } from '@/components/local-field-error'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { listPackageDict, packageKeys } from '@/lib/api/package'
 import { createTenant, tenantKeys, updateTenant, type TenantDetailResp, type TenantReq } from '@/lib/api/tenant'
 import { encryptByRsa } from '@/lib/crypto'
-import { PASSWORD_HINT, PASSWORD_PATTERN } from '@/lib/password'
+import { PASSWORD_HINT_KEY, PASSWORD_PATTERN } from '@/lib/password'
 
 import { useTenantDetail } from './use-tenant-detail'
 
 /** Mirrors `RegexConstants.USERNAME`: 4-64 chars, letters, digits, underscore, letter first. */
 const USERNAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{3,64}$/
 
-const USERNAME_HINT = '管理员用户名长度为 4-64 个字符，支持字母、数字、下划线，且以字母开头'
+const USERNAME_HINT_KEY = 'validation.tenantAdminName'
 
 const formSchema = z.object({
-  name: z.string().trim().min(1, '请输入租户名称').max(30, '名称长度不能超过 30 个字符'),
+  name: z.string().trim().min(1, 'validation.tenantName').max(30, 'validation.nameLength30'),
   domain: z
     .string()
-    .max(255, '域名长度不能超过 255 个字符')
-    .refine(value => !value || (/^[^\s/?#]+$/.test(value) && !value.includes('://')), '请输入不含协议的域名或 IP'),
+    .max(255, 'validation.tenantDomainLength')
+    .refine(value => !value || (/^[^\s/?#]+$/.test(value) && !value.includes('://')), 'validation.tenantDomain'),
   expireTime: z.string().refine(value => {
     if (!value) {
       return true
@@ -50,11 +53,11 @@ const formSchema = z.object({
 
     const date = new Date(value.replace(/-/g, '/'))
     return !Number.isNaN(date.getTime()) && date.getTime() > Date.now()
-  }, '过期时间必须是未来时间'),
-  adminUsername: z.string().max(64, '管理员用户名长度不能超过 64 个字符'),
-  adminPassword: z.string().max(32, '密码长度不能超过 32 个字符'),
+  }, 'validation.tenantExpiry'),
+  adminUsername: z.string().max(64, 'validation.tenantAdminLength'),
+  adminPassword: z.string().max(32, 'validation.passwordLength32'),
   packageId: z.string(),
-  description: z.string().max(200, '描述长度不能超过 200 个字符'),
+  description: z.string().max(200, 'validation.descriptionLength'),
   status: z.union([z.literal(1), z.literal(2)])
 })
 
@@ -118,6 +121,7 @@ interface TenantFormDrawerProps {
  * to an existing tenant is kept in the form so the required `packageId` still travels.
  */
 export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const formRef = React.useRef<HTMLFormElement>(null)
   const isCreate = tenantId === null
@@ -161,7 +165,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
           password = encryptByRsa(value.adminPassword)
         } catch {
           // Encryption happens locally, so the HTTP layer is not there to report it.
-          toast.add({ title: '密码加密失败，请刷新页面后重试', type: 'error' })
+          toast.add({ title: translateNow('profile.encryptionFailed'), type: 'error' })
           return
         }
 
@@ -174,7 +178,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
 
           onClose()
           void queryClient.invalidateQueries({ queryKey: tenantKeys.all })
-          toast.add({ title: '新增成功', type: 'success' })
+          toast.add({ title: translateNow('crud.created'), type: 'success' })
         } catch {
           // The HTTP layer already reported the failure.
         }
@@ -188,7 +192,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
         onClose()
         // One prefix covers both the list and the cached detail.
         void queryClient.invalidateQueries({ queryKey: tenantKeys.all })
-        toast.add({ title: '修改成功', type: 'success' })
+        toast.add({ title: translateNow('crud.updated'), type: 'success' })
       } catch {
         // The HTTP layer already reported the failure.
       }
@@ -224,7 +228,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isCreate ? '新增租户' : '修改租户'}
+      title={isCreate ? t('tenant.add') : t('tenant.edit')}
       icon={<Building2 className="size-4" />}
       width={32}
       canClose={() => !form.state.isSubmitting}
@@ -248,7 +252,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel>
-                        名称
+                        {t('crud.name')}
                         <RequiredMark />
                       </FieldLabel>
                       <Input
@@ -257,10 +261,10 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                         onChange={event => field.handleChange(event.target.value)}
                         onBlur={field.handleBlur}
                         maxLength={30}
-                        placeholder="请输入租户名称"
+                        placeholder={t('validation.tenantName')}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -272,7 +276,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
 
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
-                      <FieldLabel>域名</FieldLabel>
+                      <FieldLabel>{t('crud.domain')}</FieldLabel>
                       <InputGroup>
                         <InputGroupAddon align="inline-start">
                           <span className="text-xs text-muted-foreground">http(s)://</span>
@@ -283,11 +287,11 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                           onChange={event => field.handleChange(event.target.value)}
                           onBlur={field.handleBlur}
                           maxLength={255}
-                          placeholder="请输入需要绑定的域名"
+                          placeholder={t('tenant.domainPlaceholder')}
                           aria-invalid={invalid}
                         />
                       </InputGroup>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -299,7 +303,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
 
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
-                      <FieldLabel>过期时间</FieldLabel>
+                      <FieldLabel>{t('tenant.expires')}</FieldLabel>
                       <ExpiryPicker
                         value={field.state.value}
                         onChange={field.handleChange}
@@ -307,9 +311,9 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                         invalid={invalid}
                       />
                       {invalid ? (
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       ) : (
-                        <FieldDescription>留空表示永不过期；若设置则必须是未来时间</FieldDescription>
+                        <FieldDescription>{t('tenant.expiryHint')}</FieldDescription>
                       )}
                     </Field>
                   )
@@ -321,8 +325,10 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                   <form.Field
                     name="adminUsername"
                     validators={{
-                      onBlur: ({ value }) => (USERNAME_PATTERN.test(value) ? undefined : { message: USERNAME_HINT }),
-                      onSubmit: ({ value }) => (USERNAME_PATTERN.test(value) ? undefined : { message: USERNAME_HINT })
+                      onBlur: ({ value }) =>
+                        USERNAME_PATTERN.test(value) ? undefined : { message: USERNAME_HINT_KEY },
+                      onSubmit: ({ value }) =>
+                        USERNAME_PATTERN.test(value) ? undefined : { message: USERNAME_HINT_KEY }
                     }}
                   >
                     {field => {
@@ -331,7 +337,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                       return (
                         <Field className="gap-1.5" data-invalid={invalid}>
                           <FieldLabel>
-                            管理员用户
+                            {t('tenant.admin')}
                             <RequiredMark />
                           </FieldLabel>
                           <Input
@@ -340,11 +346,11 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                             onChange={event => field.handleChange(event.target.value)}
                             onBlur={field.handleBlur}
                             maxLength={64}
-                            placeholder="请输入管理员用户"
+                            placeholder={t('tenant.enterAdmin')}
                             autoComplete="off"
                             aria-invalid={invalid}
                           />
-                          <FieldError errors={field.state.meta.errors} />
+                          <LocalFieldError errors={field.state.meta.errors} />
                         </Field>
                       )
                     }}
@@ -353,8 +359,10 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                   <form.Field
                     name="adminPassword"
                     validators={{
-                      onBlur: ({ value }) => (PASSWORD_PATTERN.test(value) ? undefined : { message: PASSWORD_HINT }),
-                      onSubmit: ({ value }) => (PASSWORD_PATTERN.test(value) ? undefined : { message: PASSWORD_HINT })
+                      onBlur: ({ value }) =>
+                        PASSWORD_PATTERN.test(value) ? undefined : { message: PASSWORD_HINT_KEY },
+                      onSubmit: ({ value }) =>
+                        PASSWORD_PATTERN.test(value) ? undefined : { message: PASSWORD_HINT_KEY }
                     }}
                   >
                     {field => {
@@ -363,7 +371,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                       return (
                         <Field className="gap-1.5" data-invalid={invalid}>
                           <FieldLabel>
-                            管理员密码
+                            {t('tenant.password')}
                             <RequiredMark />
                           </FieldLabel>
                           <PasswordInput
@@ -372,14 +380,14 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                             onChange={event => field.handleChange(event.target.value)}
                             onBlur={field.handleBlur}
                             maxLength={32}
-                            placeholder="请输入管理员密码"
+                            placeholder={t('tenant.enterPassword')}
                             autoComplete="new-password"
                             aria-invalid={invalid}
                           />
                           {invalid ? (
-                            <FieldError errors={field.state.meta.errors} />
+                            <LocalFieldError errors={field.state.meta.errors} />
                           ) : (
-                            <FieldDescription>{PASSWORD_HINT}</FieldDescription>
+                            <FieldDescription>{t(PASSWORD_HINT_KEY)}</FieldDescription>
                           )}
                         </Field>
                       )
@@ -389,7 +397,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                   <form.Field
                     name="packageId"
                     validators={{
-                      onSubmit: ({ value }) => (value ? undefined : { message: '请选择套餐' })
+                      onSubmit: ({ value }) => (value ? undefined : { message: 'validation.tenantPackage' })
                     }}
                   >
                     {field => {
@@ -398,7 +406,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                       return (
                         <Field className="gap-1.5" data-invalid={invalid}>
                           <FieldLabel>
-                            套餐
+                            {t('tenant.package')}
                             <RequiredMark />
                           </FieldLabel>
 
@@ -411,7 +419,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                               onValueChange={value => field.handleChange(value ?? '')}
                             >
                               <SelectTrigger className="w-full" aria-invalid={invalid}>
-                                <SelectValue placeholder="请选择套餐" />
+                                <SelectValue placeholder={t('validation.tenantPackage')} />
                               </SelectTrigger>
                               <SelectContent alignItemWithTrigger={false}>
                                 <SelectGroup>
@@ -429,22 +437,24 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                                 <EmptyMedia>
                                   <PackageOpen />
                                 </EmptyMedia>
-                                <EmptyTitle>{packages.isError ? '套餐加载失败' : '暂无可用套餐'}</EmptyTitle>
+                                <EmptyTitle>
+                                  {packages.isError ? t('tenant.packageError') : t('tenant.noPackages')}
+                                </EmptyTitle>
                                 <EmptyDescription>
                                   {packages.isError ? (
-                                    '请关闭抽屉后重新打开重试'
+                                    t('tenant.reopen')
                                   ) : (
                                     <>
-                                      {'请先在「'}
+                                      {t('tenant.packageLinkBefore')}
                                       <Button
                                         nativeButton={false}
                                         variant="link"
                                         className="h-auto p-0 align-baseline text-sm font-normal"
                                         render={<Link to="/tenant/package" />}
                                       >
-                                        套餐管理
+                                        {t('tenant.packages')}
                                       </Button>
-                                      {'」中创建并启用套餐'}
+                                      {t('tenant.packageLinkAfter')}
                                     </>
                                   )}
                                 </EmptyDescription>
@@ -452,7 +462,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                             </Empty>
                           )}
 
-                          {packageOptions.length > 0 ? <FieldError errors={field.state.meta.errors} /> : null}
+                          {packageOptions.length > 0 ? <LocalFieldError errors={field.state.meta.errors} /> : null}
                         </Field>
                       )
                     }}
@@ -466,7 +476,7 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
 
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
-                      <FieldLabel>描述</FieldLabel>
+                      <FieldLabel>{t('crud.description')}</FieldLabel>
                       <Textarea
                         name="description"
                         value={field.state.value}
@@ -474,10 +484,10 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                         onBlur={field.handleBlur}
                         maxLength={200}
                         rows={3}
-                        placeholder="请输入描述"
+                        placeholder={t('crud.enterDescription')}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -487,9 +497,9 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
                 {field => (
                   <Field orientation="horizontal" className="items-center justify-between">
                     <FieldContent>
-                      <FieldLabel>状态</FieldLabel>
+                      <FieldLabel>{t('crud.status')}</FieldLabel>
                       <FieldDescription>
-                        {field.state.value === 1 ? '启用后该租户可以正常访问' : '禁用后该租户无法访问'}
+                        {field.state.value === 1 ? t('tenant.accessEnabled') : t('tenant.accessDisabled')}
                       </FieldDescription>
                     </FieldContent>
                     <Switch
@@ -507,16 +517,16 @@ export function TenantFormDrawer({ tenantId, open, onClose }: TenantFormDrawerPr
               {isSubmitting => (
                 <>
                   <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-                    取消
+                    {t('crud.cancel')}
                   </Button>
                   <Button type="submit" disabled={isSubmitting}>
                     {isSubmitting ? (
                       <>
                         <Spinner />
-                        保存中
+                        {t('crud.saving')}
                       </>
                     ) : (
-                      '保存'
+                      t('crud.save')
                     )}
                   </Button>
                 </>

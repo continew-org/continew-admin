@@ -1,8 +1,10 @@
 import { useRouterState, type RegisteredRouter } from '@tanstack/react-router'
 
+import { getLocale } from '@/lib/i18n/locale'
+import { translate } from '@/lib/i18n/messages'
 import type { RouteResp } from '@/lib/api/types'
 import { findMenuByPath } from './menu'
-import { formatSegmentTitle, STATIC_ROUTE_ICONS, STATIC_ROUTE_TITLES } from './route-titles'
+import { formatSegmentTitle, STATIC_ROUTE_ICONS, staticRouteTitle } from './route-titles'
 
 export interface RouteInfo {
   title: string
@@ -13,14 +15,15 @@ export interface RouteInfo {
  * Title and icon for a pathname: static routes first, then the backend menu. Real routes outside
  * the menu fall back to a title generated from the last segment; unknown paths (404s) return null.
  */
-export function resolveRouteInfo(pathname: string, menuRoutes: readonly RouteResp[], router: RegisteredRouter) {
-  if (pathname === '/dashboard' || pathname === '/dashboard/') {
-    return { title: '仪表盘', icon: 'dashboard' }
-  }
-
-  if (STATIC_ROUTE_TITLES[pathname]) {
-    return { title: STATIC_ROUTE_TITLES[pathname], icon: STATIC_ROUTE_ICONS[pathname] ?? 'common' }
-  }
+export function resolveRouteInfo(
+  pathname: string,
+  menuRoutes: readonly RouteResp[],
+  router: RegisteredRouter,
+  locale = getLocale()
+) {
+  const staticPath = pathname.replace(/\/+$/, '')
+  const title = staticRouteTitle(staticPath, locale)
+  if (title) return { title, icon: STATIC_ROUTE_ICONS[staticPath] ?? 'common' }
 
   const entry = findMenuByPath(menuRoutes, pathname)
   if (entry?.title) {
@@ -32,7 +35,7 @@ export function resolveRouteInfo(pathname: string, menuRoutes: readonly RouteRes
   }
 
   const segment = pathname.split('/').filter(Boolean).pop()
-  return { title: segment ? formatSegmentTitle(segment) : '新标签页', icon: 'common' }
+  return { title: segment ? formatSegmentTitle(segment) : translate(locale, 'nav.newTab'), icon: 'common' }
 }
 
 export function usePathname() {

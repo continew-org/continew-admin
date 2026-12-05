@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 
+import { getAccessToken, getAuthGeneration } from '@/lib/auth-session'
+import { ApiError, reportError } from '@/lib/http'
 import { queryClient } from '@/lib/query-client'
 
 /**
@@ -39,3 +41,18 @@ export const useShellStore = create<ShellState>()(set => ({
   setSearchOpen: searchOpen => set({ searchOpen }),
   setLockSetupOpen: lockSetupOpen => set({ lockSetupOpen })
 }))
+
+/** An unavailable profile must not prevent this session's page data from being refreshed. */
+export async function refreshCurrentPage(loadUser: () => Promise<void>, invalidate: () => Promise<void>) {
+  const generation = getAuthGeneration()
+  try {
+    await loadUser()
+  } catch (error) {
+    if (generation !== getAuthGeneration()) return
+    reportError(error)
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return
+  }
+  if (!getAccessToken() || generation !== getAuthGeneration()) return
+  useShellStore.getState().refresh()
+  await invalidate()
+}

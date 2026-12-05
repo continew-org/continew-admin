@@ -7,6 +7,7 @@ import NProgress from 'nprogress'
 import { useShallow } from 'zustand/react/shallow'
 
 import { toast } from '@/components/ui/toast'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { useLogout } from '@/hooks/use-logout'
 import { useSiteOptions } from '@/hooks/use-site-options'
 import { useAuthStore } from '@/stores/auth/auth-provider'
@@ -163,10 +164,10 @@ export function UpdateChecker() {
         if (match && new URL(match[1], location.href).href !== current) {
           notified = true
           toast.add({
-            title: '发现新版本',
-            description: '系统已更新，刷新页面即可使用新版本。',
+            title: translateNow('shell.updateAvailable'),
+            description: translateNow('shell.updateDescription'),
             timeout: 0,
-            actionProps: { children: '立即刷新', onClick: () => location.reload() }
+            actionProps: { children: translateNow('shell.refreshNow'), onClick: () => location.reload() }
           })
         }
       } catch {

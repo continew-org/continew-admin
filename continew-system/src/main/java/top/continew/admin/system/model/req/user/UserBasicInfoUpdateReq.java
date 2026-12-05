@@ -44,14 +44,14 @@ public class UserBasicInfoUpdateReq implements Serializable {
      * 昵称
      */
     @Schema(description = "昵称", example = "张三")
-    @NotBlank(message = "昵称不能为空")
-    @Pattern(regexp = RegexConstants.GENERAL_NAME, message = "昵称长度为 2-30 个字符，支持中文、字母、数字、下划线，短横线")
+    @NotBlank(message = "{validation.nickname.required}")
+    @Pattern(regexp = RegexConstants.GENERAL_NAME, message = "{validation.nickname.pattern}")
     private String nickname;
 
     /**
      * 性别
      */
     @Schema(description = "性别", example = "1")
-    @NotNull(message = "性别无效")
+    @NotNull(message = "{validation.user.gender.invalid}")
     private GenderEnum gender;
 }

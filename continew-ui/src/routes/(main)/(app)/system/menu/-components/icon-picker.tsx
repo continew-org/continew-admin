@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import { createElement, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ScrollFade } from '@animate-ui/react/primitives/effects/scroll-fade'
@@ -18,16 +19,32 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { resolveMenuIcon } from '@/navigation/menu-icons'
 import { cn } from 'cn'
 
+import type { MessageKey } from '@/lib/i18n/messages'
+
+type IconCategoryKey = Extract<
+  MessageKey,
+  | 'menu.icons.common'
+  | 'menu.icons.users'
+  | 'menu.icons.devices'
+  | 'menu.icons.navigation'
+  | 'menu.icons.documents'
+  | 'menu.icons.charts'
+  | 'menu.icons.business'
+  | 'menu.icons.messages'
+  | 'menu.icons.design'
+  | 'menu.icons.media'
+>
+
 interface IconCategory {
   key: string
-  label: string
+  label: IconCategoryKey
   keywords: string[]
 }
 
 const ICON_CATEGORIES: IconCategory[] = [
   {
     key: 'common',
-    label: '常用推荐',
+    label: 'menu.icons.common',
     keywords: [
       'layout',
       'dashboard',
@@ -80,7 +97,7 @@ const ICON_CATEGORIES: IconCategory[] = [
   },
   {
     key: 'user',
-    label: '用户权限',
+    label: 'menu.icons.users',
     keywords: [
       'user',
       'users',
@@ -108,7 +125,7 @@ const ICON_CATEGORIES: IconCategory[] = [
   },
   {
     key: 'system',
-    label: '系统设备',
+    label: 'menu.icons.devices',
     keywords: [
       'settings',
       'cog',
@@ -149,7 +166,7 @@ const ICON_CATEGORIES: IconCategory[] = [
   },
   {
     key: 'layout',
-    label: '布局导航',
+    label: 'menu.icons.navigation',
     keywords: [
       'layout',
       'grid',
@@ -183,7 +200,7 @@ const ICON_CATEGORIES: IconCategory[] = [
   },
   {
     key: 'files',
-    label: '文档文件',
+    label: 'menu.icons.documents',
     keywords: [
       'file',
       'files',
@@ -208,7 +225,7 @@ const ICON_CATEGORIES: IconCategory[] = [
   },
   {
     key: 'chart',
-    label: '数据图表',
+    label: 'menu.icons.charts',
     keywords: [
       'chart',
       'graph',
@@ -234,7 +251,7 @@ const ICON_CATEGORIES: IconCategory[] = [
   },
   {
     key: 'commerce',
-    label: '商务交易',
+    label: 'menu.icons.business',
     keywords: [
       'dollar',
       'currency',
@@ -266,7 +283,7 @@ const ICON_CATEGORIES: IconCategory[] = [
   },
   {
     key: 'communication',
-    label: '消息通讯',
+    label: 'menu.icons.messages',
     keywords: [
       'mail',
       'email',
@@ -293,7 +310,7 @@ const ICON_CATEGORIES: IconCategory[] = [
   },
   {
     key: 'editor',
-    label: '编辑设计',
+    label: 'menu.icons.design',
     keywords: [
       'edit',
       'pen',
@@ -324,7 +341,7 @@ const ICON_CATEGORIES: IconCategory[] = [
   },
   {
     key: 'media',
-    label: '媒体影音',
+    label: 'menu.icons.media',
     keywords: [
       'image',
       'picture',
@@ -380,14 +397,6 @@ const ALL_ICONS: LucideIconMeta[] = Object.entries(icons).map(([pascal, componen
     categories: new Set(matchedCategories.map(category => category.key))
   }
 })
-
-const CATEGORY_ITEMS = [
-  { value: 'all', label: `全部 (${ALL_ICONS.length})` },
-  ...ICON_CATEGORIES.map(category => ({
-    value: category.key,
-    label: `${category.label} (${ALL_ICONS.filter(icon => icon.categories.has(category.key)).length})`
-  }))
-]
 
 function getGridColumns() {
   if (window.matchMedia('(min-width: 1024px)').matches) return 10
@@ -494,9 +503,21 @@ interface IconPickerProps {
 }
 
 export function IconPicker({ id, value, onChange, disabled = false }: IconPickerProps) {
+  const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('common')
+
+  const categoryItems = useMemo(
+    () => [
+      { value: 'all', label: t('menu.icons.all', { count: ALL_ICONS.length }) },
+      ...ICON_CATEGORIES.map(category => ({
+        value: category.key,
+        label: `${t(category.label)} (${ALL_ICONS.filter(icon => icon.categories.has(category.key)).length})`
+      }))
+    ],
+    [t]
+  )
 
   /** Keep the identity stable, otherwise the grid resets its scroll position on unrelated renders. */
   const filteredIcons = useMemo(() => {
@@ -533,7 +554,7 @@ export function IconPicker({ id, value, onChange, disabled = false }: IconPicker
               <span className="truncate">{value}</span>
             </>
           ) : (
-            <span className="truncate text-muted-foreground">点击选择图标</span>
+            <span className="truncate text-muted-foreground">{t('menu.icons.choose')}</span>
           )}
         </DialogTrigger>
         {value && !disabled && (
@@ -541,7 +562,7 @@ export function IconPicker({ id, value, onChange, disabled = false }: IconPicker
             type="button"
             variant="ghost"
             size="icon-xs"
-            aria-label="清除图标"
+            aria-label={t('menu.icons.clear')}
             className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             onClick={() => onChange(null)}
           >
@@ -552,8 +573,8 @@ export function IconPicker({ id, value, onChange, disabled = false }: IconPicker
 
       <DialogContent className="max-w-md sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>选择菜单图标</DialogTitle>
-          <DialogDescription className="sr-only">选择菜单图标</DialogDescription>
+          <DialogTitle>{t('menu.icons.title')}</DialogTitle>
+          <DialogDescription className="sr-only">{t('menu.icons.title')}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3 pt-1">
@@ -563,7 +584,7 @@ export function IconPicker({ id, value, onChange, disabled = false }: IconPicker
                 <Search className="size-4 text-muted-foreground" />
               </InputGroupAddon>
               <InputGroupInput
-                placeholder="搜索图标名称"
+                placeholder={t('menu.icons.search')}
                 value={search}
                 onChange={event => setSearch(event.target.value)}
                 autoFocus
@@ -575,7 +596,7 @@ export function IconPicker({ id, value, onChange, disabled = false }: IconPicker
                     type="button"
                     variant="ghost"
                     size="icon-xs"
-                    aria-label="清空搜索"
+                    aria-label={t('crud.clearSearch')}
                     onClick={() => setSearch('')}
                   >
                     <X className="size-3.5" />
@@ -589,14 +610,14 @@ export function IconPicker({ id, value, onChange, disabled = false }: IconPicker
               onValueChange={nextValue => {
                 if (nextValue) setCategory(nextValue)
               }}
-              items={CATEGORY_ITEMS}
+              items={categoryItems}
             >
               <SelectTrigger className="max-[769px]:text-base!">
-                <SelectValue placeholder="选择分类" />
+                <SelectValue placeholder={t('menu.icons.category')} />
               </SelectTrigger>
               <SelectContent align="end">
                 <SelectGroup>
-                  {CATEGORY_ITEMS.map(item => (
+                  {categoryItems.map(item => (
                     <SelectItem key={item.value} value={item.value}>
                       {item.label}
                     </SelectItem>
@@ -609,7 +630,7 @@ export function IconPicker({ id, value, onChange, disabled = false }: IconPicker
           <div className="overflow-hidden rounded-lg border bg-muted/20">
             {filteredIcons.length === 0 ? (
               <div className="flex h-40 flex-col items-center justify-center gap-1.5 p-2.5 text-xs text-muted-foreground">
-                <span>未找到匹配的图标</span>
+                <span>{t('menu.icons.empty')}</span>
                 {category !== 'all' && (
                   <Button
                     type="button"
@@ -618,7 +639,7 @@ export function IconPicker({ id, value, onChange, disabled = false }: IconPicker
                     onClick={() => setCategory('all')}
                     className="h-auto p-0 text-xs text-primary"
                   >
-                    切换至「全部」分类继续搜索
+                    {t('menu.icons.searchAll')}
                   </Button>
                 )}
               </div>

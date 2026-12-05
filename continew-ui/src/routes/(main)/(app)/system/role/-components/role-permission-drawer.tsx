@@ -17,6 +17,9 @@ import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toast'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { MENU_TYPE_KEYS, type MenuType } from '@/lib/api/menu'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow, type Translator } from '@/lib/i18n/messages'
 import {
   listRolePermissionTree,
   roleKeys,
@@ -33,29 +36,24 @@ interface RolePermissionDrawerProps {
   readonly onClose: () => void
 }
 
-const PERMISSION_TYPE_LABELS: Readonly<Record<number, string | undefined>> = {
-  1: '目录',
-  2: '菜单',
-  3: '按钮'
-}
-
-function toCheckablePermissionNodes(nodes: RolePermissionResp[]): CheckableTreeNode[] {
+function toCheckablePermissionNodes(nodes: RolePermissionResp[], t: Translator): CheckableTreeNode[] {
   return nodes.map(node => {
-    const typeLabel = PERMISSION_TYPE_LABELS[Number(node.type)]
+    const typeLabel = MENU_TYPE_KEYS[Number(node.type) as MenuType]
 
     return {
       id: String(node.id),
       parentId: node.parentId ? String(node.parentId) : null,
       label: node.title,
       searchTerms: node.permission ?? '',
-      tag: typeLabel ? <Badge variant="secondary">{typeLabel}</Badge> : null,
+      tag: typeLabel ? <Badge variant="secondary">{t(typeLabel)}</Badge> : null,
       subtitle: node.permission ? <Badge variant="secondary">{node.permission}</Badge> : null,
-      children: node.children?.length ? toCheckablePermissionNodes(node.children) : undefined
+      children: node.children?.length ? toCheckablePermissionNodes(node.children, t) : undefined
     }
   })
 }
 
 export function RolePermissionDrawer({ role, open, onClose }: RolePermissionDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const shownRole = useLastRecord(role)
   const roleId = shownRole?.id ?? null
@@ -89,7 +87,7 @@ export function RolePermissionDrawer({ role, open, onClose }: RolePermissionDraw
     resetOnClose: false
   })
 
-  const treeNodes = React.useMemo(() => toCheckablePermissionNodes(permTree.data ?? []), [permTree.data])
+  const treeNodes = React.useMemo(() => toCheckablePermissionNodes(permTree.data ?? [], t), [permTree.data, t])
 
   const handleSave = async () => {
     if (roleId === null) return
@@ -102,7 +100,7 @@ export function RolePermissionDrawer({ role, open, onClose }: RolePermissionDraw
         menuCheckStrictly
       })
 
-      toast.add({ title: '修改功能权限成功', type: 'success' })
+      toast.add({ title: translateNow('role.permissionsUpdated'), type: 'success' })
       onClose()
       void queryClient.invalidateQueries({ queryKey: roleKeys.all })
     } catch {
@@ -119,7 +117,7 @@ export function RolePermissionDrawer({ role, open, onClose }: RolePermissionDraw
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title="分配功能权限"
+      title={t('role.assignPermissions')}
       icon={<KeyRound className="size-4" />}
       badge={shownRole ? <Badge variant="secondary">{shownRole.name}</Badge> : undefined}
       width={36}
@@ -144,9 +142,9 @@ export function RolePermissionDrawer({ role, open, onClose }: RolePermissionDraw
           <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
             <Field orientation="horizontal">
               <FieldContent>
-                <FieldLabel>父子联动</FieldLabel>
+                <FieldLabel>{t('role.cascade')}</FieldLabel>
                 <FieldDescription>
-                  {menuCheckStrictly ? '已开启独立选择' : '勾选上级菜单时自动全选子菜单与操作按钮'}
+                  {menuCheckStrictly ? t('role.independentMenus') : t('role.menuCascadeHint')}
                 </FieldDescription>
               </FieldContent>
               <Switch checked={!menuCheckStrictly} onCheckedChange={checked => setMenuCheckStrictly(!checked)} />
@@ -157,23 +155,23 @@ export function RolePermissionDrawer({ role, open, onClose }: RolePermissionDraw
               checkedKeys={selectedMenuIds}
               onCheckedChange={setSelectedMenuIds}
               checkStrictly={menuCheckStrictly}
-              searchPlaceholder="搜索菜单或权限名"
+              searchPlaceholder={t('role.searchPermissions')}
               fillHeight
             />
           </div>
 
           <DrawerFooter>
             <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-              取消
+              {t('crud.cancel')}
             </Button>
             <Button type="button" disabled={isSubmitting} onClick={handleSave}>
               {isSubmitting ? (
                 <>
                   <Spinner />
-                  保存中
+                  {t('crud.saving')}
                 </>
               ) : (
-                '保存'
+                t('crud.save')
               )}
             </Button>
           </DrawerFooter>

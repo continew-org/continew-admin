@@ -15,6 +15,7 @@ import { useListTable } from '@/hooks/use-list-table'
 import { usePermission } from '@/hooks/use-permission'
 import { demoKeys, listDemos, type DemoResp } from '@/lib/api/demo'
 import type { PageResp } from '@/lib/api/types'
+import { useI18n } from '@/lib/i18n'
 
 import { createDemoColumns, type DemoAction } from './demo-columns'
 import { DemoDeleteDialog } from './demo-delete-dialog'
@@ -25,13 +26,14 @@ const DEFAULT_SORT = 'id,desc'
 const SKELETON_WIDTHS = ['mx-auto w-6', 'w-40', 'w-16', 'w-24', 'w-28', 'mx-auto w-10']
 
 export function DemoList() {
+  const { t, locale } = useI18n()
   const { hasPermission } = usePermission()
 
   const [searchInput, setSearchInput] = React.useState('')
   const [keyword, setKeyword] = React.useState('')
 
   // One state per overlay: a null value means it is closed, so "which record" and "is it open" can
-  // never drift apart. The form drawer holds an object, because a null id there means 新增.
+  // never drift apart. The form drawer holds an object, because a null id there means creation.
   const [formTarget, setFormTarget] = React.useState<{ demoId: string | number | null } | null>(null)
   const [deletingDemo, setDeletingDemo] = React.useState<DemoResp | null>(null)
   const fullscreen = useFullscreenTransition()
@@ -59,8 +61,8 @@ export function DemoList() {
   )
 
   const buildColumns = React.useCallback(
-    (rowOffset: number) => createDemoColumns(handleRowAction, rowOffset),
-    [handleRowAction]
+    (rowOffset: number) => createDemoColumns(handleRowAction, rowOffset, t, locale),
+    [handleRowAction, t, locale]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<DemoResp, PageResp<DemoResp>>({
@@ -92,12 +94,12 @@ export function DemoList() {
         value={searchInput}
         onValueChange={setSearchInput}
         onSearch={handleSearch}
-        placeholder="搜索示例名称"
+        placeholder={t('demo.search')}
       />
       {hasActiveFilters ? (
         <Button type="button" variant="ghost" onClick={resetFilters}>
           <RefreshCw />
-          重置
+          {t('crud.reset')}
         </Button>
       ) : null}
     </>
@@ -116,7 +118,7 @@ export function DemoList() {
         hasPermission('system:demo:create') && (
           <Button className="w-full sm:w-auto" onClick={() => setFormTarget({ demoId: null })}>
             <Plus />
-            新增示例
+            {t('demo.create')}
           </Button>
         )
       }
@@ -126,8 +128,8 @@ export function DemoList() {
   return (
     <>
       <ListPageCard
-        title="示例管理"
-        description="管理示例数据，用于验证模块脚手架的完整链路"
+        title={t('demo.page')}
+        description={t('demo.description')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}
@@ -150,11 +152,7 @@ export function DemoList() {
         open={formTarget !== null}
         onClose={() => setFormTarget(null)}
       />
-      <DemoDeleteDialog
-        demo={deletingDemo}
-        open={deletingDemo !== null}
-        onClose={() => setDeletingDemo(null)}
-      />
+      <DemoDeleteDialog demo={deletingDemo} open={deletingDemo !== null} onClose={() => setDeletingDemo(null)} />
     </>
   )
 }

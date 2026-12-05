@@ -60,13 +60,13 @@ public class JobLogQuery extends JobPageQuery {
      * 任务批次状态
      */
     @Schema(description = "任务批次状态", example = "1")
-    @EnumValue(value = JobExecuteStatusEnum.class, message = "任务批次状态无效")
+    @EnumValue(value = JobExecuteStatusEnum.class, message = "{validation.job.batchStatus.invalid}")
     private Integer taskBatchStatus;
 
     /**
      * 创建时间
      */
     @Schema(description = "创建时间", example = "2023-08-08 00:00:00,2023-08-08 23:59:59")
-    @Size(max = 2, message = "创建时间必须是一个范围")
+    @Size(max = 2, message = "{validation.createdAt.range}")
     private LocalDateTime[] datetimeRange;
 }

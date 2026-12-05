@@ -1,5 +1,6 @@
 import { useShallow } from 'zustand/react/shallow'
 
+import { useI18n } from '@/lib/i18n'
 import {
   BREADCRUMB_STYLE_OPTIONS,
   HEADER_MENU_ALIGN_OPTIONS,
@@ -29,10 +30,15 @@ import {
   TransitionPicker
 } from './preference-pickers'
 
-const SIDEBAR_VARIANT_LABELS = { inset: '内嵌', sidebar: '侧边', floating: '悬浮' } as const
-const SIDEBAR_COLLAPSIBLE_LABELS = { icon: '图标', offcanvas: '抽屉' } as const
+const SIDEBAR_VARIANT_LABELS = {
+  inset: 'preferences.inset',
+  sidebar: 'preferences.side',
+  floating: 'preferences.floating'
+} as const
+const SIDEBAR_COLLAPSIBLE_LABELS = { icon: 'preferences.icon', offcanvas: 'preferences.drawer' } as const
 
 export function AppearancePreferences() {
+  const { t } = useI18n()
   const { dark, layout, semiDarkSidebar } = usePreferencesStore(
     useShallow(state => ({
       dark: state.resolvedThemeMode === 'dark',
@@ -44,41 +50,42 @@ export function AppearancePreferences() {
 
   return (
     <>
-      <PreferenceBlock title="主题">
+      <PreferenceBlock title={t('preferences.theme')}>
         <ThemeModePicker />
         <PreferenceSwitch
           field="semi_dark_sidebar"
-          label="深色侧边栏"
+          label={t('preferences.darkSidebar')}
           disabled={dark || layout === 'header-nav' || layout === 'full-content'}
         />
         <PreferenceSwitch
           field="semi_dark_sidebar_sub"
-          label="深色二级侧边栏"
+          label={t('preferences.darkSubSidebar')}
           disabled={dark || !twoColumn || !semiDarkSidebar}
         />
-        <PreferenceSwitch field="semi_dark_header" label="深色顶栏" disabled={dark} />
+        <PreferenceSwitch field="semi_dark_header" label={t('preferences.darkHeader')} disabled={dark} />
       </PreferenceBlock>
-      <PreferenceBlock title="内置主题">
+      <PreferenceBlock title={t('preferences.palettes')}>
         <ThemeColorGrid />
       </PreferenceBlock>
-      <PreferenceBlock title="自定义颜色">
+      <PreferenceBlock title={t('preferences.colors')}>
         <SemanticColorFields />
       </PreferenceBlock>
-      <PreferenceBlock title="圆角">
+      <PreferenceBlock title={t('preferences.radius')}>
         <RadiusPicker />
       </PreferenceBlock>
-      <PreferenceBlock title="字体">
-        <PreferenceNumber field="font_size" label="基础字号" />
+      <PreferenceBlock title={t('preferences.font')}>
+        <PreferenceNumber field="font_size" label={t('preferences.fontSize')} />
       </PreferenceBlock>
-      <PreferenceBlock title="其它">
-        <PreferenceSwitch field="color_weak_mode" label="色弱模式" />
-        <PreferenceSwitch field="color_gray_mode" label="灰色模式" />
+      <PreferenceBlock title={t('preferences.other')}>
+        <PreferenceSwitch field="color_weak_mode" label={t('preferences.colorWeak')} />
+        <PreferenceSwitch field="color_gray_mode" label={t('preferences.gray')} />
       </PreferenceBlock>
     </>
   )
 }
 
 export function LayoutPreferences() {
+  const { t } = useI18n()
   const v = usePreferencesStore(
     useShallow(state => ({
       layout: state.values.layout,
@@ -103,151 +110,192 @@ export function LayoutPreferences() {
 
   return (
     <>
-      <PreferenceBlock title="布局">
+      <PreferenceBlock title={t('preferences.layout')}>
         <LayoutModePicker />
       </PreferenceBlock>
-      <PreferenceBlock title="内容">
+      <PreferenceBlock title={t('preferences.content')}>
         <ContentModePicker />
-        <PreferenceNumber field="content_compact_width" label="定宽宽度" disabled={v.contentLayout !== 'centered'} />
-        <PreferenceNumber field="content_padding" label="内容边距" />
+        <PreferenceNumber
+          field="content_compact_width"
+          label={t('preferences.contentWidth')}
+          disabled={v.contentLayout !== 'centered'}
+        />
+        <PreferenceNumber field="content_padding" label={t('preferences.padding')} />
       </PreferenceBlock>
-      <PreferenceBlock title="侧边栏">
-        <PreferenceSwitch field="sidebar_enable" label="显示侧边栏" disabled={!hasSidebar} />
+      <PreferenceBlock title={t('shell.sidebar')}>
+        <PreferenceSwitch field="sidebar_enable" label={t('preferences.showSidebar')} disabled={!hasSidebar} />
         <PreferenceSegmented
           field="sidebar_variant"
-          label="样式"
+          label={t('preferences.style')}
           disabled={sidebarOff || twoColumn}
-          options={SIDEBAR_VARIANT_VALUES.map(value => ({ value, label: SIDEBAR_VARIANT_LABELS[value] }))}
+          options={SIDEBAR_VARIANT_VALUES.map(value => ({ value, labelKey: SIDEBAR_VARIANT_LABELS[value] }))}
         />
         <PreferenceSegmented
           field="sidebar_collapsible"
-          label="折叠方式"
+          label={t('preferences.collapseMode')}
           disabled={sidebarOff || twoColumn}
-          options={SIDEBAR_COLLAPSIBLE_VALUES.map(value => ({ value, label: SIDEBAR_COLLAPSIBLE_LABELS[value] }))}
+          options={SIDEBAR_COLLAPSIBLE_VALUES.map(value => ({ value, labelKey: SIDEBAR_COLLAPSIBLE_LABELS[value] }))}
         />
-        <PreferenceSwitch field="sidebar_collapsed_button" label="显示折叠按钮" disabled={sidebarOff || twoColumn} />
+        <PreferenceSwitch
+          field="sidebar_collapsed_button"
+          label={t('preferences.showCollapse')}
+          disabled={sidebarOff || twoColumn}
+        />
         <PreferenceSwitch
           field="sidebar_expand_on_hover"
-          label="鼠标悬停展开"
-          hint="折叠为图标时，悬停临时展开"
+          label={t('preferences.hoverExpand')}
+          hint={t('preferences.hoverHint')}
           disabled={sidebarOff || twoColumn || v.collapsible !== 'icon'}
         />
         <PreferenceSwitch
           field="sidebar_collapsed_show_title"
-          label="折叠显示菜单名"
+          label={t('preferences.collapsedTitles')}
           disabled={sidebarOff || twoColumn || v.collapsible !== 'icon'}
         />
-        <PreferenceSwitch field="sidebar_draggable" label="拖拽调整宽度" disabled={sidebarOff || twoColumn} />
-        <PreferenceSwitch field="sidebar_fixed_button" label="显示固定按钮" disabled={sidebarOff || !twoColumn} />
+        <PreferenceSwitch
+          field="sidebar_draggable"
+          label={t('preferences.resize')}
+          disabled={sidebarOff || twoColumn}
+        />
+        <PreferenceSwitch
+          field="sidebar_fixed_button"
+          label={t('preferences.showPin')}
+          disabled={sidebarOff || !twoColumn}
+        />
         <PreferenceSwitch
           field="sidebar_auto_activate_child"
-          label="自动激活子菜单"
-          hint="点击一级菜单时打开其第一个页面"
+          label={t('preferences.autoChild')}
+          hint={t('preferences.autoChildHint')}
           disabled={!twoColumn && v.layout !== 'mixed-nav'}
         />
-        <PreferenceNumber field="sidebar_width" label="宽度" disabled={sidebarOff} />
-        <PreferenceNumber field="sidebar_mixed_width" label="一级栏宽度" disabled={sidebarOff || !twoColumn} />
+        <PreferenceNumber field="sidebar_width" label={t('preferences.width')} disabled={sidebarOff} />
+        <PreferenceNumber
+          field="sidebar_mixed_width"
+          label={t('preferences.primaryWidth')}
+          disabled={sidebarOff || !twoColumn}
+        />
       </PreferenceBlock>
-      <PreferenceBlock title="顶栏">
-        <PreferenceSwitch field="header_visible" label="显示顶栏" disabled={full} />
+      <PreferenceBlock title={t('preferences.header')}>
+        <PreferenceSwitch field="header_visible" label={t('preferences.showHeader')} disabled={full} />
         <PreferenceSegmented
           field="navbar_style"
-          label="模式"
+          label={t('preferences.mode')}
           options={NAVBAR_STYLE_OPTIONS}
           disabled={full || !v.headerVisible}
         />
         <PreferenceSegmented
           field="header_menu_align"
-          label="菜单位置"
+          label={t('preferences.menuPosition')}
           options={HEADER_MENU_ALIGN_OPTIONS}
           disabled={!hasHeaderMenu || !v.headerVisible}
         />
-        <PreferenceNumber field="header_height" label="高度" disabled={full || !v.headerVisible} />
+        <PreferenceNumber field="header_height" label={t('preferences.height')} disabled={full || !v.headerVisible} />
       </PreferenceBlock>
-      <PreferenceBlock title="导航菜单">
+      <PreferenceBlock title={t('preferences.navigation')}>
         <PreferenceSegmented
           field="navigation_style"
-          label="导航菜单风格"
+          label={t('preferences.navStyle')}
           options={NAVIGATION_STYLE_OPTIONS}
           disabled={full}
         />
         <PreferenceSwitch
           field="navigation_split"
-          label="导航菜单分离"
-          hint="顶部显示一级菜单，侧边显示其子菜单"
+          label={t('preferences.split')}
+          hint={t('preferences.splitHint')}
           disabled={v.layout !== 'mixed-nav'}
         />
-        <PreferenceSwitch field="navigation_accordion" label="侧边导航手风琴" disabled={!hasSidebar} />
+        <PreferenceSwitch field="navigation_accordion" label={t('preferences.accordion')} disabled={!hasSidebar} />
       </PreferenceBlock>
-      <PreferenceBlock title="面包屑">
+      <PreferenceBlock title={t('preferences.breadcrumb')}>
         <PreferenceSwitch
           field="breadcrumb_enable"
-          label="开启面包屑"
+          label={t('preferences.showBreadcrumb')}
           disabled={full || noBreadcrumb || !v.headerVisible}
         />
-        <PreferenceSwitch field="breadcrumb_hide_only_one" label="仅一级时隐藏" disabled={breadcrumbOff} />
-        <PreferenceSwitch field="breadcrumb_show_icon" label="显示面包屑图标" disabled={breadcrumbOff} />
-        <PreferenceSwitch field="breadcrumb_show_home" label="显示首页按钮" disabled={breadcrumbOff} />
+        <PreferenceSwitch
+          field="breadcrumb_hide_only_one"
+          label={t('preferences.hideSingle')}
+          disabled={breadcrumbOff}
+        />
+        <PreferenceSwitch
+          field="breadcrumb_show_icon"
+          label={t('preferences.breadcrumbIcons')}
+          disabled={breadcrumbOff}
+        />
+        <PreferenceSwitch field="breadcrumb_show_home" label={t('preferences.homeButton')} disabled={breadcrumbOff} />
         <PreferenceSegmented
           field="breadcrumb_style"
-          label="面包屑风格"
+          label={t('preferences.breadcrumbStyle')}
           options={BREADCRUMB_STYLE_OPTIONS}
           disabled={breadcrumbOff}
         />
       </PreferenceBlock>
-      <PreferenceBlock title="标签栏">
-        <PreferenceSwitch field="tabbar_enable" label="启用标签栏" disabled={full} />
-        <PreferenceSwitch field="tabbar_persist" label="持久化标签页" disabled={!v.tabbarEnable} />
+      <PreferenceBlock title={t('preferences.tabs')}>
+        <PreferenceSwitch field="tabbar_enable" label={t('preferences.showTabs')} disabled={full} />
+        <PreferenceSwitch field="tabbar_persist" label={t('preferences.persistTabs')} disabled={!v.tabbarEnable} />
         <PreferenceSwitch
           field="tabbar_visit_history"
-          label="访问历史记录"
-          hint="关闭标签时回到上一个访问的页面"
+          label={t('preferences.visitHistory')}
+          hint={t('preferences.visitHint')}
           disabled={!v.tabbarEnable}
         />
-        <PreferenceNumber field="tabbar_max_count" label="最大标签数" suffix="个" disabled={!v.tabbarEnable} />
-        <PreferenceSwitch field="tabbar_draggable" label="启动拖拽排序" disabled={!v.tabbarEnable} />
-        <PreferenceSwitch field="tabbar_wheelable" label="启用纵向滚轮响应" disabled={!v.tabbarEnable} />
-        <PreferenceSwitch field="tabbar_middle_click_close" label="点击鼠标中键关闭标签页" disabled={!v.tabbarEnable} />
-        <PreferenceSwitch field="tabbar_show_icon" label="显示标签页图标" disabled={!v.tabbarEnable} />
-        <PreferenceSwitch field="tabbar_show_more" label="显示更多按钮" disabled={!v.tabbarEnable} />
-        <PreferenceSwitch field="tabbar_show_refresh" label="显示刷新按钮" disabled={!v.tabbarEnable} />
-        <PreferenceSwitch field="tabbar_show_maximize" label="显示最大化按钮" disabled={!v.tabbarEnable} />
+        <PreferenceNumber
+          field="tabbar_max_count"
+          label={t('preferences.maxTabs')}
+          suffix={t('preferences.tabsUnit')}
+          disabled={!v.tabbarEnable}
+        />
+        <PreferenceSwitch field="tabbar_draggable" label={t('preferences.dragTabs')} disabled={!v.tabbarEnable} />
+        <PreferenceSwitch field="tabbar_wheelable" label={t('preferences.scrollTabs')} disabled={!v.tabbarEnable} />
+        <PreferenceSwitch
+          field="tabbar_middle_click_close"
+          label={t('preferences.middleClose')}
+          disabled={!v.tabbarEnable}
+        />
+        <PreferenceSwitch field="tabbar_show_icon" label={t('preferences.tabIcons')} disabled={!v.tabbarEnable} />
+        <PreferenceSwitch field="tabbar_show_more" label={t('preferences.more')} disabled={!v.tabbarEnable} />
+        <PreferenceSwitch field="tabbar_show_refresh" label={t('preferences.refresh')} disabled={!v.tabbarEnable} />
+        <PreferenceSwitch field="tabbar_show_maximize" label={t('preferences.maximize')} disabled={!v.tabbarEnable} />
         <PreferenceSegmented
           field="tabbar_style"
-          label="标签页风格"
+          label={t('preferences.tabStyle')}
           options={TABBAR_STYLE_OPTIONS}
           disabled={!v.tabbarEnable}
         />
-        <PreferenceNumber field="tabbar_height" label="高度" disabled={!v.tabbarEnable} />
+        <PreferenceNumber field="tabbar_height" label={t('preferences.height')} disabled={!v.tabbarEnable} />
       </PreferenceBlock>
-      <PreferenceBlock title="小部件">
-        <PreferenceSwitch field="widget_global_search" label="启用全局搜索" />
-        <PreferenceSwitch field="widget_theme_toggle" label="启用主题切换" />
-        <PreferenceSwitch field="widget_fullscreen" label="启用全屏" />
-        <PreferenceSwitch field="widget_notification" label="启用通知" />
-        <PreferenceSwitch field="widget_lock_screen" label="启用锁屏" />
-        <PreferenceSwitch field="widget_sidebar_toggle" label="启用侧边栏切换" />
-        <PreferenceSwitch field="widget_refresh" label="启用刷新" />
+      <PreferenceBlock title={t('preferences.widgets')}>
+        <PreferenceSwitch field="widget_global_search" label={t('preferences.enableSearch')} />
+        <PreferenceSwitch field="widget_theme_toggle" label={t('preferences.enableTheme')} />
+        <PreferenceSwitch field="widget_fullscreen" label={t('preferences.enableFullscreen')} />
+        <PreferenceSwitch field="widget_notification" label={t('preferences.enableNotifications')} />
+        <PreferenceSwitch field="widget_lock_screen" label={t('preferences.enableLock')} />
+        <PreferenceSwitch field="widget_sidebar_toggle" label={t('preferences.enableSidebarToggle')} />
+        <PreferenceSwitch field="widget_refresh" label={t('preferences.enableRefresh')} />
         <PreferenceSegmented
           field="app_preferences_button_position"
-          label="偏好设置位置"
+          label={t('preferences.buttonPosition')}
           options={PREFERENCES_BUTTON_POSITION_OPTIONS}
         />
       </PreferenceBlock>
-      <PreferenceBlock title="页脚">
+      <PreferenceBlock title={t('preferences.footer')}>
         <PreferenceSwitch
           field="footer_enable"
-          label="显示页脚"
-          hint="内容取自系统配置的版权与备案信息"
+          label={t('preferences.showFooter')}
+          hint={t('preferences.footerHint')}
           disabled={full}
         />
-        <PreferenceSwitch field="footer_fixed" label="固定在底部" disabled={full || !v.footerEnable} />
+        <PreferenceSwitch
+          field="footer_fixed"
+          label={t('preferences.fixedFooter')}
+          disabled={full || !v.footerEnable}
+        />
       </PreferenceBlock>
-      <PreferenceBlock title="动画">
-        <PreferenceSwitch field="animation_enable" label="启用动画" />
-        <PreferenceSwitch field="transition_progress" label="页面切换进度条" />
-        <PreferenceSwitch field="transition_loading" label="页面切换 Loading" />
-        <PreferenceSwitch field="transition_enable" label="页面切换动画" />
+      <PreferenceBlock title={t('preferences.animation')}>
+        <PreferenceSwitch field="animation_enable" label={t('preferences.enableAnimation')} />
+        <PreferenceSwitch field="transition_progress" label={t('preferences.progress')} />
+        <PreferenceSwitch field="transition_loading" label={t('preferences.loading')} />
+        <PreferenceSwitch field="transition_enable" label={t('preferences.transitions')} />
         {v.transitionEnable && <TransitionPicker />}
       </PreferenceBlock>
     </>
@@ -255,34 +303,45 @@ export function LayoutPreferences() {
 }
 
 export function ShortcutPreferences() {
+  const { t } = useI18n()
   const enabled = usePreferencesStore(state => state.values.shortcut_enable)
 
   return (
-    <PreferenceBlock title="全局">
-      <PreferenceSwitch field="shortcut_enable" label="快捷键" />
-      <PreferenceSwitch field="shortcut_search" label="全局搜索" hint="Ctrl / ⌘ + J" disabled={!enabled} />
-      <PreferenceSwitch field="shortcut_logout" label="退出登录" hint="Alt + Q" disabled={!enabled} />
-      <PreferenceSwitch field="shortcut_lock_screen" label="锁定屏幕" hint="Alt + L" disabled={!enabled} />
-      <PreferenceSwitch field="shortcut_escape" label="Esc 退出最大化" hint="Esc" disabled={!enabled} />
+    <PreferenceBlock title={t('preferences.global')}>
+      <PreferenceSwitch field="shortcut_enable" label={t('preferences.shortcuts')} />
+      <PreferenceSwitch
+        field="shortcut_search"
+        label={t('preferences.search')}
+        hint="Ctrl / ⌘ + J"
+        disabled={!enabled}
+      />
+      <PreferenceSwitch field="shortcut_logout" label={t('preferences.signOut')} hint="Alt + Q" disabled={!enabled} />
+      <PreferenceSwitch field="shortcut_lock_screen" label={t('shell.lock')} hint="Alt + L" disabled={!enabled} />
+      <PreferenceSwitch field="shortcut_escape" label={t('preferences.escape')} hint="Esc" disabled={!enabled} />
     </PreferenceBlock>
   )
 }
 
 export function GeneralPreferences() {
+  const { t } = useI18n()
   const watermark = usePreferencesStore(state => state.values.app_watermark)
 
   return (
-    <PreferenceBlock title="通用">
-      <PreferenceSwitch field="app_dynamic_title" label="动态标题" hint="浏览器标题跟随当前页面" />
-      <PreferenceSwitch field="app_watermark" label="水印" />
+    <PreferenceBlock title={t('preferences.general')}>
+      <PreferenceSwitch
+        field="app_dynamic_title"
+        label={t('preferences.dynamicTitle')}
+        hint={t('preferences.titleHint')}
+      />
+      <PreferenceSwitch field="app_watermark" label={t('preferences.watermark')} />
       <PreferenceText
         field="app_watermark_content"
-        label="水印文案"
-        placeholder="默认使用用户名"
+        label={t('preferences.watermarkText')}
+        placeholder={t('preferences.watermarkHint')}
         disabled={!watermark}
       />
-      <PreferenceSwitch field="app_enable_check_updates" label="定时检查更新" />
-      <PreferenceSwitch field="app_enable_copy_preferences" label="显示复制按钮" />
+      <PreferenceSwitch field="app_enable_check_updates" label={t('preferences.checkUpdates')} />
+      <PreferenceSwitch field="app_enable_copy_preferences" label={t('preferences.copyButton')} />
     </PreferenceBlock>
   )
 }

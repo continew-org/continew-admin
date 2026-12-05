@@ -40,7 +40,7 @@ public class JobTriggerReq implements Serializable {
      * ID
      */
     @Schema(description = "ID", example = "1")
-    @NotNull(message = "ID不能为空")
+    @NotNull(message = "{validation.id.required}")
     private Long jobId;
 
     /**

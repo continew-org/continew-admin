@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { useNavigate } from '@tanstack/react-router'
@@ -174,6 +175,7 @@ function Footer({ fixed }: { fixed: boolean }) {
 
 /** Application shell shared by every authenticated section. */
 export function BaseLayout({ defaultOpen, children }: { defaultOpen: boolean; children: React.ReactNode }) {
+  const { t, saving } = useI18n()
   const p = usePreferencesStore(
     useShallow(state => ({
       layout: state.values.layout,
@@ -201,7 +203,7 @@ export function BaseLayout({ defaultOpen, children }: { defaultOpen: boolean; ch
 
   const isMobile = useIsMobile()
   const pathname = usePathname()
-  const { groups } = useMenuGroups()
+  const { groups, isError: menuFailed, refetch: reloadMenu } = useMenuGroups()
   const roots = React.useMemo(() => toMenuRoots(groups), [groups])
   const contentMaximized = useShellStore(state => state.contentMaximized)
   const refreshKey = useShellStore(state => state.refreshKey)
@@ -363,6 +365,17 @@ export function BaseLayout({ defaultOpen, children }: { defaultOpen: boolean; ch
       {headerShown && flags.headerMenu && layout !== 'header-mixed-nav' && p.breadcrumbEnable && (
         <AppBreadcrumb className="px-(--app-content-padding) pt-3" />
       )}
+      {menuFailed && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 px-4 py-1 text-sm">
+          {t('shell.menuError')}
+          <Button size="sm" variant="outline" onClick={() => void reloadMenu()}>
+            {t('shell.retry')}
+          </Button>
+        </div>
+      )}
+      <span role="status" className="sr-only">
+        {saving ? t('locale.saving') : ''}
+      </span>
       <div
         data-slot="app-content"
         data-transition={p.transitionEnable && p.transitionName !== 'fade-shake' ? p.transitionName : undefined}
@@ -435,7 +448,7 @@ export function BaseLayout({ defaultOpen, children }: { defaultOpen: boolean; ch
       {locked && <LockScreenOverlay onUnlock={unlock} onForget={clear} />}
       {showFixedPreferences && (
         <Button
-          aria-label="偏好设置"
+          aria-label={t('shell.preferences')}
           size="icon"
           onClick={() => setPreferencesOpen(true)}
           className="fixed top-1/2 right-0 z-50 -translate-y-1/2 rounded-r-none shadow-lg"

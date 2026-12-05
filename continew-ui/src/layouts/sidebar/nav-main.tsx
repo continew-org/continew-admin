@@ -46,10 +46,10 @@ function hasSubItems(item: MenuItem): item is MenuItem & { subItems: MenuItem[] 
  */
 export function renderItemLink(item: MenuItem, options?: { className?: string; 'aria-current'?: 'page' }) {
   if (item.external) {
-    return <a href={item.url} target="_blank" rel="noreferrer" {...options} />
+    return <a href={item.url} title={item.title} target="_blank" rel="noreferrer" {...options} />
   }
 
-  return <Link<RegisteredRouter, string, string> href={item.url} {...options} />
+  return <Link<RegisteredRouter, string, string> href={item.url} title={item.title} {...options} />
 }
 
 /**
@@ -112,7 +112,7 @@ export function NavMain({
   return items.map(group => (
     <SidebarGroup key={group.id}>
       {group.label && (
-        <SidebarGroupLabel className="group-data-[collapsible=icon]:pointer-events-none">
+        <SidebarGroupLabel title={group.label} className="group-data-[collapsible=icon]:pointer-events-none">
           {group.label}
         </SidebarGroupLabel>
       )}
@@ -154,7 +154,9 @@ const NavItem = React.memo(function NavItem({ item, pathname, open, onToggle, fo
       <SidebarMenuItem>
         <SidebarMenuButton render={renderItemLink(item)} tooltip={tooltip} isActive={isActive}>
           {item.icon ? <item.icon /> : isCollapsedDesktop && <CollapsedIconFallback title={item.title} />}
-          <span>{item.title}</span>
+          <span className="truncate" title={item.title}>
+            {item.title}
+          </span>
         </SidebarMenuButton>
       </SidebarMenuItem>
     )
@@ -175,7 +177,9 @@ const NavItem = React.memo(function NavItem({ item, pathname, open, onToggle, fo
     >
       <CollapsibleTrigger render={<SidebarMenuButton tooltip={tooltip} isActive={isActive && !open} />}>
         {Icon && <Icon />}
-        <span>{item.title}</span>
+        <span className="truncate" title={item.title}>
+          {item.title}
+        </span>
         <ChevronRight className="ml-auto transition-transform duration-200 group-data-panel-open/menu-button:rotate-90" />
       </CollapsibleTrigger>
 
@@ -185,7 +189,9 @@ const NavItem = React.memo(function NavItem({ item, pathname, open, onToggle, fo
             <SidebarMenuSubItem key={subItem.id}>
               <SidebarMenuSubButton render={renderItemLink(subItem)} isActive={toPathname(subItem.url) === pathname}>
                 {subItem.icon && <subItem.icon />}
-                <span>{subItem.title}</span>
+                <span className="truncate" title={subItem.title}>
+                  {subItem.title}
+                </span>
               </SidebarMenuSubButton>
             </SidebarMenuSubItem>
           ))}
@@ -203,7 +209,9 @@ function NavDropdownItem({ item, isActive, pathname }: { item: MenuItem; isActiv
       <DropdownMenu>
         <DropdownMenuTrigger render={<SidebarMenuButton tooltip={item.title} isActive={isActive} />}>
           {Icon ? <Icon /> : <CollapsedIconFallback title={item.title} />}
-          <span>{item.title}</span>
+          <span className="truncate" title={item.title}>
+            {item.title}
+          </span>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="right" align="start" sideOffset={12} className="w-48">
           <DropdownMenuGroup>
@@ -216,7 +224,9 @@ function NavDropdownItem({ item, isActive, pathname }: { item: MenuItem; isActiv
                 })}
               >
                 {subItem.icon && <subItem.icon />}
-                <span>{subItem.title}</span>
+                <span className="truncate" title={subItem.title}>
+                  {subItem.title}
+                </span>
               </DropdownMenuItem>
             ))}
           </DropdownMenuGroup>

@@ -12,20 +12,20 @@ import type { PageResp } from '@/lib/api/types'
 export type DataScope = 1 | 2 | 3 | 4 | 5
 
 export const DATA_SCOPE_OPTIONS = [
-  { value: 1 as const, label: '全部数据权限' },
-  { value: 2 as const, label: '本部门及以下数据权限' },
-  { value: 3 as const, label: '本部门数据权限' },
-  { value: 4 as const, label: '仅本人数据权限' },
-  { value: 5 as const, label: '自定义数据权限' }
+  { value: 1 as const, labelKey: 'role.allScope' },
+  { value: 2 as const, labelKey: 'role.descendantScope' },
+  { value: 3 as const, labelKey: 'role.departmentScope' },
+  { value: 4 as const, labelKey: 'role.selfScope' },
+  { value: 5 as const, labelKey: 'role.customScope' }
 ] as const
 
-export const DATA_SCOPE_MAP: Record<DataScope, string> = {
-  1: '全部数据',
-  2: '本部门及以下',
-  3: '本部门',
-  4: '仅本人',
-  5: '自定义部门'
-}
+export const DATA_SCOPE_KEYS = {
+  1: 'role.allData',
+  2: 'role.descendantData',
+  3: 'role.departmentData',
+  4: 'role.selfData',
+  5: 'role.customData'
+} as const satisfies Record<DataScope, string>
 
 /** One row of `GET /system/role` or `GET /system/role/list`. */
 export interface RoleResp {

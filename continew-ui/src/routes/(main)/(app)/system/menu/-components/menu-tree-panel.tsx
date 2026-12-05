@@ -27,6 +27,7 @@ import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/co
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useI18n } from '@/lib/i18n'
 import { MENU_TYPE, type MenuResp } from '@/lib/api/menu'
 import { resolveMenuIcon } from '@/navigation/menu-icons'
 
@@ -86,6 +87,7 @@ export function MenuTreePanel({
   onEdit,
   onDelete
 }: MenuTreePanelProps) {
+  const { t } = useI18n()
   const layoutGroupId = React.useId()
   const selectionTransition = useTempoTransition(motionTokens.spring.selection)
   const itemRefs = React.useRef<Record<string, HTMLDivElement | null>>({})
@@ -154,15 +156,20 @@ export function MenuTreePanel({
             <Search className="size-3.5" />
           </InputGroupAddon>
           <InputGroupInput
-            aria-label="搜索导航菜单"
-            placeholder="搜索名称、路由、权限"
+            aria-label={t('menu.searchNav')}
+            placeholder={t('menu.search')}
             value={keyword}
             onChange={event => onKeywordChange(event.target.value)}
             className="h-full text-sm max-[769px]:text-base!"
           />
           {keyword && (
             <InputGroupAddon align="inline-end">
-              <InputGroupButton type="button" size="icon-xs" aria-label="清空搜索" onClick={() => onKeywordChange('')}>
+              <InputGroupButton
+                type="button"
+                size="icon-xs"
+                aria-label={t('crud.clearSearch')}
+                onClick={() => onKeywordChange('')}
+              >
                 <X className="size-3.5" />
               </InputGroupButton>
             </InputGroupAddon>
@@ -178,9 +185,9 @@ export function MenuTreePanel({
             <TabsList className="relative grid h-7 w-full grid-cols-3 bg-muted group-data-horizontal/tabs:h-7">
               <TabsIndicator className="top-0.5 bottom-0.5 z-0 h-auto rounded-md border border-border/50 bg-background shadow-xs dark:border-input dark:bg-card" />
               {[
-                ['all', '全部'],
-                ['1', '启用'],
-                ['2', '禁用']
+                ['all', t('crud.all')],
+                ['1', t('crud.enabled')],
+                ['2', t('crud.disabled')]
               ].map(([value, label]) => (
                 <TabsTrigger
                   key={value}
@@ -197,8 +204,8 @@ export function MenuTreePanel({
             type="button"
             variant="outline"
             size="icon-sm"
-            aria-label={isAllExpanded ? '全部收起' : '全部展开'}
-            title={isAllExpanded ? '全部收起' : '全部展开'}
+            aria-label={isAllExpanded ? t('crud.collapseAll') : t('crud.expandAll')}
+            title={isAllExpanded ? t('crud.collapseAll') : t('crud.expandAll')}
             disabled={expandableIds.length === 0 || forceExpand}
             onClick={() => onToggleExpandAll(expandableIds)}
           >
@@ -221,7 +228,7 @@ export function MenuTreePanel({
             <QueryState
               state="empty"
               className="p-0"
-              title={hasRawData && (keyword || statusFilter !== 'all') ? '未找到匹配菜单' : '暂无菜单数据'}
+              title={hasRawData && (keyword || statusFilter !== 'all') ? t('menu.noMatches') : t('menu.noData')}
             />
             {hasRawData && (keyword || statusFilter !== 'all') && (
               <Button
@@ -233,7 +240,7 @@ export function MenuTreePanel({
                   onStatusFilterChange('all')
                 }}
               >
-                重置筛选
+                {t('menu.resetFilters')}
               </Button>
             )}
           </div>
@@ -248,7 +255,7 @@ export function MenuTreePanel({
             className="rounded-lg bg-muted/75"
           >
             <LayoutGroup id={layoutGroupId}>
-              <div role="tree" aria-label="系统导航结构" className="flex flex-col gap-0.5">
+              <div role="tree" aria-label={t('menu.navTree')} className="flex flex-col gap-0.5">
                 {visibleRows.map((row, index) => {
                   const idStr = String(row.node.id)
                   const isSelected = selectedId !== null && String(selectedId) === idStr
@@ -297,7 +304,11 @@ export function MenuTreePanel({
                           <button
                             type="button"
                             tabIndex={-1}
-                            aria-label={row.isExpanded ? `收起${row.node.title}` : `展开${row.node.title}`}
+                            aria-label={
+                              row.isExpanded
+                                ? t('menu.collapseNode', { name: row.node.title })
+                                : t('menu.expandNode', { name: row.node.title })
+                            }
                             onClick={event => {
                               event.stopPropagation()
                               onToggleExpand(idStr)
@@ -326,36 +337,36 @@ export function MenuTreePanel({
 
                         <div className="relative z-10 flex shrink-0 items-center gap-1.5 pl-1">
                           {row.node.isHidden && (
-                            <span title="隐藏菜单：不在侧边栏展示" className="flex">
+                            <span title={t('menu.hiddenHint')} className="flex">
                               <EyeOff
                                 role="img"
                                 className="size-3.5 text-muted-foreground/75"
-                                aria-label="隐藏菜单：不在侧边栏展示"
+                                aria-label={t('menu.hiddenHint')}
                               />
                             </span>
                           )}
                           {row.node.isExternal && (
-                            <span title="外链菜单" className="flex">
+                            <span title={t('menu.external')} className="flex">
                               <ExternalLink
                                 role="img"
                                 className="size-3.5 text-muted-foreground/75"
-                                aria-label="外链菜单"
+                                aria-label={t('menu.external')}
                               />
                             </span>
                           )}
                           {isMenuDisabled(row.node) && (
                             <span
                               role="img"
-                              title="已禁用"
+                              title={t('crud.disabled')}
                               className="inline-flex h-5 items-center rounded-full bg-destructive/10 px-1.5 text-[11px] font-medium text-destructive"
-                              aria-label="已禁用"
+                              aria-label={t('crud.disabled')}
                             >
-                              禁用
+                              {t('crud.disabled')}
                             </span>
                           )}
                           {row.node.type === MENU_TYPE.MENU && row.buttonCount > 0 && (
                             <span
-                              title={`${row.buttonCount} 个按钮权限`}
+                              title={t('menu.buttonCount', { count: row.buttonCount })}
                               className={cn(
                                 'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-medium tabular-nums',
                                 isSelected ? 'bg-primary/15 text-primary' : 'bg-secondary text-muted-foreground'
@@ -379,19 +390,19 @@ export function MenuTreePanel({
                                   {canUpdate && (
                                     <DropdownMenuItem onClick={() => onEdit(row.node)}>
                                       <PenLine />
-                                      {row.node.type === MENU_TYPE.DIRECTORY ? '编辑目录' : '编辑菜单'}
+                                      {row.node.type === MENU_TYPE.DIRECTORY ? t('menu.editDirectory') : t('menu.edit')}
                                     </DropdownMenuItem>
                                   )}
                                   {canCreate && row.node.type !== MENU_TYPE.BUTTON && (
                                     <DropdownMenuItem onClick={() => onCreateChildMenu(row.node)}>
                                       <Plus />
-                                      新增子菜单
+                                      {t('menu.addChild')}
                                     </DropdownMenuItem>
                                   )}
                                   {canCreate && row.node.type === MENU_TYPE.MENU && (
                                     <DropdownMenuItem onClick={() => onCreateButton(row.node)}>
                                       <Plus />
-                                      新增按钮权限
+                                      {t('menu.addButton')}
                                     </DropdownMenuItem>
                                   )}
                                 </DropdownMenuGroup>
@@ -401,7 +412,7 @@ export function MenuTreePanel({
                                     <DropdownMenuGroup>
                                       <DropdownMenuItem variant="destructive" onClick={() => onDelete(row.node)}>
                                         <Trash2 />
-                                        删除
+                                        {t('menu.delete')}
                                       </DropdownMenuItem>
                                     </DropdownMenuGroup>
                                   </>

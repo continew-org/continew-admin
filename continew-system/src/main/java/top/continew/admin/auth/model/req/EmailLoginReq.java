@@ -41,15 +41,15 @@ public class EmailLoginReq extends LoginReq {
      * 邮箱
      */
     @Schema(description = "邮箱", example = "123456789@qq.com")
-    @NotBlank(message = "邮箱不能为空")
-    @Email(message = "邮箱格式不正确")
+    @NotBlank(message = "{validation.email.required}")
+    @Email(message = "{validation.email.format}")
     private String email;
 
     /**
      * 验证码
      */
     @Schema(description = "验证码", example = "888888")
-    @NotBlank(message = "验证码不能为空")
-    @Length(max = 6, message = "验证码无效")
+    @NotBlank(message = "{validation.captcha.required}")
+    @Length(max = 6, message = "{validation.captcha.invalid}")
     private String captcha;
 }

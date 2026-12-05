@@ -7,6 +7,7 @@ import { RequiredMark } from '@/components/required-mark'
 import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { InputGroupButton } from '@/components/ui/input-group'
+import { useI18n } from '@/lib/i18n'
 import { usePermission } from '@/hooks/use-permission'
 
 import { ConfigPanelHeader } from './config-panel-header'
@@ -32,12 +33,12 @@ const port = (emptyMessage: string, invalidMessage: string) =>
 
 const schema = z.object({
   MAIL_PROTOCOL: z.string(),
-  MAIL_HOST: nonBlank('请输入邮件服务器地址'),
-  MAIL_PORT: port('请输入服务器端口', '服务器端口只能包含数字'),
-  MAIL_USERNAME: nonBlank('请输入发件人邮箱地址'),
-  MAIL_PASSWORD: nonBlank('请输入邮箱服务密码或授权码'),
+  MAIL_HOST: nonBlank('validation.mailHost'),
+  MAIL_PORT: port('validation.mailPort', 'validation.mailPortDigits'),
+  MAIL_USERNAME: nonBlank('validation.mailFrom'),
+  MAIL_PASSWORD: nonBlank('validation.mailPassword'),
   MAIL_SSL_ENABLED: z.number().int().min(0).max(1),
-  MAIL_SSL_PORT: port('请输入 SSL 端口', 'SSL 端口只能包含数字')
+  MAIL_SSL_PORT: port('validation.mailSslPort', 'validation.mailSslPortDigits')
 })
 
 type MailFormState = z.infer<typeof schema>
@@ -57,6 +58,7 @@ function toForm(optionMap: OptionMap): MailFormState {
 const isRequired = (field: keyof MailFormState) => !schema.shape[field].safeParse('').success
 
 export function ConfigMail() {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const canUpdate = hasPermission('system:mailConfig:update')
 
@@ -91,8 +93,8 @@ export function ConfigMail() {
   return (
     <form {...formProps} className="flex flex-col gap-6">
       <ConfigPanelHeader
-        title="邮件服务配置"
-        description="配置系统用于发送通知、验证码及报警邮件的 SMTP 邮箱服务"
+        title={t('config.mailService')}
+        description={t('config.mailDescription')}
         canUpdate={canUpdate}
         isEdit={isEdit}
         isSubmitting={isSubmitting}
@@ -125,7 +127,7 @@ export function ConfigMail() {
                 field={field}
                 label={optionMap.MAIL_HOST?.name}
                 description={optionMap.MAIL_HOST?.description}
-                placeholder="请输入邮件服务器地址"
+                placeholder={t('validation.mailHost')}
                 required={isRequired('MAIL_HOST')}
                 disabled={!isEdit}
               />
@@ -138,7 +140,7 @@ export function ConfigMail() {
                 field={field}
                 label={optionMap.MAIL_PORT?.name}
                 description={optionMap.MAIL_PORT?.description}
-                placeholder="请输入服务器端口"
+                placeholder={t('validation.mailPort')}
                 type="number"
                 min={0}
                 required={isRequired('MAIL_PORT')}
@@ -153,7 +155,7 @@ export function ConfigMail() {
                 field={field}
                 label={optionMap.MAIL_USERNAME?.name}
                 description={optionMap.MAIL_USERNAME?.description}
-                placeholder="请输入发件人邮箱地址"
+                placeholder={t('validation.mailFrom')}
                 required={isRequired('MAIL_USERNAME')}
                 disabled={!isEdit}
               />
@@ -166,7 +168,7 @@ export function ConfigMail() {
                 field={field}
                 label={optionMap.MAIL_PASSWORD?.name}
                 description={optionMap.MAIL_PASSWORD?.description}
-                placeholder="请输入邮箱授权码"
+                placeholder={t('config.mailAuthCode')}
                 type={showPassword ? 'text' : 'password'}
                 required={isRequired('MAIL_PASSWORD')}
                 disabled={!isEdit}
@@ -188,7 +190,7 @@ export function ConfigMail() {
                       field={field}
                       label={optionMap.MAIL_SSL_PORT?.name}
                       description={optionMap.MAIL_SSL_PORT?.description}
-                      placeholder="请输入 SSL 服务器端口"
+                      placeholder={t('config.mailSslServerPort')}
                       type="number"
                       min={0}
                       required={isRequired('MAIL_SSL_PORT')}
@@ -218,7 +220,7 @@ export function ConfigMail() {
         onOpenChange={setResetDialogOpen}
         onConfirm={resetToDefault}
         isResetting={isResetting}
-        description="确认恢复邮件配置为系统默认值吗？该操作不可撤销。"
+        description={t('config.resetMail')}
       />
     </form>
   )

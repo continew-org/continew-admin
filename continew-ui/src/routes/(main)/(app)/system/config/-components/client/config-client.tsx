@@ -12,28 +12,32 @@ import { Button } from '@/components/ui/button'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { useListTable } from '@/hooks/use-list-table'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import { listClient, type ClientResp } from '@/lib/api/client'
 import type { PageResp } from '@/lib/api/types'
 import { clientKeys } from '@/lib/query-keys'
 
 import { type DictOption, toLabelMap, useDictOptions } from '../use-dict-options'
 import {
-  AUTH_TYPE_OPTIONS,
+  getAuthTypeOptions,
   createClientColumns,
-  LOGOUT_MODE_PRESETS,
-  REPLACED_RANGE_PRESETS,
+  getLogoutModePresets,
+  getReplacedRangePresets,
   type ClientAction
 } from './columns'
 import { ClientDeleteDialog } from './delete-dialog'
 import { ClientDetailDrawer } from './detail-drawer'
 import { ClientFormDrawer } from './form-drawer'
 
-const CLIENT_TYPE_PRESETS: DictOption[] = [
-  { label: 'PC网页端', value: 'PC' },
-  { label: '移动App端', value: 'APP' },
-  { label: '微信小程序', value: 'MINI' },
-  { label: '三方Web服务', value: 'WEB' }
-]
+function getClientTypePresets(t: Translator): DictOption[] {
+  return [
+    { label: t('client.type.pc'), value: 'PC' },
+    { label: t('client.type.app'), value: 'APP' },
+    { label: t('client.type.mini'), value: 'MINI' },
+    { label: t('client.type.web'), value: 'WEB' }
+  ]
+}
 
 const HIDDEN_BY_DEFAULT: ColumnVisibilityState = {
   refreshTokenTimeout: false,
@@ -46,13 +50,16 @@ const HIDDEN_BY_DEFAULT: ColumnVisibilityState = {
   updateTime: false
 }
 
-const STATUS_OPTIONS = [
-  { value: 'all', label: '全部' },
-  { value: '1', label: '启用' },
-  { value: '2', label: '禁用' }
-]
+function getStatusOptions(t: Translator) {
+  return [
+    { value: 'all', label: t('crud.all') },
+    { value: '1', label: t('crud.enabled') },
+    { value: '2', label: t('crud.disabled') }
+  ]
+}
 
 export function ConfigClient() {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const fullscreen = useFullscreenTransition()
 
@@ -65,10 +72,10 @@ export function ConfigClient() {
   const [detailTarget, setDetailTarget] = React.useState<ClientResp | null>(null)
   const [deleteTarget, setDeleteTarget] = React.useState<ClientResp | null>(null)
 
-  const clientTypeOptions = useDictOptions('client_type', CLIENT_TYPE_PRESETS)
-  const authTypeOptions = useDictOptions('auth_type_enum', AUTH_TYPE_OPTIONS)
-  const replacedRangeOptions = useDictOptions('replaced_range_enum', REPLACED_RANGE_PRESETS)
-  const logoutModeOptions = useDictOptions('logout_mode_enum', LOGOUT_MODE_PRESETS)
+  const clientTypeOptions = useDictOptions('client_type', getClientTypePresets)
+  const authTypeOptions = useDictOptions('auth_type_enum', getAuthTypeOptions)
+  const replacedRangeOptions = useDictOptions('replaced_range_enum', getReplacedRangePresets)
+  const logoutModeOptions = useDictOptions('logout_mode_enum', getLogoutModePresets)
 
   const clientTypeMap = React.useMemo(() => toLabelMap(clientTypeOptions), [clientTypeOptions])
   const authTypeMap = React.useMemo(() => toLabelMap(authTypeOptions), [authTypeOptions])
@@ -101,9 +108,10 @@ export function ConfigClient() {
     (rowOffset: number) =>
       createClientColumns(
         { clientTypeMap, authTypeMap, replacedRangeMap, logoutModeMap, onAction: handleRowAction },
-        rowOffset
+        rowOffset,
+        t
       ),
-    [clientTypeMap, authTypeMap, replacedRangeMap, logoutModeMap, handleRowAction]
+    [clientTypeMap, authTypeMap, replacedRangeMap, logoutModeMap, handleRowAction, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<ClientResp, PageResp<ClientResp>>({
@@ -116,8 +124,8 @@ export function ConfigClient() {
   const filters = (
     <>
       <FilterSelect
-        label="客户端类型"
-        options={[{ value: 'all', label: '全部' }, ...clientTypeOptions]}
+        label={t('client.type')}
+        options={[{ value: 'all', label: t('crud.all') }, ...clientTypeOptions]}
         value={clientType ?? 'all'}
         onValueChange={value => {
           setClientType(!value || value === 'all' ? undefined : value)
@@ -126,8 +134,8 @@ export function ConfigClient() {
         className="w-full sm:w-40"
       />
       <FilterSelect
-        label="状态"
-        options={STATUS_OPTIONS}
+        label={t('crud.status')}
+        options={getStatusOptions(t)}
         value={status === undefined ? 'all' : String(status)}
         onValueChange={value => {
           setStatus(!value || value === 'all' ? undefined : Number(value))
@@ -150,7 +158,7 @@ export function ConfigClient() {
         hasPermission('system:client:create') && (
           <Button className="w-full sm:w-auto" onClick={() => setFormTarget({ clientId: null })}>
             <Plus />
-            新增客户端
+            {t('client.add')}
           </Button>
         )
       }
@@ -160,8 +168,8 @@ export function ConfigClient() {
   return (
     <>
       <ListPageCard
-        title="客户端配置"
-        description="管理客户端凭据、令牌策略与登录限制"
+        title={t('client.config')}
+        description={t('client.description')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.mock.http.MockHttpInputMessage;
@@ -29,6 +31,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import tools.jackson.databind.exc.InvalidFormatException;
@@ -102,7 +105,7 @@ class AdminGlobalExceptionHandlerTest {
                     "id", "long"),
                 request);
 
-        assertEquals("400", result.getCode());
+        assertEquals("http.parameter.missing", result.getCode());
         assertEquals("参数 'id' 缺失", result.getMsg());
     }
 
@@ -113,7 +116,7 @@ class AdminGlobalExceptionHandlerTest {
                 Long.class, "id", null, null);
         R result = handler.handleMethodArgumentTypeMismatchException(exception, request);
 
-        assertEquals("400", result.getCode());
+        assertEquals("http.parameter.typeMismatch", result.getCode());
         assertEquals("参数 'id' 类型不匹配", result.getMsg());
     }
 
@@ -130,13 +133,25 @@ class AdminGlobalExceptionHandlerTest {
     }
 
     @Test
+    void shouldTranslateBindingFailureInsteadOfExposingSpringMessage() {
+        BindException bindException = new BindException(new Object(), "req");
+        bindException.addError(new FieldError("req", "page", "abc", true,
+            new String[] {"typeMismatch"}, null, "Failed to convert value"));
+
+        R result = handler.handleBindException(bindException, request);
+
+        assertEquals("http.parameter.typeMismatch", result.getCode());
+        assertEquals("参数 'page' 类型不匹配", result.getMsg());
+    }
+
+    @Test
     void shouldReturnEmptyMessageWhenBindExceptionWithoutFieldError() {
         BindException bindException = new BindException(new Object(), "req");
 
         R result = handler.handleBindException(bindException, request);
 
-        assertEquals("400", result.getCode());
-        assertEquals("", result.getMsg());
+        assertEquals("http.body.invalid", result.getCode());
+        assertEquals("参数缺失或格式不正确", result.getMsg());
     }
 
     @Test
@@ -145,7 +160,7 @@ class AdminGlobalExceptionHandlerTest {
         R result = handler.handleHttpMessageNotReadableException(this
             .unreadable("bad body", cause), request);
 
-        assertEquals("400", result.getCode());
+        assertEquals("http.parameter.typeMismatch", result.getCode());
         assertEquals("参数 'abc' 类型不匹配", result.getMsg());
     }
 
@@ -154,7 +169,7 @@ class AdminGlobalExceptionHandlerTest {
         R result = handler.handleHttpMessageNotReadableException(this
             .unreadable("bad body", null), request);
 
-        assertEquals("400", result.getCode());
+        assertEquals("http.body.invalid", result.getCode());
         assertEquals("参数缺失或格式不正确", result.getMsg());
     }
 
@@ -164,7 +179,7 @@ class AdminGlobalExceptionHandlerTest {
         R result = handler.handleNoHandlerFoundException(new NoHandlerFoundException("GET",
             "/x/not-exist", new HttpHeaders()), request);
 
-        assertEquals("404", result.getCode());
+        assertEquals("http.url.notFound", result.getCode());
         assertEquals("请求 URL '/x/not-exist' 不存在", result.getMsg());
     }
 
@@ -175,7 +190,7 @@ class AdminGlobalExceptionHandlerTest {
                 "DELETE"),
             request);
 
-        assertEquals("405", result.getCode());
+        assertEquals("http.method.unsupported", result.getCode());
         assertEquals("请求方式 'DELETE' 不支持", result.getMsg());
     }
 
@@ -185,16 +200,56 @@ class AdminGlobalExceptionHandlerTest {
             handler.handleMultipartException(new MultipartException("上传失败 larger than 1048576"),
                 request);
 
-        assertEquals("400", result.getCode());
+        assertEquals("http.upload.tooLarge", result.getCode());
         assertEquals("请上传小于 1 MB 的文件", result.getMsg());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"The field file exceeds its maximum permitted size of 1048576 bytes.",
+        "the request was rejected because its size (2097152) exceeds the configured maximum (1048576)",
+        "The field file exceeds the maximum size 1048576 for a single part"})
+    void shouldReportContainerLimitInsideSpringException(String message) {
+        Throwable cause = new IllegalStateException(null, new IllegalStateException(message));
+        R result = handler.handleMultipartException(new MaxUploadSizeExceededException(-1, cause),
+            request);
+
+        assertEquals("http.upload.tooLarge", result.getCode());
+        assertEquals("请上传小于 1 MB 的文件", result.getMsg());
+    }
+
+    @Test
+    void shouldUseSpringLimitWithoutContainerMessage() {
+        R result = handler.handleMultipartException(new MaxUploadSizeExceededException(1048576),
+            request);
+
+        assertEquals("http.upload.tooLarge", result.getCode());
+        assertEquals("请上传小于 1 MB 的文件", result.getMsg());
+    }
+
+    @Test
+    void shouldKeepSizeErrorCodeWithoutKnownLimit() {
+        R result =
+            handler.handleMultipartException(new MaxUploadSizeExceededException(-1), request);
+
+        assertEquals("http.upload.tooLarge", result.getCode());
+        assertEquals("上传文件大小超过限制", result.getMsg());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Maximum upload size exceeded", "larger than 9999999999999999999999"})
+    void shouldKeepSizeErrorCodeWithoutParseableLimit(String message) {
+        R result = handler.handleMultipartException(new MultipartException(message), request);
+
+        assertEquals("http.upload.tooLarge", result.getCode());
+        assertEquals("上传文件大小超过限制", result.getMsg());
     }
 
     @Test
     void shouldReturnOriginalMessageWhenMultipartNotSizeExceeded() {
         R result = handler.handleMultipartException(new MultipartException("其他上传错误"), request);
 
-        assertEquals("400", result.getCode());
-        assertEquals("其他上传错误", result.getMsg());
+        assertEquals("http.upload.invalid", result.getCode());
+        assertEquals("上传文件失败，请重试", result.getMsg());
     }
 
     private HttpMessageNotReadableException unreadable(String message, Throwable cause) {

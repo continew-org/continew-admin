@@ -20,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.schedule.annotation.ConditionalOnDisabledScheduleJob;
 import top.continew.starter.web.model.R;
 
@@ -44,6 +45,6 @@ public class DefaultController {
             RequestMethod.DELETE, RequestMethod.PATCH})
     public R error() {
         return R.fail(String.valueOf(HttpStatus.INTERNAL_SERVER_ERROR
-            .value()), "任务模块已禁用，请于对应环境配置文件中配置 snail-job.enabled 为 true 进行启用");
+            .value()), AdminMessages.text("schedule.module.disabled"));
     }
 }

@@ -75,6 +75,19 @@ describe('tabs persistence migration', () => {
 describe('tabs store', () => {
   beforeEach(reset)
 
+  it('keeps open tabs for the same owner, but not for a different owner or tenant', () => {
+    const store = useTabsStore.getState()
+    store.bindOwner('["7","0"]')
+    store.addTab(tab('/system/user', 'Private A'), 0)
+    store.bindOwner('["7","0"]')
+    expect(useTabsStore.getState().tabs).toHaveLength(2)
+    store.bindOwner('["7","9"]')
+    expect(useTabsStore.getState().tabs).toEqual([DEFAULT_PINNED_TAB])
+    store.addTab(tab('/system/role', 'Private B'), 0)
+    store.bindOwner('["8","9"]')
+    expect(useTabsStore.getState().tabs).toEqual([DEFAULT_PINNED_TAB])
+  })
+
   it('adds a closable tab and records visit history', () => {
     useTabsStore.getState().addTab(tab('/a', 'A'), 0)
     const { tabs, history } = useTabsStore.getState()

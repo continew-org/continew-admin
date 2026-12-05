@@ -21,6 +21,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toast'
 import { buildTreeIndex } from '@/components/ui/tree'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
+import { LocalFieldError } from '@/components/local-field-error'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import {
   createPackage,
   packageKeys,
@@ -35,9 +38,9 @@ import { toMenuTreeNodes, usePackageMenuTree } from './use-package-menu-tree'
 import { usePackageDetail } from './use-package-detail'
 
 const formSchema = z.object({
-  name: z.string().trim().min(1, '请输入名称').max(30, '名称长度不能超过 30 个字符'),
-  sort: z.string().refine(value => /^\d+$/.test(value) && Number(value) >= 1, '请输入大于 0 的整数'),
-  description: z.string().max(200, '描述长度不能超过 200 个字符'),
+  name: z.string().trim().min(1, 'validation.fileName').max(30, 'validation.nameLength30'),
+  sort: z.string().refine(value => /^\d+$/.test(value) && Number(value) >= 1, 'validation.positiveInteger'),
+  description: z.string().max(200, 'validation.descriptionLength'),
   status: z.union([z.literal(1), z.literal(2)]),
   menuCheckStrictly: z.boolean()
 })
@@ -101,6 +104,7 @@ interface PackageFormDrawerProps {
 
 /** Create and edit form for one package, including the menus it grants. */
 export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const formRef = React.useRef<HTMLFormElement>(null)
   const isCreate = packageId === null
@@ -114,7 +118,7 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
   const rawMenuIds = React.useMemo(() => collectRawMenuIds(menuTree.data ?? []), [menuTree.data])
 
   const [checkedKeys, setCheckedKeys] = React.useState<Array<string | number>>([])
-  const [menuError, setMenuError] = React.useState<string | null>(null)
+  const [menuError, setMenuError] = React.useState(false)
 
   /** The checked ids plus every ancestor they need, in the ids the backend sent. */
   const selectedMenuIds = React.useCallback(() => {
@@ -154,7 +158,10 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
         void queryClient.invalidateQueries({ queryKey: packageKeys.all })
         // The tenant list shows the package name, so it goes stale with the package.
         void queryClient.invalidateQueries({ queryKey: tenantKeys.all })
-        toast.add({ title: packageId === null ? '新增成功' : '修改成功', type: 'success' })
+        toast.add({
+          title: packageId === null ? translateNow('crud.created') : translateNow('crud.updated'),
+          type: 'success'
+        })
       } catch {
         // The HTTP layer already reported the failure.
       }
@@ -171,19 +178,19 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
     apply: values => form.reset(values, { keepDefaultValues: true }),
     onFilled: ({ isEdit: editing, record }) => {
       setCheckedKeys(editing && record ? (record.menuIds ?? []).map(String) : [])
-      setMenuError(null)
+      setMenuError(false)
     },
     resetOnClose: false
   })
 
   const handleCheckedChange = (keys: Array<string | number>) => {
     setCheckedKeys(keys)
-    setMenuError(null)
+    setMenuError(false)
   }
 
   const submit = async () => {
     const menuInvalid = checkedKeys.length === 0
-    setMenuError(menuInvalid ? '请选择关联菜单' : null)
+    setMenuError(menuInvalid)
 
     await form.validate('submit')
     if (menuInvalid) {
@@ -223,7 +230,7 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
               placeholder={input.placeholder}
               aria-invalid={invalid}
             />
-            <FieldError errors={field.state.meta.errors} />
+            <LocalFieldError errors={field.state.meta.errors} />
           </Field>
         )
       }}
@@ -234,7 +241,7 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isCreate ? '新增套餐' : '修改套餐'}
+      title={isCreate ? t('tenant.addPackage') : t('tenant.editPackage')}
       icon={<FolderTree className="size-4" />}
       width={36}
       canClose={() => !form.state.isSubmitting}
@@ -251,9 +258,13 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
         >
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
             <FieldGroup className="gap-4">
-              {renderTextField('name', '名称', { maxLength: 30, placeholder: '请输入名称', required: true })}
+              {renderTextField('name', t('crud.name'), {
+                maxLength: 30,
+                placeholder: t('validation.fileName'),
+                required: true
+              })}
 
-              {renderTextField('sort', '排序', { type: 'number', min: 1, placeholder: '请输入排序' })}
+              {renderTextField('sort', t('crud.sort'), { type: 'number', min: 1, placeholder: t('crud.enterSort') })}
 
               <form.Field name="description" validators={{ onDynamic: formSchema.shape.description }}>
                 {field => {
@@ -261,7 +272,7 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
 
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
-                      <FieldLabel>描述</FieldLabel>
+                      <FieldLabel>{t('crud.description')}</FieldLabel>
                       <Textarea
                         name="description"
                         value={field.state.value}
@@ -269,10 +280,10 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
                         onBlur={field.handleBlur}
                         maxLength={200}
                         rows={3}
-                        placeholder="请输入描述"
+                        placeholder={t('crud.enterDescription')}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -282,9 +293,9 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
                 {field => (
                   <Field orientation="horizontal" className="items-center justify-between">
                     <FieldContent>
-                      <FieldLabel>状态</FieldLabel>
+                      <FieldLabel>{t('crud.status')}</FieldLabel>
                       <FieldDescription>
-                        {field.state.value === 1 ? '启用后租户可以选择该套餐' : '禁用后租户不能再选择该套餐'}
+                        {field.state.value === 1 ? t('tenant.packageEnabled') : t('tenant.packageDisabled')}
                       </FieldDescription>
                     </FieldContent>
                     <Switch
@@ -300,11 +311,11 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
                   <Field className="gap-2" data-invalid={Boolean(menuError)}>
                     <div className="flex items-center justify-between gap-2">
                       <FieldLabel>
-                        关联菜单
+                        {t('tenant.menus')}
                         <RequiredMark />
                       </FieldLabel>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs text-muted-foreground">父子联动</span>
+                        <span className="text-xs text-muted-foreground">{t('role.cascade')}</span>
                         <Switch checked={field.state.value} onCheckedChange={field.handleChange} />
                       </div>
                     </div>
@@ -315,14 +326,14 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
                       onCheckedChange={handleCheckedChange}
                       checkStrictly={!field.state.value}
                       loading={menuTree.isPending}
-                      searchPlaceholder="搜索菜单或权限名"
-                      emptyText="暂无菜单"
+                      searchPlaceholder={t('role.searchPermissions')}
+                      emptyText={t('tenant.emptyMenus')}
                     />
 
                     {menuError ? (
-                      <FieldError>{menuError}</FieldError>
+                      <FieldError>{t('tenant.selectMenus')}</FieldError>
                     ) : (
-                      <FieldDescription>勾选的菜单会授权给该套餐下的所有租户</FieldDescription>
+                      <FieldDescription>{t('tenant.menuGrantHint')}</FieldDescription>
                     )}
                   </Field>
                 )}
@@ -332,7 +343,7 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
 
           <DrawerFooter>
             <Button type="button" variant="outline" disabled={form.state.isSubmitting} onClick={onClose}>
-              取消
+              {t('crud.cancel')}
             </Button>
             <form.Subscribe selector={state => state.isSubmitting}>
               {isSubmitting => (
@@ -340,10 +351,10 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
                   {isSubmitting ? (
                     <>
                       <Spinner />
-                      保存中
+                      {t('crud.saving')}
                     </>
                   ) : (
-                    '保存'
+                    t('crud.save')
                   )}
                 </Button>
               )}

@@ -108,6 +108,7 @@ Sa-Token 的 `timeout`、`active-timeout` 等参数不在 YAML 里维护，改�
 | `VITE_API_BASE_URL` | 后端接口地址：dev 是代理目标，prod 是浏览器直连的完整 URL | `http://localhost:8000` | `https://api.continew.top` |
 | `VITE_APP_PORT` | dev server 端口，`vite build` 与 `vite preview` 不读取 | `5173` | `5173`（构建不使用） |
 | `VITE_CLIENT_ID` | 登录时上报的客户端 ID，对应后端「客户端配置」 | `ef51c9a3e9046c4f2ea45142c8a8344a` | 同左 |
+| `VITE_PUBLIC_DEMO_PASSWORD` | 登录表单预填的公开示例口令（自 5.0.0 起） | 本地开发示例 | 不设置，密码框为空 |
 | `VITE_APP_RSA_PUBLIC_KEY` | 登录密码 RSA 加密公钥，须与后端 `FIELD_ENCRYPT_PUBLIC_KEY` 同密钥对 | 内置与后端 dev 配对的示例公钥 | 同左，生产换密钥对时构建前替换 |
 | `VITE_BASE_PATH` | 部署子路径 base（如 `/admin/`），缺省 `/` | 不设置 | 不设置 |
 | `VITE_WORKBENCH_HUB_URL` | 工作台 Hub 数据的 Web 根地址（提交、Star、更新日志）；置空时三张卡显示空态，不请求 Hub | `/hub`（经 dev 代理） | 空（公开 Hub 有 Referer 白名单） |
@@ -116,6 +117,8 @@ Sa-Token 的 `timeout`、`active-timeout` 等参数不在 YAML 里维护，改�
 ### 变量在代码里的落点
 
 `VITE_API_PREFIX` 与 `VITE_API_BASE_URL` 决定 HTTP 封装的请求基址（`continew-ui/src/lib/http.ts`）：`VITE_API_PREFIX` 优先，未设置时回退 `VITE_API_BASE_URL`。dev 由 `vite.config.ts` 的 `server.proxy` 把前缀代理到 `VITE_API_BASE_URL` 并去掉前缀；生产构建没有代理，`.env.production` 不设 `VITE_API_PREFIX`，请求按完整 URL 直连后端域名。`VITE_CLIENT_ID` 在 `continew-ui/src/stores/auth/auth-store.ts` 的登录与第三方登录请求里作为 `clientId` 上报。
+
+仅在构建公开演示站时设置 `VITE_PUBLIC_DEMO_PASSWORD`。普通部署留空；`VITE_` 变量会进入浏览器可下载的资源，不能填写私人账号或服务器密码。这个变量不创建账号，也不修改服务端的密码。
 
 `VITE_WORKBENCH_HUB_URL` 由 `continew-ui/src/lib/api/workbench.ts` 读取，请求经 `src/lib/http.ts` 的 `getRaw` 发出。这是匿名外部 GET：不注入 `Authorization` 与 `X-Tenant-Id`，不参与 401 刷新与 403 跳转，30 秒超时与调用方 `AbortSignal` 仍生效。官方演示站构建时注入 `/hub`，浏览器从演示站同源读取数据。自行部署时默认留空；如需接入，可在构建前指定允许本站 Referer 的 Hub 地址，或指定本站服务器已转发到 Hub 的路径。`VITE_WORKBENCH_HUB_TARGET` 只对 dev 代理生效。
 

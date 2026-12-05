@@ -1,3 +1,5 @@
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { useQuery } from '@tanstack/react-query'
 
 import { UserShield } from 'lucide-react'
@@ -48,6 +50,7 @@ interface RoleDetailDrawerProps {
 
 /** Read-only detail of one role, showing the same fields as the create/edit form. */
 export function RoleDetailDrawer({ roleId, open, onClose }: RoleDetailDrawerProps) {
+  const { t, locale } = useI18n()
   const query = useRoleDetail(roleId, { enabled: open })
   // Keep the last detail during the close animation; the query key becomes null first.
   const lastDetail = useLastRecord(query.data ?? null)
@@ -61,13 +64,19 @@ export function RoleDetailDrawer({ roleId, open, onClose }: RoleDetailDrawerProp
   })
 
   return (
-    <EntityDrawer open={open} onClose={onClose} title="角色详情" icon={<UserShield className="size-4" />} width={32}>
+    <EntityDrawer
+      open={open}
+      onClose={onClose}
+      title={t('role.details')}
+      icon={<UserShield className="size-4" />}
+      width={32}
+    >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
         <DetailGate
           query={query}
           data={detail}
           requireFresh={false}
-          errorTitle="角色加载失败"
+          errorTitle={t('user.roleLoadError')}
           skeleton={<RoleDetailSkeleton />}
         >
           {record => {
@@ -79,29 +88,35 @@ export function RoleDetailDrawer({ roleId, open, onClose }: RoleDetailDrawerProp
                 <DetailField label="ID" className="sm:col-span-2">
                   {record.id}
                 </DetailField>
-                <DetailField label="角色名称">{record.name}</DetailField>
-                <DetailField label="角色编码">{record.code || EMPTY_PLACEHOLDER}</DetailField>
-                <DetailField label="排序">{record.sort}</DetailField>
-                <DetailField label="数据权限">
+                <DetailField label={t('role.name')}>{record.name}</DetailField>
+                <DetailField label={t('role.code')}>{record.code || EMPTY_PLACEHOLDER}</DetailField>
+                <DetailField label={t('crud.sort')}>{record.sort}</DetailField>
+                <DetailField label={t('role.scope')}>
                   <DataScopeBadge scope={record.dataScope} />
                 </DetailField>
                 {record.dataScope === 5 ? (
                   <>
-                    <DetailField label="权限部门" className="sm:col-span-2">
-                      {scopeDeptNames.length ? scopeDeptNames.join('、') : EMPTY_PLACEHOLDER}
+                    <DetailField label={t('role.scopeDepts')} className="sm:col-span-2">
+                      {scopeDeptNames.length
+                        ? scopeDeptNames.join(locale === 'zh-CN' ? '、' : ', ')
+                        : EMPTY_PLACEHOLDER}
                     </DetailField>
-                    <DetailField label="父子联动">
-                      {record.deptCheckStrictly ? '独立选择（不联动）' : '勾选父部门时自动勾选全部子部门'}
+                    <DetailField label={t('role.cascade')}>
+                      {record.deptCheckStrictly ? t('role.independent') : t('role.deptCascadeHint')}
                     </DetailField>
                   </>
                 ) : null}
-                <DetailField label="描述" className="sm:col-span-2">
+                <DetailField label={t('crud.description')} className="sm:col-span-2">
                   {record.description || EMPTY_PLACEHOLDER}
                 </DetailField>
-                <DetailField label="创建人">{record.createUserString || EMPTY_PLACEHOLDER}</DetailField>
-                <DetailField label="修改人">{record.updateUserString || EMPTY_PLACEHOLDER}</DetailField>
-                <DetailField label="创建时间">{record.createTime || EMPTY_PLACEHOLDER}</DetailField>
-                <DetailField label="修改时间">{record.updateTime || EMPTY_PLACEHOLDER}</DetailField>
+                <DetailField label={t('crud.createdBy')}>{record.createUserString || EMPTY_PLACEHOLDER}</DetailField>
+                <DetailField label={t('crud.updatedBy')}>{record.updateUserString || EMPTY_PLACEHOLDER}</DetailField>
+                <DetailField label={t('crud.createdAt')}>
+                  {formatLocalDateTime(record.createTime) || EMPTY_PLACEHOLDER}
+                </DetailField>
+                <DetailField label={t('crud.updatedAt')}>
+                  {formatLocalDateTime(record.updateTime) || EMPTY_PLACEHOLDER}
+                </DetailField>
               </DetailGrid>
             )
           }}

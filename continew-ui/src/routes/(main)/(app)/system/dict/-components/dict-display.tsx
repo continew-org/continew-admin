@@ -3,12 +3,12 @@ import { cn } from 'cn'
 import { Badge } from '@/components/ui/badge'
 
 export const DICT_COLOR_OPTIONS = [
-  { value: 'none', label: '无颜色' },
-  { value: 'primary', label: '主要' },
-  { value: 'success', label: '成功' },
-  { value: 'warning', label: '警告' },
-  { value: 'error', label: '错误' },
-  { value: 'default', label: '默认' }
+  { value: 'none', labelKey: 'dict.color.none' },
+  { value: 'primary', labelKey: 'dict.color.primary' },
+  { value: 'success', labelKey: 'crud.success' },
+  { value: 'warning', labelKey: 'dict.color.warning' },
+  { value: 'error', labelKey: 'dict.color.error' },
+  { value: 'default', labelKey: 'crud.default' }
 ] as const
 
 const DICT_COLOR_BADGE_CLASSES: Record<string, string> = {

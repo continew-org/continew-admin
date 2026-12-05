@@ -12,6 +12,8 @@ import { Button } from '@/components/ui/button'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { useListTable } from '@/hooks/use-list-table'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import {
   listPackages,
   packageKeys,
@@ -21,7 +23,7 @@ import {
 } from '@/lib/api/package'
 import type { PageResp } from '@/lib/api/types'
 
-import { createPackageColumns, PACKAGE_COLUMN_LABELS, type PackageAction } from './package-columns'
+import { createPackageColumns, getPackageColumnLabels, type PackageAction } from './package-columns'
 import { PackageDeleteDialog } from './package-delete-dialog'
 import { PackageDetailDrawer } from './package-detail-drawer'
 import { PackageFormDrawer } from './package-form-drawer'
@@ -36,13 +38,16 @@ const HIDDEN_BY_DEFAULT: ColumnVisibilityState = {
   updateTime: false
 }
 
-const STATUS_ITEMS = [
-  { value: 'all', label: '全部' },
-  { value: '1', label: '启用' },
-  { value: '2', label: '禁用' }
-]
+function getStatusItems(t: Translator) {
+  return [
+    { value: 'all', label: t('crud.all') },
+    { value: '1', label: t('crud.enabled') },
+    { value: '2', label: t('crud.disabled') }
+  ]
+}
 
 export function PackageList() {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const canCreate = hasPermission('tenant:package:create')
   const canGet = hasPermission('tenant:package:get')
@@ -87,8 +92,8 @@ export function PackageList() {
   )
 
   const buildColumns = React.useCallback(
-    (rowOffset: number) => createPackageColumns({ rowOffset, canGet, canUpdate, canDelete, onAction: handleAction }),
-    [canGet, canUpdate, canDelete, handleAction]
+    (rowOffset: number) => createPackageColumns({ rowOffset, canGet, canUpdate, canDelete, onAction: handleAction }, t),
+    [canGet, canUpdate, canDelete, handleAction, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<PackageResp, PageResp<PackageResp>>({
@@ -113,12 +118,12 @@ export function PackageList() {
       <TableSearch
         className="col-span-2 h-8 w-full sm:w-64"
         clearable
-        placeholder="搜索名称、描述"
+        placeholder={t('crud.searchNameDescription')}
         onSearch={handleKeywordSearch}
       />
       <FilterSelect
-        label="状态"
-        options={STATUS_ITEMS}
+        label={t('crud.status')}
+        options={getStatusItems(t)}
         value={status === undefined ? 'all' : String(status)}
         onValueChange={handleStatusChange}
         className="w-full sm:w-32"
@@ -135,12 +140,12 @@ export function PackageList() {
       onRefresh={() => void query.refetch()}
       onToggleFullscreen={fullscreen.toggleFullscreen}
       onResetColumns={resetColumns}
-      columnLabels={PACKAGE_COLUMN_LABELS}
+      columnLabels={getPackageColumnLabels(t)}
       actions={
         canCreate ? (
           <Button onClick={() => setFormTarget({ packageId: null })}>
             <Plus />
-            新增套餐
+            {t('tenant.addPackage')}
           </Button>
         ) : null
       }
@@ -150,8 +155,8 @@ export function PackageList() {
   return (
     <>
       <ListPageCard
-        title="套餐管理"
-        description="管理租户可用的套餐与菜单授权"
+        title={t('tenant.packages')}
+        description={t('tenant.packagesDescription')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

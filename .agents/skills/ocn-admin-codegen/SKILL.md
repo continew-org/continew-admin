@@ -191,5 +191,8 @@ P1-P4 中发现前面的决策要改（如 DDL 改列、表形态改主从），
 - `examples/tree`：树表 `biz_category`，含 `parent_id`、`sort` 与图片字段 `cover_url`；
 - `examples/master-detail`：主从表 `biz_order` + `biz_order_item`，含明细行编辑与详情展示。
 
+平铺单表 demo 完整演示中英资源、双语校验消息和菜单 `title_en`；树表/主从表样例聚焦结构与事务，
+接入 i18n 时按同一规则补充前端资源、后端校验消息和菜单 `title_en`。
+
 三套样例的后端、前端、SQL 文件映射与复现步骤见 `examples/README.md`。模式 A 产出的 DDL 应与样例同构
 （审计五列 + tenant_id，deleted 与 tenant_id 均带索引；业务表默认参与租户隔离，不参与的登记 ignore-tables）。

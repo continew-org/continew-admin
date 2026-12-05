@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,18 +21,19 @@ interface ConfigResetDialogProps {
 }
 
 export function ConfigResetDialog({ open, onOpenChange, onConfirm, isResetting, description }: ConfigResetDialogProps) {
+  const { t } = useI18n()
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>确认恢复默认</AlertDialogTitle>
+          <AlertDialogTitle>{t('config.confirmDefaults')}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={isResetting}>取消</AlertDialogCancel>
+          <AlertDialogCancel disabled={isResetting}>{t('crud.cancel')}</AlertDialogCancel>
           <AlertDialogAction onClick={onConfirm} disabled={isResetting}>
             {isResetting && <Spinner />}
-            确认恢复
+            {t('config.restore')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

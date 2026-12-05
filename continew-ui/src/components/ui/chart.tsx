@@ -3,6 +3,8 @@ import { cn } from 'cn'
 import * as RechartsPrimitive from 'recharts'
 import type { TooltipValueType } from 'recharts'
 
+import { useI18n } from '@/lib/i18n'
+
 // Format: { THEME_NAME: CSS_SELECTOR }
 const THEMES = { light: '', dark: '.dark' } as const
 
@@ -127,6 +129,7 @@ function ChartTooltipContent({
     labelKey?: string
   } & Omit<RechartsPrimitive.DefaultTooltipContentProps<TooltipValueType, TooltipNameType>, 'accessibilityLayer'>) {
   const { config } = useChart()
+  const { locale } = useI18n()
 
   const tooltipLabel = React.useMemo(() => {
     if (hideLabel || !payload?.length) {
@@ -215,7 +218,7 @@ function ChartTooltipContent({
                       </div>
                       {item.value != null && (
                         <span className="font-mono font-medium text-foreground tabular-nums">
-                          {typeof item.value === 'number' ? item.value.toLocaleString() : String(item.value)}
+                          {typeof item.value === 'number' ? item.value.toLocaleString(locale) : String(item.value)}
                         </span>
                       )}
                     </div>

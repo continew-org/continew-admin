@@ -42,6 +42,11 @@ public class CacheConstants {
     public static final String USER_KEY_PREFIX = "USER" + DELIMITER;
 
     /**
+     * 账号语言偏好，后缀为租户和账号 ID。
+     */
+    public static final String USER_LOCALE_KEY_PREFIX = USER_KEY_PREFIX + "LOCALE" + DELIMITER;
+
+    /**
      * 角色菜单缓存键前缀
      */
     public static final String ROLE_MENU_KEY_PREFIX = "ROLE_MENU" + DELIMITER;

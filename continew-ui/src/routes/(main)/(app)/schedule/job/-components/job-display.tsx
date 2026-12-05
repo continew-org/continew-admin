@@ -3,19 +3,22 @@ import * as React from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { JOB_TASK_TYPE_LABELS, JOB_TRIGGER_TYPE_LABELS, type JobResp, type JobStatus } from '@/lib/api/job'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import { getJobTaskTypeLabel, getJobTriggerTypeLabel, type JobResp, type JobStatus } from '@/lib/api/job'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 
 /** The trigger type plus what it actually schedules: seconds or a Quartz expression. */
 export function TriggerTypeCell({ job }: { job: JobResp }) {
-  const label = JOB_TRIGGER_TYPE_LABELS[job.triggerType] ?? EMPTY_PLACEHOLDER
+  const { t, locale } = useI18n()
+  const label = getJobTriggerTypeLabel(job.triggerType, t) ?? EMPTY_PLACEHOLDER
 
   return (
     <div className="flex items-center gap-1.5">
       <Badge variant="secondary">{label}</Badge>
-      <span className="text-sm text-muted-foreground">：</span>
+      <span className="text-sm text-muted-foreground">{locale === 'zh-CN' ? '：' : ':'}</span>
       {job.triggerType === 2 ? (
-        <span className="text-sm">{job.triggerInterval} 秒</span>
+        <span className="text-sm">{t('date.secondsValue', { count: job.triggerInterval })}</span>
       ) : (
         <Tooltip>
           <TooltipTrigger render={<span className="max-w-44 cursor-default truncate text-sm" />}>
@@ -24,7 +27,11 @@ export function TriggerTypeCell({ job }: { job: JobResp }) {
           <TooltipContent side="top" className="max-w-64">
             <div className="flex flex-col gap-1">
               <span>{job.triggerInterval}</span>
-              {job.nextTriggerAt ? <span className="text-muted-foreground">下次执行：{job.nextTriggerAt}</span> : null}
+              {job.nextTriggerAt ? (
+                <span className="text-muted-foreground">
+                  {t('job.nextRun', { time: formatLocalDateTime(job.nextTriggerAt) })}
+                </span>
+              ) : null}
             </div>
           </TooltipContent>
         </Tooltip>
@@ -35,7 +42,8 @@ export function TriggerTypeCell({ job }: { job: JobResp }) {
 
 /** The task type and the executor that runs it. */
 export function TaskTypeCell({ job }: { job: JobResp }) {
-  const label = JOB_TASK_TYPE_LABELS[job.taskType] ?? EMPTY_PLACEHOLDER
+  const { t } = useI18n()
+  const label = getJobTaskTypeLabel(job.taskType, t) ?? EMPTY_PLACEHOLDER
 
   return (
     <div className="flex items-center gap-1.5">

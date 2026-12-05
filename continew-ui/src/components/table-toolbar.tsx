@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import type { ReactNode } from 'react'
 
 import type { ReactTable, RowData } from '@tanstack/react-table'
@@ -43,23 +44,24 @@ export function TableToolbar<TRow extends RowData>({
   className,
   columnLabels
 }: TableToolbarProps<TRow>) {
+  const { t } = useI18n()
   const hideableColumns = table.getAllColumns().filter(column => column.getCanHide())
 
   return (
     <div className={cn('flex flex-wrap items-center gap-2', className)}>
       {actions}
 
-      <Button variant="outline" size="icon" disabled={isRefreshing} onClick={onRefresh}>
+      <Button variant="outline" size="icon" aria-label={t('tabs.refresh')} disabled={isRefreshing} onClick={onRefresh}>
         {isRefreshing ? <Spinner /> : <RefreshCw />}
       </Button>
 
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="outline" size="icon" />}>
+        <DropdownMenuTrigger render={<Button aria-label={t('crud.visibleColumns')} variant="outline" size="icon" />}>
           <SlidersHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-44">
           <DropdownMenuGroup>
-            <DropdownMenuLabel>显示的列</DropdownMenuLabel>
+            <DropdownMenuLabel>{t('crud.visibleColumns')}</DropdownMenuLabel>
             <DropdownMenuSeparator />
             {hideableColumns.map(column => {
               const label =
@@ -81,12 +83,17 @@ export function TableToolbar<TRow extends RowData>({
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={onResetColumns}>
             <RotateCcw />
-            重置
+            {t('crud.reset')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Button variant="outline" onClick={onToggleFullscreen} size="icon">
+      <Button
+        variant="outline"
+        aria-label={isFullscreen ? t('shell.exitFullscreen') : t('crud.tableFullscreen')}
+        onClick={onToggleFullscreen}
+        size="icon"
+      >
         {isFullscreen ? <Minimize /> : <Maximize />}
       </Button>
     </div>

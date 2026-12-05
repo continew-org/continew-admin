@@ -16,6 +16,8 @@
 
 package top.continew.admin.system.model.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 import top.continew.admin.common.base.model.entity.BaseDO;
@@ -40,6 +42,12 @@ public class DictItemDO extends BaseDO {
      * 标签
      */
     private String label;
+
+    /**
+     * 英文标签
+     */
+    @TableField(insertStrategy = FieldStrategy.NOT_EMPTY, updateStrategy = FieldStrategy.NEVER)
+    private String labelEn;
 
     /**
      * 值

@@ -65,7 +65,7 @@ const BASE_URL = (import.meta.env.VITE_API_PREFIX || import.meta.env.VITE_API_BA
 
 ## 请求头注入
 
-每个请求经 `buildHeaders`（`src/lib/http.ts:131`）注入三类头。
+`buildHeaders` 给 Admin 请求设置 `Accept-Language`，值为当前界面语言；调用方显式传入的同名头会保留。登录、刷新重试和登出也使用这个约定。
 
 `Content-Type: application/json`，`FormData` 请求体除外。`Authorization` 取 `auth-session.ts` 的 Access Token，拼成 `Bearer <token>`。`X-Tenant-Id` 取登录响应写入的租户 ID，租户 ID 存在时注入，对应后端多租户插件的行级隔离。
 
@@ -83,37 +83,56 @@ export function login(req: AccountLoginReq, tenantCode?: string) {
 
 登录密码在调用前经 `src/lib/crypto.ts` 的 `encryptByRsa` 用 `VITE_APP_RSA_PUBLIC_KEY` 加密（PKCS#1 v1.5 填充，与后端私钥配对）。
 
+## 请求语言与本人偏好
+
+自 5.0.0 起，Admin 接口支持 `zh-CN` 和 `en-US`，也接受 `zh`、`en`、下划线写法及大小写变体。请求按以下顺序选语言：
+
+1. 非空的 `?locale=` 只覆盖这一次请求。不支持的显式值（如 `fr`）直接回退简体中文；空白参数按未指定处理。
+2. 已验证账号在当前租户保存的偏好。匿名、签名、凭据无效或租户不匹配的请求不借用账号偏好。权限或密码策略在会话检查前拒绝请求时，也只按请求参数和请求头选择错误提示语言，不刷新会话活跃时间。
+3. `Accept-Language` 中受支持且 `q` 大于零的语言，权重高的优先。同一种语言先看地区标记，再看泛语言和 `*`。例如未设偏好时，`en;q=1,en-US;q=0,zh;q=0.5` 选中文：`en-US` 已被明确排除。
+4. 都未命中时用简体中文，不取服务器操作系统的语言。
+
+登录页的选择只存在浏览器的 `continew.locale.anonymous`。个人设置调用 `PATCH /user/profile/locale`，JSON 请求体为 `{"locale":"en-US"}`，需要本人凭据，不传用户 ID；空值或不支持的值不能保存。`GET /auth/user/info` 的 `data.locale` 是已保存的规范值，未设置为 `null`。单次请求 `GET /auth/user/info?locale=zh-CN` 可以得到中文 `msg` 和仍为 `en-US` 的 `data.locale`。跨设备登录或重新加载本人资料后才会更新界面，不会把一次 GET 的显示语言写回去。
+
+普通业务请求不要统一追加 `locale`，否则会盖过账号偏好。菜单和字典是按语言缓存的展示数据，查询函数显式传入该查询键中的语言，避免慢响应写进另一种语言的缓存。外站 `getRaw` 不经 Admin 的 `buildHeaders`，不会注入账号语言头。
+
 ## 会话与令牌存储
 
-Access Token 与租户 ID 存在 `src/lib/auth-session.ts` 的模块级变量里，同时按 `persist` 标志写入 localStorage（键 `continew.access-token` / `continew.tenant-id`），浏览器刷新后经 `hydrateSession()` 恢复。Refresh Token 不在前端持有，由后端写入 HttpOnly Cookie，刷新请求靠 `credentials: 'include'` 自动携带。`src/lib/cookie.ts` 的 `setClientCookie` / `getClientCookie` 是外观偏好用的普通 Cookie 工具，与认证 Cookie 无关。
+勾选「记住我」时，Access Token 和租户 ID 写进 localStorage；取消勾选则写进 sessionStorage。键名分别是 `continew.access-token` 和 `continew.tenant-id`。自 5.0.0 起，`continew.session-owner` 记录非秘密的会话 ID：新标签可以恢复记住的登录，已登录的标签重新加载时只恢复自己的会话。另一标签换号后，旧标签退出到登录页。Refresh Token 仍只在 HttpOnly Cookie 中，前端不读取它。
 
-会话每次被替换或清空（`setSession` / `clearSession`），`authGeneration` 计数器加一。请求发起时记录当时的代次，响应回来后经 `assertGeneration` 比对，代次不一致说明期间用户重新登录或登出了，抛「登录状态已变更，请重试」（`SESSION_CHANGED`），避免旧请求的响应写进新会话。
+可恢复的会话会在保存或首次恢复时，在 localStorage 为自己的会话 ID 预留撤销标记；空间不足时，新登录只在当前页面有效。主动退出或确认会话失效只需缩短已有标记。即使随后关闭页面、共享令牌还没清理，新标签也不会恢复这次登录，其他标签不能再用它续期。同一账号重新登录会取得新的会话 ID；新登录会清除旧会话的标记。标记只限制本浏览器恢复会话，不能代替服务端鉴权。
+
+换号、切换租户或退出时，请求层先移除本页全部查询缓存并取消进行中的查询，再对外发布新的身份。消息列表、未读公告和菜单不会显示上一账号的缓存。每个请求还会比对发起时的 `authGeneration`，不接收上一会话迟到的响应。
 
 自 5.0.0 起，工作台欢迎区从认证 store 读取 `GET /auth/user/info` 返回的 `loginIp` 和 `loginTime`。后端用当前 Access Token 的 SID 查询会话，分别取登录 IP 和会话创建时间。刷新令牌不会改变这个时间；缺失的值在页面上显示为「—」。展示这两项不需要请求在线用户列表，也不需要在线用户管理权限。
 
 ## 401 处理与双令牌刷新
 
-请求收到 HTTP 401 时走刷新重试分支（`src/lib/http.ts:284`），流程如下。
+自动续期需要浏览器提供 Web Locks API（`navigator.locks`，通常在 HTTPS 或 localhost 下可用）。没有这项能力时仍可主动登录，在 Access Token 有效期内正常使用；需要续期时只分离当前标签，提示重新登录，不发刷新或注销请求。已有的其他标签保留会话和菜单缓存。匿名页请求被拒不会写入分离标记，之后仍可恢复另一个标签记住的登录。
+
+登录和续期最多等待同源锁 30 秒。等锁超时会提示请求超时，不发出排队的登录或续期请求。如果等待期间本标签已退出或换号，排队的登录会提示「登录状态已变更」，不会覆盖新账号。
+
+支持 Web Locks 时，首次 401 按以下顺序处理：
 
 <Steps>
   <Step>
-    首次 401 触发 `POST /auth/refresh` 刷新请求，浏览器自动携带 HttpOnly Cookie。并发 401 共用同一个 Promise（`refreshState`，`src/lib/http.ts:183`），Refresh Token 不会被并发轮换。
+    首次 401 时，只有仍持有该浏览器会话的标签才请求 `POST /auth/refresh`。浏览器带上 HttpOnly Cookie，请求体的 `expectedSessionId` 限制本次可以轮换的会话。一个标签内并发的 401 等待同一个刷新结果。
   </Step>
   <Step>
-    刷新成功后写回新的 Access Token 与租户 ID，原请求换新 Token 重发一次（`isRetry` 标记防住重试风暴）。
+    返回令牌的会话 ID 和租户与当前标签均一致时，写回新的 Access Token，原请求最多重发一次。
   </Step>
   <Step>
-    刷新失败即视为会话终态：`handleSessionExpired`（`src/lib/http.ts:201`）清空本地会话，用 `keepalive` 发一次 `POST /auth/logout` 让服务端清掉 Cookie，然后交给会话失效回调。
+    刷新返回 401、403 或会话已更换时，只退出本地界面。断网、429 或服务暂不可用不等于账号已退出：请求报错，保留本地会话，稍后可以重试。自动恢复失败不会发送 `POST /auth/logout`。
   </Step>
 </Steps>
 
-会话失效回调在 `src/stores/auth/auth-provider.tsx:47` 注册：弹出错误提示，取消进行中的查询，清空认证状态、页签与查询缓存，跳转 `/auth/login` 并带上当前地址作为 `redirect` 参数（`src/lib/end-session.ts`）。
+会话失效回调在 `auth-provider.tsx` 注册：清空本地身份与页签，提示后跳转 `/auth/login`，并带上当前地址作为 `redirect` 参数。
 
-<Callout type="warn">
-会话失效的提示与跳转由请求层驱动。浏览器刷新后 Token 从 localStorage 恢复（`hydrateSession`，`src/main.tsx:11`），路由守卫只在完全没有 Token 时直接跳登录页（不弹提示）；只要 Token 存在，哪怕已经过期，请求都会先走一遍刷新流程，刷新也失败才提示并回到登录页。
-</Callout>
+主动点「退出登录」才向服务端撤销会话。支持 Web Locks 时，登录和续期在同一把同源锁内读取响应体、复核或写入归属并保存令牌。退出用同一把锁复核 Cookie 归属；归属不明或没有 Web Locks 时，只发送本标签持有的 Bearer，不携带 Cookie。来源校验通过后，损坏的刷新凭据不会阻止撤销已认证的 Bearer，也不会清掉另一会话的 Cookie。退出请求未能确认时，页面仍退出本地账号，并提示服务端结果未确认。
 
-接口可以显式退出刷新流程：`skipAuthRefresh: true` 时 401 直接按会话失效抛出，登录、登出等认证接口都这样声明，避免刷新逻辑递归触发。
+退出时先按会话 ID 标记旧登录不可恢复，再在同源锁内核对并清理共享令牌和租户信息。如果其他标签已经登录新会话，保留新会话的凭据。没有 Web Locks 时只标记旧会话失效，不删除可能已被其他标签替换的共享凭据。
+
+`skipAuthRefresh: true` 的接口遇到 401 不发起续期。登录失败由登录页处理；退出请求使用操作开始时的 Bearer，不使用后来登录的凭据。
 
 ## 403 处理
 
@@ -121,7 +140,7 @@ HTTP 403 触发 `forbiddenHandler`（`src/lib/http.ts:293`），回调在 `auth-
 
 ## 错误提示
 
-非 401 的失败按状态码映射到中文提示（`STATUS_MESSAGE`，`src/lib/http.ts:25`：403「拒绝访问（403）」、500「服务器错误（500）」等），映射不到时给通用兜底文案；响应体里的 `msg` / `message` 字段优先于映射文案。提示经 `src/components/ui/toast` 弹出，`ApiError.notified` 标记防止同一条错误重复弹。
+响应体里的 `msg` / `message` 优先，按服务端原文展示，不经过前端翻译。缺少消息时才按 HTTP 状态选择本地语义键（如 `http.forbidden`），用当前界面语言显示。提示经 `src/components/ui/toast` 弹出，`ApiError.notified` 标记防止同一条错误重复弹。
 
 请求层之外手动上报错误用 `reportError`：已弹过提示的错误不再重复弹，其余兜底「操作失败，请重试」。`silent: true` 可以让单个接口不自动弹提示（登录失败由登录页自己刷新验证码并提示，就用这个选项）。
 
@@ -145,6 +164,8 @@ Star 卡头显示最近一次完整采样的 `latest.totalStars`，悬停可查�
 
 列表与详情的请求、缓存、失效由 TanStack Query 管理，请求封装只负责单次 HTTP 行为。全局默认值在 `src/lib/query-client.ts`：`staleTime` 5 分钟，窗口聚焦、重连、组件重挂载都不触发自动重新请求，刷新由工具栏的刷新按钮显式触发；查询失败最多重试 1 次，Mutation 不重试。详情抽屉打开必须展示最新数据，对应的 `DETAIL_STALE_TIME_MS` 为 0（`src/hooks/use-detail-query.ts`）。
 
+工具栏刷新会先读取本人资料。资料请求遇到网络故障时，仍会刷新当前页面的数据；如果账号已经退出、切换，或资料请求被拒绝访问，就不再刷新原页面。
+
 查询键按层级工厂组织在 `src/lib/query-keys.ts`，形如 `userKeys.list(query)`、`userKeys.detail(id)`。写新接口时先在这里加一组键工厂，Mutation 成功后用 `all` / `lists` 前缀做失效：
 
 ```ts
@@ -160,6 +181,8 @@ queryClient.invalidateQueries({ queryKey: userKeys.all })
 
 ## 相关源码
 
+- [AdminLocaleResolver](https://github.com/continew-org/continew-admin/blob/dev/continew-server/src/main/java/top/continew/admin/config/i18n/AdminLocaleResolver.java)：单次请求的语言来源
+- [UserProfileController](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/controller/UserProfileController.java)：本人偏好写入入口
 - [src/lib/http.ts](https://github.com/continew-org/continew-admin/blob/dev/continew-ui/src/lib/http.ts)：请求封装本体（地址合成、刷新、错误提示）
 - [src/lib/auth-session.ts](https://github.com/continew-org/continew-admin/blob/dev/continew-ui/src/lib/auth-session.ts)：Access Token 存储与认证代次
 - [src/lib/api/](https://github.com/continew-org/continew-admin/tree/dev/continew-ui/src/lib/api)：API 定义全目录

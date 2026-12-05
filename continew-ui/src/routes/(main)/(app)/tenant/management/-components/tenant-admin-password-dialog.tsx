@@ -16,9 +16,11 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { updateTenantAdminPassword, type TenantResp } from '@/lib/api/tenant'
 import { encryptByRsa } from '@/lib/crypto'
-import { PASSWORD_HINT, PASSWORD_PATTERN } from '@/lib/password'
+import { PASSWORD_HINT_KEY, PASSWORD_PATTERN } from '@/lib/password'
 
 interface TenantAdminPasswordDialogProps {
   readonly tenant: TenantResp | null
@@ -27,15 +29,16 @@ interface TenantAdminPasswordDialogProps {
 }
 
 export function TenantAdminPasswordDialog({ tenant, open, onClose }: TenantAdminPasswordDialogProps) {
+  const { t } = useI18n()
   const [password, setPassword] = React.useState('')
-  const [error, setError] = React.useState<string | null>(null)
+  const [invalidPassword, setInvalidPassword] = React.useState(false)
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const shownTenant = useLastRecord(tenant)
 
   React.useEffect(() => {
     if (open) {
       setPassword('')
-      setError(null)
+      setInvalidPassword(false)
     }
   }, [open])
 
@@ -45,7 +48,7 @@ export function TenantAdminPasswordDialog({ tenant, open, onClose }: TenantAdmin
     }
 
     if (!PASSWORD_PATTERN.test(password)) {
-      setError(PASSWORD_HINT)
+      setInvalidPassword(true)
       return
     }
 
@@ -53,7 +56,7 @@ export function TenantAdminPasswordDialog({ tenant, open, onClose }: TenantAdmin
     try {
       encrypted = encryptByRsa(password)
     } catch {
-      toast.add({ title: '密码加密失败，请刷新页面后重试', type: 'error' })
+      toast.add({ title: translateNow('profile.encryptionFailed'), type: 'error' })
       return
     }
 
@@ -61,7 +64,7 @@ export function TenantAdminPasswordDialog({ tenant, open, onClose }: TenantAdmin
 
     try {
       await updateTenantAdminPassword(tenant.id, { password: encrypted })
-      toast.add({ title: '修改成功', type: 'success' })
+      toast.add({ title: translateNow('crud.updated'), type: 'success' })
       onClose()
     } catch {
       // The HTTP layer already reported the failure.
@@ -83,12 +86,12 @@ export function TenantAdminPasswordDialog({ tenant, open, onClose }: TenantAdmin
         <DialogHeader>
           <div className="flex items-center gap-2">
             <KeyRound className="size-4" />
-            <DialogTitle>修改管理员密码</DialogTitle>
+            <DialogTitle>{t('tenant.adminPassword')}</DialogTitle>
           </div>
           <DialogDescription>
             {shownTenant
-              ? `为租户「${shownTenant.name}」的管理员「${shownTenant.adminUsername}」设置一个新密码`
-              : '为该租户的管理员设置一个新密码'}
+              ? t('tenant.changePasswordFor', { tenant: shownTenant.name, admin: shownTenant.adminUsername })
+              : t('tenant.changePassword')}
           </DialogDescription>
         </DialogHeader>
 
@@ -100,35 +103,39 @@ export function TenantAdminPasswordDialog({ tenant, open, onClose }: TenantAdmin
             void submit()
           }}
         >
-          <Field className="gap-1.5" data-invalid={Boolean(error)}>
-            <FieldLabel>新密码</FieldLabel>
+          <Field className="gap-1.5" data-invalid={invalidPassword}>
+            <FieldLabel>{t('profile.newPassword')}</FieldLabel>
             <PasswordInput
               value={password}
               onChange={event => {
                 setPassword(event.target.value)
-                setError(null)
+                setInvalidPassword(false)
               }}
               maxLength={32}
-              placeholder="请输入新密码"
+              placeholder={t('user.enterNewPassword')}
               autoComplete="new-password"
               disabled={isSubmitting}
-              aria-invalid={Boolean(error)}
+              aria-invalid={invalidPassword}
             />
-            {error ? <FieldError>{error}</FieldError> : <FieldDescription>{PASSWORD_HINT}</FieldDescription>}
+            {invalidPassword ? (
+              <FieldError>{t(PASSWORD_HINT_KEY)}</FieldError>
+            ) : (
+              <FieldDescription>{t(PASSWORD_HINT_KEY)}</FieldDescription>
+            )}
           </Field>
 
           <DialogFooter>
             <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-              取消
+              {t('crud.cancel')}
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
                   <Spinner />
-                  保存中
+                  {t('crud.saving')}
                 </>
               ) : (
-                '保存'
+                t('crud.save')
               )}
             </Button>
           </DialogFooter>

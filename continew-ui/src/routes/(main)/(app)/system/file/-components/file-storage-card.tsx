@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import { cn } from 'cn'
 
 import { Button } from '@/components/ui/button'
@@ -26,6 +27,7 @@ export function FileStorageCard({
   onRetry,
   onTypeChange
 }: FileStorageCardProps) {
+  const { t } = useI18n()
   const typeStats = new Map(
     (stats?.data ?? []).map(item => [Number(item.type), { number: item.number ?? 0, size: item.size ?? 0 }])
   )
@@ -33,13 +35,13 @@ export function FileStorageCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">存储空间</CardTitle>
-        <CardDescription>当前默认存储的文件统计</CardDescription>
+        <CardTitle className="text-base">{t('file.storageSpace')}</CardTitle>
+        <CardDescription>{t('file.statsHint')}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-lg border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">文件数量</p>
+            <p className="text-xs text-muted-foreground">{t('file.fileCount')}</p>
             {isLoading ? (
               <Skeleton className="mt-1.5 h-6 w-12" />
             ) : (
@@ -47,7 +49,7 @@ export function FileStorageCard({
             )}
           </div>
           <div className="rounded-lg border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">已用空间</p>
+            <p className="text-xs text-muted-foreground">{t('file.usedSpace')}</p>
             {isLoading ? (
               <Skeleton className="mt-1.5 h-6 w-16" />
             ) : (
@@ -58,9 +60,9 @@ export function FileStorageCard({
 
         {isError ? (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2">
-            <span className="text-xs text-muted-foreground">统计加载失败</span>
+            <span className="text-xs text-muted-foreground">{t('file.statsError')}</span>
             <Button type="button" variant="link" size="sm" onClick={onRetry}>
-              重试
+              {t('crud.retry')}
             </Button>
           </div>
         ) : null}
@@ -84,7 +86,7 @@ export function FileStorageCard({
                 onClick={() => onTypeChange(item.value)}
               >
                 <Icon className="size-4 text-muted-foreground" />
-                <span className="flex-1 text-left">{item.label}</span>
+                <span className="flex-1 text-left">{t(item.labelKey)}</span>
                 <span className="text-xs text-muted-foreground tabular-nums">{isLoading ? '—' : count}</span>
               </button>
             )

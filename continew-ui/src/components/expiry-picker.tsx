@@ -1,3 +1,5 @@
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { addDays, addYears, format } from 'date-fns'
@@ -42,13 +44,16 @@ function toDate(value: string) {
 export function ExpiryPicker({
   value,
   onChange,
-  neverLabel = '永不过期',
-  placeholder = '永不过期（点击设置过期时间）',
+  neverLabel: neverLabelProp,
+  placeholder: placeholderProp,
   invalid,
   disabled,
   id,
   onBlur
 }: ExpiryPickerProps) {
+  const { t, locale } = useI18n()
+  const neverLabel = neverLabelProp ?? t('date.never')
+  const placeholder = placeholderProp ?? t('date.chooseExpiry')
   const [open, setOpen] = React.useState(false)
 
   const time = value.length >= 19 ? value.slice(11, 19) : '23:59:59'
@@ -94,13 +99,16 @@ export function ExpiryPicker({
             />
           }
         >
-          <span className={value ? 'text-foreground' : 'text-muted-foreground'}>{value || placeholder}</span>
+          <span className={value ? 'text-foreground' : 'text-muted-foreground'}>
+            {formatLocalDateTime(value, locale) || placeholder}
+          </span>
           <CalendarIcon className="size-4 text-muted-foreground" />
         </PopoverTrigger>
 
         {value ? (
           <button
             type="button"
+            aria-label={neverLabel}
             onClick={event => {
               event.stopPropagation()
               clear()
@@ -118,16 +126,16 @@ export function ExpiryPicker({
         <div className="flex flex-col gap-3" inert={disabled}>
           <div className="flex flex-wrap items-center gap-1.5 border-b pb-2">
             <Button type="button" size="xs" variant="outline" onClick={() => applyDate(addDays(new Date(), 30))}>
-              30天
+              {t('date.daysThirty')}
             </Button>
             <Button type="button" size="xs" variant="outline" onClick={() => applyDate(addDays(new Date(), 90))}>
-              90天
+              {t('date.daysNinety')}
             </Button>
             <Button type="button" size="xs" variant="outline" onClick={() => applyDate(addYears(new Date(), 1))}>
-              1年
+              {t('date.yearOne')}
             </Button>
             <Button type="button" size="xs" variant="outline" onClick={() => applyDate(addYears(new Date(), 3))}>
-              3年
+              {t('date.yearsThree')}
             </Button>
             <Button type="button" size="xs" variant="ghost" onClick={clear}>
               {neverLabel}
@@ -142,11 +150,12 @@ export function ExpiryPicker({
           />
 
           <div className="flex items-center gap-1 border-t pt-2">
-            <span className="mr-1 text-xs text-muted-foreground">时间</span>
+            <span className="mr-1 text-xs text-muted-foreground">{t('date.time')}</span>
             <Input
               type="number"
               min={0}
               max={23}
+              aria-label={t('date.hour')}
               value={hour}
               disabled={!value}
               onChange={event => applyTime(0, event.target.value)}
@@ -157,6 +166,7 @@ export function ExpiryPicker({
               type="number"
               min={0}
               max={59}
+              aria-label={t('date.minute')}
               value={minute}
               disabled={!value}
               onChange={event => applyTime(1, event.target.value)}
@@ -167,6 +177,7 @@ export function ExpiryPicker({
               type="number"
               min={0}
               max={59}
+              aria-label={t('date.second')}
               value={second}
               disabled={!value}
               onChange={event => applyTime(2, event.target.value)}

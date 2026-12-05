@@ -22,27 +22,29 @@ import cn.hutool.core.util.ClassUtil;
 import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 import top.continew.admin.common.base.service.BaseServiceImpl;
-import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.config.TenantExtensionProperties;
+import top.continew.admin.common.i18n.AdminMessages;
+import top.continew.admin.common.i18n.SupportedLocales;
 import top.continew.admin.system.mapper.DictItemMapper;
 import top.continew.admin.system.model.entity.DictItemDO;
 import top.continew.admin.system.model.query.DictItemQuery;
 import top.continew.admin.system.model.req.DictItemReq;
 import top.continew.admin.system.model.resp.DictItemResp;
+import top.continew.admin.system.service.DictItemCache;
 import top.continew.admin.system.service.DictItemService;
-import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.autoconfigure.application.ApplicationProperties;
 import top.continew.starter.core.enums.BaseEnum;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.extension.crud.model.resp.LabelValueResp;
 
 import jakarta.annotation.PostConstruct;
-import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 字典项业务实现
@@ -58,29 +60,67 @@ public class DictItemServiceImpl extends
     implements DictItemService {
 
     private final ApplicationProperties applicationProperties;
-    private static final Map<String, List<LabelValueResp>> ENUM_DICT_CACHE =
-        new ConcurrentHashMap<>();
+    private final MessageSource messageSource;
+    private final TenantExtensionProperties tenantExtensionProperties;
+    private final DictItemCache itemCache;
+    private Map<String, List<Enum<?>>> enumDicts = Map.of();
 
     @Override
     public void beforeCreate(DictItemReq req) {
+        SharedTranslationGuard.check(req.getLabelEn(), "system:dictItem:create",
+            tenantExtensionProperties);
         this.checkValueRepeat(req.getValue(), null, req.getDictId());
-        CacheUtils.evictAll(CacheConstants.DICT_KEY_PREFIX);
+    }
+
+    @Override
+    protected void afterCreate(DictItemReq req, DictItemDO entity) {
+        itemCache.clear();
     }
 
     @Override
     public void beforeUpdate(DictItemReq req, Long id) {
+        SharedTranslationGuard.check(req.getLabelEn(), "system:dictItem:update",
+            tenantExtensionProperties);
         this.checkValueRepeat(req.getValue(), id, req.getDictId());
-        CacheUtils.evictAll(CacheConstants.DICT_KEY_PREFIX);
+    }
+
+    @Override
+    protected void afterUpdate(DictItemReq req, DictItemDO entity) {
+        String labelEn = req.getLabelEn();
+        if (labelEn != null) {
+            baseMapper.lambdaUpdate().eq(DictItemDO::getId, entity.getId())
+                .set(DictItemDO::getLabelEn, labelEn.isEmpty() ? null : labelEn).update();
+        }
+        itemCache.clear();
+    }
+
+    @Override
+    protected void afterDelete(List<Long> ids) {
+        itemCache.clear();
     }
 
     @Override
     public List<LabelValueResp> listByDictCode(String dictCode) {
-        List<LabelValueResp> enumDictItems = ENUM_DICT_CACHE.get(dictCode.toLowerCase());
-        if (enumDictItems != null) {
-            return enumDictItems;
+        return listByDictCode(dictCode, Locale.SIMPLIFIED_CHINESE);
+    }
+
+    @Override
+    public List<LabelValueResp> listByDictCode(String dictCode, Locale locale) {
+        String code = dictCode.toLowerCase(Locale.ROOT);
+        List<Enum<?>> constants = enumDicts.get(code);
+        if (constants != null) {
+            return constants.stream().<LabelValueResp>map(constant -> {
+                BaseEnum<?> item = (BaseEnum<?>) constant;
+                String label = messageSource.getMessage(AdminMessages.enumLabel(code, constant,
+                    item.getDescription()), locale);
+                return new LabelValueResp<>(label, item.getValue(), item.getColor());
+            }).toList();
         }
-        return CacheUtils.get(CacheConstants.DICT_KEY_PREFIX, dictCode,
+        List<DictItemDO> items = itemCache.get(dictCode,
             () -> baseMapper.listByDictCode(dictCode));
+        return items.stream().<LabelValueResp>map(item -> new LabelValueResp<>(
+            SupportedLocales.displayLabel(item.getLabel(), item.getLabelEn(), locale),
+            item.getValue(), item.getColor())).toList();
     }
 
     @Override
@@ -89,12 +129,12 @@ public class DictItemServiceImpl extends
             return;
         }
         baseMapper.lambdaUpdate().in(DictItemDO::getDictId, dictIds).remove();
-        CacheUtils.evictAll(CacheConstants.DICT_KEY_PREFIX);
+        itemCache.clear();
     }
 
     @Override
     public List<String> listEnumDictNames() {
-        return ENUM_DICT_CACHE.keySet().stream().toList();
+        return enumDicts.keySet().stream().toList();
     }
 
     /**
@@ -105,46 +145,30 @@ public class DictItemServiceImpl extends
      * @param dictId 字典 ID
      */
     private void checkValueRepeat(String value, Long id, Long dictId) {
-        CheckUtils.throwIf(baseMapper.lambdaQuery()
+        AdminMessages.check(baseMapper.lambdaQuery()
             .eq(DictItemDO::getValue, value)
             .eq(DictItemDO::getDictId, dictId)
             .ne(id != null, DictItemDO::getId, id)
-            .exists(), "字典值为 [{}] 的字典项已存在", value);
+            .exists(), "system.dict.itemValueDuplicate", value);
     }
 
     /**
-     * 将枚举转换为枚举字典
-     *
-     * @param enumClass 枚举类型
-     * @return 枚举字典
-     */
-    private List<LabelValueResp> toEnumDict(Class<?> enumClass) {
-        Object[] enumConstants = enumClass.getEnumConstants();
-        if (ArrayUtil.isEmpty(enumConstants)) {
-            return List.of();
-        }
-        return Arrays.stream(enumConstants).map(enumConstant -> {
-            BaseEnum baseEnum = (BaseEnum) enumConstant;
-            return new LabelValueResp(baseEnum.getDescription(), baseEnum.getValue(),
-                baseEnum.getColor());
-        }).toList();
-    }
-
-    /**
-     * 缓存枚举字典
+     * 启动时仅登记枚举常量，展示对象按请求创建。
      */
     @PostConstruct
     public void init() {
+        Map<String, List<Enum<?>>> definitions = new HashMap<>();
         Set<Class<?>> enumClasses =
             ClassUtil.scanPackageBySuper(applicationProperties.getBasePackage(), BaseEnum.class);
-        for (Class<?> cls : enumClasses) {
-            List<LabelValueResp> dictItems = this.toEnumDict(cls);
-            if (CollUtil.isEmpty(dictItems)) {
-                continue;
+        for (Class<?> type : enumClasses) {
+            Enum<?>[] constants = (Enum<?>[]) type.getEnumConstants();
+            if (ArrayUtil.isNotEmpty(constants)) {
+                String code =
+                    StrUtil.toUnderlineCase(type.getSimpleName()).toLowerCase(Locale.ROOT);
+                definitions.put(code, List.of(constants));
             }
-            String key = StrUtil.toUnderlineCase(cls.getSimpleName()).toLowerCase();
-            ENUM_DICT_CACHE.put(key, dictItems);
         }
-        log.debug("枚举字典已缓存到内存：{}", ENUM_DICT_CACHE.keySet());
+        enumDicts = Map.copyOf(definitions);
+        log.debug("枚举字典已缓存到内存：{}", enumDicts.keySet());
     }
 }

@@ -27,6 +27,7 @@ import top.continew.admin.auth.adapter.DeptUserPolicyLockTargetResolver;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.mapper.DeptMapper;
 import top.continew.admin.system.model.entity.DeptDO;
 import top.continew.admin.system.model.query.DeptQuery;
@@ -36,7 +37,6 @@ import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.UserService;
 import top.continew.starter.auth.refresh.token.api.AuthPolicyWriteLocked;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.data.enums.DatabaseType;
 import top.continew.starter.data.util.MetaUtils;
 
@@ -92,10 +92,10 @@ public class DeptServiceImpl
         DisEnableStatusEnum newStatus = req.getStatus();
         Long oldParentId = oldDept.getParentId();
         if (Boolean.TRUE.equals(oldDept.getIsSystem())) {
-            CheckUtils.throwIfEqual(DisEnableStatusEnum.DISABLE, newStatus, "[{}] 是系统内置部门，不允许禁用",
-                oldName);
-            CheckUtils.throwIfNotEqual(req.getParentId(), oldParentId, "[{}] 是系统内置部门，不允许变更上级部门",
-                oldName);
+            AdminMessages.check(ObjectUtil.equal(DisEnableStatusEnum.DISABLE, newStatus),
+                "system.dept.builtInDisable", oldName);
+            AdminMessages.check(ObjectUtil.notEqual(req.getParentId(), oldParentId),
+                "system.dept.builtInMove", oldName);
         }
         // 启用/禁用部门
         if (ObjectUtil.notEqual(newStatus, oldDept.getStatus())) {
@@ -103,12 +103,13 @@ public class DeptServiceImpl
             long enabledChildrenCount = children.stream()
                 .filter(dept -> DisEnableStatusEnum.ENABLE.equals(dept.getStatus()))
                 .count();
-            CheckUtils.throwIf(DisEnableStatusEnum.DISABLE
-                .equals(newStatus) && enabledChildrenCount > 0, "禁用 [{}] 前，请先禁用其所有下级部门", oldName);
+            AdminMessages.check(DisEnableStatusEnum.DISABLE
+                .equals(newStatus) && enabledChildrenCount > 0, "system.dept.disableChildrenFirst",
+                oldName);
             DeptDO oldParentDept = this.getByParentId(oldParentId);
-            CheckUtils
-                .throwIf(DisEnableStatusEnum.ENABLE.equals(newStatus) && DisEnableStatusEnum.DISABLE
-                    .equals(oldParentDept.getStatus()), "启用 [{}] 前，请先启用其所有上级部门", oldName);
+            AdminMessages
+                .check(DisEnableStatusEnum.ENABLE.equals(newStatus) && DisEnableStatusEnum.DISABLE
+                    .equals(oldParentDept.getStatus()), "system.dept.enableParentsFirst", oldName);
         }
         // 变更上级部门
         if (ObjectUtil.notEqual(req.getParentId(), oldParentId)) {
@@ -136,11 +137,11 @@ public class DeptServiceImpl
             .in(DeptDO::getId, ids)
             .list();
         Optional<DeptDO> isSystemData = depts.stream().filter(DeptDO::getIsSystem).findFirst();
-        CheckUtils.throwIf(isSystemData::isPresent, "所选部门 [{}] 是系统内置部门，不允许删除",
+        AdminMessages.check(isSystemData.isPresent(), "system.dept.builtInDelete",
             isSystemData.orElseGet(DeptDO::new)
                 .getName());
-        CheckUtils.throwIf(this.countChildren(ids) > 0, "所选部门存在下级部门，不允许删除");
-        CheckUtils.throwIf(userService.countByDeptIds(ids) > 0, "所选部门存在用户关联，请解除关联后重试");
+        AdminMessages.check(this.countChildren(ids) > 0, "system.dept.hasChildren");
+        AdminMessages.check(userService.countByDeptIds(ids) > 0, "system.dept.hasUsers");
         // 删除角色和部门关联
         roleDeptService.deleteByDeptIds(ids);
     }
@@ -176,11 +177,11 @@ public class DeptServiceImpl
      * @param id       ID
      */
     private void checkNameRepeat(String name, Long parentId, Long id) {
-        CheckUtils.throwIf(baseMapper.lambdaQuery()
+        AdminMessages.check(baseMapper.lambdaQuery()
             .eq(DeptDO::getName, name)
             .eq(DeptDO::getParentId, parentId)
             .ne(id != null, DeptDO::getId, id)
-            .exists(), "名称为 [{}] 的部门已存在", name);
+            .exists(), "system.dept.nameDuplicate", name);
     }
 
     /**
@@ -202,7 +203,7 @@ public class DeptServiceImpl
      */
     private DeptDO getByParentId(Long parentId) {
         DeptDO parentDept = baseMapper.selectById(parentId);
-        CheckUtils.throwIfNull(parentDept, "上级部门不存在");
+        AdminMessages.check(parentDept == null, "system.dept.parentMissing");
         return parentDept;
     }
 

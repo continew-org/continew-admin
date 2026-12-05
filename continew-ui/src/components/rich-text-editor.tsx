@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
@@ -28,12 +29,13 @@ export const RICH_TEXT_CONTENT_CLASS =
   'text-sm leading-relaxed text-foreground [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-xs [&_h1]:my-2 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:my-2 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:my-1.5 [&_h3]:text-base [&_h3]:font-medium [&_hr]:my-3 [&_li]:my-0.5 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1.5 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5'
 
 export function RichTextContent({ html, className }: { html?: string | null; className?: string }) {
+  const { t } = useI18n()
   // Notice bodies come from the backend; sanitize before they reach dangerouslySetInnerHTML
   // so a direct API write (bypassing the editor) can't inject scripts/handlers.
   const safeHtml = React.useMemo(() => (html ? sanitizeRichText(html) : ''), [html])
 
   if (!html) {
-    return <p className="text-sm text-muted-foreground">暂无内容</p>
+    return <p className="text-sm text-muted-foreground">{t('crud.noContent')}</p>
   }
 
   return <div className={cn(RICH_TEXT_CONTENT_CLASS, className)} dangerouslySetInnerHTML={{ __html: safeHtml }} />
@@ -60,6 +62,7 @@ function ToolbarButton({
             type="button"
             variant={active ? 'secondary' : 'ghost'}
             size="icon-sm"
+            aria-label={label}
             disabled={disabled}
             onClick={onClick}
           />
@@ -99,6 +102,7 @@ const EMPTY_TOOLBAR_STATE = {
 
 /** The project's tiptap editor: StarterKit commands only, no extra editor dependency. */
 export function RichTextEditor({ value, onChange, disabled = false, invalid = false }: RichTextEditorProps) {
+  const { t } = useI18n()
   const editor = useEditor({
     extensions: [StarterKit],
     content: value,
@@ -159,14 +163,14 @@ export function RichTextEditor({ value, onChange, disabled = false, invalid = fa
     >
       <div className="flex flex-wrap items-center gap-0.5 border-b p-1">
         <ToolbarButton
-          label="撤销"
+          label={t('editor.undo')}
           disabled={disabled || !toolbarState.canUndo}
           onClick={() => editor.chain().focus().undo().run()}
         >
           <Undo2 />
         </ToolbarButton>
         <ToolbarButton
-          label="重做"
+          label={t('editor.redo')}
           disabled={disabled || !toolbarState.canRedo}
           onClick={() => editor.chain().focus().redo().run()}
         >
@@ -174,7 +178,7 @@ export function RichTextEditor({ value, onChange, disabled = false, invalid = fa
         </ToolbarButton>
         <span className="mx-1 h-4 w-px bg-border" />
         <ToolbarButton
-          label="加粗"
+          label={t('editor.bold')}
           active={toolbarState.bold}
           disabled={disabled}
           onClick={() => editor.chain().focus().toggleBold().run()}
@@ -182,7 +186,7 @@ export function RichTextEditor({ value, onChange, disabled = false, invalid = fa
           <Bold />
         </ToolbarButton>
         <ToolbarButton
-          label="斜体"
+          label={t('editor.italic')}
           active={toolbarState.italic}
           disabled={disabled}
           onClick={() => editor.chain().focus().toggleItalic().run()}
@@ -190,7 +194,7 @@ export function RichTextEditor({ value, onChange, disabled = false, invalid = fa
           <Italic />
         </ToolbarButton>
         <ToolbarButton
-          label="删除线"
+          label={t('editor.strike')}
           active={toolbarState.strike}
           disabled={disabled}
           onClick={() => editor.chain().focus().toggleStrike().run()}
@@ -198,7 +202,7 @@ export function RichTextEditor({ value, onChange, disabled = false, invalid = fa
           <Strikethrough />
         </ToolbarButton>
         <ToolbarButton
-          label="行内代码"
+          label={t('editor.code')}
           active={toolbarState.code}
           disabled={disabled}
           onClick={() => editor.chain().focus().toggleCode().run()}
@@ -207,7 +211,7 @@ export function RichTextEditor({ value, onChange, disabled = false, invalid = fa
         </ToolbarButton>
         <span className="mx-1 h-4 w-px bg-border" />
         <ToolbarButton
-          label="二级标题"
+          label={t('editor.heading')}
           active={toolbarState.heading2}
           disabled={disabled}
           onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
@@ -215,7 +219,7 @@ export function RichTextEditor({ value, onChange, disabled = false, invalid = fa
           <Heading2 />
         </ToolbarButton>
         <ToolbarButton
-          label="无序列表"
+          label={t('editor.bullets')}
           active={toolbarState.bulletList}
           disabled={disabled}
           onClick={() => editor.chain().focus().toggleBulletList().run()}
@@ -223,7 +227,7 @@ export function RichTextEditor({ value, onChange, disabled = false, invalid = fa
           <List />
         </ToolbarButton>
         <ToolbarButton
-          label="有序列表"
+          label={t('editor.numbered')}
           active={toolbarState.orderedList}
           disabled={disabled}
           onClick={() => editor.chain().focus().toggleOrderedList().run()}
@@ -231,7 +235,7 @@ export function RichTextEditor({ value, onChange, disabled = false, invalid = fa
           <ListOrdered />
         </ToolbarButton>
         <ToolbarButton
-          label="引用"
+          label={t('editor.quote')}
           active={toolbarState.blockquote}
           disabled={disabled}
           onClick={() => editor.chain().focus().toggleBlockquote().run()}
@@ -239,7 +243,7 @@ export function RichTextEditor({ value, onChange, disabled = false, invalid = fa
           <Quote />
         </ToolbarButton>
         <ToolbarButton
-          label="分隔线"
+          label={t('editor.rule')}
           disabled={disabled}
           onClick={() => editor.chain().focus().setHorizontalRule().run()}
         >

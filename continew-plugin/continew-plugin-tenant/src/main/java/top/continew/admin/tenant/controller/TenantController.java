@@ -71,7 +71,8 @@ public class TenantController
         TenantDO tenant = baseService.getById(id);
         TenantUtils.execute(id, () -> {
             String password =
-                SecureUtils.decryptPasswordByRsaPrivateKey(req.getPassword(), "新密码解密失败");
+                SecureUtils.decryptPasswordByRsaPrivateKey(req.getPassword(),
+                    "auth.password.newDecryptFailed");
             userApi.resetPassword(password, tenant.getAdminUser());
         });
     }

@@ -17,16 +17,17 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import cn.hutool.core.util.ClassUtil;
@@ -38,28 +39,32 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.test.util.ReflectionTestUtils;
-import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.config.TenantExtensionProperties;
+import top.continew.admin.common.enums.GenderEnum;
 import top.continew.admin.system.mapper.DictItemMapper;
 import top.continew.admin.system.model.entity.DictItemDO;
 import top.continew.admin.system.model.req.DictItemReq;
-import top.continew.starter.cache.multicache.util.CacheUtils;
+import top.continew.admin.system.service.DictItemCache;
 import top.continew.starter.core.autoconfigure.application.ApplicationProperties;
 import top.continew.starter.core.enums.BaseEnum;
 import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.extension.crud.model.resp.LabelValueResp;
 
 import jakarta.validation.Validator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 
 /**
  * 字典项业务实现单元测试。
  *
  * <p>覆盖字典值查重、枚举字典内存缓存命中与初始化、字典码查询的缓存加载、
- * 按字典批量删除与缓存清理。静态枚举缓存在每个用例前后清空，避免相互污染。</p>
+ * 按字典批量删除与缓存清理。</p>
  *
  * @author Charles7c
  * @since 5.0.0
@@ -71,31 +76,34 @@ class DictItemServiceImplTest {
     private DictItemMapper dictItemMapper;
     private DictItemServiceImpl dictItemService;
     private MockedStatic<SpringUtil> springUtilMock;
-    private MockedStatic<CacheUtils> cacheUtilsMock;
-    private Map<String, List<LabelValueResp>> enumDictCache;
+    private final DictItemCache itemCache = mock(DictItemCache.class);
 
     @BeforeEach
-    @SuppressWarnings("unchecked")
     void setUp() {
         springUtilMock = mockStatic(SpringUtil.class);
         Validator validator = mock(Validator.class);
         springUtilMock.when(() -> SpringUtil.getBean(Validator.class))
             .thenReturn(validator);
-        cacheUtilsMock = mockStatic(CacheUtils.class);
         dictItemMapper = mock(DictItemMapper.class);
         ApplicationProperties properties = new ApplicationProperties();
         properties.setBasePackage("top.continew.admin");
-        dictItemService = new DictItemServiceImpl(properties);
+        ResourceBundleMessageSource messages = new ResourceBundleMessageSource();
+        messages.setBasename("i18n/business");
+        messages.setDefaultEncoding("UTF-8");
+        messages.setFallbackToSystemLocale(false);
+        dictItemService =
+            new DictItemServiceImpl(properties, messages, new TenantExtensionProperties(),
+                itemCache);
         ReflectionTestUtils.setField(dictItemService, "baseMapper", dictItemMapper);
-        enumDictCache = (Map<String, List<LabelValueResp>>) ReflectionTestUtils.getField(
-            DictItemServiceImpl.class, "ENUM_DICT_CACHE");
-        enumDictCache.clear();
+        try (MockedStatic<ClassUtil> scanner = mockStatic(ClassUtil.class)) {
+            scanner.when(() -> ClassUtil.scanPackageBySuper("top.continew.admin", BaseEnum.class))
+                .thenReturn(Set.of(GenderEnum.class, SampleEnum.class));
+            dictItemService.init();
+        }
     }
 
     @AfterEach
     void tearDown() {
-        enumDictCache.clear();
-        cacheUtilsMock.close();
         springUtilMock.close();
     }
 
@@ -108,17 +116,19 @@ class DictItemServiceImplTest {
             () -> dictItemService.beforeCreate(req));
 
         assertEquals("字典值为 [male] 的字典项已存在", exception.getMessage());
-        cacheUtilsMock.verify(() -> CacheUtils.evictAll(
-            CacheConstants.DICT_KEY_PREFIX), never());
+        verify(itemCache, never()).clear();
     }
 
     @Test
     void shouldEvictCacheOnCreateWhenNoRepeat() {
         stubValueRepeat(false);
 
-        dictItemService.beforeCreate(req("male"));
+        DictItemReq request = req("male");
+        dictItemService.beforeCreate(request);
+        verifyNoInteractions(itemCache);
+        dictItemService.afterCreate(request, new DictItemDO());
 
-        cacheUtilsMock.verify(() -> CacheUtils.evictAll(CacheConstants.DICT_KEY_PREFIX));
+        verify(itemCache).clear();
     }
 
     @Test
@@ -134,29 +144,44 @@ class DictItemServiceImplTest {
 
     @Test
     void shouldReturnEnumCacheWhenHit() {
-        List<LabelValueResp> cached = List.of(new LabelValueResp("男", "male"));
-        enumDictCache.put("gender", cached);
-
-        List<LabelValueResp> result = dictItemService.listByDictCode("GENDER");
-
-        assertSame(cached, result);
-        cacheUtilsMock.verifyNoInteractions();
+        List<LabelValueResp> english = dictItemService.listByDictCode("GENDER_ENUM", Locale.US);
+        List<LabelValueResp> chinese = dictItemService.listByDictCode("gender_enum");
+        assertEquals("Male", english.get(1).getLabel());
+        assertEquals("男", chinese.get(1).getLabel());
+        assertEquals(1, english.get(1).getValue());
+        assertNotSame(english.get(1), chinese.get(1));
+        english.get(1).setLabel("changed");
+        assertEquals("Male", dictItemService.listByDictCode("gender_enum", Locale.US).get(1)
+            .getLabel());
+        verifyNoInteractions(itemCache);
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void shouldLoadFromDatabaseWhenEnumCacheMiss() {
-        List<LabelValueResp> fromDb = List.of(new LabelValueResp("启用", "1"));
-        when(dictItemMapper.listByDictCode("status")).thenReturn(fromDb);
-        cacheUtilsMock.when(() -> CacheUtils.get(anyString(), anyString(), any()))
+        DictItemDO row = new DictItemDO();
+        row.setLabel("启用");
+        row.setLabelEn("On");
+        row.setValue("01");
+        row.setColor("green");
+        when(dictItemMapper.listByDictCode("status")).thenReturn(List.of(row));
+        Map<String, List<DictItemDO>> cache = new HashMap<>();
+        when(itemCache.get(eq("status"), any()))
             .thenAnswer(invocation -> {
-                Callable<List<LabelValueResp>> loader = invocation.getArgument(2);
-                return loader.call();
+                Supplier<List<DictItemDO>> loader = invocation.getArgument(1);
+                if (cache.isEmpty()) {
+                    cache.put("status", loader.get());
+                }
+                return cache.get("status");
             });
 
-        List<LabelValueResp> result = dictItemService.listByDictCode("status");
-
-        assertSame(fromDb, result);
+        LabelValueResp english = dictItemService.listByDictCode("status", Locale.US).get(0);
+        assertEquals("On", english.getLabel());
+        assertEquals("01", english.getValue());
+        assertEquals("green", english.getExtra());
+        english.setLabel("changed");
+        assertEquals("启用", dictItemService.listByDictCode("status").get(0).getLabel());
+        assertEquals("On", dictItemService.listByDictCode("status", Locale.US).get(0).getLabel());
         verify(dictItemMapper).listByDictCode("status");
     }
 
@@ -165,8 +190,7 @@ class DictItemServiceImplTest {
         dictItemService.deleteByDictIds(List.of());
 
         verify(dictItemMapper, never()).lambdaUpdate();
-        cacheUtilsMock.verify(() -> CacheUtils.evictAll(
-            CacheConstants.DICT_KEY_PREFIX), never());
+        verify(itemCache, never()).clear();
     }
 
     @Test
@@ -181,33 +205,21 @@ class DictItemServiceImplTest {
         dictItemService.deleteByDictIds(List.of(DICT_ID));
 
         verify(chain).remove();
-        cacheUtilsMock.verify(() -> CacheUtils.evictAll(CacheConstants.DICT_KEY_PREFIX));
+        verify(itemCache).clear();
     }
 
     @Test
     void shouldListEnumDictNamesFromCache() {
-        enumDictCache.put("gender", List.of());
-        enumDictCache.put("status", List.of());
-
-        assertEquals(Set.of("gender", "status"), Set.copyOf(dictItemService.listEnumDictNames()));
+        assertEquals(Set.of("gender_enum", "sample_enum"),
+            Set.copyOf(dictItemService.listEnumDictNames()));
     }
 
     @Test
-    void shouldCacheEnumsOnInit() {
-        ApplicationProperties properties = new ApplicationProperties();
-        properties.setBasePackage("top.continew.admin");
-        DictItemServiceImpl service = new DictItemServiceImpl(properties);
-        try (MockedStatic<ClassUtil> classUtil = mockStatic(ClassUtil.class)) {
-            classUtil.when(() -> ClassUtil.scanPackageBySuper(anyString(), any()))
-                .thenReturn(Set.of(SampleEnum.class));
-
-            service.init();
-
-            List<LabelValueResp> cached = enumDictCache.get("sample_enum");
-            assertEquals(1, cached.size());
-            assertEquals("示例一", cached.get(0).getLabel());
-            assertEquals("one", cached.get(0).getValue());
-        }
+    void shouldUseOriginalEnumDescriptionWhenNoTranslationExists() {
+        List<LabelValueResp> items = dictItemService.listByDictCode("sample_enum", Locale.US);
+        assertEquals(1, items.size());
+        assertEquals("示例一", items.get(0).getLabel());
+        assertEquals("one", items.get(0).getValue());
     }
 
     private DictItemReq req(String value) {

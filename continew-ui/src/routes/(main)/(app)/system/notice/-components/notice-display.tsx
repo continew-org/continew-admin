@@ -1,5 +1,6 @@
 import { StatusBadge, type StatusTone } from '@/components/status-cell'
 import { Badge } from '@/components/ui/badge'
+import { useI18n } from '@/lib/i18n'
 import type { NoticeStatus } from '@/lib/api/notice'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 
@@ -30,8 +31,9 @@ export function NoticeMethodTags({
   methods: number[] | null | undefined
   options: NoticeDictOption[]
 }) {
+  const { t } = useI18n()
   if (!methods || methods.length === 0) {
-    return <span className="text-sm text-muted-foreground">无</span>
+    return <span className="text-sm text-muted-foreground">{t('crud.none')}</span>
   }
 
   return (

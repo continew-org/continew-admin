@@ -1,3 +1,6 @@
+import { t as translateNow } from '@/lib/i18n/messages'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -46,6 +49,7 @@ interface FileRecycleDrawerProps {
 
 /** The recycle bin side panel: list, restore, permanent delete and clean. */
 export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const { hasPermission } = usePermission()
   const canRestore = hasPermission('system:fileRecycle:restore')
@@ -100,7 +104,12 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
       }
 
       toast.add({
-        title: action.type === 'restore' ? '还原成功' : action.type === 'delete' ? '删除成功' : '清空成功',
+        title:
+          action.type === 'restore'
+            ? translateNow('file.restored')
+            : action.type === 'delete'
+              ? translateNow('crud.deleted')
+              : translateNow('file.emptied'),
         type: 'success'
       })
       setAction(null)
@@ -114,9 +123,15 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
 
   return (
     <>
-      <EntityDrawer open={open} onClose={onClose} title="回收站" icon={<Trash2 className="size-4" />} width={40}>
+      <EntityDrawer
+        open={open}
+        onClose={onClose}
+        title={t('file.recycleBin')}
+        icon={<Trash2 className="size-4" />}
+        width={40}
+      >
         <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
-          <span className="text-xs text-muted-foreground">共 {total} 项</span>
+          <span className="text-xs text-muted-foreground">{t('crud.itemCount', { count: total })}</span>
           <div className="flex items-center gap-2">
             <Button
               type="button"
@@ -126,7 +141,7 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
               onClick={() => void query.refetch()}
             >
               {query.isFetching ? <Spinner /> : <RefreshCw />}
-              刷新
+              {t('tabs.refresh')}
             </Button>
             {canClean ? (
               <Button
@@ -137,7 +152,7 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
                 onClick={() => setAction({ type: 'clean' })}
               >
                 <Trash2 />
-                清空回收站
+                {t('file.emptyBin')}
               </Button>
             ) : null}
           </div>
@@ -155,9 +170,9 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
             </div>
           ) : query.isError ? (
             <div className="flex h-40 flex-col items-center justify-center gap-2">
-              <span className="text-sm text-muted-foreground">回收站加载失败</span>
+              <span className="text-sm text-muted-foreground">{t('file.binError')}</span>
               <Button type="button" variant="outline" size="sm" onClick={() => void query.refetch()}>
-                重新加载
+                {t('shell.retry')}
               </Button>
             </div>
           ) : items.length === 0 && total === 0 ? (
@@ -166,8 +181,8 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
                 <EmptyMedia variant="icon">
                   <Trash2 />
                 </EmptyMedia>
-                <EmptyTitle>回收站为空</EmptyTitle>
-                <EmptyDescription>删除的文件会先放到这里，之后可以还原</EmptyDescription>
+                <EmptyTitle>{t('file.binEmpty')}</EmptyTitle>
+                <EmptyDescription>{t('file.binHint')}</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
@@ -179,9 +194,9 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm">{file.originalName}</p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {fileTypeLabel(file.type)}
+                        {fileTypeLabel(file.type, t)}
                         {file.type === 0 ? '' : ` · ${formatFileSize(file.size)}`}
-                        {file.updateTime ? ` · ${file.updateTime}` : ''}
+                        {formatLocalDateTime(file.updateTime) ? ` · ${formatLocalDateTime(file.updateTime)}` : ''}
                       </p>
                     </div>
                   </div>
@@ -194,7 +209,7 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
                           variant="outline"
                           onClick={() => setAction({ type: 'restore', file })}
                         >
-                          还原
+                          {t('file.restore')}
                         </Button>
                       ) : null}
                       {canDelete ? (
@@ -204,7 +219,7 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
                           variant="destructive"
                           onClick={() => setAction({ type: 'delete', file })}
                         >
-                          删除
+                          {t('crud.delete')}
                         </Button>
                       ) : null}
                     </div>
@@ -218,14 +233,14 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
         {total > 0 ? (
           <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
             <span className="text-xs text-muted-foreground tabular-nums">
-              第 {page} / {pageCount} 页
+              {t('file.pageOf', { page, pages: pageCount })}
             </span>
             <Pagination className="mx-0 w-auto">
               <PaginationContent>
                 <PaginationItem>
                   <PaginationArrow
                     direction="previous"
-                    text="上一页"
+                    text={t('crud.previousPage')}
                     disabled={page <= 1}
                     onClick={() => setPage(previous => Math.max(previous - 1, 1))}
                   />
@@ -233,7 +248,7 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
                 <PaginationItem>
                   <PaginationArrow
                     direction="next"
-                    text="下一页"
+                    text={t('crud.nextPage')}
                     disabled={page >= pageCount}
                     onClick={() => setPage(previous => Math.min(previous + 1, pageCount))}
                   />
@@ -259,17 +274,19 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
             >
               {isRestore ? <RotateCcw /> : <Trash2 />}
             </AlertDialogMedia>
-            <AlertDialogTitle>{isRestore ? '还原文件' : isClean ? '清空回收站' : '彻底删除'}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {isRestore ? t('file.restoreFile') : isClean ? t('file.emptyBin') : t('file.deletePermanently')}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {action?.type === 'restore'
-                ? `是否确定还原「${action.file.originalName}」？`
+                ? t('file.confirmRestore', { name: action.file.originalName })
                 : action?.type === 'delete'
-                  ? `是否确定彻底删除「${action.file.originalName}」？删除后不可恢复`
-                  : '是否确定清空回收站？该操作不可恢复'}
+                  ? t('file.confirmPurge', { name: action.file.originalName })
+                  : t('file.confirmEmpty')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={isSubmitting}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={isSubmitting}>{t('crud.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant={isRestore ? 'default' : 'destructive'}
               disabled={isSubmitting}
@@ -278,14 +295,14 @@ export function FileRecycleDrawer({ open, onClose }: FileRecycleDrawerProps) {
               {isSubmitting ? (
                 <>
                   <Spinner />
-                  {isRestore ? '还原中' : isClean ? '清空中' : '删除中'}
+                  {isRestore ? t('file.restoring') : isClean ? t('file.emptying') : t('crud.deleting')}
                 </>
               ) : isRestore ? (
-                '还原'
+                t('file.restore')
               ) : isClean ? (
-                '清空'
+                t('crud.clear')
               ) : (
-                '删除'
+                t('crud.delete')
               )}
             </AlertDialogAction>
           </AlertDialogFooter>

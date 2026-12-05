@@ -41,8 +41,8 @@ public class FileReq implements Serializable {
      * 名称
      */
     @Schema(description = "名称", example = "example")
-    @NotBlank(message = "名称不能为空")
-    @Length(max = 255, message = "名称长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.name.required}")
+    @Length(max = 255, message = "{validation.name.maxLength}")
     private String originalName;
 
     /**

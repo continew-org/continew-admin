@@ -45,22 +45,22 @@ public class AppReq implements Serializable {
      * 名称
      */
     @Schema(description = "名称", example = "应用1")
-    @NotBlank(message = "名称不能为空")
-    @Length(max = 100, message = "名称长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.name.required}")
+    @Length(max = 100, message = "{validation.name.maxLength}")
     private String name;
 
     /**
      * 失效时间
      */
     @Schema(description = "失效时间", example = "2023-08-08 23:59:59", type = "string")
-    @Future(message = "失效时间必须是未来时间")
+    @Future(message = "{validation.app.expires.future}")
     private LocalDateTime expireTime;
 
     /**
      * 描述
      */
     @Schema(description = "描述", example = "应用1描述信息")
-    @Length(max = 200, message = "描述长度不能超过 {max} 个字符")
+    @Length(max = 200, message = "{validation.description.maxLength}")
     private String description;
 
     /**

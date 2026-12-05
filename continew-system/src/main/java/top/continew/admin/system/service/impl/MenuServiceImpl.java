@@ -19,6 +19,7 @@ package top.continew.admin.system.service.impl;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.lang.tree.Tree;
+import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.Cacheable;
@@ -32,6 +33,7 @@ import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.enums.RoleCodeEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.enums.MenuTypeEnum;
@@ -45,7 +47,6 @@ import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.RoleService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.util.CollUtils;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.extension.crud.model.query.SortQuery;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.extension.tenant.util.TenantUtils;
@@ -94,7 +95,10 @@ public class MenuServiceImpl
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public Long create(MenuReq req) {
+        SharedTranslationGuard.check(req.getTitleEn(), "system:menu:create",
+            tenantExtensionProperties);
         this.checkTitleRepeat(req.getTitle(), req.getParentId(), null);
         // 目录和菜单的组件名称不能重复
         if (!MenuTypeEnum.BUTTON.equals(req.getType())) {
@@ -104,21 +108,31 @@ public class MenuServiceImpl
         if (MenuTypeEnum.DIR.equals(req.getType())) {
             req.setComponent(StrUtil.blankToDefault(req.getComponent(), "Layout"));
         }
-        CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX);
-        return super.create(req);
+        Long id = super.create(req);
+        evictRoleMenusAfterCommit();
+        return id;
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void update(MenuReq req, Long id) {
+        SharedTranslationGuard.check(req.getTitleEn(), "system:menu:update",
+            tenantExtensionProperties);
         this.checkTitleRepeat(req.getTitle(), req.getParentId(), id);
         // 目录和菜单的组件名称不能重复
         if (!MenuTypeEnum.BUTTON.equals(req.getType())) {
             this.checkNameRepeat(req.getName(), id);
         }
         MenuDO oldMenu = super.getById(id);
-        CheckUtils.throwIfNotEqual(req.getType(), oldMenu.getType(), "不允许修改菜单类型");
+        AdminMessages.check(ObjectUtil.notEqual(req.getType(), oldMenu.getType()),
+            "system.menu.typeImmutable");
         super.update(req, id);
-        CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX);
+        String titleEn = req.getTitleEn();
+        if (titleEn != null) {
+            baseMapper.lambdaUpdate().eq(MenuDO::getId, id)
+                .set(MenuDO::getTitleEn, titleEn.isEmpty() ? null : titleEn).update();
+        }
+        evictRoleMenusAfterCommit();
     }
 
     @Override
@@ -139,7 +153,7 @@ public class MenuServiceImpl
         }
         packageMenuApi.deleteByMenuIds(menuIdsToDelete);
         baseMapper.deleteByIds(menuIdsToDelete);
-        CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX);
+        evictRoleMenusAfterCommit();
         // 在线用户的会话持有权限快照，须在删除生效后重算，否则会话内的已删权限继续生效
         TransactionUtils.afterCommit(() -> {
             for (Long cleanupTenantId : cleanupTenantIds) {
@@ -177,6 +191,11 @@ public class MenuServiceImpl
         return CollUtil.disjunction(allMenuIds, tenantAdminMenuIds).stream().toList();
     }
 
+    private void evictRoleMenusAfterCommit() {
+        TransactionUtils
+            .afterCommit(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
+    }
+
     /**
      * 检查标题是否重复
      *
@@ -185,11 +204,11 @@ public class MenuServiceImpl
      * @param id       ID
      */
     private void checkTitleRepeat(String title, Long parentId, Long id) {
-        CheckUtils.throwIf(baseMapper.lambdaQuery()
+        AdminMessages.check(baseMapper.lambdaQuery()
             .eq(MenuDO::getTitle, title)
             .eq(MenuDO::getParentId, parentId)
             .ne(id != null, MenuDO::getId, id)
-            .exists(), "标题为 [{}] 的菜单已存在", title);
+            .exists(), "system.menu.titleDuplicate", title);
     }
 
     /**
@@ -199,11 +218,11 @@ public class MenuServiceImpl
      * @param id   ID
      */
     private void checkNameRepeat(String name, Long id) {
-        CheckUtils.throwIf(baseMapper.lambdaQuery()
+        AdminMessages.check(baseMapper.lambdaQuery()
             .eq(MenuDO::getName, name)
             .ne(MenuDO::getType, MenuTypeEnum.BUTTON)
             .ne(id != null, MenuDO::getId, id)
-            .exists(), "组件名称为 [{}] 的菜单已存在", name);
+            .exists(), "system.menu.componentDuplicate", name);
     }
 
     /**

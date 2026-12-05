@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import { useTable } from '@tanstack/react-table'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -31,16 +32,20 @@ const session: OnlineUserResp = {
 
 function renderRow(overrides: Partial<OnlineUserResp> = {}, canKickout = true, rowOffset = 0, showStatus = true) {
   function SessionRow() {
+    const { t } = useI18n()
     const table = useTable({
       features: dataTableFeatures,
       data: [{ ...session, ...overrides }],
-      columns: createOnlineUserColumns({
-        rowOffset,
-        showStatus,
-        canKickout,
-        isCurrentSession: id => id === 'current',
-        onKickout: vi.fn()
-      })
+      columns: createOnlineUserColumns(
+        {
+          rowOffset,
+          showStatus,
+          canKickout,
+          isCurrentSession: id => id === 'current',
+          onKickout: vi.fn()
+        },
+        t
+      )
     })
     const headers = table
       .getHeaderGroups()[0]

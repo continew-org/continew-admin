@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useI18n } from '@/lib/i18n'
 import type { StorageResp } from '@/lib/api/storage'
 
 import type { StorageColumn } from './columns'
@@ -26,6 +27,7 @@ interface StorageGroupPanelProps {
  * section shape: a top-separated section whose header carries the group name and row count.
  */
 export function StorageGroupPanel({ title, icon, minWidth, items, columns, isLoading }: StorageGroupPanelProps) {
+  const { t } = useI18n()
   return (
     <Collapsible defaultOpen className="flex flex-col border-t">
       <div className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center">
@@ -54,7 +56,7 @@ export function StorageGroupPanel({ title, icon, minWidth, items, columns, isLoa
         ) : (
           <QueryState
             state="empty"
-            title={`暂无${title}配置`}
+            title={t('storage.empty', { type: title })}
             className="min-h-24 rounded-none border-t bg-muted/50 p-4"
           />
         )}

@@ -49,30 +49,30 @@ public class TenantReq implements Serializable {
      * 名称
      */
     @Schema(description = "名称", example = "Xxx租户")
-    @NotBlank(message = "名称不能为空")
-    @Length(max = 30, message = "名称长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.name.required}")
+    @Length(max = 30, message = "{validation.name.maxLength}")
     private String name;
 
     /**
      * 域名
      */
     @Schema(description = "域名", example = "https://T0sL6RWv0vFh.continew.top/")
-    @Length(max = 255, message = "域名长度不能超过 {max} 个字符")
-    @Pattern(regexp = RegexConstants.HTTP_HOST, message = "域名格式不正确")
+    @Length(max = 255, message = "{validation.domain.maxLength}")
+    @Pattern(regexp = RegexConstants.HTTP_HOST, message = "{validation.domain.format}")
     private String domain;
 
     /**
      * 过期时间
      */
     @Schema(description = "过期时间", example = "2023-08-08 08:08:08", type = "string")
-    @Future(message = "过期时间必须是未来时间")
+    @Future(message = "{validation.tenant.expires.future}")
     private LocalDateTime expireTime;
 
     /**
      * 描述
      */
     @Schema(description = "描述", example = "租户描述")
-    @Length(max = 200, message = "描述长度不能超过 {max} 个字符")
+    @Length(max = 200, message = "{validation.description.maxLength}")
     private String description;
 
     /**
@@ -85,22 +85,25 @@ public class TenantReq implements Serializable {
      * 套餐 ID
      */
     @Schema(description = "套餐 ID", example = "1")
-    @NotNull(message = "套餐不能为空")
+    @NotNull(message = "{validation.tenant.package.required}")
     private Long packageId;
 
     /**
      * 管理员用户名
      */
     @Schema(description = "管理员用户名", example = "zhangsan")
-    @NotBlank(message = "管理员用户名不能为空", groups = CrudValidationGroup.Create.class)
-    @Pattern(regexp = RegexConstants.USERNAME, message = "管理员用户名长度为 4-64 个字符，支持大小写字母、数字、下划线，以字母开头")
+    @NotBlank(message = "{validation.tenant.adminUsername.required}",
+        groups = CrudValidationGroup.Create.class)
+    @Pattern(regexp = RegexConstants.USERNAME,
+        message = "{validation.tenant.adminUsername.pattern}")
     private String adminUsername;
 
     /**
      * 管理员密码
      */
     @Schema(description = "管理员密码", example = "RSA 公钥加密的管理员密码")
-    @NotBlank(message = "管理员密码不能为空", groups = CrudValidationGroup.Create.class)
+    @NotBlank(message = "{validation.tenant.adminPassword.required}",
+        groups = CrudValidationGroup.Create.class)
     private String adminPassword;
 
     /**

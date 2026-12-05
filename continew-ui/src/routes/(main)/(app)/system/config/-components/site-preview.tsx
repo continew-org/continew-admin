@@ -6,6 +6,9 @@ import { Globe, LayoutDashboard, Lock, LogIn } from 'lucide-react'
 
 import { cn } from 'cn'
 
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
+
 interface SitePreviewValues {
   SITE_LOGO: string
   SITE_FAVICON: string
@@ -23,21 +26,24 @@ interface SitePreviewProps<TSource extends { values: SitePreviewValues }> {
   }
 }
 
-const PREVIEW_MODES = [
-  { mode: 'admin', label: '工作台视图', icon: LayoutDashboard },
-  { mode: 'login', label: '登录页视图', icon: LogIn }
-] as const
+function getPreviewModes(t: Translator) {
+  return [
+    { mode: 'admin', label: t('config.workplaceView'), icon: LayoutDashboard },
+    { mode: 'login', label: t('config.signInView'), icon: LogIn }
+  ] as const
+}
 
 export function SitePreview<TSource extends { values: SitePreviewValues }>({ store }: SitePreviewProps<TSource>) {
+  const { t } = useI18n()
   const values = useSelector(store, state => state.values)
   const [previewMode, setPreviewMode] = React.useState<'admin' | 'login'>('admin')
 
   return (
     <div className="hidden flex-col overflow-hidden rounded-xl border bg-card xl:flex">
       <div className="flex items-center justify-between border-b px-4 py-2.5 sm:px-5">
-        <h2 className="text-base font-semibold">效果预览</h2>
+        <h2 className="text-base font-semibold">{t('config.preview')}</h2>
         <div className="flex items-center rounded-lg border bg-muted/40 p-0.5">
-          {PREVIEW_MODES.map(({ mode, label, icon: Icon }) => (
+          {getPreviewModes(t).map(({ mode, label, icon: Icon }) => (
             <button
               key={mode}
               type="button"
@@ -69,7 +75,7 @@ export function SitePreview<TSource extends { values: SitePreviewValues }>({ sto
               ) : (
                 <Globe className="size-3.5 shrink-0 text-primary" />
               )}
-              <span className="truncate">{values.SITE_TITLE || '系统名称'}</span>
+              <span className="truncate">{values.SITE_TITLE || t('config.siteName')}</span>
             </div>
 
             <div className="hidden flex-1 items-center justify-center sm:flex">

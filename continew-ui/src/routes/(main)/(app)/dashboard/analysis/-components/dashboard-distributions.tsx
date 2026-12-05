@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
+import { useI18n } from '@/lib/i18n'
 import {
   dashboardKeys,
   getDashboardBrowser,
@@ -11,6 +12,7 @@ import {
 import { ChartCard, DistributionPieChart, RankBarChart } from './dashboard-charts'
 
 export function DashboardTimeslot() {
+  const { t } = useI18n()
   const query = useQuery({
     queryKey: dashboardKeys.timeslot(),
     queryFn: ({ signal }) => getDashboardTimeslot(signal)
@@ -20,9 +22,9 @@ export function DashboardTimeslot() {
 
   return (
     <ChartCard
-      title="访问时段"
+      title={t('analysis.timeslots')}
       className="xl:*:data-[slot=card-content]:mt-auto"
-      description="按两小时划分的访问分布"
+      description={t('analysis.timeslotDescription')}
       isPending={query.isPending}
       isError={query.isError}
       isEmpty={!data.some(item => item.value > 0)}
@@ -34,6 +36,7 @@ export function DashboardTimeslot() {
 }
 
 export function DashboardModule() {
+  const { t } = useI18n()
   const query = useQuery({
     queryKey: dashboardKeys.module(),
     queryFn: ({ signal }) => getDashboardModule(signal)
@@ -43,8 +46,8 @@ export function DashboardModule() {
 
   return (
     <ChartCard
-      title="模块访问 Top10"
-      description="按访问量排序的功能模块"
+      title={t('analysis.topModules')}
+      description={t('analysis.modulesDescription')}
       isPending={query.isPending}
       isError={query.isError}
       isEmpty={!data.some(item => item.value > 0)}
@@ -56,6 +59,7 @@ export function DashboardModule() {
 }
 
 export function DashboardOs() {
+  const { t } = useI18n()
   const query = useQuery({
     queryKey: dashboardKeys.os(),
     queryFn: ({ signal }) => getDashboardOs(signal)
@@ -65,8 +69,8 @@ export function DashboardOs() {
 
   return (
     <ChartCard
-      title="终端分布"
-      description="访问终端操作系统的占比"
+      title={t('analysis.os')}
+      description={t('analysis.osDescription')}
       isPending={query.isPending}
       isError={query.isError}
       isEmpty={!data.some(item => item.value > 0)}
@@ -78,6 +82,7 @@ export function DashboardOs() {
 }
 
 export function DashboardBrowser() {
+  const { t } = useI18n()
   const query = useQuery({
     queryKey: dashboardKeys.browser(),
     queryFn: ({ signal }) => getDashboardBrowser(signal)
@@ -87,8 +92,8 @@ export function DashboardBrowser() {
 
   return (
     <ChartCard
-      title="浏览器分布"
-      description="访问浏览器的占比"
+      title={t('analysis.browsers')}
+      description={t('analysis.browsersDescription')}
       isPending={query.isPending}
       isError={query.isError}
       isEmpty={!data.some(item => item.value > 0)}

@@ -42,6 +42,6 @@ public class JobStatusReq implements Serializable {
      * 任务状态
      */
     @Schema(description = "任务状态", example = "1")
-    @NotNull(message = "任务状态无效")
+    @NotNull(message = "{validation.job.status.invalid}")
     private JobStatusEnum jobStatus;
 }

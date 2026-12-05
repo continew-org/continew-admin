@@ -26,6 +26,7 @@ import top.continew.admin.auth.service.AuthTokenService;
 import top.continew.admin.auth.service.SessionActivityService;
 import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.resp.ClientResp;
 import top.continew.admin.system.service.ClientService;
@@ -63,19 +64,21 @@ public class RefreshAccessTokenIssuerImpl implements RefreshAccessTokenIssuer {
         HttpServletResponse response) {
         ClientResp client = clientService.getByClientId(session.getClientId());
         if (client == null || DisEnableStatusEnum.DISABLE.equals(client.getStatus())) {
-            throw RefreshTokenException.unauthorized("登录状态已失效，请重新登录");
+            throw AdminMessages.wrap(RefreshTokenException::unauthorized,
+                AdminMessages.business("auth.session.LOGOUT"));
         }
         this.checkIdleTimeout(session, client);
         try {
             tenantApi.checkStatus(session.getTenantId());
         } catch (BusinessException e) {
-            throw RefreshTokenException.unauthorized(e.getMessage());
+            throw AdminMessages.wrap(RefreshTokenException::unauthorized, e);
         }
         AtomicReference<UserDO> userReference = new AtomicReference<>();
         TenantUtils.execute(session.getTenantId(),
             () -> userReference.set(userService.getById(session.getUserId())));
         if (userReference.get() == null || StrUtil.isBlank(userReference.get().getUsername())) {
-            throw RefreshTokenException.unauthorized("登录状态已失效，请重新登录");
+            throw AdminMessages.wrap(RefreshTokenException::unauthorized,
+                AdminMessages.business("auth.session.LOGOUT"));
         }
         LoginResp resp = authTokenService.issueAccessToken(userReference.get(), client,
             session.getTenantId(), session, request, response);
@@ -101,7 +104,8 @@ public class RefreshAccessTokenIssuerImpl implements RefreshAccessTokenIssuer {
         if (idleMillis > idleTimeoutSeconds * 1000) {
             log.info("会话闲置超时，撤销登录：sessionId={}，userId={}，闲置时长={}秒，闲置阈值={}秒",
                 session.getSessionId(), session.getUserId(), idleMillis / 1000, idleTimeoutSeconds);
-            throw RefreshTokenException.unauthorized("长时间未操作，请重新登录");
+            throw AdminMessages.wrap(RefreshTokenException::unauthorized,
+                AdminMessages.business("auth.session.idle"));
         }
     }
 }

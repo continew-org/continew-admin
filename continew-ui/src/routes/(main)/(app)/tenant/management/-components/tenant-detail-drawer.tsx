@@ -7,6 +7,8 @@ import { QueryState } from '@/components/query-state'
 import { StatusCell } from '@/components/status-cell'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 
 import { DomainCell, ExpireTimeCell } from './tenant-display'
@@ -42,6 +44,7 @@ interface TenantDetailDrawerProps {
 
 /** Read-only detail panel for one tenant, with the field order of the Vue client's drawer. */
 export function TenantDetailDrawer({ tenantId, open, onClose }: TenantDetailDrawerProps) {
+  const { t } = useI18n()
   const query = useTenantDetail(tenantId, { enabled: open })
 
   // Keep the last detail during the close animation; the query key becomes null first.
@@ -49,7 +52,13 @@ export function TenantDetailDrawer({ tenantId, open, onClose }: TenantDetailDraw
   const detail = query.data ?? (open ? null : lastDetail)
 
   return (
-    <EntityDrawer open={open} onClose={onClose} title="租户详情" icon={<Building2 className="size-4" />} width={36}>
+    <EntityDrawer
+      open={open}
+      onClose={onClose}
+      title={t('tenant.details')}
+      icon={<Building2 className="size-4" />}
+      width={36}
+    >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
         {!detail && query.isPending ? (
           <TenantDetailSkeleton />
@@ -60,26 +69,26 @@ export function TenantDetailDrawer({ tenantId, open, onClose }: TenantDetailDraw
             <DetailField label="ID">
               <CopyableText value={String(detail.id)} />
             </DetailField>
-            <DetailField label="编码">
+            <DetailField label={t('crud.code')}>
               <CopyableText value={detail.code} />
             </DetailField>
-            <TextDetail label="名称" value={detail.name} />
-            <TextDetail label="套餐" value={detail.packageName} />
-            <DetailField label="域名">
+            <TextDetail label={t('crud.name')} value={detail.name} />
+            <TextDetail label={t('tenant.package')} value={detail.packageName} />
+            <DetailField label={t('crud.domain')}>
               <DomainCell domain={detail.domain} />
             </DetailField>
-            <DetailField label="过期时间">
+            <DetailField label={t('tenant.expires')}>
               <ExpireTimeCell value={detail.expireTime} />
             </DetailField>
-            <TextDetail label="管理员用户" value={detail.adminUsername} />
-            <DetailField label="状态">
+            <TextDetail label={t('tenant.admin')} value={detail.adminUsername} />
+            <DetailField label={t('crud.status')}>
               <StatusCell status={detail.status} />
             </DetailField>
-            <TextDetail label="创建人" value={detail.createUserString} />
-            <TextDetail label="创建时间" value={detail.createTime} />
-            <TextDetail label="修改人" value={detail.updateUserString} />
-            <TextDetail label="修改时间" value={detail.updateTime} />
-            <TextDetail label="描述" value={detail.description} className="sm:col-span-2" />
+            <TextDetail label={t('crud.createdBy')} value={detail.createUserString} />
+            <TextDetail label={t('crud.createdAt')} value={formatLocalDateTime(detail.createTime)} />
+            <TextDetail label={t('crud.updatedBy')} value={detail.updateUserString} />
+            <TextDetail label={t('crud.updatedAt')} value={formatLocalDateTime(detail.updateTime)} />
+            <TextDetail label={t('crud.description')} value={detail.description} className="sm:col-span-2" />
           </DetailGrid>
         )}
       </div>

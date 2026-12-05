@@ -1,3 +1,5 @@
+import { t as translateNow } from '@/lib/i18n/messages'
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { Upload } from 'lucide-react'
@@ -27,10 +29,11 @@ interface FileUploadDialogProps {
 
 /** A first-version uploader: one multipart request per file, sequential, with no chunking yet. */
 export function FileUploadDialog({ open, parentPath, onClose, onUploaded }: FileUploadDialogProps) {
+  const { t } = useI18n()
   const inputRef = React.useRef<HTMLInputElement>(null)
   const [files, setFiles] = React.useState<File[]>([])
   const [isUploading, setIsUploading] = React.useState(false)
-  const [error, setError] = React.useState<string | null>(null)
+  const [error, setError] = React.useState<{ count: number; remaining: number } | null>(null)
 
   React.useEffect(() => {
     if (!open) {
@@ -78,7 +81,7 @@ export function FileUploadDialog({ open, parentPath, onClose, onUploaded }: File
         setFiles(remaining)
       }
 
-      toast.add({ title: `已上传 ${uploaded} 个文件`, type: 'success' })
+      toast.add({ title: translateNow('file.uploaded', { count: uploaded }), type: 'success' })
       onUploaded()
       onClose()
     } catch {
@@ -87,10 +90,8 @@ export function FileUploadDialog({ open, parentPath, onClose, onUploaded }: File
       if (uploaded > 0) {
         // Files that did reach the server must show up without a manual refresh.
         onUploaded()
-        setError(`已上传 ${uploaded} 个文件，${remaining.length} 个未完成，请重试`)
-      } else {
-        setError('上传失败，请检查文件大小或类型后重试')
       }
+      setError({ count: uploaded, remaining: remaining.length })
     } finally {
       setIsUploading(false)
     }
@@ -107,17 +108,17 @@ export function FileUploadDialog({ open, parentPath, onClose, onUploaded }: File
     >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>上传文件</DialogTitle>
+          <DialogTitle>{t('file.upload')}</DialogTitle>
           <DialogDescription>
-            上传到 {parentPath === '/' ? '根目录' : parentPath}，支持一次选择多个文件
+            {t('file.uploadTo', { path: parentPath === '/' ? t('crud.root') : parentPath })}
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-3">
           <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-8 text-center transition-colors hover:bg-muted/40">
             <Upload className="size-6 text-muted-foreground" />
-            <span className="text-sm font-medium">点击选择文件</span>
-            <span className="text-xs text-muted-foreground">支持多选，上传到当前文件夹</span>
+            <span className="text-sm font-medium">{t('file.chooseFiles')}</span>
+            <span className="text-xs text-muted-foreground">{t('file.multipleHint')}</span>
             <input
               ref={inputRef}
               type="file"
@@ -131,9 +132,9 @@ export function FileUploadDialog({ open, parentPath, onClose, onUploaded }: File
           {files.length > 0 ? (
             <div className="flex flex-col gap-2 rounded-lg border p-3">
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>已选择 {files.length} 个文件</span>
+                <span>{t('file.selectedCount', { count: files.length })}</span>
                 <Button type="button" variant="ghost" size="sm" disabled={isUploading} onClick={clearFiles}>
-                  清空
+                  {t('crud.clear')}
                 </Button>
               </div>
               <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto text-sm">
@@ -147,21 +148,25 @@ export function FileUploadDialog({ open, parentPath, onClose, onUploaded }: File
             </div>
           ) : null}
 
-          {error ? <p className="text-xs text-destructive">{error}</p> : null}
+          {error ? (
+            <p role="alert" className="text-xs text-destructive">
+              {error.count ? t('file.uploadPartial', error) : t('file.uploadFailed')}
+            </p>
+          ) : null}
         </div>
 
         <DialogFooter>
           <Button type="button" variant="outline" disabled={isUploading} onClick={onClose}>
-            取消
+            {t('crud.cancel')}
           </Button>
           <Button type="button" disabled={files.length === 0 || isUploading} onClick={() => void upload()}>
             {isUploading ? (
               <>
                 <Spinner />
-                上传中
+                {t('file.uploading')}
               </>
             ) : (
-              '开始上传'
+              t('file.startUpload')
             )}
           </Button>
         </DialogFooter>

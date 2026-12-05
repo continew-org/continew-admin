@@ -4,6 +4,9 @@
 `top.continew.admin`、业务模块 `continew-system`）；全局改过包名/模块名的仓，先按 SKILL.md §2 的换算规则
 以实际值替换 `top/continew/admin` 与模块前缀，再放置文件。
 
+平铺单表 demo 完整演示中英资源、双语校验消息和菜单 `title_en`；树表/主从表样例聚焦结构与事务，
+接入 i18n 时按同一规则补充前端资源、后端校验消息和菜单 `title_en`。
+
 | 样例 | 形态 | 入口 | 覆盖点 |
 |:--|:--|:--|:--|
 | `backend/`、`frontend/`、`db/` | 单表 | 已有表 `biz_demo` | 标准 CRUD、JSON 列、日期时间、菜单 |
@@ -36,10 +39,18 @@
 | `frontend/routes/(main)/(app)/system/demo/-components/demo-form-drawer.tsx` | `continew-ui/src/routes/(main)/(app)/system/demo/-components/demo-form-drawer.tsx` |
 | `frontend/routes/(main)/(app)/system/demo/-components/demo-delete-dialog.tsx` | `continew-ui/src/routes/(main)/(app)/system/demo/-components/demo-delete-dialog.tsx` |
 | `frontend/api/demo.ts` | `continew-ui/src/lib/api/demo.ts` |
+| `frontend/i18n/resources/demo.ts` | `continew-ui/src/lib/i18n/resources/demo.ts`，含页面文案与本地字段校验 |
+| `backend/resources/ValidationMessages.properties` 和 `ValidationMessages_en_US.properties` | 将示例中的条目分别**追加**到 `continew-common/src/main/resources/` 下对应的同名包，保留原有内容 |
 | `db/mysql/demo/biz_demo.sql` | `continew-server/src/main/resources/db/changelog/mysql/demo/biz_demo.sql` |
 | `db/postgresql/demo/biz_demo.sql` | `continew-server/src/main/resources/db/changelog/postgresql/demo/biz_demo.sql` |
 | `db/menu/biz_demo_menu.sql` | `continew-server/src/main/resources/db/changelog/mysql/demo/biz_demo_menu.sql` |
 | `db/menu/postgresql/biz_demo_menu.sql` | `continew-server/src/main/resources/db/changelog/postgresql/demo/biz_demo_menu.sql` |
+
+菜单 SQL 在本方言的 `i18n.sql` 之后执行。
+
+## 登记双语资源
+
+在 `continew-ui/src/lib/i18n/messages.ts` 加 `import { demo } from './resources/demo'`，再在导出的 `messages` 对象中展开 `...demo`。`demo.deleteNamed` 的 `{name}` 是业务数据，两种语言都直接插入所选记录的名称。字段校验示例中 `DemoReq.name` 复用仓内两条 `validation.name.*`，`quantity` 用映射表中追加的示例键；前端 Zod 则用 `LocalFieldError` 渲染 `validation.demo*`。
 
 ## 2. 树表样例（biz_category）
 
@@ -117,6 +128,16 @@
 （import 与既有类型导入合并，导出块放在 `noticeKeys` 附近）：
 
 ```typescript
+import type { DemoPageQuery } from './api/demo'
+
+export const demoKeys = {
+  all: ['system', 'demo'] as const,
+  lists: () => [...demoKeys.all, 'list'] as const,
+  list: (query?: DemoPageQuery) => [...demoKeys.lists(), query] as const,
+  details: () => [...demoKeys.all, 'detail'] as const,
+  detail: (id: string | number | null) => [...demoKeys.details(), id] as const
+}
+
 export const categoryKeys = {
   all: ['system', 'category'] as const,
   trees: () => [...categoryKeys.all, 'tree'] as const,
@@ -137,11 +158,13 @@ export const orderKeys = {
 
 ## 5. master.yaml 登记
 
-在 `continew-server/src/main/resources/db/changelog/db.changelog-master.yaml` 追加 include 行。
-MySQL 行插在 `db/changelog/mysql/plugin/` 目录的最后一个 include 之后；PostgreSQL 段当前整段处于注释状态，
-按注释风格插入，不擅自启用。
+在 `continew-server/src/main/resources/db/changelog/db.changelog-master.yaml` 对应方言的 `i18n.sql` 之后追加示例表与菜单。MySQL 行生效；PostgreSQL 段当前整段处于注释状态，按注释风格插入，不擅自启用。
 
 ```yaml
+  - include:
+      file: db/changelog/mysql/demo/biz_demo.sql
+  - include:
+      file: db/changelog/mysql/demo/biz_demo_menu.sql
   - include:
       file: db/changelog/mysql/category/biz_category.sql
   - include:
@@ -150,6 +173,10 @@ MySQL 行插在 `db/changelog/mysql/plugin/` 目录的最后一个 include 之�
       file: db/changelog/mysql/order/biz_order.sql
   - include:
       file: db/changelog/mysql/order/biz_order_menu.sql
+#  - include:
+#      file: db/changelog/postgresql/demo/biz_demo.sql
+#  - include:
+#      file: db/changelog/postgresql/demo/biz_demo_menu.sql
 #  - include:
 #      file: db/changelog/postgresql/category/biz_category.sql
 #  - include:
@@ -160,7 +187,7 @@ MySQL 行插在 `db/changelog/mysql/plugin/` 目录的最后一个 include 之�
 #      file: db/changelog/postgresql/order/biz_order_menu.sql
 ```
 
-单表 demo 的建表 SQL 与菜单 SQL 按同样方式登记；**只新增变更集，不改任何已有变更集**（checksum 会失配）。
+**只新增变更集，不改任何已有变更集**（checksum 会失配）。
 
 ## 6. 菜单 ID 段位说明
 
@@ -173,14 +200,13 @@ MySQL 行插在 `db/changelog/mysql/plugin/` 目录的最后一个 include 之�
 
 ## 7. 复现步骤
 
-1. 按映射表把文件放回真实路径，并在 `continew-ui/src/lib/query-keys.ts` 追加对应的 keys；
+1. 按映射表把文件放回真实路径，登记前端文案域与后端校验资源，并在 `continew-ui/src/lib/query-keys.ts` 追加对应的 keys；
 2. 按「master.yaml 登记」一节追加 include；
-3. 后端：`./mvnw verify`。四道静态门禁 + 单测；被 Spotless 拦时先 `./mvnw compile -Pformat` 自动修复再重跑；
-4. 前端：`cd continew-ui && pnpm fmt && pnpm build && pnpm check`。新路由先由 build 写入
-   `src/routeTree.gen.ts` 再跑 check（typecheck 依赖该文件）；check 含 fmt:check/lint/typecheck/test/build；
-   不要手改 `routeTree.gen.ts`；
+3. 后端：`./mvnw verify`——四道静态门禁 + 单测；被 Spotless 拦时先 `./mvnw compile -Pformat` 自动修复再重跑；
+4. 前端：`cd continew-ui && pnpm fmt && pnpm build && pnpm check`——新路由先由 build 写入 `src/routeTree.gen.ts` 再跑 check（typecheck 依赖该文件）；check 含 fmt:check/lint/typecheck/test/build；不要手改 `routeTree.gen.ts`；
 5. 起后端 + 前端，确认菜单已入树（菜单 SQL 已由 Liquibase 执行，或手工执行后授权 admin），
-   按表形态执行 `references/verification.md` 第 4 步的实跑项。
+   按表形态执行 `references/verification.md` 第 4 步的实跑项；再用中英两种语言各打开一次页面，
+   核对菜单、表单错误和 `?locale=zh-CN` / `?locale=en-US` 下的 `msg`。
 
 ## 8. 样例要点
 

@@ -197,7 +197,8 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
     private Long initUserData(TenantDTO tenant, Long deptId) {
         // 解密密码
         String password =
-            SecureUtils.decryptPasswordByRsaPrivateKey(tenant.getAdminPassword(), "密码解密失败", true);
+            SecureUtils.decryptPasswordByRsaPrivateKey(tenant.getAdminPassword(),
+                "auth.password.decryptFailed", true);
         // 初始化用户
         UserDO user = new UserDO();
         user.setUsername(tenant.getAdminUsername());

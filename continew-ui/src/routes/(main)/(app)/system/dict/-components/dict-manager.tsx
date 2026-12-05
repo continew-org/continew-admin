@@ -1,3 +1,5 @@
+import { t as translateNow } from '@/lib/i18n/messages'
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -65,6 +67,7 @@ function DictListSkeleton() {
  * items, so opening the page costs one list call plus one item page instead of one per dictionary.
  */
 export function DictManager() {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const { hasPermission } = usePermission()
   const canCreateDict = hasPermission('system:dict:create')
@@ -98,7 +101,7 @@ export function DictManager() {
   const clearCacheMutation = useMutation({
     mutationFn: (codes: string[]) => Promise.all(codes.map(code => clearDictCache(code))),
     onSuccess: () => {
-      toast.add({ title: '字典缓存已成功清除', type: 'success' })
+      toast.add({ title: translateNow('dict.cacheCleared'), type: 'success' })
       void queryClient.invalidateQueries({ queryKey: dictKeys.all })
     }
   })
@@ -140,6 +143,7 @@ export function DictManager() {
   const handleRefresh = React.useCallback(() => {
     void query.refetch()
     void queryClient.invalidateQueries({ queryKey: dictKeys.items() })
+    void queryClient.invalidateQueries({ queryKey: dictKeys.displays() })
   }, [query, queryClient])
 
   const actions = (
@@ -159,7 +163,7 @@ export function DictManager() {
   ) : query.isError ? (
     <QueryState
       state="error"
-      title="字典加载失败"
+      title={t('dict.loadError')}
       onRetry={() => void query.refetch()}
       className="min-h-40 rounded-none"
     />
@@ -169,8 +173,8 @@ export function DictManager() {
         <EmptyMedia variant="icon">
           <Bookmark />
         </EmptyMedia>
-        <EmptyTitle>暂无字典</EmptyTitle>
-        <EmptyDescription>新增字典后即可维护字典项</EmptyDescription>
+        <EmptyTitle>{t('dict.empty')}</EmptyTitle>
+        <EmptyDescription>{t('dict.createHint')}</EmptyDescription>
       </EmptyHeader>
     </Empty>
   ) : (
@@ -182,22 +186,28 @@ export function DictManager() {
     >
       <aside className="flex min-h-0 flex-col border-b md:border-r md:border-b-0">
         <div className="flex h-14 shrink-0 items-center gap-2 px-3">
-          <TableSearch className="h-8 w-full md:w-full" placeholder="搜索字典" onSearch={setKeyword} clearable />
+          <TableSearch
+            className="h-8 w-full md:w-full"
+            placeholder={t('dict.search')}
+            onSearch={setKeyword}
+            clearable
+          />
           {canCreateDict && (
             <Button
               variant="outline"
               size="icon"
+              aria-label={t('dict.create')}
               className="shrink-0"
               onClick={() => setDictFormTarget({ dict: null })}
             >
               <Plus />
-              <span className="sr-only">新增字典</span>
+              <span className="sr-only">{t('dict.create')}</span>
             </Button>
           )}
         </div>
 
         {filteredDicts.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-muted-foreground">没有匹配的字典</p>
+          <p className="px-4 py-6 text-center text-sm text-muted-foreground">{t('dict.noMatch')}</p>
         ) : (
           <ScrollFade className="min-h-0 flex-1" shrink={0} blur={4}>
             <ul className="flex flex-col gap-0.5 p-1.5">
@@ -219,7 +229,7 @@ export function DictManager() {
                         <span className={cn('min-w-0 truncate text-sm', isSelected && 'font-medium')}>{dict.name}</span>
                         {dict.isSystem && (
                           <Badge variant="outline" className="shrink-0 px-1 py-0 text-[10px] font-normal">
-                            内置
+                            {t('crud.builtIn')}
                           </Badge>
                         )}
                       </span>
@@ -229,14 +239,16 @@ export function DictManager() {
                     {(canUpdateDict || (canDeleteDict && !dict.isSystem)) && (
                       <div className="pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity group-hover/dict:pointer-events-auto group-hover/dict:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
                         <DropdownMenu>
-                          <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" />}>
+                          <DropdownMenuTrigger
+                            render={<Button variant="ghost" size="icon-sm" aria-label={t('crud.moreActions')} />}
+                          >
                             <MoreHorizontal className="size-4" />
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-36">
                             {canUpdateDict && (
                               <DropdownMenuItem onClick={() => setDictFormTarget({ dict })}>
                                 <Pencil />
-                                修改字典
+                                {t('dict.edit')}
                               </DropdownMenuItem>
                             )}
                             {canUpdateDict && canDeleteDict && !dict.isSystem && <DropdownMenuSeparator />}
@@ -246,7 +258,7 @@ export function DictManager() {
                                 onClick={() => setDeleteTarget({ type: 'dict', dict })}
                               >
                                 <Trash2 />
-                                删除字典
+                                {t('dict.delete')}
                               </DropdownMenuItem>
                             )}
                           </DropdownMenuContent>
@@ -281,8 +293,8 @@ export function DictManager() {
               <EmptyMedia variant="icon">
                 <Bookmark />
               </EmptyMedia>
-              <EmptyTitle>请选择字典</EmptyTitle>
-              <EmptyDescription>从左侧选择一个字典查看其字典项</EmptyDescription>
+              <EmptyTitle>{t('dict.choose')}</EmptyTitle>
+              <EmptyDescription>{t('dict.chooseHint')}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
@@ -292,7 +304,12 @@ export function DictManager() {
 
   return (
     <>
-      <ListPageCard title="字典管理" description="维护和管理系统字典和字典项" actions={actions} fullscreen={fullscreen}>
+      <ListPageCard
+        title={t('dict.page')}
+        description={t('dict.description')}
+        actions={actions}
+        fullscreen={fullscreen}
+      >
         <div ref={areaRef} className="flex min-h-0 flex-1 flex-col">
           {body}
         </div>

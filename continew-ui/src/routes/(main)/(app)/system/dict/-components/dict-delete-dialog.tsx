@@ -1,5 +1,6 @@
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
 import { deleteDict, deleteDictItem, dictKeys, type DictItemResp, type DictResp } from '@/lib/api/dict'
 
 export type DictDeleteTarget = { type: 'dict'; dict: DictResp } | { type: 'item'; item: DictItemResp }
@@ -12,21 +13,22 @@ interface DictDeleteDialogProps {
 
 /** Confirms deleting a dictionary (with its items) or one dictionary item. */
 export function DictDeleteDialog({ target, open, onClose }: DictDeleteDialogProps) {
+  const { t } = useI18n()
   // Keep the last target during the close animation, where `target` is already null.
   const shownTarget = useLastRecord(target)
 
   const description =
     shownTarget === null
-      ? '是否确定删除该数据？删除后不可恢复'
+      ? t('crud.confirmDelete')
       : shownTarget.type === 'dict'
-        ? `是否确定删除字典「${shownTarget.dict.name}」？其下所有字典项也会一并删除`
-        : `是否确定删除字典项「${shownTarget.item.label}」？`
+        ? t('dict.confirmDelete', { name: shownTarget.dict.name })
+        : t('dict.confirmDeleteItem', { name: shownTarget.item.label })
 
   return (
     <DeleteConfirmDialog
       open={open}
       onClose={onClose}
-      title={shownTarget?.type === 'dict' ? '删除字典' : '删除字典项'}
+      title={shownTarget?.type === 'dict' ? t('dict.delete') : t('dict.deleteItem')}
       description={description}
       disabled={!target}
       action={async () => {
@@ -39,7 +41,9 @@ export function DictDeleteDialog({ target, open, onClose }: DictDeleteDialogProp
       }}
       // Deleting a dictionary only changes the dictionary list; its item page disappears with the
       // panel, so refetching `dictKeys.items()` there would hit a just-deleted dictionary for nothing.
-      invalidateKeys={target?.type === 'item' ? [dictKeys.items()] : [dictKeys.lists()]}
+      invalidateKeys={
+        target?.type === 'item' ? [dictKeys.items(), dictKeys.displays()] : [dictKeys.lists(), dictKeys.displays()]
+      }
     />
   )
 }

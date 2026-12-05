@@ -43,22 +43,22 @@ public class DictReq implements Serializable {
      * 名称
      */
     @Schema(description = "名称", example = "公告类型")
-    @NotBlank(message = "名称不能为空")
-    @Pattern(regexp = RegexConstants.GENERAL_NAME, message = "名称长度为 2-30 个字符，支持中文、字母、数字、下划线，短横线")
+    @NotBlank(message = "{validation.name.required}")
+    @Pattern(regexp = RegexConstants.GENERAL_NAME, message = "{validation.name.pattern}")
     private String name;
 
     /**
      * 编码
      */
     @Schema(description = "编码", example = "notice_type")
-    @NotBlank(message = "编码不能为空")
-    @Pattern(regexp = RegexConstants.GENERAL_CODE, message = "编码长度为 2-30 个字符，支持大小写字母、数字、下划线，以字母开头")
+    @NotBlank(message = "{validation.code.required}")
+    @Pattern(regexp = RegexConstants.GENERAL_CODE, message = "{validation.code.pattern}")
     private String code;
 
     /**
      * 描述
      */
     @Schema(description = "描述", example = "公告类型描述信息")
-    @Length(max = 200, message = "描述长度不能超过 {max} 个字符")
+    @Length(max = 200, message = "{validation.description.maxLength}")
     private String description;
 }

@@ -23,6 +23,7 @@ import top.continew.admin.auth.model.resp.RouteResp;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 认证业务接口
@@ -44,10 +45,22 @@ public interface AuthService {
         HttpServletResponse response);
 
     /**
-     * 构建路由树
+     * 使用菜单主标题构建路由树。
      *
      * @param userId 用户 ID
      * @return 路由树
      */
     List<RouteResp> buildRouteTree(Long userId);
+
+    /**
+     * 构建路由树
+     *
+     * @param userId 用户 ID
+     * @param locale 本次请求的规范语言
+     * @return 路由树
+     * @since 5.0.0
+     */
+    default List<RouteResp> buildRouteTree(Long userId, Locale locale) {
+        return buildRouteTree(userId);
+    }
 }

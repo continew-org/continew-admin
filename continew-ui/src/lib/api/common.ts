@@ -1,3 +1,4 @@
+import type { Locale } from '@/lib/i18n/locale'
 import { http } from '@/lib/http'
 
 export interface LabelValueResp<T = string> {
@@ -14,8 +15,8 @@ export interface FileUploadResp {
 }
 
 /** Fetches dictionary items by dict code: `GET /system/common/dict/{code}` */
-export function listDict(code: string, signal?: AbortSignal) {
-  return http.get<LabelValueResp[]>(`/system/common/dict/${code}`, { signal })
+export function listDict(code: string, locale: Locale, signal?: AbortSignal) {
+  return http.get<LabelValueResp[]>(`/system/common/dict/${code}`, { signal, query: { locale } })
 }
 
 /** Uploads a file: `POST /system/common/file` */

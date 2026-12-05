@@ -70,6 +70,9 @@ class AuthControllerTest {
         UserInfoResp info = readWithSessionService("current");
 
         assertEquals(session.getIp(), info.getLoginIp());
+        assertEquals("en-US", info.getLocale());
+        verify(users).get(1L);
+        verifyNoMoreInteractions(users);
         assertEquals(loginTime, info.getLoginTime());
         verify(sessions).getSession("current");
         verifyNoMoreInteractions(sessions);
@@ -154,6 +157,7 @@ class AuthControllerTest {
         context.setId(1L);
         UserDetailResp profile = new UserDetailResp();
         profile.setUsername("user");
+        profile.setLocale("en-US");
         when(users.get(1L)).thenReturn(profile);
         try (MockedStatic<UserContextHolder> holder = mockStatic(UserContextHolder.class);
             MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {

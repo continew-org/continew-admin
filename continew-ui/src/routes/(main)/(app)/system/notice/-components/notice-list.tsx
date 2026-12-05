@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { type PaginationState } from '@tanstack/react-table'
@@ -38,9 +39,8 @@ const SKELETON_WIDTHS = [
   'w-28'
 ]
 
-const ALL_OPTION = { value: 'all', label: '全部' }
-
 export function NoticeList() {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const dicts = useNoticeDicts()
 
@@ -90,8 +90,8 @@ export function NoticeList() {
   )
 
   const buildColumns = React.useCallback(
-    (rowOffset: number) => createNoticeColumns(dicts, handleRowAction, rowOffset),
-    [dicts, handleRowAction]
+    (rowOffset: number) => createNoticeColumns(dicts, handleRowAction, rowOffset, t),
+    [dicts, handleRowAction, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<NoticeResp, PageResp<NoticeResp>>({
@@ -130,11 +130,11 @@ export function NoticeList() {
         value={searchInput}
         onValueChange={setSearchInput}
         onSearch={handleSearch}
-        placeholder="搜索公告标题"
+        placeholder={t('notice.search')}
       />
       <FilterSelect
-        label="分类"
-        options={[ALL_OPTION, ...dicts.typeOptions]}
+        label={t('notice.category')}
+        options={[{ value: 'all', label: t('crud.all') }, ...dicts.typeOptions]}
         value={type ?? 'all'}
         onValueChange={handleTypeChange}
         className="w-full sm:w-32"
@@ -142,7 +142,7 @@ export function NoticeList() {
       {hasActiveFilters ? (
         <Button type="button" variant="ghost" onClick={resetFilters}>
           <RefreshCw />
-          重置
+          {t('crud.reset')}
         </Button>
       ) : null}
     </>
@@ -161,7 +161,7 @@ export function NoticeList() {
         hasPermission('system:notice:create') && (
           <Button className="w-full sm:w-auto" onClick={() => setFormTarget({ noticeId: null })}>
             <Plus />
-            新增公告
+            {t('notice.create')}
           </Button>
         )
       }
@@ -171,8 +171,8 @@ export function NoticeList() {
   return (
     <>
       <ListPageCard
-        title="通知公告"
-        description="管理系统内部的通知与公告"
+        title={t('notice.page')}
+        description={t('notice.description')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

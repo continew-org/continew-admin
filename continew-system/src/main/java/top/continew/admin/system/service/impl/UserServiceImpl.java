@@ -63,6 +63,7 @@ import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.enums.GenderEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.util.SecureUtils;
 import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.enums.OptionCategoryEnum;
@@ -96,10 +97,8 @@ import top.continew.starter.auth.refresh.token.support.UserArgumentPolicyLockTar
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.constant.StringConstants;
-import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.core.util.FileUploadUtils;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.encrypt.field.util.EncryptHelper;
 import top.continew.starter.excel.util.ExcelUtils;
 import top.continew.starter.extension.crud.model.query.PageQuery;
@@ -156,7 +155,7 @@ public class UserServiceImpl
     /**
      * 旧密码校验失败提示
      */
-    private static final String OLD_CREDENTIAL_MISMATCH_MSG = "当前密码不正确";
+    private static final String OLD_CREDENTIAL_MISMATCH_MSG = "system.user.passwordIncorrect";
 
     @Override
     public PageResp<UserResp> page(UserQuery query, PageQuery pageQuery) {
@@ -243,11 +242,12 @@ public class UserServiceImpl
     public void beforeCreate(UserReq req) {
         this.checkAssignRolePermission(req.getRoleIds(), Collections.emptyList());
         String password =
-            SecureUtils.decryptPasswordByRsaPrivateKey(req.getPassword(), "密码解密失败", true);
+            SecureUtils.decryptPasswordByRsaPrivateKey(req.getPassword(),
+                "auth.password.decryptFailed", true);
         req.setPassword(password);
         this.checkUsernameRepeat(req.getUsername(), null);
-        this.checkEmailRepeat(req.getEmail(), null, "邮箱为 [{}] 的用户已存在");
-        this.checkPhoneRepeat(req.getPhone(), null, "手机号为 [{}] 的用户已存在");
+        this.checkEmailRepeat(req.getEmail(), null, "system.user.emailDuplicate");
+        this.checkPhoneRepeat(req.getPhone(), null, "system.user.phoneDuplicate");
     }
 
     @Override
@@ -266,23 +266,23 @@ public class UserServiceImpl
     @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
     public void update(UserReq req, Long id) {
         this.checkUsernameRepeat(req.getUsername(), id);
-        this.checkEmailRepeat(req.getEmail(), id, "邮箱为 [{}] 的用户已存在");
-        this.checkPhoneRepeat(req.getPhone(), id, "手机号为 [{}] 的用户已存在");
+        this.checkEmailRepeat(req.getEmail(), id, "system.user.emailDuplicate");
+        this.checkPhoneRepeat(req.getPhone(), id, "system.user.phoneDuplicate");
         DisEnableStatusEnum newStatus = req.getStatus();
-        CheckUtils.throwIf(
+        AdminMessages.check(
             DisEnableStatusEnum.DISABLE.equals(newStatus) && ObjectUtil.equal(id, UserContextHolder
                 .getUserId()),
-            "不允许禁用当前用户");
+            "system.user.selfDisable");
         UserDO oldUser = this.getById(id);
         List<Long> oldRoleIds = userRoleService.listRoleIdByUserId(id);
         if (Boolean.TRUE.equals(oldUser.getIsSystem())) {
-            CheckUtils.throwIfEqual(DisEnableStatusEnum.DISABLE, newStatus, "[{}] 是系统内置用户，不允许禁用",
-                oldUser
+            AdminMessages.check(ObjectUtil.equal(DisEnableStatusEnum.DISABLE, newStatus),
+                "system.user.builtInDisable", oldUser
                     .getNickname());
             Collection<Long> disjunctionRoleIds =
                 CollUtil.disjunction(req.getRoleIds(), oldRoleIds);
-            CheckUtils.throwIfNotEmpty(disjunctionRoleIds, "[{}] 是系统内置用户，不允许变更角色",
-                oldUser.getNickname());
+            AdminMessages.check(ObjectUtil.isNotEmpty(disjunctionRoleIds),
+                "system.user.builtInRoles", oldUser.getNickname());
         }
         this.checkAssignRolePermission(req.getRoleIds(), oldRoleIds);
         // 更新信息
@@ -308,17 +308,20 @@ public class UserServiceImpl
     @Transactional(rollbackFor = Exception.class)
     @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
     public void delete(List<Long> userIds) {
-        CheckUtils.throwIf(CollUtil.contains(userIds, UserContextHolder.getUserId()), "不允许删除当前用户");
+        AdminMessages.check(CollUtil.contains(userIds, UserContextHolder.getUserId()),
+            "system.user.selfDelete");
         List<UserDO> users = baseMapper.lambdaQuery()
             .select(UserDO::getId, UserDO::getNickname, UserDO::getIsSystem)
             .in(UserDO::getId, userIds)
             .list();
         List<Long> existingUserIds = CollUtils.mapToList(users, UserDO::getId);
         Collection<Long> missingUserIds = CollUtil.subtract(userIds, existingUserIds);
-        CheckUtils.throwIfNotEmpty(missingUserIds, "所选用户 [{}] 不存在",
-            CollUtil.join(missingUserIds, StringConstants.COMMA));
+        if (ObjectUtil.isNotEmpty(missingUserIds)) {
+            throw AdminMessages.business("system.user.selectionMissing",
+                CollUtil.join(missingUserIds, StringConstants.COMMA));
+        }
         Optional<UserDO> systemUser = users.stream().filter(UserDO::getIsSystem).findFirst();
-        CheckUtils.throwIf(systemUser::isPresent, "所选用户 [{}] 是系统内置用户，不允许删除",
+        AdminMessages.check(systemUser.isPresent(), "system.user.builtInDelete",
             systemUser.orElseGet(UserDO::new)
                 .getNickname());
         // 删除用户和角色关联
@@ -344,7 +347,8 @@ public class UserServiceImpl
             log.error("下载用户导入模板失败：{}", e.getMessage(), e);
             response.setCharacterEncoding(CharsetUtil.UTF_8);
             response.setContentType(ContentType.JSON.toString());
-            response.getWriter().write(JSONUtil.toJsonStr(R.fail("下载用户导入模板失败")));
+            response.getWriter().write(JSONUtil
+                .toJsonStr(R.fail(AdminMessages.text("system.user.import.templateFailed"))));
         }
     }
 
@@ -361,37 +365,37 @@ public class UserServiceImpl
                 .doReadSync();
         } catch (Exception e) {
             log.error("用户导入数据文件解析异常：{}", e.getMessage(), e);
-            throw new BusinessException("数据文件解析异常");
+            throw AdminMessages.business("system.user.import.parseFailed");
         }
         // 总计行数
         resp.setTotalRows(importRows.size());
-        CheckUtils.throwIfEmpty(importRows, "数据文件格式不正确");
+        AdminMessages.check(ObjectUtil.isEmpty(importRows), "system.user.import.formatInvalid");
         // 有效行数：过滤无效数据
         List<UserImportRowReq> validRows = this.filterImportData(importRows);
         resp.setValidRows(validRows.size());
-        CheckUtils.throwIfEmpty(validRows, "数据文件格式不正确");
+        AdminMessages.check(ObjectUtil.isEmpty(validRows), "system.user.import.formatInvalid");
 
         // 检测表格内数据是否合法
         Set<String> seenEmails = new HashSet<>();
         boolean hasDuplicateEmail = validRows.stream()
             .map(UserImportRowReq::getEmail)
             .anyMatch(email -> email != null && !seenEmails.add(email));
-        CheckUtils.throwIf(hasDuplicateEmail, "存在重复邮箱，请检测数据");
+        AdminMessages.check(hasDuplicateEmail, "system.user.import.duplicateEmails");
         Set<String> seenPhones = new HashSet<>();
         boolean hasDuplicatePhone = validRows.stream()
             .map(UserImportRowReq::getPhone)
             .anyMatch(phone -> phone != null && !seenPhones.add(phone));
-        CheckUtils.throwIf(hasDuplicatePhone, "存在重复手机，请检测数据");
+        AdminMessages.check(hasDuplicatePhone, "system.user.import.duplicatePhones");
 
         // 校验是否存在无效角色
         List<String> roleNames =
             validRows.stream().map(UserImportRowReq::getRoleName).distinct().toList();
         int existRoleCount = roleService.countByNames(roleNames);
-        CheckUtils.throwIf(existRoleCount < roleNames.size(), "存在无效角色，请检查数据");
+        AdminMessages.check(existRoleCount < roleNames.size(), "system.user.import.invalidRoles");
         // 校验是否存在无效部门（支持多级部门解析）
         Set<String> deptNames = CollUtils.mapToSet(validRows, UserImportRowReq::getDeptName);
         int existDeptCount = countValidMultiLevelDepts(deptNames);
-        CheckUtils.throwIf(existDeptCount < deptNames.size(), "存在无效部门，请检查部门名称或部门层级是否正确");
+        AdminMessages.check(existDeptCount < deptNames.size(), "system.user.import.invalidDepts");
 
         // 查询重复用户
         resp
@@ -423,10 +427,10 @@ public class UserServiceImpl
         try {
             String data = RedisUtils.get(CacheConstants.DATA_IMPORT_KEY + req.getImportKey());
             importRows = JSONUtil.toList(data, UserImportRowReq.class);
-            CheckUtils.throwIf(CollUtil.isEmpty(importRows), "导入已过期，请重新上传");
+            AdminMessages.check(CollUtil.isEmpty(importRows), "validation.user.import.expired");
         } catch (Exception e) {
             log.error("导入异常:", e);
-            throw new BusinessException("导入已过期，请重新上传");
+            throw AdminMessages.business("validation.user.import.expired");
         }
         // 已存在数据查询
         List<String> existingEmails = listExistByField(importRows, row -> EncryptHelper.encrypt(row
@@ -436,11 +440,8 @@ public class UserServiceImpl
         List<UserDO> existingUsers = listByUsernames(CollUtils
             .mapToList(importRows, UserImportRowReq::getUsername));
         List<String> existingUsernames = CollUtils.mapToList(existingUsers, UserDO::getUsername);
-        CheckUtils
-            .throwIf(
-                shouldExitImport(req, importRows, existingUsernames, existingEmails,
-                    existingPhones),
-                "数据不符合导入策略，已退出导入");
+        AdminMessages.check(shouldExitImport(req, importRows, existingUsernames, existingEmails,
+            existingPhones), "system.user.import.policyRejected");
 
         // 基础数据准备
         Map<String, UserDO> userByUsername = existingUsers.stream()
@@ -473,18 +474,18 @@ public class UserServiceImpl
                 continue;
             }
             RoleDO role = roleByName.get(row.getRoleName());
-            CheckUtils.throwIfNull(role, "角色 [{}] 不存在", row.getRoleName());
+            AdminMessages.check(role == null, "system.user.import.roleMissing", row.getRoleName());
             // 系统内置角色不允许通过导入分配
-            CheckUtils.throwIf(Boolean.TRUE.equals(role.getIsSystem()),
-                "角色 [{}] 是系统内置角色，不允许通过导入分配", row.getRoleName());
+            AdminMessages.check(Boolean.TRUE.equals(role.getIsSystem()),
+                "system.user.import.builtInRole", row.getRoleName());
             UserDO user = BeanUtil.toBeanIgnoreError(row, UserDO.class);
             user.setGender(
                 EnumUtil.getBy(GenderEnum::getDescription, row.getGender(), GenderEnum.UNKNOWN));
             user.setDeptId(deptIdByName.get(row.getDeptName()));
             // 修改 or 新增
             if (UPDATE.validate(req.getDuplicateUser(), row.getUsername(), existingUsernames)) {
-                CheckUtils.throwIf(systemUsernames.contains(row.getUsername()),
-                    "系统内置用户 [{}] 不允许导入更新", row.getUsername());
+                AdminMessages.check(systemUsernames.contains(row.getUsername()),
+                    "system.user.import.builtInUser", row.getUsername());
                 Long userId = userByUsername.get(row.getUsername()).getId();
                 user.setId(userId);
                 // 导入更新不允许修改密码
@@ -541,11 +542,12 @@ public class UserServiceImpl
     @Override
     public String updateAvatar(MultipartFile avatarFile, Long id) throws IOException {
         String avatarImageType = FileNameUtil.extName(avatarFile.getOriginalFilename());
-        CheckUtils.throwIf(!StrUtil.equalsAnyIgnoreCase(avatarImageType, avatarSupportSuffix),
-            "头像仅支持 {} 格式的图片", String
+        if (!StrUtil.equalsAnyIgnoreCase(avatarImageType, avatarSupportSuffix)) {
+            throw AdminMessages.business("system.user.avatarType", String
                 .join(StringConstants.COMMA, avatarSupportSuffix));
+        }
         UserDO user = super.getById(id);
-        CheckUtils.throwIfNull(user, "用户不存在");
+        AdminMessages.check(user == null, "system.user.notFound");
         // 上传新头像：库内存储相对存储根的路径（不含域名），存储迁移后引用仍可直接访问
         FileInfo fileInfo = fileService.upload(avatarFile, avatarPath);
         String newAvatar = StoragePathUtils.toDbPath(fileInfo.getPath());
@@ -585,11 +587,12 @@ public class UserServiceImpl
     @Transactional(rollbackFor = Exception.class)
     @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
     public void updatePassword(String oldPassword, String newPassword, Long id) {
-        CheckUtils.throwIfEqual(newPassword, oldPassword, "新密码不能与当前密码相同");
+        AdminMessages.check(ObjectUtil.equal(newPassword, oldPassword),
+            "system.user.passwordUnchanged");
         UserDO user = super.getById(id);
         String password = user.getPassword();
         if (StrUtil.isNotBlank(password)) {
-            CheckUtils.throwIf(StrUtil.isBlank(oldPassword) || !passwordEncoder
+            AdminMessages.check(StrUtil.isBlank(oldPassword) || !passwordEncoder
                 .matches(oldPassword, password), OLD_CREDENTIAL_MISMATCH_MSG);
         }
         // 校验密码合法性
@@ -610,12 +613,13 @@ public class UserServiceImpl
     public void updatePhone(String newPhone, String oldPassword, Long id) {
         UserDO user = super.getById(id);
         if (StrUtil.isNotBlank(user.getPassword())) {
-            CheckUtils
-                .throwIf(StrUtil.isBlank(oldPassword) || !passwordEncoder.matches(oldPassword, user
+            AdminMessages
+                .check(StrUtil.isBlank(oldPassword) || !passwordEncoder.matches(oldPassword, user
                     .getPassword()), OLD_CREDENTIAL_MISMATCH_MSG);
         }
-        this.checkPhoneRepeat(newPhone, id, "手机号已绑定其他账号，请更换其他手机号");
-        CheckUtils.throwIfEqual(newPhone, user.getPhone(), "新手机号不能与当前手机号相同");
+        this.checkPhoneRepeat(newPhone, id, "system.user.phoneInUse");
+        AdminMessages.check(ObjectUtil.equal(newPhone, user.getPhone()),
+            "system.user.phoneUnchanged");
         // 更新手机号
         baseMapper.lambdaUpdate().set(UserDO::getPhone, newPhone).eq(UserDO::getId, id).update();
     }
@@ -624,12 +628,13 @@ public class UserServiceImpl
     public void updateEmail(String newEmail, String oldPassword, Long id) {
         UserDO user = super.getById(id);
         if (StrUtil.isNotBlank(user.getPassword())) {
-            CheckUtils
-                .throwIf(StrUtil.isBlank(oldPassword) || !passwordEncoder.matches(oldPassword, user
+            AdminMessages
+                .check(StrUtil.isBlank(oldPassword) || !passwordEncoder.matches(oldPassword, user
                     .getPassword()), OLD_CREDENTIAL_MISMATCH_MSG);
         }
-        this.checkEmailRepeat(newEmail, id, "邮箱已绑定其他账号，请更换其他邮箱");
-        CheckUtils.throwIfEqual(newEmail, user.getEmail(), "新邮箱不能与当前邮箱相同");
+        this.checkEmailRepeat(newEmail, id, "system.user.emailInUse");
+        AdminMessages.check(ObjectUtil.equal(newEmail, user.getEmail()),
+            "system.user.emailUnchanged");
         // 更新邮箱
         baseMapper.lambdaUpdate().set(UserDO::getEmail, newEmail).eq(UserDO::getId, id).update();
     }
@@ -911,10 +916,10 @@ public class UserServiceImpl
      * @param id       ID
      */
     private void checkUsernameRepeat(String username, Long id) {
-        CheckUtils.throwIf(baseMapper.lambdaQuery()
+        AdminMessages.check(baseMapper.lambdaQuery()
             .eq(UserDO::getUsername, username)
             .ne(id != null, UserDO::getId, id)
-            .exists(), "用户名为 [{}] 的用户已存在", username);
+            .exists(), "system.user.usernameDuplicate", username);
     }
 
     /**
@@ -922,13 +927,13 @@ public class UserServiceImpl
      *
      * @param email    邮箱
      * @param id       ID
-     * @param template 提示模板
+     * @param messageKey 提示模板
      */
-    private void checkEmailRepeat(String email, Long id, String template) {
-        CheckUtils.throwIf(StrUtil.isNotBlank(email) && baseMapper.lambdaQuery()
+    private void checkEmailRepeat(String email, Long id, String messageKey) {
+        AdminMessages.check(StrUtil.isNotBlank(email) && baseMapper.lambdaQuery()
             .eq(UserDO::getEmail, EncryptHelper.encrypt(email))
             .ne(ObjectUtil.isNotNull(id), UserDO::getId, id)
-            .exists(), template, email);
+            .exists(), messageKey, email);
     }
 
     /**
@@ -936,13 +941,13 @@ public class UserServiceImpl
      *
      * @param phone    手机号码
      * @param id       ID
-     * @param template 提示模板
+     * @param messageKey 提示模板
      */
-    private void checkPhoneRepeat(String phone, Long id, String template) {
-        CheckUtils.throwIf(StrUtil.isNotBlank(phone) && baseMapper.lambdaQuery()
+    private void checkPhoneRepeat(String phone, Long id, String messageKey) {
+        AdminMessages.check(StrUtil.isNotBlank(phone) && baseMapper.lambdaQuery()
             .eq(UserDO::getPhone, EncryptHelper.encrypt(phone))
             .ne(ObjectUtil.isNotNull(id), UserDO::getId, id)
-            .exists(), template, phone);
+            .exists(), messageKey, phone);
     }
 
     /**
@@ -980,7 +985,7 @@ public class UserServiceImpl
      */
     private UserDO getById(Long id) {
         UserDO user = baseMapper.lambdaQuery().eq(UserDO::getId, id).one();
-        CheckUtils.throwIfNull(user, "用户不存在");
+        AdminMessages.check(user == null, "system.user.notFound");
         return user;
     }
 
@@ -995,7 +1000,7 @@ public class UserServiceImpl
      * @return 有效部门数量
      */
     private int countValidMultiLevelDepts(Set<String> deptNames) {
-        CheckUtils.throwIfEmpty(deptNames, "部门名称集合不能为空");
+        AdminMessages.check(ObjectUtil.isEmpty(deptNames), "system.dept.namesRequired");
 
         int validCount = 0;
         List<String> invalidDepts = new ArrayList<>();
@@ -1009,8 +1014,10 @@ public class UserServiceImpl
             }
         }
 
-        CheckUtils.throwIf(CollUtil.isNotEmpty(invalidDepts), "以下部门无效或存在歧义：{}",
-            String.join(", ", invalidDepts));
+        if (CollUtil.isNotEmpty(invalidDepts)) {
+            throw AdminMessages.business("system.dept.invalidSelection",
+                String.join(", ", invalidDepts));
+        }
 
         return validCount;
     }
@@ -1025,12 +1032,12 @@ public class UserServiceImpl
      * @return 部门名称到ID的映射
      */
     private Map<String, Long> buildMultiLevelDeptMapping(List<String> deptNames) {
-        CheckUtils.throwIfEmpty(deptNames, "部门名称列表不能为空");
+        AdminMessages.check(ObjectUtil.isEmpty(deptNames), "system.dept.nameListRequired");
 
         Map<String, Long> deptIdByName = new HashMap<>();
         for (String deptName : deptNames) {
             DeptDO dept = findDeptByHierarchicalPath(deptName);
-            CheckUtils.throwIfNull(dept, "部门 [{}] 不存在或存在歧义", deptName);
+            AdminMessages.check(dept == null, "system.dept.nameAmbiguous", deptName);
             deptIdByName.put(deptName, dept.getId());
         }
         return deptIdByName;
@@ -1051,7 +1058,7 @@ public class UserServiceImpl
      * @return 部门信息，未找到或存在歧义时抛出业务异常
      */
     private DeptDO findDeptByHierarchicalPath(String deptPath) {
-        CheckUtils.throwIfBlank(deptPath, "部门路径不能为空");
+        AdminMessages.check(StrUtil.isBlank(deptPath), "system.dept.pathRequired");
         return deptPath.contains(StringConstants.SLASH)
             ? findMultiLevelDept(deptPath)
             : findSingleLevelDept(deptPath.trim());
@@ -1068,7 +1075,7 @@ public class UserServiceImpl
      */
     private DeptDO findMultiLevelDept(String deptPath) {
         String[] pathParts = deptPath.split(StringConstants.SLASH);
-        CheckUtils.throwIf(pathParts.length == 0, "部门路径格式错误：{}", deptPath);
+        AdminMessages.check(pathParts.length == 0, "system.dept.invalidPath", deptPath);
 
         // 从根部门开始逐级查找
         DeptDO currentDept = null;
@@ -1076,7 +1083,7 @@ public class UserServiceImpl
 
         for (String part : pathParts) {
             String trimmedPart = part.trim();
-            CheckUtils.throwIfBlank(trimmedPart, "部门路径包含空名称：{}", deptPath);
+            AdminMessages.check(StrUtil.isBlank(trimmedPart), "system.dept.emptySegment", deptPath);
 
             // 查找当前层级下指定名称的部门
             currentDept = deptService.lambdaQuery()
@@ -1084,7 +1091,8 @@ public class UserServiceImpl
                 .eq(DeptDO::getParentId, parentId)
                 .one();
 
-            CheckUtils.throwIfNull(currentDept, "找不到部门 [{}] 在路径 [{}] 中", trimmedPart, deptPath);
+            AdminMessages.check(currentDept == null, "system.dept.pathNotFound", trimmedPart,
+                deptPath);
             parentId = currentDept.getId(); // 更新父级ID为当前部门ID
         }
 
@@ -1105,9 +1113,8 @@ public class UserServiceImpl
         // 查找所有同名部门
         List<DeptDO> depts = deptService.lambdaQuery().eq(DeptDO::getName, deptName).list();
 
-        CheckUtils.throwIfEmpty(depts, "部门 [{}] 不存在", deptName);
-        CheckUtils.throwIf(depts.size() > 1, "存在多个同名部门 [{}]，请使用完整层级路径，如：公司名:{}", deptName,
-            deptName);
+        AdminMessages.check(ObjectUtil.isEmpty(depts), "system.dept.nameNotFound", deptName);
+        AdminMessages.check(depts.size() > 1, "system.dept.pathAmbiguous", deptName, deptName);
 
         return depts.get(0);
     }
