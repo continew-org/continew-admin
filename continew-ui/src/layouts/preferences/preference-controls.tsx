@@ -230,7 +230,7 @@ export function ChoiceTile({
   return (
     <button
       type="button"
-      title={title}
+      title={title ?? label}
       aria-pressed={active}
       onClick={onClick}
       className={cn('group flex min-w-0 flex-col items-center gap-1.5 text-xs text-muted-foreground', className)}
@@ -243,7 +243,11 @@ export function ChoiceTile({
       >
         {children}
       </span>
-      <span className={cn('w-full truncate text-center', active && 'font-medium text-primary')}>{label}</span>
+      <span
+        className={cn('w-full text-center text-[11px] leading-tight break-words', active && 'font-medium text-primary')}
+      >
+        {label}
+      </span>
     </button>
   )
 }

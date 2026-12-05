@@ -18,7 +18,6 @@ import { MENU_TYPE, MENU_TYPE_KEYS, type MenuResp } from '@/lib/api/menu'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 import { formatLocalDateTime } from '@/lib/display-date'
 import { useI18n } from '@/lib/i18n'
-import { menuDisplayTitle } from '@/lib/translated-name'
 import { resolveMenuIcon } from '@/navigation/menu-icons'
 
 import {
@@ -132,7 +131,7 @@ export function MenuDetailWorkspace({
   onCreateChildMenu,
   onCreateButton
 }: MenuDetailWorkspaceProps) {
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   if (isLoading) {
     return (
       <div className="flex flex-col gap-4">
@@ -201,7 +200,7 @@ export function MenuDetailWorkspace({
                 className: 'size-4.5'
               })}
             </span>
-            <h2 className="truncate text-base font-semibold tracking-tight">{menuDisplayTitle(node, locale)}</h2>
+            <h2 className="truncate text-base font-semibold tracking-tight">{node.title}</h2>
             <TypeBadge tone={MENU_TYPE_TONES[node.type]} label={t(MENU_TYPE_KEYS[node.type])} />
             <StatusCell status={node.status} />
             {node.isHidden && <Badge variant="outline">{t('menu.hidden')}</Badge>}
@@ -229,6 +228,7 @@ export function MenuDetailWorkspace({
         </div>
 
         <div className="grid grid-cols-1 gap-x-6 gap-y-3.5 px-5 py-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetaItem label={t('menu.defaultTitle')} value={node.title} />
           <MetaItem label={t('menu.path')} value={node.path} mono />
           <MetaItem label={t('crud.sort')} value={node.sort} />
           <MetaItem label={t('menu.englishTitle')} value={node.titleEn} />
@@ -315,7 +315,7 @@ export function MenuDetailWorkspace({
               <TableBody>
                 {filteredRows.map(btn => (
                   <TableRow key={btn.id}>
-                    <TableCell className="px-4 font-medium">{menuDisplayTitle(btn, locale)}</TableCell>
+                    <TableCell className="px-4 font-medium">{btn.title}</TableCell>
                     <TableCell className="px-4">
                       <PermissionCode permission={btn.permission} />
                     </TableCell>
@@ -374,7 +374,7 @@ export function MenuDetailWorkspace({
                         {isButtonChild ? (
                           <div className="inline-flex items-center gap-2 font-medium text-muted-foreground">
                             <ChildIcon className="size-4 shrink-0" />
-                            <span>{menuDisplayTitle(child, locale)}</span>
+                            <span>{child.title}</span>
                           </div>
                         ) : (
                           <button
@@ -383,7 +383,7 @@ export function MenuDetailWorkspace({
                             className="inline-flex max-w-full items-center gap-2 text-left font-medium text-foreground hover:text-primary hover:underline"
                           >
                             <ChildIcon className="size-4 shrink-0 text-muted-foreground" />
-                            <span className="truncate">{menuDisplayTitle(child, locale)}</span>
+                            <span className="truncate">{child.title}</span>
                           </button>
                         )}
                       </TableCell>

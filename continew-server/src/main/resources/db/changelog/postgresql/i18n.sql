@@ -1,21 +1,15 @@
 -- liquibase formatted sql
 
 -- changeset charles7c:1
--- comment 账号语言偏好
+-- comment 账号语言偏好、菜单英文标题、字典项英文标签
 ALTER TABLE sys_user ADD COLUMN locale VARCHAR(16);
 COMMENT ON COLUMN sys_user.locale IS '账号语言偏好';
-
--- changeset charles7c:2
--- comment 英文标题
 ALTER TABLE sys_menu ADD COLUMN title_en VARCHAR(100);
 COMMENT ON COLUMN sys_menu.title_en IS '英文标题';
-
--- changeset charles7c:3
--- comment 英文标签
 ALTER TABLE sys_dict_item ADD COLUMN label_en VARCHAR(100);
 COMMENT ON COLUMN sys_dict_item.label_en IS '英文标签';
 
--- changeset charles7c:4
+-- changeset charles7c:2
 -- comment 仅为身份和主值仍与出厂数据一致的菜单、字典项补充英文
 WITH seed (id, parent_id, title, path, permission, title_en) AS (VALUES
     (1000, 0, '系统管理', '/system', NULL, 'System Management'),
