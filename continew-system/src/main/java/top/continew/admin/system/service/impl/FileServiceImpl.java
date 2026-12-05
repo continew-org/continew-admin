@@ -583,6 +583,13 @@ public class FileServiceImpl
         }
     }
 
+    private void ensureSupportedFileType(FileTypeEnum fileType) {
+        if (fileType == FileTypeEnum.UNKNOWN) {
+            throw AdminMessages.business("system.file.unsupportedType", String
+                .join(StringConstants.COMMA, FileTypeEnum.getAllExtensions()));
+        }
+    }
+
     /**
      * 上传文件并返回上传后的文件信息
      *
@@ -601,11 +608,7 @@ public class FileServiceImpl
         StoragePathValidator.validateName(originalFileName);
         // 按扩展名归类一次（内部大小写不敏感），白名单与缩略图判定共用
         FileTypeEnum fileType = FileTypeEnum.getByExtension(extName);
-        List<String> allExtensions = FileTypeEnum.getAllExtensions();
-        if (fileType == FileTypeEnum.UNKNOWN) {
-            throw AdminMessages.business("system.file.unsupportedType", String
-                .join(StringConstants.COMMA, allExtensions));
-        }
+        this.ensureSupportedFileType(fileType);
         // 构建上传预处理对象
         StorageDO storage = storageService.getByCode(storageCode);
         AdminMessages.check(DisEnableStatusEnum.DISABLE.equals(storage.getStatus()),

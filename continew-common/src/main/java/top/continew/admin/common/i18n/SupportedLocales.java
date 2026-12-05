@@ -37,8 +37,7 @@ import java.util.regex.Pattern;
 public final class SupportedLocales {
 
     private static final Pattern LANGUAGE_RANGE = Pattern.compile(
-        "([^;\\s]+)(?:\\s*;\\s*q=(0(?:\\.[0-9]{0,3})?|1(?:\\.0{0,3})?))?",
-        Pattern.CASE_INSENSITIVE);
+        "([^;\\s]+)(?:\\s*;\\s*q=([01](?:\\.\\d{0,3})?))?", Pattern.CASE_INSENSITIVE);
 
     /**
      * 将支持的语言及其别名规范化，不支持或未设置时返回 null。
@@ -67,8 +66,7 @@ public final class SupportedLocales {
      */
     public static Locale select(String explicit, Locale preference, String acceptLanguage) {
         if (explicit != null && !explicit.isBlank()) {
-            Locale locale = normalize(explicit);
-            return locale != null ? locale : Locale.SIMPLIFIED_CHINESE;
+            return normalizeOrChinese(explicit);
         }
         Locale saved = preference == null ? null : normalize(preference.toLanguageTag());
         if (saved != null) {
@@ -77,7 +75,15 @@ public final class SupportedLocales {
         if (acceptLanguage == null || acceptLanguage.isBlank()) {
             return Locale.SIMPLIFIED_CHINESE;
         }
-        Map<Locale, Double> weights = parseWeights(acceptLanguage);
+        return bestMatch(parseWeights(acceptLanguage));
+    }
+
+    private static Locale normalizeOrChinese(String value) {
+        Locale locale = normalize(value);
+        return locale != null ? locale : Locale.SIMPLIFIED_CHINESE;
+    }
+
+    private static Locale bestMatch(Map<Locale, Double> weights) {
         Locale best = Locale.SIMPLIFIED_CHINESE;
         double highest = 0;
         for (Map.Entry<Locale, Double> entry : weights.entrySet()) {
@@ -121,25 +127,34 @@ public final class SupportedLocales {
             }
             String tag = matcher.group(1);
             Locale range = "*".equals(tag) ? Locale.ROOT : normalize(tag);
-            if (range == null) {
-                continue;
-            }
-            // 地区范围决定该候选的权重，包括 q=0；泛语言仅在未指定地区时生效。
-            if (tag.indexOf('-') >= 0 || tag.indexOf('_') >= 0) {
-                if (regional.add(range)) {
+            boolean regionalTag = tag.indexOf('-') >= 0 || tag.indexOf('_') >= 0;
+            Double weight = parseWeight(matcher.group(2));
+            if (range != null && weight != null && (regionalTag || !regional.contains(range))) {
+                // 地区范围决定该候选的权重，包括 q=0；泛语言仅在未指定地区时生效。
+                if (regionalTag && regional.add(range)) {
                     weights.remove(range);
                 }
-            } else if (regional.contains(range)) {
-                continue;
-            }
-            String quality = matcher.group(2);
-            double weight = quality == null ? 1 : Double.parseDouble(quality);
-            if (weight > weights.getOrDefault(range, -1.0)) {
-                // 同等具体的范围按最高权重首次出现的位置参与同权排序。
-                weights.remove(range);
-                weights.put(range, weight);
+                if (weight > weights.getOrDefault(range, -1.0)) {
+                    // 同等具体的范围按最高权重首次出现的位置参与同权排序。
+                    weights.remove(range);
+                    weights.put(range, weight);
+                }
             }
         }
         return weights;
+    }
+
+    /**
+     * 解析 q 权重。
+     *
+     * @param quality 权重文本，可为空
+     * @return 合法权重；超过 1 的非法权重返回 null，由调用方忽略该候选
+     */
+    private static Double parseWeight(String quality) {
+        if (quality == null) {
+            return 1.0;
+        }
+        double weight = Double.parseDouble(quality);
+        return weight <= 1 ? weight : null;
     }
 }

@@ -146,8 +146,7 @@ class I18nDisplayApiTest extends L3FixtureSupport {
         assertThat(rows(MENU + "/tree", EN))
             .filteredOn(row -> menu.get("path").equals(row.get("path")))
             .singleElement().satisfies(row -> {
-                assertThat(row).containsEntry("title", title);
-                assertThat(row.get("titleEn")).isEqualTo(translation);
+                assertThat(row).containsEntry("title", title).containsEntry("titleEn", translation);
             });
         Map<String, Object> chinese = route(menu.get("path"), ZH);
         Map<String, Object> english = route(menu.get("path"), EN);

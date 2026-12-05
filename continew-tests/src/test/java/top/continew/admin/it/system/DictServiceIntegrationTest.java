@@ -108,8 +108,7 @@ class DictServiceIntegrationTest extends BaseIntegrationTest {
         Long dictId = insertProbeDict();
         Long itemId = insertProbeDictItem(dictId);
         assertThat(dictItemService.listByDictCode(probeDictCode)).hasSize(1);
-        assertThat(redis.getMap(CacheConstants.DICT_KEY_PREFIX).containsKey(probeDictCode))
-            .isTrue();
+        assertThat(redis.getMap(CacheConstants.DICT_KEY_PREFIX)).containsKey(probeDictCode);
 
         TenantUtils.execute(DEFAULT_TENANT_ID, () -> dictService.delete(List.of(dictId)));
 

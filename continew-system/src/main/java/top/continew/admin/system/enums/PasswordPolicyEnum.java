@@ -110,7 +110,7 @@ public enum PasswordPolicyEnum {
         public void validateRange(int value, Map<String, String> policyValueByCode) {
             AdminMessages.reject(
                 value != GlobalConstants.Boolean.YES && value != GlobalConstants.Boolean.NO,
-                "auth.policy." + name() + ".range", GlobalConstants.Boolean.YES,
+                rangeKey(name()), GlobalConstants.Boolean.YES,
                 GlobalConstants.Boolean.NO);
         }
 
@@ -132,7 +132,7 @@ public enum PasswordPolicyEnum {
         public void validateRange(int value, Map<String, String> policyValueByCode) {
             AdminMessages.reject(
                 value != GlobalConstants.Boolean.YES && value != GlobalConstants.Boolean.NO,
-                "auth.policy." + name() + ".range", GlobalConstants.Boolean.YES,
+                rangeKey(name()), GlobalConstants.Boolean.YES,
                 GlobalConstants.Boolean.NO);
         }
 
@@ -186,6 +186,10 @@ public enum PasswordPolicyEnum {
      */
     public static final OptionCategoryEnum CATEGORY = OptionCategoryEnum.PASSWORD;
 
+    private static String rangeKey(String name) {
+        return "auth.policy." + name + ".range";
+    }
+
     /**
      * 校验取值范围
      *
@@ -195,8 +199,8 @@ public enum PasswordPolicyEnum {
     public void validateRange(int value, Map<String, String> policyValueByCode) {
         Integer minValue = this.getMin();
         Integer maxValue = this.getMax();
-        AdminMessages.reject(value < minValue || value > maxValue,
-            "auth.policy." + name() + ".range", minValue, maxValue);
+        AdminMessages.reject(value < minValue || value > maxValue, rangeKey(name()), minValue,
+            maxValue);
     }
 
     /**

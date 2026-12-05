@@ -153,6 +153,8 @@ public class UserLocalePreferenceService {
         return AdminMessages.business(key);
     }
 
+    // 获取成功的调用方都在 finally 中释放；Sonar 无法跨方法识别这条路径。
+    @SuppressWarnings("java:S2222")
     private boolean acquire(RLock lock) {
         try {
             return lock.tryLock(2, TimeUnit.SECONDS);

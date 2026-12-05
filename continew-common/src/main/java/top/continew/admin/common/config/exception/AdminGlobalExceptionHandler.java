@@ -90,6 +90,16 @@ public class AdminGlobalExceptionHandler {
     private static final String RATE_LIMIT_FALLBACK = "服务器限流异常，请稍候再试";
 
     /**
+     * 请求体无法解析的错误码（同时作为消息键）。
+     */
+    private static final String CODE_BODY_INVALID = "http.body.invalid";
+
+    /**
+     * 参数类型不匹配的错误码（同时作为消息键）。
+     */
+    private static final String CODE_PARAMETER_TYPE_MISMATCH = "http.parameter.typeMismatch";
+
+    /**
      * 自定义异常
      *
      * @param e       自定义异常
@@ -198,12 +208,12 @@ public class AdminGlobalExceptionHandler {
             .getMessage());
         var firstError = e.getFieldErrors().stream().findFirst().orElse(null);
         if (firstError == null) {
-            return R.fail("http.body.invalid", AdminMessages.text("http.body.invalid"));
+            return R.fail(CODE_BODY_INVALID, AdminMessages.text(CODE_BODY_INVALID));
         }
         // 查询参数绑定失败时 Spring 只给出英文转换异常，不能直接作为用户提示。
         if (firstError.isBindingFailure()) {
-            return R.fail("http.parameter.typeMismatch",
-                AdminMessages.text("http.parameter.typeMismatch", firstError.getField()));
+            return R.fail(CODE_PARAMETER_TYPE_MISMATCH,
+                AdminMessages.text(CODE_PARAMETER_TYPE_MISMATCH, firstError.getField()));
         }
         return R.fail(String.valueOf(HttpStatus.BAD_REQUEST.value()),
             firstError.getDefaultMessage());
@@ -224,8 +234,8 @@ public class AdminGlobalExceptionHandler {
         HttpServletRequest request) {
         log.warn(LOG_CLIENT_ERROR_TEMPLATE, request.getMethod(), request.getRequestURI(), e
             .getMessage());
-        return R.fail("http.parameter.typeMismatch",
-            AdminMessages.text("http.parameter.typeMismatch", e.getName()));
+        return R.fail(CODE_PARAMETER_TYPE_MISMATCH,
+            AdminMessages.text(CODE_PARAMETER_TYPE_MISMATCH, e.getName()));
     }
 
     /**
@@ -249,10 +259,10 @@ public class AdminGlobalExceptionHandler {
         // Jackson 3 反序列化参数类型不匹配时抛 InvalidFormatException，Spring MVC 将其包装为
         // HttpMessageNotReadableException 且 cause 链保留原始异常，据此还原出出错的具体取值
         if (e.getCause() instanceof InvalidFormatException invalidFormatException) {
-            return R.fail("http.parameter.typeMismatch", AdminMessages
-                .text("http.parameter.typeMismatch", invalidFormatException.getValue()));
+            return R.fail(CODE_PARAMETER_TYPE_MISMATCH, AdminMessages
+                .text(CODE_PARAMETER_TYPE_MISMATCH, invalidFormatException.getValue()));
         }
-        return R.fail("http.body.invalid", AdminMessages.text("http.body.invalid"));
+        return R.fail(CODE_BODY_INVALID, AdminMessages.text(CODE_BODY_INVALID));
     }
 
     /**

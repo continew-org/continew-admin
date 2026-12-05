@@ -20,6 +20,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.springframework.context.MessageSource;
 import org.springframework.context.MessageSourceResolvable;
+import org.springframework.context.NoSuchMessageException;
 import org.springframework.context.i18n.LocaleContext;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
@@ -247,17 +248,26 @@ public final class AdminMessages {
         }
 
         String render(MessageSource source, Locale locale) {
-            String value = source.getMessage(getCode(), getArguments(), null, locale);
+            String value = resolve(source, getCode(), getArguments(), locale);
             if (value != null) {
                 return value;
             }
-            String fallbackValue = BUNDLES.getMessage(getCode(), getArguments(), null, locale);
+            String fallbackValue = resolve(BUNDLES, getCode(), getArguments(), locale);
             return fallbackValue != null
                 ? fallbackValue
-                : BUNDLES.getMessage("1", null, "服务器异常，请联系管理员", locale);
+                : resolve(BUNDLES, "1", new Object[0], locale);
+        }
+
+        private String resolve(MessageSource source, String code, Object[] args, Locale locale) {
+            try {
+                return source.getMessage(code, args, locale);
+            } catch (NoSuchMessageException e) {
+                return null;
+            }
         }
     }
 
+    @SuppressWarnings("java:S110")
     private static final class Business extends BusinessException implements Localized {
 
         @Serial
@@ -275,6 +285,7 @@ public final class AdminMessages {
         }
     }
 
+    @SuppressWarnings("java:S110")
     private static final class BadRequest extends BadRequestException implements Localized {
 
         @Serial
@@ -292,6 +303,7 @@ public final class AdminMessages {
         }
     }
 
+    @SuppressWarnings("java:S110")
     private static final class Failure extends BaseException implements Localized {
 
         @Serial
