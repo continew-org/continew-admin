@@ -61,7 +61,7 @@ jobs:
   code-review:
     name: AI Code Review
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     env:
       # ocr 的 npm 启动器会后台自更新（npm i -g 覆盖安装），替换 bin 链接的瞬间
       # /usr/local/bin/ocr 会悬空，同一 job 后续的 ocr 调用直接失败，CI 里必须禁用。
@@ -135,8 +135,6 @@ jobs:
           llm_timeout: '600'
           # 单文件/并发任务的评审预算默认 15 分钟，单请求放宽后同步抬高，避免长评审被截断
           review_task_timeout: '30'
-          # 494 文件的大 PR 在 60 分钟内无法完成全量评审；仅拉长 job 墙钟，单文件预算不变
-          stream_progress: 'true'
           # 背景上下文传 PR 标题；评论触发事件没有 pull_request 上下文，回退到 pr-context 的解析结果
           background: ${{ github.event.pull_request.title || steps.pr-context.outputs.title }}
           # 开启 App 时为 App installation token，否则回退内置 GITHUB_TOKEN
@@ -157,9 +155,7 @@ jobs:
           llm_reasoning_effort: ${{ steps.ocr-config.outputs.use_anthropic == 'false' && env.OCR_REASONING_EFFORT || '' }}
           # 在调用方归档，避免执行 composite 内固定的旧版上传 Action。
           upload_artifacts: 'false'
-          # 可选仓库变量可把评审起点固定到某个分支，用于超大 PR 的增量评审；
-          # 未设置时沿用事件解析出的基线。
-          base_ref: ${{ vars.OCR_BASE_REF || steps.pr-context.outputs.base_ref }}
+          base_ref: ${{ steps.pr-context.outputs.base_ref }}
           head_sha: ${{ steps.pr-context.outputs.head_sha }}
 
       - name: Check OCR diagnostic files
