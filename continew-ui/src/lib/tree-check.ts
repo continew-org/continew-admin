@@ -1,5 +1,24 @@
 import type { TreeIndex, TreeKey } from './tree-index'
 
+/**
+ * Returns `keys` plus every ancestor each key sits under.
+ *
+ * Cascade mode marks a parent as checked only once its whole branch is checked, so a partial
+ * selection would otherwise reach the backend without the parent menus that keep it reachable.
+ */
+export function withAncestorKeys<T>(index: TreeIndex<T>, keys: Iterable<TreeKey>): TreeKey[] {
+  const merged = new Set<TreeKey>()
+
+  for (const key of keys) {
+    merged.add(key)
+    for (const ancestor of index.ancestorsMap.get(key) ?? []) {
+      merged.add(ancestor)
+    }
+  }
+
+  return Array.from(merged)
+}
+
 export interface ToggleCheckedKeysOptions<T = Record<string, unknown>> {
   readonly index: TreeIndex<T>
   readonly nodeId: TreeKey
