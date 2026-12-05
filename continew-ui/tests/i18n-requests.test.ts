@@ -625,6 +625,25 @@ describe('admin requests and account locale', () => {
       off()
     }
   })
+  it('detaches when another tab rewrites the active marker as revoked', () => {
+    const { localStorage, sessionStorage } = window
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { localStorage, sessionStorage }))
+    setSession({ accessToken: token('first'), tenantId: '0' })
+    const expire = vi.fn(() => getAuthStore().getState().clearLocalSession())
+    const off = watchSessionOwner(expire)
+    try {
+      localStorage.setItem('continew.session-active.first', '0')
+      window.dispatchEvent(
+        Object.assign(new Event('storage'), {
+          key: 'continew.session-active.first',
+          storageArea: localStorage
+        })
+      )
+      expect(expire).toHaveBeenCalledTimes(1)
+    } finally {
+      off()
+    }
+  })
   it.each([
     ['unknown', true],
     ['unknown', false],

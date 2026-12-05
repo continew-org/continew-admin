@@ -125,7 +125,10 @@ export function watchSessionOwner(onReplaced: () => void) {
   const check = (event: StorageEvent) => {
     if (
       event.storageArea === window.localStorage &&
-      (event.key === null || event.key === OWNER_KEY || event.key.startsWith(REVOKED_PREFIX))
+      (event.key === null ||
+        event.key === OWNER_KEY ||
+        event.key.startsWith(ACTIVE_PREFIX) ||
+        event.key.startsWith(REVOKED_PREFIX))
     )
       checkOwner()
   }
