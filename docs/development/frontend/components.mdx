@@ -14,11 +14,11 @@ description: 介绍 src/components 下的业务组件封装（列表页组合、
 | `ListPageCard` | 页面卡片外壳：标题、描述、筛选区、操作区、全屏 |
 | `TableSearch` / `FilterSelect` / `DeptTreeSelect` / `DateRangeFilter` | 筛选控件，放进 `ListPageCard` 的 `filters` 槽 |
 | `TableToolbar` | 工具栏：刷新、全屏、列重置 + 自定义按钮槽 |
-| `DataTable` | 表格本体：表头、行、加载/空/错态、分页脚 |
-| `RowActionsMenu` | 行内操作：主操作按钮 + 次操作下拉 |
+| `DataTable` | 表格本体：表头、行、加载/空/错态、分页脚；`actions` 列固定在右侧 |
+| `RowActionsMenu` | 行内操作：页面显式指定主操作按钮，其余操作放在下拉菜单 |
 | `StatusCell` / `TextCell` / `DataBadge`（`FlagBadge`、`TagList`） | 单元格展示 |
 
-分页、列显隐、查询状态这些重复管线由 `src/hooks/use-list-table.ts` 接管：传入 `buildQuery`（按分页构造查询键与请求）、`buildColumns`、`getRowId`，返回 `query`、`table` 实例与 `resetPage` / `resetColumns`。查询带 `keepPreviousData`，翻页时上一页数据保持展示（`isPlaceholderData`），表格以半透明过渡而不是转圈。TanStack Table v9 的特性注册表统一在 `src/lib/data-table-features.ts`，各列表页共用一份。
+分页、列显隐、查询状态这些重复管线由 `src/hooks/use-list-table.ts` 接管：传入 `buildQuery`（按分页构造查询键与请求）、`buildColumns`、`getRowId`，返回 `query`、`table` 实例与 `resetPage` / `resetColumns`。查询带 `keepPreviousData`，翻页时上一页数据保持展示（`isPlaceholderData`），表格以半透明过渡而不是转圈。TanStack Table v9 的特性注册表统一在 `src/lib/data-table-features.ts`，各列表页共用一份。列表页把操作列命名为 `actions`，表格会自动将它钉在右侧，横向滚动时仍可操作；操作按钮不在组件内部按宽度自动切换，主操作由页面通过 `RowActionsMenu` 的 `primary` 显式指定。
 
 自 5.0.0 起，组件在渲染时从 `useI18n()` 取 `t`。下例假设商品 API、列工厂已经就绪，并在 `src/lib/i18n/resources/goods.ts` 定义了本页标题：
 

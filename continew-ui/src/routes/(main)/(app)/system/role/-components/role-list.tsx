@@ -16,6 +16,7 @@ import { usePageClamp } from '@/hooks/use-page-clamp'
 import { useI18n } from '@/lib/i18n'
 import { listRoles, roleKeys, type RoleResp } from '@/lib/api/role'
 import { dataTableFeatures } from '@/lib/data-table-features'
+import { pinActionsColumn } from '@/lib/table-pin-actions'
 
 import { createRoleColumns, type RoleAction } from './role-columns'
 import { RoleDeleteDialog } from './role-delete-dialog'
@@ -98,6 +99,8 @@ export function RoleList() {
     features: dataTableFeatures,
     data: roles,
     columns,
+    enableColumnPinning: false,
+    initialState: { columnPinning: pinActionsColumn(columns) },
     state: { columnVisibility, pagination },
     autoResetPageIndex: false,
     onColumnVisibilityChange: setColumnVisibility,
