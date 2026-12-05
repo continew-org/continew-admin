@@ -2,7 +2,7 @@ import type { RouteResp } from './api/types'
 import { LOCALES, type LocaleScope } from './i18n/locale'
 import { getLocalStorageJson, removeLocalStorageValue, setLocalStorageJson } from './local-storage'
 
-const PREFIX = 'continew.menu-cache.v2.'
+const PREFIX = 'continew.menu-cache.'
 export const MENU_QUERY_KEY = ['auth', 'menu'] as const
 type Envelope = LocaleScope & { routes: RouteResp[] }
 

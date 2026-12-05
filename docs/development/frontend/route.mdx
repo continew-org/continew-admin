@@ -48,7 +48,7 @@ export const Route = createFileRoute('/(main)/(app)/system/user')({
 
 ## 菜单加载与守卫
 
-菜单来自 `GET /auth/user/route`，后端按当前用户权限过滤。二开模块调用 `AuthService.buildRouteTree(userId)` 仍取主标题；需要英文展示时，调用带 `Locale` 的重载。`ensureMenuLoaded` 先恢复本人资料与语言，身份未确认时不读取持久菜单。TanStack Query 用 `['auth', 'menu', owner, tenant, locale]` 查内存；localStorage 键为 `continew.menu-cache.v2.` 拼接 `JSON.stringify([owner, tenant, locale])`。其中 `owner` 是用户 ID 的字符串，读取时还会核对存储内容中的这三项，旧版无归属的菜单不参与恢复。
+菜单来自 `GET /auth/user/route`，后端按当前用户权限过滤。二开模块调用 `AuthService.buildRouteTree(userId)` 仍取主标题；需要英文展示时，调用带 `Locale` 的重载。`ensureMenuLoaded` 先恢复本人资料与语言，身份未确认时不读取持久菜单。TanStack Query 用 `['auth', 'menu', owner, tenant, locale]` 查内存；localStorage 键为 `continew.menu-cache.` 拼接 `JSON.stringify([owner, tenant, locale])`。其中 `owner` 是用户 ID 的字符串，读取时还会核对存储内容中的这三项，旧版无归属的菜单不参与恢复。
 
 同一账号、租户和语言已有菜单时先返回缓存，再按查询的新鲜度后台校验。菜单编辑显式失效后，即使另一种语言的旧菜单还在内存中，守卫也会等待重新查询。两套缓存的键都由 `src/lib/menu-cache.ts` 生成。
 
