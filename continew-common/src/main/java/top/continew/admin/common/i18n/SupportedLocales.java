@@ -133,6 +133,9 @@ public final class SupportedLocales {
     private static void addWeight(Matcher matcher, Map<Locale, Double> weights,
         Set<Locale> regional) {
         String tag = matcher.group(1);
+        if (tag == null) {
+            return;
+        }
         Locale range = "*".equals(tag) ? Locale.ROOT : normalize(tag);
         boolean regionalTag = tag.indexOf('-') >= 0 || tag.indexOf('_') >= 0;
         Double weight = parseWeight(matcher.group(2));
