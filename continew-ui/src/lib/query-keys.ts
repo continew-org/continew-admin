@@ -63,6 +63,15 @@ export const roleKeys = {
   userIds: (id: string | number | null) => [...roleKeys.all, 'user-ids', id] as const
 }
 
+export const dataRuleKeys = {
+  all: ['system', 'data-rule'] as const,
+  resources: () => [...dataRuleKeys.all, 'resource'] as const,
+  lists: () => [...dataRuleKeys.all, 'list'] as const,
+  list: (resourceId?: number) => [...dataRuleKeys.lists(), resourceId ?? 'all'] as const,
+  details: () => [...dataRuleKeys.all, 'detail'] as const,
+  detail: (id: string | number | null) => [...dataRuleKeys.details(), id] as const
+}
+
 export const appKeys = {
   all: ['open', 'app'] as const,
   lists: () => [...appKeys.all, 'list'] as const,

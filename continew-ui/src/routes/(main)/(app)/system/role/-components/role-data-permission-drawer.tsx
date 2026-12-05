@@ -19,40 +19,18 @@ import { useLastRecord } from '@/hooks/use-last-record'
 import {
   DATA_FIELD_ACCESS_OPTIONS,
   type DataFieldAccess,
-  type DataRuleConditionResp,
-  type DataRuleResp,
   getRoleDataPermission,
   roleKeys,
   type RoleResp,
   updateRoleDataPermission
 } from '@/lib/api/role'
+import type { DataRuleResp } from '@/lib/api/data-rule'
+import { describeDataRule } from '@/lib/data-rule-summary'
 
 interface RoleDataPermissionDrawerProps {
   readonly role: RoleResp | null
   readonly open: boolean
   readonly onClose: () => void
-}
-
-const OPERATOR_LABELS: Readonly<Record<DataRuleConditionResp['operator'], string>> = {
-  EQ: '等于',
-  NE: '不等于',
-  GT: '大于',
-  GE: '大于等于',
-  LT: '小于',
-  LE: '小于等于',
-  LIKE: '包含',
-  NOT_LIKE: '不包含',
-  IN: '属于',
-  NOT_IN: '不属于',
-  IS_NULL: '为空',
-  IS_NOT_NULL: '不为空'
-}
-
-const VALUE_SOURCE_LABELS: Readonly<Record<DataRuleConditionResp['valueSource'], string>> = {
-  FIXED: '',
-  CURRENT_USER: '当前用户',
-  CURRENT_DEPT: '当前部门',
-  CURRENT_ROLE: '当前角色'
 }
 
 const FIELD_ACCESS_ITEMS = DATA_FIELD_ACCESS_OPTIONS.map(option => ({
@@ -61,31 +39,6 @@ const FIELD_ACCESS_ITEMS = DATA_FIELD_ACCESS_OPTIONS.map(option => ({
 }))
 
 const GROUP_HEADER_CLASS = 'flex items-center justify-between gap-2 text-sm font-medium'
-
-function describeCondition(condition: DataRuleConditionResp) {
-  const operator = OPERATOR_LABELS[condition.operator]
-  if (condition.operator === 'IS_NULL' || condition.operator === 'IS_NOT_NULL') {
-    return `${condition.fieldName} ${operator}`
-  }
-  const value =
-    condition.valueSource === 'FIXED' ? `「${condition.value ?? ''}」` : VALUE_SOURCE_LABELS[condition.valueSource]
-  return `${condition.fieldName} ${operator} ${value}`
-}
-
-function describeRule(rule: DataRuleResp) {
-  if (!rule.conditions.length) {
-    return '无附加条件'
-  }
-  return rule.conditions
-    .map((condition, index) => {
-      const text = describeCondition(condition)
-      if (index === 0) {
-        return text
-      }
-      return `${condition.logic === 'AND' ? '且' : '或'} ${text}`
-    })
-    .join(' ')
-}
 
 function toFormValues(record: Awaited<ReturnType<typeof getRoleDataPermission>> | undefined): {
   ruleIds: number[]
@@ -212,7 +165,7 @@ export function RoleDataPermissionDrawer({ role, open, onClose }: RoleDataPermis
                         />
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-medium">{rule.name}</div>
-                          <div className="mt-0.5 text-xs text-muted-foreground">{describeRule(rule)}</div>
+                          <div className="mt-0.5 text-xs text-muted-foreground">{describeDataRule(rule)}</div>
                         </div>
                       </div>
                     ))}

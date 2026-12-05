@@ -1,4 +1,5 @@
 import { http, type Query } from '@/lib/http'
+import type { DataResourceResp, DataRuleResp } from '@/lib/api/data-rule'
 import type { PageResp } from '@/lib/api/types'
 
 /**
@@ -198,71 +199,6 @@ export const DATA_FIELD_ACCESS_OPTIONS = [
   { value: 3 as const, label: '脱敏' },
   { value: 4 as const, label: '隐藏' }
 ] as const
-
-export type DataRuleOperator =
-  | 'EQ'
-  | 'NE'
-  | 'GT'
-  | 'GE'
-  | 'LT'
-  | 'LE'
-  | 'LIKE'
-  | 'NOT_LIKE'
-  | 'IN'
-  | 'NOT_IN'
-  | 'IS_NULL'
-  | 'IS_NOT_NULL'
-
-export type DataValueSource = 'FIXED' | 'CURRENT_USER' | 'CURRENT_DEPT' | 'CURRENT_ROLE'
-
-/** One condition of a data rule, used to describe what the rule filters. */
-export interface DataRuleConditionResp {
-  id: number
-  fieldKey: string
-  fieldName: string
-  operator: DataRuleOperator
-  valueType: string
-  valueSource: DataValueSource
-  value: string | null
-  logic: 'AND' | 'OR'
-  sort: number
-}
-
-/** One data rule that can be bound to a role. */
-export interface DataRuleResp {
-  id: number
-  resourceId: number
-  resourceKey: string
-  resourceName: string
-  name: string
-  description: string | null
-  status: number
-  sort: number
-  conditions: DataRuleConditionResp[]
-}
-
-/** One field registered under a data resource. */
-export interface DataResourceFieldResp {
-  id: number
-  fieldKey: string
-  fieldName: string
-  valueType: string
-  operators: string | null
-  maskType: string
-  sort: number
-}
-
-/** One data resource with its registered fields. */
-export interface DataResourceResp {
-  id: number
-  resourceKey: string
-  name: string
-  description: string | null
-  adminExempt: boolean
-  status: number
-  sort: number
-  fields: DataResourceFieldResp[]
-}
 
 /** One field policy already bound to the role. */
 export interface RoleDataFieldResp {
