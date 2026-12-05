@@ -5,6 +5,7 @@ import { useLastRecord } from '@/hooks/use-last-record'
 import { refreshMenus } from '@/hooks/use-menu'
 import { deleteMenu, type MenuResp } from '@/lib/api/menu'
 import { useI18n } from '@/lib/i18n'
+import { menuDisplayTitle } from '@/lib/translated-name'
 
 import { countDescendants } from './menu-tree'
 
@@ -16,7 +17,7 @@ interface MenuDeleteDialogProps {
 }
 
 export function MenuDeleteDialog({ menu, open, onClose, onDeleted }: MenuDeleteDialogProps) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const queryClient = useQueryClient()
   const shownMenu = useLastRecord(menu)
 
@@ -32,12 +33,15 @@ export function MenuDeleteDialog({ menu, open, onClose, onDeleted }: MenuDeleteD
   const description = hasDescendants ? (
     <span className="block space-y-1">
       <span className="font-medium text-destructive">
-        {t('menu.deleteCascadeIntro', { name: shownMenu?.title ?? '', descendants: describeDescendants() })}
+        {t('menu.deleteCascadeIntro', {
+          name: shownMenu ? menuDisplayTitle(shownMenu, locale) : '',
+          descendants: describeDescendants()
+        })}
       </span>
       <span className="block text-xs text-muted-foreground">{t('menu.deleteCascadeNote')}</span>
     </span>
   ) : (
-    t('menu.confirmDelete', { name: shownMenu?.title ?? '' })
+    t('menu.confirmDelete', { name: shownMenu ? menuDisplayTitle(shownMenu, locale) : '' })
   )
 
   return (
@@ -56,7 +60,7 @@ export function MenuDeleteDialog({ menu, open, onClose, onDeleted }: MenuDeleteD
         }
       }}
       errorMessage={t('crud.deleteRetry')}
-      successMessage={menu ? t('menu.deleted', { name: menu.title }) : null}
+      successMessage={menu ? t('menu.deleted', { name: menuDisplayTitle(menu, locale) }) : null}
     />
   )
 }

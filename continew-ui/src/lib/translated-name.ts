@@ -2,6 +2,12 @@ import { z } from 'zod'
 
 import type { DictItemResp } from '@/lib/api/dict'
 import type { MenuResp } from '@/lib/api/menu'
+import type { Locale } from '@/lib/i18n/locale'
+
+/** Display a menu in the active language, falling back to the primary title. */
+export function menuDisplayTitle(record: Pick<MenuResp, 'title' | 'titleEn'>, locale: Locale): string {
+  return locale === 'en-US' && record.titleEn?.trim() ? record.titleEn.trim() : record.title
+}
 
 /** Raw management values; display projections must never populate a write form. */
 export function menuNameFields(record?: Pick<MenuResp, 'title' | 'titleEn'>) {

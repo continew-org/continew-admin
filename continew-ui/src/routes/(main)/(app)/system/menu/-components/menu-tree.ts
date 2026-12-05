@@ -3,7 +3,9 @@ import { FileText, Folder } from 'lucide-react'
 import type { TypeTone } from '@/components/data-badge'
 import type { TreeNodeData } from '@/components/ui/tree'
 import { MENU_STATUS, MENU_TYPE, type MenuResp, type MenuType } from '@/lib/api/menu'
+import { getLocale, type Locale } from '@/lib/i18n/locale'
 import { t } from '@/lib/i18n/messages'
+import { menuDisplayTitle } from '@/lib/translated-name'
 import { resolveMenuIcon } from '@/navigation/menu-icons'
 
 export const MENU_TYPE_TONES: Record<MenuType, TypeTone> = {
@@ -33,7 +35,7 @@ export function parentErrorMessage(type: MenuType): string {
  * Builds the parent picker's node mapper for a node type. Buttons are never offered as a parent;
  * directories stay visible for a button only as non-selectable containers, so its menus remain reachable.
  */
-export function createParentNodeMapper(type: MenuType) {
+export function createParentNodeMapper(type: MenuType, locale: Locale = getLocale()) {
   const map = (nodes: MenuResp[], disabledIds: ReadonlySet<string>): TreeNodeData<MenuResp>[] =>
     nodes
       .filter(
@@ -42,7 +44,7 @@ export function createParentNodeMapper(type: MenuType) {
       .map(node => ({
         id: String(node.id),
         parentId: node.parentId ? String(node.parentId) : null,
-        label: node.title,
+        label: menuDisplayTitle(node, locale),
         icon: node.icon ? resolveMenuIcon(node.icon) : node.type === MENU_TYPE.DIRECTORY ? Folder : FileText,
         disabled: disabledIds.has(String(node.id)) || !isValidParent(node, type),
         data: node,

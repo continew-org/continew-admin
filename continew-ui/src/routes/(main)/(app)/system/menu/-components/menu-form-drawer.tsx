@@ -37,7 +37,13 @@ import {
   updateMenu
 } from '@/lib/api/menu'
 import { useI18n } from '@/lib/i18n'
-import { englishNameSchema, menuNameFields, menuNamePatch, optionalMenuText } from '@/lib/translated-name'
+import {
+  englishNameSchema,
+  menuDisplayTitle,
+  menuNameFields,
+  menuNamePatch,
+  optionalMenuText
+} from '@/lib/translated-name'
 
 import { createParentNodeMapper, findMenuNodeById, isValidParent, nextSortValue, parentErrorMessage } from './menu-tree'
 
@@ -149,7 +155,7 @@ export function MenuFormDrawer({
   onClose,
   menuTree
 }: MenuFormDrawerProps) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const queryClient = useQueryClient()
   const isEdit = Boolean(menuId)
   const formRef = React.useRef<HTMLFormElement>(null)
@@ -210,7 +216,7 @@ export function MenuFormDrawer({
   const menuType = useSelector(form.store, state => state.values.type)
   const isExternal = useSelector(form.store, state => state.values.isExternal)
   const isSubmitting = useSelector(form.store, state => state.isSubmitting)
-  const parentNodeMapper = React.useMemo(() => createParentNodeMapper(menuType), [menuType])
+  const parentNodeMapper = React.useMemo(() => createParentNodeMapper(menuType, locale), [menuType, locale])
 
   useFillFormOnce({
     open,
@@ -373,7 +379,7 @@ export function MenuFormDrawer({
               {isQuickButtonCreate && parentMenu && (
                 <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/20 px-3.5 py-2.5 text-sm">
                   <span className="text-muted-foreground">{t('menu.parent')}</span>
-                  <Badge variant="secondary">{parentMenu.title}</Badge>
+                  <Badge variant="secondary">{menuDisplayTitle(parentMenu, locale)}</Badge>
                 </div>
               )}
 

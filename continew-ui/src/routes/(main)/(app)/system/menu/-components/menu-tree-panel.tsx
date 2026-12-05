@@ -28,6 +28,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useI18n } from '@/lib/i18n'
+import { menuDisplayTitle } from '@/lib/translated-name'
 import { MENU_TYPE, type MenuResp } from '@/lib/api/menu'
 import { resolveMenuIcon } from '@/navigation/menu-icons'
 
@@ -87,7 +88,7 @@ export function MenuTreePanel({
   onEdit,
   onDelete
 }: MenuTreePanelProps) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const layoutGroupId = React.useId()
   const selectionTransition = useTempoTransition(motionTokens.spring.selection)
   const itemRefs = React.useRef<Record<string, HTMLDivElement | null>>({})
@@ -259,6 +260,7 @@ export function MenuTreePanel({
                 {visibleRows.map((row, index) => {
                   const idStr = String(row.node.id)
                   const isSelected = selectedId !== null && String(selectedId) === idStr
+                  const displayTitle = menuDisplayTitle(row.node, locale)
                   const isFocusable = isSelected || (!hasSelectedInVisible && index === 0)
                   const Icon = row.node.icon
                     ? resolveMenuIcon(row.node.icon)
@@ -306,8 +308,8 @@ export function MenuTreePanel({
                             tabIndex={-1}
                             aria-label={
                               row.isExpanded
-                                ? t('menu.collapseNode', { name: row.node.title })
-                                : t('menu.expandNode', { name: row.node.title })
+                                ? t('menu.collapseNode', { name: displayTitle })
+                                : t('menu.expandNode', { name: displayTitle })
                             }
                             onClick={event => {
                               event.stopPropagation()
@@ -331,7 +333,7 @@ export function MenuTreePanel({
                             className={cn('size-4 shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground')}
                           />
                           <span className={cn('truncate', row.node.type === MENU_TYPE.DIRECTORY && 'font-medium')}>
-                            {row.node.title}
+                            {displayTitle}
                           </span>
                         </span>
 
