@@ -15,8 +15,10 @@ import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/co
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { type DataResourceResp } from '@/lib/api/data-rule'
-import { MENU_TYPE, MENU_TYPE_MAP, type MenuResp } from '@/lib/api/menu'
+import { MENU_TYPE, MENU_TYPE_KEYS, type MenuResp } from '@/lib/api/menu'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { resolveMenuIcon } from '@/navigation/menu-icons'
 
 import { DataRulePanel } from './data-rule/data-rule-panel'
@@ -65,6 +67,7 @@ function MetaItem({
   readonly mono?: boolean
   readonly copyable?: boolean
 }) {
+  const { t } = useI18n()
   const text = value === null || value === undefined || value === '' ? EMPTY_PLACEHOLDER : String(value)
   const hasValue = text !== EMPTY_PLACEHOLDER
 
@@ -78,13 +81,20 @@ function MetaItem({
         >
           {text}
         </span>
-        {copyable && hasValue && <CopyButton value={text} label={`复制${label}`} successMessage={`已复制${label}`} />}
+        {copyable && hasValue && (
+          <CopyButton
+            value={text}
+            label={t('menu.copyValue', { label })}
+            successMessage={t('menu.copiedValue', { label })}
+          />
+        )}
       </div>
     </div>
   )
 }
 
 function PermissionCode({ permission }: { readonly permission: string | null | undefined }) {
+  const { t } = useI18n()
   if (!permission) {
     return <span className="text-muted-foreground">{EMPTY_PLACEHOLDER}</span>
   }
@@ -93,7 +103,11 @@ function PermissionCode({ permission }: { readonly permission: string | null | u
       <code className="max-w-[240px] truncate rounded border bg-secondary/60 px-2 py-0.5 font-mono text-xs text-foreground">
         {permission}
       </code>
-      <CopyButton value={permission} label={`复制权限标识 ${permission}`} successMessage="已复制权限标识" />
+      <CopyButton
+        value={permission}
+        label={t('menu.copyPermission', { permission })}
+        successMessage={t('menu.permissionCopied')}
+      />
     </div>
   )
 }
@@ -122,6 +136,7 @@ export function MenuDetailWorkspace({
   onCreateChildMenu,
   onCreateButton
 }: MenuDetailWorkspaceProps) {
+  const { t } = useI18n()
   if (isLoading) {
     return (
       <div className="flex flex-col gap-4">
@@ -148,7 +163,7 @@ export function MenuDetailWorkspace({
   if (!node) {
     return (
       <Card className="flex min-h-[360px] flex-1 items-center justify-center p-8 lg:h-full">
-        <QueryState state="empty" title={emptyTitle ?? '请选择左侧目录或菜单查看配置'} />
+        <QueryState state="empty" title={emptyTitle ?? t('menu.selectHint')} />
       </Card>
     )
   }
@@ -166,21 +181,21 @@ export function MenuDetailWorkspace({
     : sortedChildren
 
   const auditItems = [
-    ['创建人', node.createUserString],
-    ['创建时间', node.createTime],
-    ['修改人', node.updateUserString],
-    ['修改时间', node.updateTime]
+    [t('crud.createdBy'), node.createUserString],
+    [t('crud.createdAt'), formatLocalDateTime(node.createTime)],
+    [t('crud.updatedBy'), node.updateUserString],
+    [t('crud.updatedAt'), formatLocalDateTime(node.updateTime)]
   ] as const
 
   let emptyStateTitle: string
   if (sortedChildren.length === 0) {
-    emptyStateTitle = isMenu ? '暂无按钮权限或子菜单' : '当前目录下暂无下级菜单'
+    emptyStateTitle = isMenu ? t('menu.noChildren') : t('menu.noChildMenus')
   } else {
-    emptyStateTitle = '未匹配到符合条件的下级节点'
+    emptyStateTitle = t('menu.noFilteredChildren')
   }
 
   return (
-    <div className="flex min-h-0 flex-col gap-4 lg:h-full lg:overflow-y-auto">
+    <div className="flex min-h-0 flex-col gap-4 lg:h-full lg:overflow-y-auto lg:p-0.5">
       {/* 顶部选中节点属性摘要卡 */}
       <Card className="shrink-0 gap-0 overflow-hidden py-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
@@ -191,17 +206,17 @@ export function MenuDetailWorkspace({
               })}
             </span>
             <h2 className="truncate text-base font-semibold tracking-tight">{node.title}</h2>
-            <TypeBadge tone={MENU_TYPE_TONES[node.type]} label={MENU_TYPE_MAP[node.type]} />
+            <TypeBadge tone={MENU_TYPE_TONES[node.type]} label={t(MENU_TYPE_KEYS[node.type])} />
             <StatusCell status={node.status} />
-            {node.isHidden && <Badge variant="outline">隐藏</Badge>}
-            {node.isExternal && <Badge variant="outline">外链</Badge>}
+            {node.isHidden && <Badge variant="outline">{t('menu.hidden')}</Badge>}
+            {node.isExternal && <Badge variant="outline">{t('menu.external')}</Badge>}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {canUpdate && (
               <Button type="button" size="sm" variant="outline" onClick={() => onEdit(node)}>
                 <PenLine />
-                编辑
+                {t('crud.edit')}
               </Button>
             )}
             {canDelete && (
@@ -209,7 +224,7 @@ export function MenuDetailWorkspace({
                 <DropdownMenuGroup>
                   <DropdownMenuItem variant="destructive" onClick={() => onDelete(node)}>
                     <Trash2 />
-                    删除
+                    {t('crud.delete')}
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
               </RowActionsMenu>
@@ -218,13 +233,15 @@ export function MenuDetailWorkspace({
         </div>
 
         <div className="grid grid-cols-1 gap-x-6 gap-y-3.5 px-5 py-4 sm:grid-cols-2 xl:grid-cols-4">
-          <MetaItem label="路由地址" value={node.path} mono />
-          <MetaItem label="排序" value={node.sort} />
-          {node.redirect && <MetaItem label="重定向地址" value={node.redirect} mono />}
-          {node.permission && <MetaItem label="权限标识" value={node.permission} mono copyable />}
-          {node.name && <MetaItem label="组件名称（仅登记）" value={node.name} mono />}
-          {node.component && <MetaItem label="组件路径（仅登记）" value={node.component} mono />}
-          {isMenu && node.isCache && <MetaItem label="页面缓存（仅登记）" value="开启" />}
+          <MetaItem label={t('menu.defaultTitle')} value={node.title} />
+          <MetaItem label={t('menu.path')} value={node.path} mono />
+          <MetaItem label={t('crud.sort')} value={node.sort} />
+          <MetaItem label={t('menu.englishTitle')} value={node.titleEn} />
+          {node.redirect && <MetaItem label={t('menu.redirect')} value={node.redirect} mono />}
+          {node.permission && <MetaItem label={t('menu.permission')} value={node.permission} mono copyable />}
+          {node.name && <MetaItem label={t('menu.componentName')} value={node.name} mono />}
+          {node.component && <MetaItem label={t('menu.componentPath')} value={node.component} mono />}
+          {isMenu && node.isCache && <MetaItem label={t('menu.pageCache')} value={t('crud.enabled')} />}
         </div>
 
         {auditItems.some(([, value]) => value) && (
@@ -240,7 +257,9 @@ export function MenuDetailWorkspace({
       <Card className="flex min-h-[280px] flex-1 flex-col gap-0 overflow-hidden py-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <h3 className="text-base font-semibold tracking-tight">{showButtonTable ? '按钮权限' : '直属下级'}</h3>
+            <h3 className="text-base font-semibold tracking-tight">
+              {showButtonTable ? t('menu.buttonPermissions') : t('menu.directChildren')}
+            </h3>
             <Badge variant="secondary" className="tabular-nums">
               {sortedChildren.length}
             </Badge>
@@ -255,12 +274,12 @@ export function MenuDetailWorkspace({
                 onClick={() => onCreateChildMenu(node)}
               >
                 <Plus />
-                新增子菜单
+                {t('crud.addChild')}
               </Button>
               {isMenu && (
                 <Button type="button" size="sm" onClick={() => onCreateButton(node)}>
                   <Plus />
-                  新增按钮权限
+                  {t('menu.addButton')}
                 </Button>
               )}
             </div>
@@ -269,12 +288,10 @@ export function MenuDetailWorkspace({
 
         {isFiltering && (
           <div className="flex items-center justify-between gap-3 border-b bg-muted/30 px-5 py-2 text-xs text-muted-foreground">
-            <span>
-              已按左侧筛选条件显示 {filteredRows.length} / {sortedChildren.length} 项
-            </span>
+            <span>{t('menu.filteredCount', { shown: filteredRows.length, total: sortedChildren.length })}</span>
             <Button type="button" size="xs" variant="ghost" onClick={onResetFilters}>
               <X />
-              清除筛选
+              {t('menu.clearFilters')}
             </Button>
           </div>
         )}
@@ -285,7 +302,7 @@ export function MenuDetailWorkspace({
               <QueryState state="empty" className="p-0" title={emptyStateTitle} />
               {sortedChildren.length > 0 && (
                 <Button type="button" size="sm" variant="outline" onClick={onResetFilters}>
-                  重置筛选
+                  {t('menu.resetFilters')}
                 </Button>
               )}
             </div>
@@ -293,11 +310,11 @@ export function MenuDetailWorkspace({
             <Table scrollArea className="min-w-[560px]">
               <TableHeader className="[&_tr]:border-b-0">
                 <TableRow>
-                  <TableHead className={cn(STICKY_HEAD_CLASS, 'px-4')}>按钮名称</TableHead>
-                  <TableHead className={cn(STICKY_HEAD_CLASS, 'px-4')}>权限标识</TableHead>
-                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-20 px-4 text-right')}>排序</TableHead>
-                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-24 px-4')}>状态</TableHead>
-                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-24 px-4 text-center')}>操作</TableHead>
+                  <TableHead className={cn(STICKY_HEAD_CLASS, 'px-4')}>{t('menu.buttonName')}</TableHead>
+                  <TableHead className={cn(STICKY_HEAD_CLASS, 'px-4')}>{t('menu.permission')}</TableHead>
+                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-20 px-4 text-right')}>{t('crud.sort')}</TableHead>
+                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-24 px-4')}>{t('crud.status')}</TableHead>
+                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-24 px-4 text-center')}>{t('crud.actions')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -317,7 +334,7 @@ export function MenuDetailWorkspace({
                           <DropdownMenuGroup>
                             <DropdownMenuItem onClick={() => onEdit(btn)}>
                               <PenLine />
-                              编辑
+                              {t('crud.edit')}
                             </DropdownMenuItem>
                           </DropdownMenuGroup>
                         )}
@@ -326,7 +343,7 @@ export function MenuDetailWorkspace({
                           <DropdownMenuGroup>
                             <DropdownMenuItem variant="destructive" onClick={() => onDelete(btn)}>
                               <Trash2 />
-                              删除
+                              {t('crud.delete')}
                             </DropdownMenuItem>
                           </DropdownMenuGroup>
                         )}
@@ -340,13 +357,15 @@ export function MenuDetailWorkspace({
             <Table scrollArea className="min-w-[680px]">
               <TableHeader className="[&_tr]:border-b-0">
                 <TableRow>
-                  <TableHead className={cn(STICKY_HEAD_CLASS, 'px-4')}>名称</TableHead>
-                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-20 px-4')}>类型</TableHead>
-                  <TableHead className={cn(STICKY_HEAD_CLASS, 'px-4')}>路由 / 权限标识</TableHead>
-                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-20 px-4 text-right')}>按钮数</TableHead>
-                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-24 px-4')}>状态</TableHead>
-                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-20 px-4 text-right')}>排序</TableHead>
-                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-24 px-4 text-center')}>操作</TableHead>
+                  <TableHead className={cn(STICKY_HEAD_CLASS, 'px-4')}>{t('crud.name')}</TableHead>
+                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-20 px-4')}>{t('crud.type')}</TableHead>
+                  <TableHead className={cn(STICKY_HEAD_CLASS, 'px-4')}>{t('menu.routeOrPermission')}</TableHead>
+                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-20 px-4 text-right')}>
+                    {t('menu.buttonCountShort')}
+                  </TableHead>
+                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-24 px-4')}>{t('crud.status')}</TableHead>
+                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-20 px-4 text-right')}>{t('crud.sort')}</TableHead>
+                  <TableHead className={cn(STICKY_HEAD_CLASS, 'w-24 px-4 text-center')}>{t('crud.actions')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -374,7 +393,7 @@ export function MenuDetailWorkspace({
                         )}
                       </TableCell>
                       <TableCell className="px-4">
-                        <TypeBadge tone={MENU_TYPE_TONES[child.type]} label={MENU_TYPE_MAP[child.type]} />
+                        <TypeBadge tone={MENU_TYPE_TONES[child.type]} label={t(MENU_TYPE_KEYS[child.type])} />
                       </TableCell>
                       <TableCell className="px-4">
                         {isButtonChild ? (
@@ -402,25 +421,25 @@ export function MenuDetailWorkspace({
                               {canUpdate && (
                                 <DropdownMenuItem onClick={() => onEdit(child)}>
                                   <PenLine />
-                                  编辑
+                                  {t('crud.edit')}
                                 </DropdownMenuItem>
                               )}
                               {!isButtonChild && (
                                 <DropdownMenuItem onClick={() => onSelectNode(child.id)}>
                                   <ArrowRight />
-                                  进入下级
+                                  {t('menu.enterChildren')}
                                 </DropdownMenuItem>
                               )}
                               {canCreate && child.type !== MENU_TYPE.BUTTON && (
                                 <DropdownMenuItem onClick={() => onCreateChildMenu(child)}>
                                   <Plus />
-                                  新增子菜单
+                                  {t('crud.addChild')}
                                 </DropdownMenuItem>
                               )}
                               {canCreate && child.type === MENU_TYPE.MENU && (
                                 <DropdownMenuItem onClick={() => onCreateButton(child)}>
                                   <Plus />
-                                  新增按钮权限
+                                  {t('menu.addButton')}
                                 </DropdownMenuItem>
                               )}
                             </DropdownMenuGroup>
@@ -431,7 +450,7 @@ export function MenuDetailWorkspace({
                               <DropdownMenuGroup>
                                 <DropdownMenuItem variant="destructive" onClick={() => onDelete(child)}>
                                   <Trash2 />
-                                  删除
+                                  {t('crud.delete')}
                                 </DropdownMenuItem>
                               </DropdownMenuGroup>
                             </>

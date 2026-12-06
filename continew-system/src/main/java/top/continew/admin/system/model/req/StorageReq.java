@@ -52,31 +52,32 @@ public class StorageReq implements Serializable {
      * 名称
      */
     @Schema(description = "名称", example = "S3对象存储")
-    @NotBlank(message = "名称不能为空")
-    @Length(max = 100, message = "名称长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.name.required}")
+    @Length(max = 100, message = "{validation.name.maxLength}")
     private String name;
 
     /**
      * 编码
      */
     @Schema(description = "编码", example = "s3_aliyun")
-    @NotBlank(message = "编码不能为空")
-    @Pattern(regexp = RegexConstants.GENERAL_CODE, message = "编码长度为 2-30 个字符，支持大小写字母、数字、下划线，以字母开头")
+    @NotBlank(message = "{validation.code.required}")
+    @Pattern(regexp = RegexConstants.GENERAL_CODE, message = "{validation.code.pattern}")
     private String code;
 
     /**
      * 类型
      */
     @Schema(description = "类型", example = "2")
-    @NotNull(message = "类型无效")
+    @NotNull(message = "{validation.type.invalid}")
     private StorageTypeEnum type;
 
     /**
      * Access Key
      */
     @Schema(description = "Access Key", example = "LBAI4Fp4dXYcZamU5EXTBdTa")
-    @Length(max = 255, message = "Access Key长度不能超过 {max} 个字符")
-    @NotBlank(message = "Access Key不能为空", groups = ValidationGroup.Storage.OSS.class)
+    @Length(max = 255, message = "{validation.storage.accessKey.maxLength}")
+    @NotBlank(message = "{validation.storage.accessKey.required}",
+        groups = ValidationGroup.Storage.OSS.class)
     private String accessKey;
 
     /**
@@ -89,9 +90,10 @@ public class StorageReq implements Serializable {
      * Endpoint
      */
     @Schema(description = "Endpoint", example = "http://oss-cn-shanghai.aliyuncs.com")
-    @Length(max = 255, message = "Endpoint长度不能超过 {max} 个字符")
-    @NotBlank(message = "Endpoint不能为空", groups = ValidationGroup.Storage.OSS.class)
-    @Pattern(regexp = RegexConstants.URL_HTTP, message = "Endpoint格式不正确",
+    @Length(max = 255, message = "{validation.storage.endpoint.maxLength}")
+    @NotBlank(message = "{validation.storage.endpoint.required}",
+        groups = ValidationGroup.Storage.OSS.class)
+    @Pattern(regexp = RegexConstants.URL_HTTP, message = "{validation.storage.endpoint.format}",
         groups = ValidationGroup.Storage.OSS.class)
     private String endpoint;
 
@@ -99,57 +101,62 @@ public class StorageReq implements Serializable {
      * Bucket/存储路径
      */
     @Schema(description = "Bucket/存储路径", example = "continew-admin")
-    @Length(max = 255, message = "Bucket长度不能超过 {max} 个字符",
+    @Length(max = 255, message = "{validation.storage.bucket.maxLength}",
         groups = ValidationGroup.Storage.OSS.class)
-    @Length(max = 255, message = "存储路径长度不能超过 {max} 个字符",
+    @Length(max = 255, message = "{validation.storage.path.maxLength}",
         groups = ValidationGroup.Storage.Local.class)
-    @NotBlank(message = "Bucket不能为空", groups = ValidationGroup.Storage.OSS.class)
-    @NotBlank(message = "存储路径不能为空", groups = ValidationGroup.Storage.Local.class)
+    @NotBlank(message = "{validation.storage.bucket.required}",
+        groups = ValidationGroup.Storage.OSS.class)
+    @NotBlank(message = "{validation.storage.path.required}",
+        groups = ValidationGroup.Storage.Local.class)
     private String bucketName;
 
     /**
      * 域名/访问路径
      */
     @Schema(description = "域名/访问路径", example = "https://continew-admin.file.continew.top/")
-    @Length(max = 255, message = "域名长度不能超过 {max} 个字符", groups = ValidationGroup.Storage.OSS.class)
-    @Length(max = 255, message = "访问路径长度不能超过 {max} 个字符",
+    @Length(max = 255, message = "{validation.domain.maxLength}",
+        groups = ValidationGroup.Storage.OSS.class)
+    @Length(max = 255, message = "{validation.storage.accessPath.maxLength}",
         groups = ValidationGroup.Storage.Local.class)
-    @NotBlank(message = "访问路径不能为空", groups = ValidationGroup.Storage.Local.class)
+    @NotBlank(message = "{validation.storage.accessPath.required}",
+        groups = ValidationGroup.Storage.Local.class)
     private String domain;
 
     /**
      * 分片上传阈值（字节）
      */
     @Schema(description = "分片上传阈值（字节）", example = "10485760")
-    @Min(value = 1, message = "分片上传阈值必须大于 0")
+    @Min(value = 1, message = "{validation.storage.multipartThreshold.positive}")
     private Long multipartUploadThreshold;
 
     /**
      * 分片上传大小（字节）
      */
     @Schema(description = "分片上传大小（字节）", example = "5242880")
-    @Min(value = 1, message = "分片上传大小必须大于 0")
+    @Min(value = 1, message = "{validation.storage.partSize.positive}")
     private Long multipartUploadPartSize;
 
     /**
      * 本地分片临时目录
      */
     @Schema(description = "本地分片临时目录", example = "/tmp/continew-multipart")
-    @Length(max = 255, message = "本地分片临时目录长度不能超过 {max} 个字符")
+    @Length(max = 255, message = "{validation.storage.partDirectory.maxLength}")
     private String multipartTempDir;
 
     /**
      * 启用回收站
      */
     @Schema(description = "启用回收站", example = "true")
-    @NotNull(message = "启用回收站无效")
+    @NotNull(message = "{validation.storage.recycleEnabled.invalid}")
     private Boolean recycleBinEnabled;
 
     /**
      * 回收站路径
      */
     @Schema(description = "回收站路径", example = ".RECYCLE.BIN/")
-    @SpelNotBlank(condition = "#this.recycleBinEnabled == true", message = "回收站路径不能为空")
+    @SpelNotBlank(condition = "#this.recycleBinEnabled == true",
+        message = "{validation.storage.recyclePath.required}")
     private String recycleBinPath;
 
     /**
@@ -162,7 +169,7 @@ public class StorageReq implements Serializable {
      * 描述
      */
     @Schema(description = "描述", example = "存储描述")
-    @Length(max = 200, message = "描述长度不能超过 {max} 个字符")
+    @Length(max = 200, message = "{validation.description.maxLength}")
     private String description;
 
     /**

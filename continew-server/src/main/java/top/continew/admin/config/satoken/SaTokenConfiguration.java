@@ -32,6 +32,7 @@ import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.EventListener;
@@ -86,9 +87,12 @@ public class SaTokenConfiguration {
 
     /**
      * SaToken 拦截器配置
+     *
+     * @param messages 短路响应消息源
+     * @return 认证拦截器
      */
     @Bean
-    public SaInterceptor saInterceptor() {
+    public SaInterceptor saInterceptor(MessageSource messages) {
         SaSignManager.setSaSignTemplate(signTemplate);
         return new SaExtensionInterceptor(handle -> SaRouter.match(StringConstants.PATH_PATTERN)
             .notMatch(properties.getSecurity().getExcludes())
@@ -100,7 +104,7 @@ public class SaTokenConfiguration {
                     try {
                         SaSignUtil.checkRequest(saRequest);
                     } catch (Exception e) {
-                        throw new BusinessException(e.getMessage());
+                        throw new BusinessException(e.getMessage(), e);
                     }
                     return;
                 }
@@ -114,7 +118,7 @@ public class SaTokenConfiguration {
                     rejectExpiredPassword();
                 }
             }), accessSessionValidator, sessionActivityService, clientPolicyCache,
-            loginPasswordProperties);
+            loginPasswordProperties, messages);
     }
 
     /**

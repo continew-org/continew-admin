@@ -16,9 +16,10 @@ import { TableToolbar } from '@/components/table-toolbar'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { useListTable } from '@/hooks/use-list-table'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
 import { jobKeys, listJobGroups } from '@/lib/api/job'
 import {
-  JOB_EXECUTE_STATUS_OPTIONS,
+  getJobExecuteStatusOptions,
   jobLogKeys,
   listJobLogs,
   type JobExecuteStatus,
@@ -50,6 +51,7 @@ interface JobLogListProps {
 }
 
 export function JobLogList({ initialJobId, initialJobName, initialGroupName }: JobLogListProps) {
+  const { t } = useI18n()
   const navigate = useNavigate()
   const { hasPermission } = usePermission()
   const canStop = hasPermission('schedule:log:stop')
@@ -78,8 +80,8 @@ export function JobLogList({ initialJobId, initialJobName, initialGroupName }: J
   }, [groups.data, groupName])
 
   const groupItems = React.useMemo(
-    () => [{ value: 'all', label: '全部' }, ...groupOptions.map(group => ({ value: group, label: group }))],
-    [groupOptions]
+    () => [{ value: 'all', label: t('crud.all') }, ...groupOptions.map(group => ({ value: group, label: group }))],
+    [groupOptions, t]
   )
 
   /** Clearing the URL search keeps the hidden `jobId` from outliving the visible filters. */
@@ -117,8 +119,8 @@ export function JobLogList({ initialJobId, initialJobName, initialGroupName }: J
   )
 
   const buildColumns = React.useCallback(
-    (rowOffset: number) => createJobLogColumns({ rowOffset, canStop, canRetry, onAction: handleAction }),
-    [canStop, canRetry, handleAction]
+    (rowOffset: number) => createJobLogColumns({ rowOffset, canStop, canRetry, onAction: handleAction }, t),
+    [canStop, canRetry, handleAction, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<JobLogResp, PageResp<JobLogResp>>({
@@ -155,22 +157,22 @@ export function JobLogList({ initialJobId, initialJobName, initialGroupName }: J
     <>
       <TableSearch
         className="col-span-2 h-8 w-full sm:w-64"
-        placeholder="搜索任务名称"
+        placeholder={t('job.search')}
         clearable
         value={searchText}
         onValueChange={setSearchText}
         onSearch={handleKeywordSearch}
       />
       <FilterSelect
-        label="任务组"
+        label={t('job.group')}
         options={groupItems}
         value={groupName ?? 'all'}
         onValueChange={handleGroupChange}
         className="w-full sm:w-40"
       />
       <FilterSelect
-        label="状态"
-        options={JOB_EXECUTE_STATUS_OPTIONS}
+        label={t('crud.status')}
+        options={getJobExecuteStatusOptions(t)}
         value={status === undefined ? 'all' : String(status)}
         onValueChange={handleStatusChange}
         className="w-full sm:w-32"
@@ -188,15 +190,15 @@ export function JobLogList({ initialJobId, initialJobName, initialGroupName }: J
       onRefresh={() => void query.refetch()}
       onToggleFullscreen={fullscreen.toggleFullscreen}
       onResetColumns={resetColumns}
-      columnLabels={{ taskBatchStatus: '执行状态', operationReason: '执行备注' }}
+      columnLabels={{ taskBatchStatus: t('job.executionStatus'), operationReason: t('job.executionNote') }}
     />
   )
 
   return (
     <>
       <ListPageCard
-        title="任务日志"
-        description="查看任务调度记录、执行状态与执行结果"
+        title={t('job.logs')}
+        description={t('job.logDescription')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

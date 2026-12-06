@@ -48,15 +48,15 @@ public class JobReq implements Serializable {
      * 任务组
      */
     @Schema(description = "任务组", example = "continew-admin")
-    @NotBlank(message = "任务组不能为空")
+    @NotBlank(message = "{validation.job.group.required}")
     private String groupName;
 
     /**
      * 任务名称
      */
     @Schema(description = "任务名称", example = "定时任务1")
-    @NotBlank(message = "任务名称不能为空")
-    @Length(max = 64, message = "任务名称不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.job.name.required}")
+    @Length(max = 64, message = "{validation.job.name.maxLength}")
     private String jobName;
 
     /**
@@ -69,14 +69,14 @@ public class JobReq implements Serializable {
      * 触发类型
      */
     @Schema(description = "触发类型", example = "2")
-    @NotNull(message = "触发类型无效")
+    @NotNull(message = "{validation.job.triggerType.invalid}")
     private JobTriggerTypeEnum triggerType;
 
     /**
      * 间隔时长
      */
     @Schema(description = "间隔时长", example = "60")
-    @NotBlank(message = "间隔时长不能为空")
+    @NotBlank(message = "{validation.job.interval.required}")
     private String triggerInterval;
 
     /**
@@ -89,14 +89,14 @@ public class JobReq implements Serializable {
      * 任务类型
      */
     @Schema(description = "任务类型", example = "1")
-    @NotNull(message = "任务类型无效")
+    @NotNull(message = "{validation.job.type.invalid}")
     private JobTaskTypeEnum taskType;
 
     /**
      * 执行器名称
      */
     @Schema(description = "执行器名称", example = "test")
-    @NotBlank(message = "执行器名称不能为空")
+    @NotBlank(message = "{validation.job.executor.required}")
     private String executorInfo;
 
     /**
@@ -115,42 +115,42 @@ public class JobReq implements Serializable {
      * 路由策略
      */
     @Schema(description = "路由策略", example = "4")
-    @NotNull(message = "路由策略无效")
+    @NotNull(message = "{validation.job.routing.invalid}")
     private JobRouteStrategyEnum routeKey;
 
     /**
      * 阻塞策略
      */
     @Schema(description = "阻塞策略", example = "1")
-    @NotNull(message = "阻塞策略无效")
+    @NotNull(message = "{validation.job.blocking.invalid}")
     private JobBlockStrategyEnum blockStrategy;
 
     /**
      * 超时时间（单位：秒）
      */
     @Schema(description = "超时时间（单位：秒）", example = "60")
-    @NotNull(message = "超时时间不能为空")
+    @NotNull(message = "{validation.job.timeout.required}")
     private Integer executorTimeout;
 
     /**
      * 最大重试次数
      */
     @Schema(description = "最大重试次数", example = "3")
-    @NotNull(message = "最大重试次数不能为空")
+    @NotNull(message = "{validation.job.maxRetries.required}")
     private Integer maxRetryTimes;
 
     /**
      * 重试间隔（单位：秒）
      */
     @Schema(description = "重试间隔（单位：秒）", example = "1")
-    @NotNull(message = "重试间隔不能为空")
+    @NotNull(message = "{validation.job.retryInterval.required}")
     private Integer retryInterval;
 
     /**
      * 并行数
      */
     @Schema(description = "并行数", example = "1")
-    @NotNull(message = "并行数不能为空")
+    @NotNull(message = "{validation.job.parallelism.required}")
     private Integer parallelNum;
 
     /**

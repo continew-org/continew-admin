@@ -38,10 +38,10 @@ public class RoleDataFieldReq implements Serializable {
     private static final long serialVersionUID = 1L;
 
     @Schema(description = "资源字段 ID")
-    @NotNull(message = "资源字段不能为空")
+    @NotNull(message = "{validation.roleDataPermission.field.required}")
     private Long resourceFieldId;
 
     @Schema(description = "访问权限")
-    @NotNull(message = "访问权限不能为空")
+    @NotNull(message = "{validation.roleDataPermission.access.required}")
     private DataFieldAccessEnum access;
 }

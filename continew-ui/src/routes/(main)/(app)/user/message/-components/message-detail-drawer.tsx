@@ -3,6 +3,8 @@ import * as React from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowRight, Mail } from 'lucide-react'
 
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { EntityDrawer } from '@/components/entity-drawer'
 import { QueryState } from '@/components/query-state'
 import { RichTextContent } from '@/components/rich-text-editor'
@@ -34,6 +36,7 @@ interface MessageDetailDrawerProps {
 
 /** One message; opening it marks it read. A message with a `path` offers to go there. */
 export function MessageDetailDrawer({ messageId, open, onClose }: MessageDetailDrawerProps) {
+  const { t } = useI18n()
   const navigate = useNavigate()
   const query = useMessageDetail(messageId, { enabled: open })
   const detail = query.data
@@ -42,7 +45,13 @@ export function MessageDetailDrawer({ messageId, open, onClose }: MessageDetailD
 
   return (
     <>
-      <EntityDrawer open={open} onClose={onClose} title="消息详情" icon={<Mail className="size-4" />} width={40}>
+      <EntityDrawer
+        open={open}
+        onClose={onClose}
+        title={t('message.details')}
+        icon={<Mail className="size-4" />}
+        width={40}
+      >
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
           {query.isPending ? (
             <div className="flex flex-col gap-3">
@@ -60,7 +69,7 @@ export function MessageDetailDrawer({ messageId, open, onClose }: MessageDetailD
                 <h2 className="text-lg font-semibold">{detail.title}</h2>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <MessageTypeBadge type={detail.type} />
-                  <span className="tabular-nums">{detail.createTime}</span>
+                  <span className="tabular-nums">{formatLocalDateTime(detail.createTime)}</span>
                 </div>
               </header>
               <RichTextContent html={detail.content} />
@@ -77,12 +86,12 @@ export function MessageDetailDrawer({ messageId, open, onClose }: MessageDetailD
                 else void navigate({ href: target.href })
               }}
             >
-              {'noticeId' in target ? '查看公告' : '前往查看'}
+              {'noticeId' in target ? t('shell.noticeView') : t('message.open')}
               <ArrowRight />
             </Button>
           )}
           <Button variant="outline" onClick={onClose}>
-            关闭
+            {t('crud.close')}
           </Button>
         </DrawerFooter>
       </EntityDrawer>

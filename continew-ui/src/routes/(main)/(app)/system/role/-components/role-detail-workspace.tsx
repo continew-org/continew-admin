@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { usePermission } from '@/hooks/use-permission'
 import type { RoleResp } from '@/lib/api/role'
+import { useI18n } from '@/lib/i18n'
 
 import { DataScopeBadge, BuiltInBadge } from './role-badge'
 import { RoleDataPermissionPanel } from './role-data-permission-panel'
@@ -72,6 +73,7 @@ export function RoleDetailWorkspace({
   onEdit,
   onDelete
 }: RoleDetailWorkspaceProps) {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
 
   const canEdit = hasPermission('system:role:update')
@@ -85,12 +87,13 @@ export function RoleDetailWorkspace({
 
   const tabItems = React.useMemo(() => {
     const items: RoleTabItem[] = []
-    if (canViewOverview) items.push({ value: 'overview', label: '概览', icon: <UserRound /> })
-    if (canManagePermission) items.push({ value: 'permission', label: '功能权限', icon: <KeyRound /> })
-    if (canManageData) items.push({ value: 'data', label: '数据权限', icon: <SlidersHorizontal /> })
-    if (canViewMembers && !role?.isSystem) items.push({ value: 'members', label: '成员', icon: <Users /> })
+    if (canViewOverview) items.push({ value: 'overview', label: t('role.overview'), icon: <UserRound /> })
+    if (canManagePermission) items.push({ value: 'permission', label: t('role.permissions'), icon: <KeyRound /> })
+    if (canManageData) items.push({ value: 'data', label: t('role.scope'), icon: <SlidersHorizontal /> })
+    if (canViewMembers && !role?.isSystem)
+      items.push({ value: 'members', label: t('role.membersTab'), icon: <Users /> })
     return items
-  }, [canManageData, canManagePermission, canViewMembers, role?.isSystem, canViewOverview])
+  }, [canManageData, canManagePermission, canViewMembers, role?.isSystem, canViewOverview, t])
 
   const effectiveTab = tabItems.some(item => item.value === activeTab) ? activeTab : tabItems[0]?.value
 
@@ -122,7 +125,7 @@ export function RoleDetailWorkspace({
   if (!role) {
     return (
       <Card className="flex min-h-[360px] flex-1 items-center justify-center p-8 lg:h-full">
-        <QueryState state="empty" title={emptyTitle ?? '请选择左侧角色查看配置'} />
+        <QueryState state="empty" title={emptyTitle ?? t('role.selectPrompt')} />
       </Card>
     )
   }
@@ -130,7 +133,7 @@ export function RoleDetailWorkspace({
   if (effectiveTab === undefined) {
     return (
       <Card className="flex min-h-[360px] flex-1 items-center justify-center p-8 lg:h-full">
-        <QueryState state="empty" title="当前账号无角色配置访问权限" />
+        <QueryState state="empty" title={t('role.noConfigAccess')} />
       </Card>
     )
   }
@@ -157,7 +160,7 @@ export function RoleDetailWorkspace({
           {canEdit && !role.isSystem && (
             <Button type="button" size="sm" variant="outline" onClick={() => onEdit(role)}>
               <PenLine />
-              编辑
+              {t('crud.edit')}
             </Button>
           )}
           {canDelete && !role.isSystem && (
@@ -169,7 +172,7 @@ export function RoleDetailWorkspace({
               onClick={() => onDelete(role)}
             >
               <Trash2 />
-              删除
+              {t('crud.delete')}
             </Button>
           )}
         </div>
@@ -187,7 +190,7 @@ export function RoleDetailWorkspace({
                 {item.icon}
                 {item.label}
                 {dirtyTabs[item.value] && (
-                  <span className="size-1.5 rounded-full bg-amber-500" aria-label="有未保存的修改" />
+                  <span className="size-1.5 rounded-full bg-amber-500" aria-label={t('role.unsavedDot')} />
                 )}
               </TabsTrigger>
             ))}

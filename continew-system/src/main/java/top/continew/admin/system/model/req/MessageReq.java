@@ -45,23 +45,23 @@ public class MessageReq implements Serializable {
      * 标题
      */
     @Schema(description = "标题", example = "欢迎注册 xxx")
-    @NotBlank(message = "标题不能为空")
-    @Length(max = 50, message = "标题长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.title.required}")
+    @Length(max = 50, message = "{validation.title.maxLength}")
     private String title;
 
     /**
      * 内容
      */
     @Schema(description = "内容", example = "尊敬的 xx，欢迎注册使用，请及时配置您的密码。")
-    @NotBlank(message = "内容不能为空")
-    @Length(max = 255, message = "内容长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.content.required}")
+    @Length(max = 255, message = "{validation.content.maxLength}")
     private String content;
 
     /**
      * 类型
      */
     @Schema(description = "类型", example = "1")
-    @NotNull(message = "类型无效")
+    @NotNull(message = "{validation.type.invalid}")
     private MessageTypeEnum type;
 
     /**

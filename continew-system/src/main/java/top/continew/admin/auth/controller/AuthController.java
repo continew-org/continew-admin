@@ -46,6 +46,7 @@ import top.continew.admin.auth.service.AuthService;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.SocialSourceEnum;
 import top.continew.admin.system.model.resp.user.UserDetailResp;
 import top.continew.admin.system.service.UserService;
@@ -53,7 +54,6 @@ import top.continew.starter.auth.justauth.AuthRequestFactory;
 import top.continew.starter.auth.refresh.token.api.AuthSessionConstants;
 import top.continew.starter.auth.refresh.token.model.SessionView;
 import top.continew.starter.auth.refresh.token.service.SessionQueryService;
-import top.continew.starter.core.util.validation.ValidationUtils;
 import top.continew.starter.log.annotation.Log;
 import top.continew.starter.log.enums.Include;
 import top.continew.starter.validation.constraints.EnumValue;
@@ -64,6 +64,7 @@ import jakarta.validation.Valid;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 认证 API
@@ -114,9 +115,10 @@ public class AuthController {
     @Parameter(name = "source", description = "来源", example = "gitee", in = ParameterIn.PATH)
     @GetMapping("/{source}")
     public SocialAuthAuthorizeResp authorize(@PathVariable @EnumValue(
-        value = SocialSourceEnum.class, message = "第三方平台无效") String source) {
+        value = SocialSourceEnum.class,
+        message = "{validation.social.platform.invalid}") String source) {
         AuthRequestFactory authRequestFactory = authRequestFactoryProvider.getIfAvailable();
-        ValidationUtils.throwIf(authRequestFactory == null, "暂未启用第三方登录");
+        AdminMessages.reject(authRequestFactory == null, "auth.social.disabled");
         AuthRequest authRequest = authRequestFactory.getAuthRequest(source);
         return SocialAuthAuthorizeResp.builder()
             .authorizeUrl(authRequest.authorize(AuthStateUtils.createState()))
@@ -150,8 +152,8 @@ public class AuthController {
     @Log(ignore = true)
     @Operation(summary = "获取路由信息", description = "获取登录用户的路由信息")
     @GetMapping("/user/route")
-    public List<RouteResp> listRoute() {
-        return authService.buildRouteTree(UserContextHolder.getUserId());
+    public List<RouteResp> listRoute(Locale locale) {
+        return authService.buildRouteTree(UserContextHolder.getUserId(), locale);
     }
 
     /**

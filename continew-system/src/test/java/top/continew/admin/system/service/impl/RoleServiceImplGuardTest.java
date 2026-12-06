@@ -193,7 +193,7 @@ class RoleServiceImplGuardTest {
         BusinessException exception = assertThrows(BusinessException.class, () -> roleService
             .updateDataScope(ROLE_ID, DataScopeEnum.ALL, List.of(), false));
 
-        assertEquals("[测试角色] 是系统内置角色，不允许修改数据权限", exception.getMessage());
+        assertEquals("[测试角色] 是系统内置角色，不允许修改角色数据权限", exception.getMessage());
         verify(roleDeptService(), never()).add(any(), eq(ROLE_ID));
     }
 
@@ -204,7 +204,7 @@ class RoleServiceImplGuardTest {
         BusinessException exception = assertThrows(BusinessException.class, () -> roleService
             .updateDataScope(ROLE_ID, DataScopeEnum.ALL, List.of(), false));
 
-        assertEquals("角色不存在", exception.getMessage());
+        assertEquals("角色不存在或无权限", exception.getMessage());
     }
 
     @Test

@@ -24,6 +24,7 @@ import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -31,10 +32,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.auth.model.req.RefreshTokenReq;
 import top.continew.admin.auth.model.resp.LoginResp;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.starter.auth.refresh.token.exception.RefreshTokenException;
 import top.continew.starter.auth.refresh.token.model.RefreshIssueResult;
 import top.continew.starter.auth.refresh.token.service.RefreshAccessTokenIssuer;
 import top.continew.starter.auth.refresh.token.service.RefreshTokenService;
+import top.continew.starter.auth.refresh.token.support.AccessTokenClaimsReader;
+import top.continew.starter.auth.refresh.token.support.RefreshTokenCodec;
 import top.continew.starter.extension.tenant.annotation.TenantIgnore;
 import top.continew.starter.log.annotation.Log;
 import top.continew.starter.log.enums.Include;
@@ -60,6 +64,7 @@ public class SessionController {
 
     private final RefreshAccessTokenIssuer refreshAccessTokenIssuer;
     private final RefreshTokenService refreshTokenService;
+    private final RefreshTokenCodec refreshTokenCodec;
 
     /**
      * 使用 Refresh Token 轮换 Access Token
@@ -77,13 +82,20 @@ public class SessionController {
     @PostMapping("/refresh")
     public LoginResp refresh(@RequestBody(required = false) @Valid RefreshTokenReq req,
         HttpServletRequest request, HttpServletResponse response) {
-        // 四步安全钩子（解析 → 限流 → 来源校验 → 原子轮换）由 Starter 的 refresh 模板固化编排
-        RefreshIssueResult result = refreshTokenService.refresh(
-            req == null ? null : req
-                .getRefreshToken(),
-            request, response,
-            session -> refreshAccessTokenIssuer.issue(session,
-                request, response));
+        String refreshToken =
+            refreshTokenService.resolve(req == null ? null : req.getRefreshToken(),
+                request);
+        refreshTokenService.checkRequestRateLimit(request);
+        refreshTokenService.validateRequest(refreshToken, request);
+        // 预期 SID 只可拒绝使用另一会话；凭据有效性仍由 rotate 验证。
+        if (req != null && req.getExpectedSessionId() != null
+            && !req.getExpectedSessionId()
+                .equals(refreshTokenCodec.parse(refreshToken).sessionId())) {
+            throw AdminMessages.wrap(RefreshTokenException::unauthorized,
+                AdminMessages.business("auth.session.LOGOUT"));
+        }
+        RefreshIssueResult result = refreshTokenService.rotate(refreshToken, response,
+            session -> refreshAccessTokenIssuer.issue(session, request, response));
         return LoginResp.builder().accessToken(result.getAccessToken())
             .tokenType(result.getTokenType()).expiresIn(result.getExpiresIn())
             .refreshExpiresIn(result.getRefreshExpiresIn()).refreshToken(result.getRefreshToken())
@@ -107,20 +119,28 @@ public class SessionController {
     @PostMapping("/logout")
     public Object logout(@RequestBody(required = false) RefreshTokenReq req,
         HttpServletRequest request, HttpServletResponse response) {
-        Object loginId = StpUtil.getLoginId(-1L);
+        Long loginId = StpUtil.getLoginId(-1L);
         String accessToken = StpUtil.getTokenValue();
         refreshTokenService.validateCookieOrigin(request);
-        String refreshToken;
+        String refreshToken = null;
+        boolean useRefresh = false;
         try {
             refreshToken = refreshTokenService.resolve(
                 req == null ? null : req.getRefreshToken(),
                 request);
             refreshTokenService.validateRequest(refreshToken, request);
+            useRefresh = isAddressedRefresh(accessToken, refreshToken, req);
         } catch (RefreshTokenException e) {
-            refreshTokenService.clearCookie(response);
-            throw e;
+            if (accessToken == null && (req == null || req.getExpectedSessionId() == null)) {
+                refreshTokenService.clearCookie(response);
+            }
+            // 不可解析的刷新凭据不参与撤销；来源与传输校验失败仍须拒绝。
+            if (e.getStatus() != HttpStatus.UNAUTHORIZED || accessToken == null
+                || loginId == null || loginId == -1L) {
+                throw e;
+            }
         }
-        refreshTokenService.revokeCurrent(accessToken, refreshToken);
+        refreshTokenService.revokeCurrent(accessToken, useRefresh ? refreshToken : null);
         try {
             if (accessToken != null) {
                 StpUtil.logoutByTokenValue(accessToken);
@@ -128,7 +148,23 @@ public class SessionController {
         } catch (Exception e) {
             log.debug("当前 Access Token 已无需注销", e);
         }
-        refreshTokenService.clearCookie(response);
+        if (useRefresh) {
+            refreshTokenService.clearCookie(response);
+        }
         return loginId;
+    }
+
+    private boolean isAddressedRefresh(String accessToken, String refreshToken,
+        RefreshTokenReq req) {
+        if (refreshToken == null) {
+            return false;
+        }
+        String expectedId = req == null ? null : req.getExpectedSessionId();
+        if (accessToken == null && expectedId == null) {
+            return true;
+        }
+        String refreshId = refreshTokenCodec.parse(refreshToken).sessionId();
+        return (expectedId == null || expectedId.equals(refreshId)) && (accessToken == null
+            || refreshId.equals(AccessTokenClaimsReader.resolveSessionIdQuietly(accessToken)));
     }
 }

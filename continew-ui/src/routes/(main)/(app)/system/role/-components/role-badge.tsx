@@ -1,7 +1,8 @@
 import { ShieldCheck } from 'lucide-react'
 
 import { FlagBadge, TypeBadge, type TypeTone } from '@/components/data-badge'
-import { DATA_SCOPE_MAP, type DataScope } from '@/lib/api/role'
+import { DATA_SCOPE_KEYS, type DataScope } from '@/lib/api/role'
+import { useI18n } from '@/lib/i18n'
 
 const DATA_SCOPE_TONES: Record<DataScope, TypeTone> = {
   1: 'blue',
@@ -12,9 +13,11 @@ const DATA_SCOPE_TONES: Record<DataScope, TypeTone> = {
 }
 
 export function DataScopeBadge({ scope }: { scope: DataScope }) {
-  return <TypeBadge tone={DATA_SCOPE_TONES[scope]} label={DATA_SCOPE_MAP[scope]} />
+  const { t } = useI18n()
+  return <TypeBadge tone={DATA_SCOPE_TONES[scope]} label={t(DATA_SCOPE_KEYS[scope])} />
 }
 
 export function BuiltInBadge() {
-  return <FlagBadge active activeLabel="内置" icon={<ShieldCheck className="size-3" />} />
+  const { t } = useI18n()
+  return <FlagBadge active activeLabel={t('crud.builtIn')} icon={<ShieldCheck className="size-3" />} />
 }

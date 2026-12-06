@@ -1,5 +1,6 @@
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
 import { deleteJob, jobKeys, type JobResp } from '@/lib/api/job'
 
 interface JobDeleteDialogProps {
@@ -11,16 +12,15 @@ interface JobDeleteDialogProps {
 
 /** Confirms deleting one job. */
 export function JobDeleteDialog({ job, open, onClose }: JobDeleteDialogProps) {
+  const { t } = useI18n()
   const shownJob = useLastRecord(job)
 
   return (
     <DeleteConfirmDialog
       open={open}
       onClose={onClose}
-      title="删除任务"
-      description={
-        shownJob ? `是否确定删除任务「${shownJob.jobName}」？删除后不可恢复` : '是否确定删除该任务？删除后不可恢复'
-      }
+      title={t('job.delete')}
+      description={shownJob ? t('job.deleteNamed', { name: shownJob.jobName }) : t('job.confirmDelete')}
       disabled={!job}
       action={async () => {
         if (job) await deleteJob(job.id)

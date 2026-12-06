@@ -14,6 +14,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useExport } from '@/hooks/use-export'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { useListTable } from '@/hooks/use-list-table'
+import { useI18n } from '@/lib/i18n'
 import { appKeys, type AppResp, exportApps, listApps } from '@/lib/api/app'
 import type { PageResp } from '@/lib/api/types'
 
@@ -33,6 +34,7 @@ const HIDDEN_BY_DEFAULT: ColumnVisibilityState = {
 const DEFAULT_SORT = 'id,desc'
 
 export function AppList() {
+  const { t } = useI18n()
   const [keyword, setKeyword] = React.useState('')
   // One state per overlay: a null value means it is closed, so "which record" and "is it open" can
   // never drift apart. The form drawer holds an object, because a null id there means 新增.
@@ -82,8 +84,8 @@ export function AppList() {
   )
 
   const buildColumns = React.useCallback(
-    (rowOffset: number) => createAppColumns(handleRowAction, rowOffset),
-    [handleRowAction]
+    (rowOffset: number) => createAppColumns(handleRowAction, rowOffset, t),
+    [handleRowAction, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<AppResp, PageResp<AppResp>>({
@@ -103,7 +105,7 @@ export function AppList() {
   const filters = (
     <TableSearch
       className="col-span-2 h-8 w-full sm:w-64"
-      placeholder="搜索应用名称、描述"
+      placeholder={t('app.search')}
       clearable
       onSearch={handleSearch}
     />
@@ -122,11 +124,11 @@ export function AppList() {
         <>
           <Button className="w-full sm:w-auto" onClick={() => setFormTarget({ appId: null })}>
             <Plus />
-            新增应用
+            {t('app.add')}
           </Button>
           <Button variant="outline" disabled={isExporting} onClick={() => void exportData(queryFilters)}>
             {isExporting ? <Spinner /> : <Download />}
-            导出
+            {t('crud.export')}
           </Button>
         </>
       }
@@ -136,8 +138,8 @@ export function AppList() {
   return (
     <>
       <ListPageCard
-        title="应用管理"
-        description="维护第三方接入应用及其访问凭证"
+        title={t('app.title')}
+        description={t('app.pageDescription')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

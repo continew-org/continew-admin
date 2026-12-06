@@ -99,7 +99,7 @@ public class DataRuleController {
     @SaCheckPermission("system:dataRule:delete")
     @DeleteMapping("/system/data/rule")
     public void deleteRule(
-        @RequestBody @NotEmpty(message = "数据规则 ID 列表不能为空") List<Long> ids) {
+        @RequestBody @NotEmpty(message = "{validation.dataRule.ids.required}") List<Long> ids) {
         dataRuleService.delete(ids);
     }
 }

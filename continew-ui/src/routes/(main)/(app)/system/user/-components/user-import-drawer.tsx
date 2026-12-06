@@ -1,3 +1,5 @@
+import { t as translateNow } from '@/lib/i18n/messages'
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { useQueryClient } from '@tanstack/react-query'
@@ -21,26 +23,24 @@ import {
   type UserImportPolicy,
   type UserStatus
 } from '@/lib/api/user'
-import { reportError } from '@/lib/http'
+import { ApiError, reportError } from '@/lib/http'
 
-const POLICY_OPTIONS: { value: UserImportPolicy; label: string }[] = [
-  { value: 1, label: '跳过该行' },
-  { value: 2, label: '修改数据' },
-  { value: 3, label: '停止导入' }
+import type { LabelKey } from '@/lib/i18n/messages'
+
+const POLICY_OPTIONS: { value: UserImportPolicy; labelKey: LabelKey }[] = [
+  { value: 1, labelKey: 'user.skipRow' },
+  { value: 2, labelKey: 'user.updateRow' },
+  { value: 3, labelKey: 'user.stopImport' }
 ]
 
-const STATUS_OPTIONS: { value: UserStatus; label: string }[] = [
-  { value: 1, label: '启用' },
-  { value: 2, label: '禁用' }
+const STATUS_OPTIONS: { value: UserStatus; labelKey: LabelKey }[] = [
+  { value: 1, labelKey: 'crud.enabled' },
+  { value: 2, labelKey: 'crud.disabled' }
 ]
 
-// The selects read the label from `items`; without it the trigger shows the raw numeric value.
-const POLICY_ITEMS = POLICY_OPTIONS.map(option => ({ value: String(option.value), label: option.label }))
-const STATUS_ITEMS = STATUS_OPTIONS.map(option => ({ value: String(option.value), label: option.label }))
-
-/** The backend rejects an expired `importKey` with a "请重新上传" message. */
+/** The backend returns a stable business code; the message text may be localized. */
 function isImportExpired(error: unknown) {
-  return error instanceof Error && (error.message.includes('过期') || error.message.includes('重新上传'))
+  return error instanceof ApiError && error.code === 'validation.user.import.expired'
 }
 
 function Stat({ label, value }: { label: string; value: number }) {
@@ -63,20 +63,18 @@ function PolicySelect({
   onChange: (value: UserImportPolicy) => void
   disabled: boolean
 }) {
+  const { t } = useI18n()
+  const items = POLICY_OPTIONS.map(option => ({ value: String(option.value), label: t(option.labelKey) }))
   return (
     <div className="flex items-center justify-between gap-3">
       <span className="text-sm text-muted-foreground">{label}</span>
-      <Select
-        items={POLICY_ITEMS}
-        value={String(value)}
-        onValueChange={next => onChange(Number(next) as UserImportPolicy)}
-      >
-        <SelectTrigger size="sm" className="w-32" disabled={disabled}>
+      <Select items={items} value={String(value)} onValueChange={next => onChange(Number(next) as UserImportPolicy)}>
+        <SelectTrigger aria-label={label} size="sm" className="w-32" disabled={disabled}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent side="top">
           <SelectGroup>
-            {POLICY_OPTIONS.map(option => (
+            {items.map(option => (
               <SelectItem key={option.value} value={String(option.value)}>
                 {option.label}
               </SelectItem>
@@ -95,6 +93,8 @@ interface UserImportDrawerProps {
 
 /** User import: download the template, upload to parse (drag or click), then commit with policies. */
 export function UserImportDrawer({ open, onClose }: UserImportDrawerProps) {
+  const { t } = useI18n()
+  const statuses = STATUS_OPTIONS.map(option => ({ value: String(option.value), label: t(option.labelKey) }))
   const queryClient = useQueryClient()
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
@@ -132,14 +132,14 @@ export function UserImportDrawer({ open, onClose }: UserImportDrawerProps) {
     try {
       await downloadUserImportTemplate()
     } catch (error) {
-      reportError(error, '模板下载失败')
+      reportError(error, translateNow('user.templateError'))
     }
   }
 
   const handleFile = async (nextFile: File) => {
     const name = nextFile.name.toLowerCase()
     if (!name.endsWith('.xlsx') && !name.endsWith('.xls')) {
-      toast.add({ title: '请选择 Excel 文件（.xlsx / .xls）', type: 'error' })
+      toast.add({ title: translateNow('user.chooseExcel'), type: 'error' })
       return
     }
 
@@ -170,13 +170,13 @@ export function UserImportDrawer({ open, onClose }: UserImportDrawerProps) {
         defaultStatus
       })
       toast.add({
-        title: `导入完成：新增 ${imported.insertRows} 条，修改 ${imported.updateRows} 条`,
+        title: translateNow('user.importFinished', { created: imported.insertRows, updated: imported.updateRows }),
         type: 'success'
       })
       await queryClient.invalidateQueries({ queryKey: userKeys.lists() })
       onClose()
     } catch (error) {
-      reportError(error, '导入失败，请重试')
+      reportError(error, translateNow('user.importError'))
       // An expired import session cannot be retried with the same key, so send the user back
       // to the upload step instead of leaving an invalid "开始导入" button.
       if (isImportExpired(error)) {
@@ -193,7 +193,7 @@ export function UserImportDrawer({ open, onClose }: UserImportDrawerProps) {
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title="导入用户"
+      title={t('user.import')}
       icon={<Upload className="size-4" />}
       width={36}
       closeDisabled={busy}
@@ -203,14 +203,12 @@ export function UserImportDrawer({ open, onClose }: UserImportDrawerProps) {
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-col gap-1">
-              <span className="text-sm font-medium">下载导入模板</span>
-              <span className="text-xs text-muted-foreground">
-                请按照模板要求填写数据，填写完毕后，请先上传并进行解析。
-              </span>
+              <span className="text-sm font-medium">{t('user.importTemplate')}</span>
+              <span className="text-xs text-muted-foreground">{t('user.importHint')}</span>
             </div>
             <Button type="button" variant="outline" className="shrink-0" onClick={() => void handleDownloadTemplate()}>
               <Download />
-              下载模板
+              {t('user.downloadTemplate')}
             </Button>
           </div>
 
@@ -229,7 +227,7 @@ export function UserImportDrawer({ open, onClose }: UserImportDrawerProps) {
             <button
               type="button"
               disabled={busy}
-              aria-label="上传并解析 Excel 文件"
+              aria-label={t('user.parseExcel')}
               onClick={() => fileInputRef.current?.click()}
               onDragEnter={event => {
                 event.preventDefault()
@@ -263,25 +261,27 @@ export function UserImportDrawer({ open, onClose }: UserImportDrawerProps) {
               ) : (
                 <FileSpreadsheet className="size-8 text-muted-foreground" />
               )}
-              <span className="text-sm font-medium">{parsing ? '解析中' : '拖拽文件到此处，或点击上传'}</span>
-              <span className="text-xs text-muted-foreground">仅支持 .xlsx / .xls</span>
+              <span className="text-sm font-medium">{parsing ? t('user.parsing') : t('user.dropFile')}</span>
+              <span className="text-xs text-muted-foreground">{t('user.acceptedTypes')}</span>
               {file ? (
-                <span className="max-w-full truncate text-xs text-muted-foreground">已选择：{file.name}</span>
+                <span className="max-w-full truncate text-xs text-muted-foreground">
+                  {t('user.selectedFile', { name: file.name })}
+                </span>
               ) : null}
             </button>
 
             {parseResult ? (
               <div className="absolute inset-0 flex flex-col justify-center gap-3 overflow-auto rounded-xl border-2 border-primary/40 bg-background/60 p-4 backdrop-blur-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium">解析结果</span>
+                  <span className="text-sm font-medium">{t('user.parseResults')}</span>
                   {file ? <span className="max-w-full truncate text-xs text-muted-foreground">{file.name}</span> : null}
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  <Stat label="总计" value={parseResult.totalRows} />
-                  <Stat label="有效" value={parseResult.validRows} />
-                  <Stat label="重复用户" value={parseResult.duplicateUserRows} />
-                  <Stat label="重复邮箱" value={parseResult.duplicateEmailRows} />
-                  <Stat label="重复手机" value={parseResult.duplicatePhoneRows} />
+                  <Stat label={t('crud.total')} value={parseResult.totalRows} />
+                  <Stat label={t('user.validRows')} value={parseResult.validRows} />
+                  <Stat label={t('user.duplicateUser')} value={parseResult.duplicateUserRows} />
+                  <Stat label={t('user.duplicateEmail')} value={parseResult.duplicateEmailRows} />
+                  <Stat label={t('user.duplicatePhone')} value={parseResult.duplicatePhoneRows} />
                 </div>
               </div>
             ) : null}
@@ -290,33 +290,38 @@ export function UserImportDrawer({ open, onClose }: UserImportDrawerProps) {
           {parseResult ? (
             <>
               <div className="flex flex-col gap-3 rounded-lg border p-4">
-                <span className="text-sm font-medium">确认导入</span>
-                <PolicySelect label="重复用户" value={duplicateUser} onChange={setDuplicateUser} disabled={importing} />
+                <span className="text-sm font-medium">{t('user.confirmImport')}</span>
                 <PolicySelect
-                  label="重复邮箱"
+                  label={t('user.duplicateUser')}
+                  value={duplicateUser}
+                  onChange={setDuplicateUser}
+                  disabled={importing}
+                />
+                <PolicySelect
+                  label={t('user.duplicateEmail')}
                   value={duplicateEmail}
                   onChange={setDuplicateEmail}
                   disabled={importing}
                 />
                 <PolicySelect
-                  label="重复手机"
+                  label={t('user.duplicatePhone')}
                   value={duplicatePhone}
                   onChange={setDuplicatePhone}
                   disabled={importing}
                 />
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm text-muted-foreground">默认状态</span>
+                  <span className="text-sm text-muted-foreground">{t('user.defaultStatus')}</span>
                   <Select
-                    items={STATUS_ITEMS}
+                    items={statuses}
                     value={String(defaultStatus)}
                     onValueChange={next => setDefaultStatus(Number(next) as UserStatus)}
                   >
-                    <SelectTrigger size="sm" className="w-32" disabled={importing}>
+                    <SelectTrigger aria-label={t('user.defaultStatus')} size="sm" className="w-32" disabled={importing}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent side="top">
                       <SelectGroup>
-                        {STATUS_OPTIONS.map(option => (
+                        {statuses.map(option => (
                           <SelectItem key={option.value} value={String(option.value)}>
                             {option.label}
                           </SelectItem>
@@ -333,12 +338,12 @@ export function UserImportDrawer({ open, onClose }: UserImportDrawerProps) {
 
       <DrawerFooter>
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-          取消
+          {t('crud.cancel')}
         </Button>
         {parseResult ? (
           <Button type="button" variant="outline" disabled={busy} onClick={resetUpload}>
             <RotateCcw />
-            重新上传
+            {t('user.reupload')}
           </Button>
         ) : null}
         <Button
@@ -349,10 +354,10 @@ export function UserImportDrawer({ open, onClose }: UserImportDrawerProps) {
           {importing ? (
             <>
               <Spinner />
-              导入中
+              {t('user.importing')}
             </>
           ) : (
-            '开始导入'
+            t('user.startImport')
           )}
         </Button>
       </DrawerFooter>

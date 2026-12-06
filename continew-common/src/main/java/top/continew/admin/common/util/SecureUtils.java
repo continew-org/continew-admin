@@ -19,13 +19,15 @@ package top.continew.admin.common.util;
 import cn.hutool.core.codec.Base64;
 import cn.hutool.core.util.CharsetUtil;
 import cn.hutool.core.util.ReUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.SecureUtil;
 import cn.hutool.crypto.asymmetric.KeyType;
 import lombok.extern.slf4j.Slf4j;
 import top.continew.admin.common.config.RsaProperties;
 import top.continew.admin.common.constant.RegexConstants;
+import top.continew.admin.common.i18n.AdminMessages;
+import top.continew.starter.core.exception.BadRequestException;
 import top.continew.starter.core.util.ExceptionUtils;
-import top.continew.starter.core.util.validation.ValidationUtils;
 
 /**
  * 加密/解密工具类
@@ -47,7 +49,7 @@ public class SecureUtils {
      */
     public static String encryptByRsaPublicKey(String data) {
         String publicKey = RsaProperties.publicKey();
-        ValidationUtils.throwIfBlank(publicKey, "请配置 RSA 公钥");
+        AdminMessages.reject(StrUtil.isBlank(publicKey), "auth.rsa.publicKeyRequired");
         return encryptByRsaPublicKey(data, publicKey);
     }
 
@@ -71,7 +73,7 @@ public class SecureUtils {
      */
     public static String decryptByRsaPrivateKey(String data) {
         String privateKey = RsaProperties.privateKey();
-        ValidationUtils.throwIfBlank(privateKey, "请配置 RSA 私钥");
+        AdminMessages.reject(StrUtil.isBlank(privateKey), "auth.rsa.privateKeyRequired");
         return decryptByRsaPrivateKey(data, privateKey);
     }
 
@@ -113,11 +115,17 @@ public class SecureUtils {
         String rawPassword = ExceptionUtils.exToNull(
             () -> decryptByRsaPrivateKey(encryptedPasswordByRsaPublicKey),
             e -> log.error("RSA 解密失败", e));
-        ValidationUtils.throwIfBlank(rawPassword, errorMsg);
+        if (StrUtil.isBlank(rawPassword)) {
+            if ("auth.password.decryptFailed".equals(errorMsg)
+                || "auth.password.currentDecryptFailed".equals(errorMsg)
+                || "auth.password.newDecryptFailed".equals(errorMsg)) {
+                throw AdminMessages.badRequest(errorMsg);
+            }
+            throw new BadRequestException(errorMsg);
+        }
         if (isVerifyPattern) {
-            ValidationUtils.throwIf(!ReUtil
-                .isMatch(RegexConstants.PASSWORD, rawPassword),
-                "密码长度为 8-32 个字符，支持大小写字母、数字、特殊字符，至少包含字母和数字");
+            AdminMessages.reject(!ReUtil
+                .isMatch(RegexConstants.PASSWORD, rawPassword), "auth.password.format");
         }
         return rawPassword;
     }

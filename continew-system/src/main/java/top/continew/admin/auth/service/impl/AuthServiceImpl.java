@@ -32,6 +32,8 @@ import top.continew.admin.auth.model.resp.RouteResp;
 import top.continew.admin.auth.service.AuthService;
 import top.continew.admin.common.context.RoleContext;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.common.i18n.AdminMessages;
+import top.continew.admin.common.i18n.SupportedLocales;
 import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.enums.MenuTypeEnum;
 import top.continew.admin.system.model.resp.ClientResp;
@@ -39,8 +41,6 @@ import top.continew.admin.system.model.resp.MenuResp;
 import top.continew.admin.system.service.ClientService;
 import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleService;
-import top.continew.starter.core.exception.BadRequestException;
-import top.continew.starter.core.util.validation.ValidationUtils;
 import top.continew.starter.extension.crud.annotation.TreeField;
 import top.continew.starter.extension.crud.autoconfigure.CrudProperties;
 
@@ -49,6 +49,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -74,16 +75,19 @@ public class AuthServiceImpl implements AuthService {
         // 校验客户端
         ClientResp client = clientService.getByClientId(req.getClientId());
         if (client == null) {
-            throw new BadRequestException("客户端不存在");
+            throw AdminMessages.badRequest("auth.client.notFound");
         }
-        ValidationUtils.throwIf(DisEnableStatusEnum.DISABLE.equals(client.getStatus()), "客户端已禁用");
-        ValidationUtils.throwIf(!client.getAuthType().contains(authType.getValue()),
-            "该客户端暂未授权 [{}] 认证", authType
-                .getDescription());
+        AdminMessages.reject(DisEnableStatusEnum.DISABLE.equals(client.getStatus()),
+            "auth.client.disabled");
+        if (!client.getAuthType().contains(authType.getValue())) {
+            throw AdminMessages.badRequest("auth.client.typeNotAuthorized",
+                AdminMessages.enumLabel("auth_type_enum", authType, authType.getDescription()));
+        }
         // 获取处理器
         LoginHandler<LoginReq> loginHandler = loginHandlerFactory.getHandler(authType);
         if (loginHandler == null) {
-            throw new BadRequestException("不支持的认证类型 [" + authType.getDescription() + "]");
+            throw AdminMessages.badRequest("auth.client.unsupportedType",
+                AdminMessages.enumLabel("auth_type_enum", authType, authType.getDescription()));
         }
         // 登录前置处理
         loginHandler.preLogin(req, client, request);
@@ -96,6 +100,11 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public List<RouteResp> buildRouteTree(Long userId) {
+        return buildRouteTree(userId, Locale.SIMPLIFIED_CHINESE);
+    }
+
+    @Override
+    public List<RouteResp> buildRouteTree(Long userId, Locale locale) {
         Set<RoleContext> roles = roleService.listByUserId(userId);
         if (CollUtil.isEmpty(roles)) {
             return new ArrayList<>(0);
@@ -122,7 +131,8 @@ public class AuthServiceImpl implements AuthService {
             TreeUtil.build(routeMenus, treeField.rootId(), treeNodeConfig, (menu, tree) -> {
                 tree.setId(menu.getId());
                 tree.setParentId(menu.getParentId());
-                tree.setName(menu.getTitle());
+                tree.setName(
+                    SupportedLocales.displayLabel(menu.getTitle(), menu.getTitleEn(), locale));
                 tree.setWeight(menu.getSort());
                 tree.putExtra("type", menu.getType().getValue());
                 tree.putExtra("path", menu.getPath());

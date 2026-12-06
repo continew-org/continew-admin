@@ -2,23 +2,25 @@ import { type ErrorComponentProps, Link } from '@tanstack/react-router'
 
 import { TriangleAlert } from 'lucide-react'
 
+import { useI18n } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 
 import { StatusPage } from './status-page'
 import { HOME_PATH } from '@/navigation/route-titles'
 
 export function RootError({ error, reset }: ErrorComponentProps) {
+  const { t } = useI18n()
   return (
     <StatusPage
       icon={TriangleAlert}
       iconClassName="text-destructive"
-      title="页面出错了"
-      description="加载页面时发生意外错误，请重试或返回首页。"
+      title={t('shell.pageError')}
+      description={t('shell.pageErrorDescription')}
       actions={
         <>
-          <Button onClick={reset}>重试</Button>
+          <Button onClick={reset}>{t('crud.retry')}</Button>
           <Button nativeButton={false} variant="outline" render={<Link to={HOME_PATH} replace />}>
-            返回首页
+            {t('shell.returnHome')}
           </Button>
         </>
       }

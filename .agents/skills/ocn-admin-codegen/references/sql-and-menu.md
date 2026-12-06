@@ -13,6 +13,13 @@
   审计列写法与 `main_table.sql`（`mysql/` 与 `postgresql/` 下同名文件）一致，
   `tenant_id` 写法照 `plugin_tenant.sql` 的 ALTER 段（main_table.sql 无此列）；
   方言差异（反引号 vs 双引号、类型对齐）参照 `examples/db/` 两份 biz_demo.sql
+- 树表追加 `parent_id bigint NOT NULL DEFAULT 0`、`sort int NOT NULL DEFAULT 999` 与
+  `idx_parent_id`；根节点统一 0
+- 主从表的主表按单表规范建；子表增加主表外键（如 `order_id`）、`sort`、审计五列、`tenant_id`、
+  `deleted`，外键建 `idx_<主表>_id`。主表与子表可放在同一文件的两个 changeset，或拆成两个文件，
+  mysql/ 与 postgresql/ 两份必须同步
+- 媒体字段用 `varchar(512)`，注释写「图片/文件 URL」
+- 唯一索引带 `tenant_id` 与 `deleted`；租户隔离只约束查询，不会放宽数据库唯一约束
 - 在 `continew-server/src/main/resources/db/changelog/db.changelog-master.yaml` 登记 include：
   MySQL 行插在 MySQL 段最后一个 include 之后真实生效；PostgreSQL 段当前整段处于注释状态，
   PG 行按注释风格插入（保持现状，不擅自启用）
@@ -20,14 +27,15 @@
 
 ## 2. 菜单数据
 
-- 生成 `sys_menu` 的 INSERT SQL（目录 type=1 / 页面 type=2 / 按钮 type=3），
-  存放 `db/changelog/mysql/<domain>/<name>_menu.sql`（MySQL 语法），并按第 1 节同法登记变更集；
-  PostgreSQL 环境按 `postgresql/main_data.sql` 既有风格把 `b'0'` 改为 `false` 后另存一份，两份同步提供
+- `sys_menu` 的目录、页面、按钮分别写 `title` 与 `title_en`。示例页面保存 `'示例管理', 'Examples'`，不另设英文路由；预置数据库字典项同理配对 `label`、`label_en`，保留 `value`。用户填写的业务名称不加翻译列。
+- 示例菜单 INSERT 使用两库都支持的 `FALSE` 和小写列名，分别放到 `db/changelog/{mysql,postgresql}/<domain>/<name>_menu.sql`，在各方言的 `i18n.sql` 之后登记。已执行过的模块只新增变更集，不回改旧 INSERT。
 - 页面菜单的 path 填前端路由 URL（如 `/system/goods`），挂载点按字段映射轮选项
   （挂「系统管理」目录 / 新建目录）；**component 字段不参与新前端路由解析，
   填与不填都不影响页面渲染，但为兼容旧约定仍按 `<module>/<name>/index` 填**
 - 按钮菜单的 permission 必须与 SKILL.md §4 推导的权限码逐字一致；
   Api 集里没有的（如未选 EXPORT）不造对应按钮
+- 树表的 `TREE` 接口映射为 `:list`，按钮写 `:list`，不要写 `:tree`
+- 主从表只有主表一页与主表按钮；子表复用主表权限，不生成子表菜单
 - 菜单 ID 段位：整段自拟（样例用 4000-4005），存量已占用：1000-2053（系统与监控）、
   3000-3025（多租户）、7000-7018（能力开放）、8000-8023（任务调度）；
   9000-9014 为历史清退段位，已释放可复用；与库内数据冲突时整段换号

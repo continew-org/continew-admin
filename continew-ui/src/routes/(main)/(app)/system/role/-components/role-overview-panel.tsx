@@ -8,6 +8,7 @@ import { usePermission } from '@/hooks/use-permission'
 import { deptKeys, getDeptTree, type DeptResp } from '@/lib/api/dept'
 import type { RoleResp } from '@/lib/api/role'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
+import { useI18n } from '@/lib/i18n'
 
 import { DataScopeBadge } from './role-badge'
 import { useRoleDetail } from './use-role-detail'
@@ -28,6 +29,7 @@ function collectDeptNames(nodes: DeptResp[], acc: Map<string, string>) {
 }
 
 export function RoleOverviewPanel({ role }: RoleOverviewPanelProps) {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const detail = useRoleDetail(role.id)
 
@@ -63,57 +65,61 @@ export function RoleOverviewPanel({ role }: RoleOverviewPanelProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-5">
       <section className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium">基本信息</h3>
+        <h3 className="text-sm font-medium">{t('role.basicInfo')}</h3>
         <DetailGrid>
-          <DetailField label="角色名称">{record.name}</DetailField>
-          <DetailField label="角色编码">
+          <DetailField label={t('role.name')}>{record.name}</DetailField>
+          <DetailField label={t('role.code')}>
             <span className="font-mono text-xs">{record.code || EMPTY_PLACEHOLDER}</span>
           </DetailField>
-          <DetailField label="数据权限">
+          <DetailField label={t('role.scope')}>
             <DataScopeBadge scope={record.dataScope} />
           </DetailField>
-          <DetailField label="排序">{record.sort}</DetailField>
+          <DetailField label={t('crud.sort')}>{record.sort}</DetailField>
           {isCustomScope && (
             <>
-              <DetailField label="权限部门" className="sm:col-span-2">
-                {scopeDeptNames.length ? scopeDeptNames.join('、') : EMPTY_PLACEHOLDER}
+              <DetailField label={t('role.scopeDepts')} className="sm:col-span-2">
+                {scopeDeptNames.length ? scopeDeptNames.join(t('role.listSeparator')) : EMPTY_PLACEHOLDER}
               </DetailField>
-              <DetailField label="父子联动">
-                {record.deptCheckStrictly ? '独立选择（不联动）' : '勾选父部门时自动勾选全部子部门'}
+              <DetailField label={t('role.cascade')}>
+                {record.deptCheckStrictly ? t('role.independent') : t('role.deptCascadeHint')}
               </DetailField>
             </>
           )}
-          <DetailField label="类型">
+          <DetailField label={t('crud.type')}>
             <span className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="outline">角色</Badge>
-              {record.isSystem && <Badge variant="outline">内置</Badge>}
+              <Badge variant="outline">{t('role.roleType')}</Badge>
+              {record.isSystem && <Badge variant="outline">{t('crud.builtIn')}</Badge>}
             </span>
           </DetailField>
-          <DetailField label="描述" className="sm:col-span-2">
+          <DetailField label={t('crud.description')} className="sm:col-span-2">
             {record.description || EMPTY_PLACEHOLDER}
           </DetailField>
         </DetailGrid>
       </section>
 
       <section className="flex flex-col gap-3 border-t pt-4">
-        <h3 className="text-sm font-medium">配置摘要</h3>
+        <h3 className="text-sm font-medium">{t('role.configSummary')}</h3>
         <DetailGrid>
-          <DetailField label="功能权限">
-            <span className="tabular-nums">{record.menuIds.length} 个菜单 / 按钮节点</span>
+          <DetailField label={t('role.permissions')}>
+            <span className="tabular-nums">{t('role.menuNodeCount', { count: record.menuIds.length })}</span>
           </DetailField>
-          <DetailField label="自定义部门">
-            {isCustomScope ? <span className="tabular-nums">{record.deptIds.length} 个</span> : '不适用'}
+          <DetailField label={t('role.customDepts')}>
+            {isCustomScope ? (
+              <span className="tabular-nums">{t('role.itemCount', { count: record.deptIds.length })}</span>
+            ) : (
+              t('role.notApplicable')
+            )}
           </DetailField>
         </DetailGrid>
       </section>
 
       <section className="flex flex-col gap-3 border-t pt-4">
-        <h3 className="text-sm font-medium">审计信息</h3>
+        <h3 className="text-sm font-medium">{t('role.auditInfo')}</h3>
         <DetailGrid>
-          <DetailField label="创建人">{record.createUserString || EMPTY_PLACEHOLDER}</DetailField>
-          <DetailField label="创建时间">{record.createTime || EMPTY_PLACEHOLDER}</DetailField>
-          <DetailField label="修改人">{record.updateUserString || EMPTY_PLACEHOLDER}</DetailField>
-          <DetailField label="修改时间">{record.updateTime || EMPTY_PLACEHOLDER}</DetailField>
+          <DetailField label={t('crud.createdBy')}>{record.createUserString || EMPTY_PLACEHOLDER}</DetailField>
+          <DetailField label={t('crud.createdAt')}>{record.createTime || EMPTY_PLACEHOLDER}</DetailField>
+          <DetailField label={t('crud.updatedBy')}>{record.updateUserString || EMPTY_PLACEHOLDER}</DetailField>
+          <DetailField label={t('crud.updatedAt')}>{record.updateTime || EMPTY_PLACEHOLDER}</DetailField>
         </DetailGrid>
       </section>
     </div>

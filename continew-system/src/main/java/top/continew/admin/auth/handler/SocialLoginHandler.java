@@ -40,6 +40,7 @@ import top.continew.admin.common.constant.RegexConstants;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.enums.GenderEnum;
 import top.continew.admin.common.enums.RoleCodeEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.MessageTemplateEnum;
 import top.continew.admin.system.enums.MessageTypeEnum;
 import top.continew.admin.system.model.entity.DeptDO;
@@ -123,7 +124,7 @@ public class SocialLoginHandler extends AbstractLoginHandler<SocialLoginReq> {
             DeptDO dept =
                 deptService.getOne(new LambdaQueryWrapper<DeptDO>().eq(DeptDO::getIsSystem, true)
                     .eq(DeptDO::getParentId, 0));
-            ValidationUtils.throwIf(dept == null, "未查询到系统内置部门");
+            AdminMessages.reject(dept == null, "auth.social.deptMissing");
             user.setDeptId(dept.getId());
             user.setStatus(DisEnableStatusEnum.ENABLE);
             userService.save(user);

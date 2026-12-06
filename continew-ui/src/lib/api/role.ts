@@ -1,32 +1,33 @@
 import { http, type Query } from '@/lib/http'
 import type { DataResourceResp, DataRuleResp } from '@/lib/api/data-rule'
 import type { PageResp } from '@/lib/api/types'
+import type { LabelKey } from '@/lib/i18n/messages'
 
 /**
  * `DataScopeEnum`:
- * 1: 全部数据权限 (ALL)
- * 2: 本部门及以下数据权限 (DEPT_AND_CHILD)
- * 3: 本部门数据权限 (DEPT)
- * 4: 仅本人数据权限 (SELF)
- * 5: 自定义数据权限 (CUSTOM)
+ * 1: all data (ALL)
+ * 2: this department and its descendants (DEPT_AND_CHILD)
+ * 3: this department (DEPT)
+ * 4: own records (SELF)
+ * 5: selected departments (CUSTOM)
  */
 export type DataScope = 1 | 2 | 3 | 4 | 5
 
 export const DATA_SCOPE_OPTIONS = [
-  { value: 1 as const, label: '全部数据权限' },
-  { value: 2 as const, label: '本部门及以下数据权限' },
-  { value: 3 as const, label: '本部门数据权限' },
-  { value: 4 as const, label: '仅本人数据权限' },
-  { value: 5 as const, label: '自定义数据权限' }
+  { value: 1 as const, labelKey: 'role.allScope' },
+  { value: 2 as const, labelKey: 'role.descendantScope' },
+  { value: 3 as const, labelKey: 'role.departmentScope' },
+  { value: 4 as const, labelKey: 'role.selfScope' },
+  { value: 5 as const, labelKey: 'role.customScope' }
 ] as const
 
-export const DATA_SCOPE_MAP: Record<DataScope, string> = {
-  1: '全部数据',
-  2: '本部门及以下',
-  3: '本部门',
-  4: '仅本人',
-  5: '自定义部门'
-}
+export const DATA_SCOPE_KEYS = {
+  1: 'role.allData',
+  2: 'role.descendantData',
+  3: 'role.departmentData',
+  4: 'role.selfData',
+  5: 'role.customData'
+} as const satisfies Record<DataScope, string>
 
 /** One row of `GET /system/role` or `GET /system/role/list`. */
 export interface RoleResp {
@@ -190,15 +191,18 @@ export function unassignRoleFromUsers(userRoleIds: Array<string | number>) {
   return http.del<void>('/system/role/user', { body: userRoleIds })
 }
 
-/** 字段访问权限：1 读写，2 只读，3 脱敏，4 隐藏 */
+/** Field access: 1 read-write, 2 read-only, 3 masked, 4 hidden. */
 export type DataFieldAccess = 1 | 2 | 3 | 4
 
-export const DATA_FIELD_ACCESS_OPTIONS = [
-  { value: 1 as const, label: '读写' },
-  { value: 2 as const, label: '只读' },
-  { value: 3 as const, label: '脱敏' },
-  { value: 4 as const, label: '隐藏' }
-] as const
+export const DATA_FIELD_ACCESS_OPTIONS: ReadonlyArray<{
+  readonly value: DataFieldAccess
+  readonly labelKey: LabelKey
+}> = [
+  { value: 1, labelKey: 'dataRule.fieldAccessReadWrite' },
+  { value: 2, labelKey: 'dataRule.fieldAccessReadOnly' },
+  { value: 3, labelKey: 'dataRule.fieldAccessMask' },
+  { value: 4, labelKey: 'dataRule.fieldAccessHidden' }
+]
 
 /** One field policy already bound to the role. */
 export interface RoleDataFieldResp {

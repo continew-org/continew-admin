@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n/messages'
 import { getRaw } from '@/lib/http'
 
 /** Statistics period of the two charts; the Hub owns the fixed windows. */
@@ -88,7 +89,7 @@ const RELEASES_PATH = '/api/workbench/releases'
 /** A response the Hub answered but did not shape as documented; the panel then shows its error state. */
 export class WorkbenchShapeError extends Error {
   constructor(path: string) {
-    super(`工作台数据格式异常（${path}）`)
+    super(t('workplace.invalidData', { path }))
     this.name = 'WorkbenchShapeError'
   }
 }

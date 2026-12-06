@@ -1,3 +1,6 @@
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import type { ColumnDef, ColumnVisibilityState } from '@tanstack/react-table'
 
 import { Eye, FileText, Pen, Trash2 } from 'lucide-react'
@@ -29,11 +32,15 @@ const ROW_ACTION_PERMISSIONS = [
   'system:notice:delete'
 ]
 
-function yesNoColumn(key: 'isTiming' | 'isTop', header: string): ColumnDef<DataTableFeatures, NoticeResp> {
+function yesNoColumn(
+  key: 'isTiming' | 'isTop',
+  header: string,
+  t: Translator
+): ColumnDef<DataTableFeatures, NoticeResp> {
   return {
     accessorKey: key,
     header,
-    cell: ({ row }) => <FlagBadge active={row.original[key]} activeLabel="是" inactiveLabel="否" />
+    cell: ({ row }) => <FlagBadge active={row.original[key]} activeLabel={t('crud.yes')} inactiveLabel={t('crud.no')} />
   }
 }
 
@@ -44,6 +51,7 @@ function RowActions({
   notice: NoticeResp
   onAction: (action: NoticeAction, notice: NoticeResp) => void
 }) {
+  const { t } = useI18n()
   const { hasPermission, hasAnyPermission } = usePermission()
 
   if (!hasAnyPermission(ROW_ACTION_PERMISSIONS)) {
@@ -65,8 +73,8 @@ function RowActions({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="公告详情"
-              title="公告详情"
+              aria-label={t('notice.details')}
+              title={t('notice.details')}
               onClick={() => onAction('detail', notice)}
             >
               <Eye />
@@ -79,13 +87,13 @@ function RowActions({
             {canPreview && (
               <DropdownMenuItem onClick={() => onAction('view', notice)}>
                 <FileText />
-                预览公告
+                {t('notice.preview')}
               </DropdownMenuItem>
             )}
             {canEdit && (
               <DropdownMenuItem onClick={() => onAction('edit', notice)}>
                 <Pen />
-                修改公告
+                {t('notice.edit')}
               </DropdownMenuItem>
             )}
           </DropdownMenuGroup>
@@ -95,7 +103,7 @@ function RowActions({
           <DropdownMenuGroup>
             <DropdownMenuItem variant="destructive" onClick={() => onAction('delete', notice)}>
               <Trash2 />
-              删除
+              {t('crud.delete')}
             </DropdownMenuItem>
           </DropdownMenuGroup>
         ) : null}
@@ -108,55 +116,56 @@ function RowActions({
 export function createNoticeColumns(
   dicts: NoticeDicts,
   onAction: (action: NoticeAction, notice: NoticeResp) => void,
-  rowOffset: number
+  rowOffset: number,
+  t: Translator
 ): ColumnDef<DataTableFeatures, NoticeResp>[] {
   return [
     {
       id: 'index',
-      header: '序号',
+      header: t('crud.index'),
       enableHiding: false,
       cell: ({ row }) => <div>{rowOffset + row.index + 1}</div>
     },
     {
       accessorKey: 'title',
-      header: '公告标题',
+      header: t('notice.title'),
       cell: ({ row }) => <TextCell value={row.original.title} className="max-w-72 font-medium" />
     },
     {
       accessorKey: 'createUserString',
-      header: '发布人',
+      header: t('notice.publisher'),
       cell: ({ row }) => <TextCell value={row.original.createUserString} />
     },
     {
       accessorKey: 'noticeScope',
-      header: '通知范围',
+      header: t('notice.scope'),
       cell: ({ row }) => <div>{noticeOptionLabel(dicts.scopeOptions, row.original.noticeScope)}</div>
     },
     {
       accessorKey: 'noticeMethods',
-      header: '通知方式',
+      header: t('notice.methods'),
       cell: ({ row }) => <NoticeMethodTags methods={row.original.noticeMethods} options={dicts.methodOptions} />
     },
     {
       accessorKey: 'type',
-      header: '分类',
+      header: t('notice.category'),
       cell: ({ row }) => <NoticeTypeBadge type={row.original.type} options={dicts.typeOptions} />
     },
     {
       accessorKey: 'status',
-      header: '状态',
+      header: t('crud.status'),
       cell: ({ row }) => <NoticeStatusBadge status={row.original.status} options={dicts.statusOptions} />
     },
-    yesNoColumn('isTiming', '是否定时'),
+    yesNoColumn('isTiming', t('notice.scheduled'), t),
     {
       accessorKey: 'publishTime',
-      header: '发布时间',
-      cell: ({ row }) => <TextCell value={row.original.publishTime} />
+      header: t('notice.publishTime'),
+      cell: ({ row }) => <TextCell value={formatLocalDateTime(row.original.publishTime)} />
     },
-    yesNoColumn('isTop', '是否置顶'),
+    yesNoColumn('isTop', t('notice.isPinned'), t),
     {
       id: 'actions',
-      header: () => <div className="text-center">操作</div>,
+      header: () => <div className="text-center">{t('crud.actions')}</div>,
       enableHiding: false,
       cell: ({ row }) => <RowActions notice={row.original} onAction={onAction} />
     }

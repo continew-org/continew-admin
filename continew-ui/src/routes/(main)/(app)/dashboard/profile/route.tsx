@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import { createFileRoute } from '@tanstack/react-router'
 
 import { Separator } from '@/components/ui/separator'
@@ -16,8 +17,9 @@ export const Route = createFileRoute('/(main)/(app)/dashboard/profile')({
 })
 
 function Page() {
+  const { t, locale } = useI18n()
   const user = useAuthStore(state => state.user)
-  const profile = toProfileRecord(user)
+  const profile = toProfileRecord(user, locale)
 
   return (
     <div className="flex flex-col gap-4 pb-4" data-content-padding="false">
@@ -30,13 +32,13 @@ function Page() {
             variant="line"
           >
             <TabsTrigger value="overview" className="gap-2 after:hidden">
-              总览
+              {t('profile.overview')}
             </TabsTrigger>
             <TabsTrigger value="personal" className="gap-2 after:hidden">
-              个人信息
+              {t('profile.personal')}
             </TabsTrigger>
             <TabsTrigger value="security" className="gap-2 after:hidden">
-              安全
+              {t('profile.security')}
             </TabsTrigger>
             <TabsIndicator />
           </TabsList>
@@ -61,10 +63,8 @@ function Page() {
 
           <TabsContent className="py-4" value="security">
             <div className="max-w-md">
-              <h2 className="font-heading text-base font-medium">修改密码</h2>
-              <p className="mt-1 mb-4 text-sm text-muted-foreground">
-                当前密码和新密码会在本地加密后提交，修改成功后所有设备都会退出登录。
-              </p>
+              <h2 className="font-heading text-base font-medium">{t('profile.password')}</h2>
+              <p className="mt-1 mb-4 text-sm text-muted-foreground">{t('profile.passwordHelp')}</p>
               <PasswordForm />
             </div>
           </TabsContent>

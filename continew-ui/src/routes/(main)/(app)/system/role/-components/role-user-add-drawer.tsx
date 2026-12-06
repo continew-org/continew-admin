@@ -1,3 +1,5 @@
+import { t as translateNow } from '@/lib/i18n/messages'
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -41,11 +43,12 @@ interface PaginationFooterProps {
 
 /** Compact footer shared by the two panels: total count plus previous/next and the page position. */
 function PaginationFooter({ total, pageIndex, pageCount, onPrevious, onNext }: PaginationFooterProps) {
+  const { t } = useI18n()
   const currentPage = Math.min(pageIndex + 1, pageCount)
 
   return (
     <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-t px-3 text-xs text-muted-foreground">
-      <span className="tabular-nums">共 {total} 条</span>
+      <span className="tabular-nums">{t('crud.recordCount', { count: total })}</span>
       <Pagination className="mx-0 w-auto">
         <PaginationContent>
           <PaginationItem>
@@ -71,12 +74,13 @@ interface RoleUserAddDrawerProps {
 }
 
 /**
- * The "添加成员" nested drawer opened from the role member drawer. A transfer-style picker:
+ * The "Add members" nested drawer opened from the role member drawer. A transfer-style picker:
  * search and a department tree filter on top, the paged user table on the left and the chosen
  * users on the right. Selection is kept in a map keyed by user id, so it survives paging,
  * searching and department changes. On mobile the two panels stack vertically.
  */
 export function RoleUserAddDrawer({ role, open, onClose, onSuccess }: RoleUserAddDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const shownRole = useLastRecord(role)
   const roleId = shownRole?.id ?? null
@@ -187,7 +191,7 @@ export function RoleUserAddDrawer({ role, open, onClose, onSuccess }: RoleUserAd
     setIsSubmitting(true)
     try {
       await assignRoleToUsers(roleId, Array.from(selected.keys()))
-      toast.add({ title: `已添加 ${selected.size} 名成员`, type: 'success' })
+      toast.add({ title: translateNow('role.membersAdded', { count: selected.size }), type: 'success' })
       void queryClient.invalidateQueries({ queryKey: roleKeys.userIds(roleId) })
       onSuccess()
       onClose()
@@ -204,20 +208,20 @@ export function RoleUserAddDrawer({ role, open, onClose, onSuccess }: RoleUserAd
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title="添加成员"
+      title={t('role.addMembers')}
       icon={<UserPlus className="size-4" />}
       badge={shownRole ? <Badge variant="secondary">{shownRole.name}</Badge> : undefined}
       contentClassName="data-[swipe-axis=x]:[--drawer-content-width:89%] data-[swipe-axis=x]:sm:[--drawer-content-width:89%] data-[swipe-axis=x]:md:[--drawer-content-width:47.5rem]"
     >
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
         <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
-          <TableSearch className="h-8 w-full sm:w-64" placeholder="搜索用户名或昵称" onSearch={handleSearch} />
+          <TableSearch className="h-8 w-full sm:w-64" placeholder={t('role.searchMembers')} onSearch={handleSearch} />
           <DeptTreeSelect
-            triggerPrefix="部门"
-            placeholder="全部部门"
+            triggerPrefix={t('profile.department')}
+            placeholder={t('user.allDepts')}
             placeholderColor="foreground"
             showAllOption
-            allOptionLabel="全部部门"
+            allOptionLabel={t('user.allDepts')}
             value={deptId}
             onChange={handleDeptChange}
             className="w-full sm:w-44"
@@ -237,15 +241,15 @@ export function RoleUserAddDrawer({ role, open, onClose, onSuccess }: RoleUserAd
                         indeterminate={!isAllPageSelected && isSomePageSelected}
                         disabled={selectableUsers.length === 0}
                         onCheckedChange={value => togglePage(Boolean(value))}
-                        aria-label="全选本页"
+                        aria-label={t('crud.selectPage')}
                       />
                     </TableHead>
-                    <TableHead className="w-12">序号</TableHead>
-                    <TableHead>昵称</TableHead>
-                    <TableHead>用户名</TableHead>
-                    <TableHead>状态</TableHead>
-                    <TableHead>所属部门</TableHead>
-                    <TableHead>描述</TableHead>
+                    <TableHead className="w-12">{t('crud.index')}</TableHead>
+                    <TableHead>{t('profile.nickname')}</TableHead>
+                    <TableHead>{t('login.username')}</TableHead>
+                    <TableHead>{t('crud.status')}</TableHead>
+                    <TableHead>{t('user.department')}</TableHead>
+                    <TableHead>{t('crud.description')}</TableHead>
                   </TableRow>
                 </TableHeader>
 
@@ -261,13 +265,13 @@ export function RoleUserAddDrawer({ role, open, onClose, onSuccess }: RoleUserAd
                   ) : query.isError ? (
                     <TableRow>
                       <TableCell colSpan={7} className="h-32">
-                        <QueryState state="error" title="用户列表加载失败" onRetry={() => void query.refetch()} />
+                        <QueryState state="error" title={t('crud.usersError')} onRetry={() => void query.refetch()} />
                       </TableCell>
                     </TableRow>
                   ) : users.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={7} className="h-32">
-                        <QueryState state="empty" title="未找到用户" />
+                        <QueryState state="empty" title={t('crud.noUsers')} />
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -306,7 +310,7 @@ export function RoleUserAddDrawer({ role, open, onClose, onSuccess }: RoleUserAd
                               <span>{user.nickname || EMPTY_PLACEHOLDER}</span>
                               {isAssigned ? (
                                 <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground">
-                                  已在角色中
+                                  {t('role.alreadyMember')}
                                 </Badge>
                               ) : null}
                             </div>
@@ -346,7 +350,7 @@ export function RoleUserAddDrawer({ role, open, onClose, onSuccess }: RoleUserAd
           {/* Chosen users */}
           <div className="flex flex-none flex-col rounded-md border md:min-h-0 md:w-64 md:shrink-0">
             <div className="flex h-10 shrink-0 items-center justify-between border-b bg-muted px-3">
-              <span>已选 {selected.size} 人</span>
+              <span>{t('role.selectedCount', { count: selected.size })}</span>
               {selected.size > 0 ? (
                 <Button
                   variant="default"
@@ -355,14 +359,16 @@ export function RoleUserAddDrawer({ role, open, onClose, onSuccess }: RoleUserAd
                     setSelectedPageIndex(0)
                   }}
                 >
-                  清空
+                  {t('crud.clear')}
                 </Button>
               ) : null}
             </div>
 
             <div className="p-2 md:min-h-0 md:flex-1 md:overflow-y-auto">
               {selected.size === 0 ? (
-                <div className="flex h-24 items-center justify-center text-xs text-muted-foreground">未选择用户</div>
+                <div className="flex h-24 items-center justify-center text-xs text-muted-foreground">
+                  {t('role.noSelection')}
+                </div>
               ) : (
                 <div className="flex flex-col gap-1">
                   {pagedSelectedUsers.map(user => {
@@ -387,7 +393,7 @@ export function RoleUserAddDrawer({ role, open, onClose, onSuccess }: RoleUserAd
                         <Button
                           variant="ghost"
                           size="icon-xs"
-                          aria-label={`移除 ${name}`}
+                          aria-label={t('crud.removeNamed', { name })}
                           onClick={() => toggleUser(user)}
                         >
                           <X />
@@ -414,10 +420,14 @@ export function RoleUserAddDrawer({ role, open, onClose, onSuccess }: RoleUserAd
 
       <DrawerFooter>
         <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
-          取消
+          {t('crud.cancel')}
         </Button>
         <Button onClick={() => void handleSubmit()} disabled={selected.size === 0 || isSubmitting}>
-          {isSubmitting ? '添加中' : selected.size > 0 ? `确定添加 (${selected.size})` : '确定添加'}
+          {isSubmitting
+            ? t('role.adding')
+            : selected.size > 0
+              ? t('role.addCount', { count: selected.size })
+              : t('role.confirmAdd')}
         </Button>
       </DrawerFooter>
     </EntityDrawer>

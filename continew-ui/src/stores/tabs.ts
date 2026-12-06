@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n/messages'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 
@@ -11,7 +12,9 @@ export interface TabItem {
 
 export const DEFAULT_PINNED_TAB: TabItem = {
   id: '/dashboard/workplace',
-  title: '工作台',
+  get title() {
+    return t('nav.workplace')
+  },
   path: '/dashboard/workplace',
   closable: false,
   icon: 'desktop'
@@ -24,6 +27,8 @@ const STORAGE_VERSION = 1
 const LEGACY_PINNED_PATH = '/dashboard'
 
 interface TabsState {
+  owner: string | null
+  bindOwner: (owner: string) => void
   tabs: TabItem[]
   /** Paths in the order they were last visited, newest last; used to pick the tab to fall back to. */
   history: string[]
@@ -65,6 +70,10 @@ const sortPinned = (tabs: TabItem[]) => [...tabs.filter(t => !t.closable), ...ta
 export const useTabsStore = create<TabsState>()(
   persist(
     (set, get) => ({
+      owner: null,
+      bindOwner: owner => {
+        if (get().owner !== owner) set({ owner, tabs: [DEFAULT_PINNED_TAB], history: [] })
+      },
       tabs: [DEFAULT_PINNED_TAB],
       history: [],
 
@@ -88,7 +97,7 @@ export const useTabsStore = create<TabsState>()(
           ...tabs,
           {
             id: path,
-            title: title || '新标签页',
+            title: title || t('nav.newTab'),
             path,
             closable: path === DEFAULT_PINNED_TAB.path ? false : closable,
             icon
@@ -164,7 +173,7 @@ export const useTabsStore = create<TabsState>()(
         if (nextTabs.length !== tabs.length) set({ tabs: nextTabs })
       },
 
-      resetTabs: () => set({ tabs: [DEFAULT_PINNED_TAB], history: [] })
+      resetTabs: () => set({ owner: null, tabs: [DEFAULT_PINNED_TAB], history: [] })
     }),
     {
       name: STORAGE_KEY,
@@ -175,7 +184,7 @@ export const useTabsStore = create<TabsState>()(
       migrate: (persisted: unknown) => {
         const tabs = (persisted as { tabs?: unknown } | null)?.tabs
         if (!Array.isArray(tabs)) {
-          return { tabs: [DEFAULT_PINNED_TAB] }
+          return { tabs: [DEFAULT_PINNED_TAB], owner: null }
         }
 
         const seen = new Set<string>()
@@ -191,10 +200,10 @@ export const useTabsStore = create<TabsState>()(
           return true
         })
 
-        return { tabs: [DEFAULT_PINNED_TAB, ...kept] }
+        return { tabs: [DEFAULT_PINNED_TAB, ...kept], owner: null }
       },
       storage: createJSONStorage(() => sessionStorage),
-      partialize: state => ({ tabs: state.tabs })
+      partialize: state => ({ tabs: state.tabs, owner: state.owner })
     }
   )
 )

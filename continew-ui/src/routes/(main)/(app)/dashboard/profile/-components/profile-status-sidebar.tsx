@@ -1,22 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
-import { format } from 'date-fns'
 import { CircleCheck } from 'lucide-react'
 
 import { Skeleton } from '@/components/ui/skeleton'
 import { usePermission } from '@/hooks/use-permission'
+import { formatLocalMinute } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { listLogs, logKeys } from '@/lib/api/log'
 import { useAuthStore } from '@/stores/auth/auth-provider'
 
-function formatDateTime(value?: string | null) {
-  if (!value) {
-    return '—'
-  }
-
-  const date = new Date(value.replace(' ', 'T'))
-  return Number.isNaN(date.getTime()) ? value : format(date, 'yyyy-MM-dd HH:mm')
-}
-
 export function ProfileStatusSidebar() {
+  const { t, locale } = useI18n()
   const user = useAuthStore(state => state.user)
   const { hasPermission } = usePermission()
   const canViewLoginLog = hasPermission('monitor:log:list')
@@ -48,16 +41,18 @@ export function ProfileStatusSidebar() {
 
   return (
     <aside>
-      <h2 className="font-heading text-sm font-medium">账户记录</h2>
+      <h2 className="font-heading text-sm font-medium">{t('profile.history')}</h2>
       <div className="mt-4 flex items-start gap-2">
         <CircleCheck aria-hidden="true" className="mt-0.5 size-4 text-muted-foreground" />
         <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium">账号状态正常</p>
+          <p className="text-sm font-medium">{t('profile.active')}</p>
           {query.isPending && canViewLoginLog ? (
             <Skeleton className="h-4 w-36" />
           ) : (
             <p className="text-xs text-muted-foreground">
-              最后登录时间：{canViewLoginLog ? formatDateTime(lastLoginTime) : '—'}
+              {t('profile.lastLogin', {
+                time: canViewLoginLog ? formatLocalMinute(lastLoginTime, locale) || '—' : '—'
+              })}
             </p>
           )}
         </div>

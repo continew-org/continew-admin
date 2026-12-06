@@ -6,11 +6,12 @@ import { Boxes } from 'lucide-react'
 import { z } from 'zod'
 
 import { EntityDrawer } from '@/components/entity-drawer'
+import { LocalFieldError } from '@/components/local-field-error'
 import { QueryState } from '@/components/query-state'
 import { RequiredMark } from '@/components/required-mark'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter } from '@/components/ui/drawer'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -19,21 +20,23 @@ import { toast } from '@/components/ui/toast'
 import { useDetailQuery } from '@/hooks/use-detail-query'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
 import { createDemo, demoKeys, getDemo, updateDemo, type DemoDetailResp, type DemoReq } from '@/lib/api/demo'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 
-function normalizeOnlineTime(value: string) {
+function normalizeOnlineTime(value: string): string {
   // datetime-local stops at minute precision, while the API expects yyyy-MM-dd HH:mm:ss
   const withSeconds = value.length === 16 ? `${value}:00` : value
   return withSeconds.replace('T', ' ')
 }
 
-function toDatetimeLocal(value: string | null) {
+function toDatetimeLocal(value: string | null): string | null {
   return value ? value.replace(' ', 'T') : null
 }
 
 const formSchema = z
   .object({
-    name: z.string().trim().min(1, '请输入名称').max(64, '名称长度不能超过 64 个字符'),
-    quantity: z.string().regex(/^\d+$/, '数量必须是大于等于 0 的整数'),
+    name: z.string().trim().min(1, 'validation.demoName').max(64, 'validation.demoNameLength'),
+    quantity: z.string().regex(/^\d+$/, 'validation.demoQuantity'),
     onlineTime: z.string().nullable(),
     extConfig: z.string().nullable()
   })
@@ -43,10 +46,10 @@ const formSchema = z
     try {
       const parsed: unknown = JSON.parse(value.extConfig)
       if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        ctx.addIssue({ code: 'custom', path: ['extConfig'], message: '扩展配置必须是 JSON 对象' })
+        ctx.addIssue({ code: 'custom', path: ['extConfig'], message: 'validation.demoObject' })
       }
     } catch {
-      ctx.addIssue({ code: 'custom', path: ['extConfig'], message: '扩展配置必须是合法 JSON' })
+      ctx.addIssue({ code: 'custom', path: ['extConfig'], message: 'validation.demoJson' })
     }
   })
 
@@ -77,6 +80,7 @@ interface DemoFormDrawerProps {
 
 /** Creates or edits a demo; every action is a drawer, matching the notice management screen. */
 export function DemoFormDrawer({ demoId, open, onClose }: DemoFormDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
 
   const isEdit = demoId !== null
@@ -104,12 +108,12 @@ export function DemoFormDrawer({ demoId, open, onClose }: DemoFormDrawerProps) {
       try {
         if (demoId === null) {
           await createDemo(body)
-          finish('新增成功')
+          finish(translateNow('crud.created'))
           return
         }
 
         await updateDemo(demoId, body)
-        finish('修改成功')
+        finish(translateNow('crud.updated'))
       } catch {
         // The HTTP layer already reported the failure.
       }
@@ -130,7 +134,7 @@ export function DemoFormDrawer({ demoId, open, onClose }: DemoFormDrawerProps) {
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isEdit ? '修改示例' : '新增示例'}
+      title={isEdit ? t('demo.edit') : t('demo.create')}
       icon={<Boxes className="size-4" />}
       width={48}
       canClose={() => !form.state.isSubmitting}
@@ -152,20 +156,22 @@ export function DemoFormDrawer({ demoId, open, onClose }: DemoFormDrawerProps) {
 
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
-                      <FieldLabel>
-                        名称
+                      <FieldLabel htmlFor="demo-name">
+                        {t('crud.name')}
                         <RequiredMark />
                       </FieldLabel>
                       <Input
+                        id="demo-name"
                         name="name"
+                        aria-describedby={invalid ? `demo-${field.name}-error` : undefined}
                         value={field.state.value}
                         maxLength={64}
-                        placeholder="请输入名称"
+                        placeholder={t('validation.demoName')}
                         aria-invalid={invalid}
                         onChange={event => field.handleChange(event.target.value)}
                         onBlur={field.handleBlur}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError id={`demo-${field.name}-error`} errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -177,12 +183,14 @@ export function DemoFormDrawer({ demoId, open, onClose }: DemoFormDrawerProps) {
 
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
-                      <FieldLabel>
-                        数量
+                      <FieldLabel htmlFor="demo-quantity">
+                        {t('demo.quantity')}
                         <RequiredMark />
                       </FieldLabel>
                       <Input
+                        id="demo-quantity"
                         name="quantity"
+                        aria-describedby={invalid ? `demo-${field.name}-error` : undefined}
                         type="number"
                         min={0}
                         value={field.state.value}
@@ -190,7 +198,7 @@ export function DemoFormDrawer({ demoId, open, onClose }: DemoFormDrawerProps) {
                         onChange={event => field.handleChange(event.target.value)}
                         onBlur={field.handleBlur}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError id={`demo-${field.name}-error`} errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -202,16 +210,18 @@ export function DemoFormDrawer({ demoId, open, onClose }: DemoFormDrawerProps) {
 
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
-                      <FieldLabel>上线时间</FieldLabel>
+                      <FieldLabel htmlFor="demo-onlineTime">{t('demo.onlineTime')}</FieldLabel>
                       <Input
+                        id="demo-onlineTime"
                         name="onlineTime"
+                        aria-describedby={invalid ? `demo-${field.name}-error` : undefined}
                         type="datetime-local"
                         value={field.state.value ?? ''}
                         aria-invalid={invalid}
                         onChange={event => field.handleChange(event.target.value || null)}
                         onBlur={field.handleBlur}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError id={`demo-${field.name}-error`} errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -223,9 +233,11 @@ export function DemoFormDrawer({ demoId, open, onClose }: DemoFormDrawerProps) {
 
                   return (
                     <Field className="gap-1.5 sm:col-span-2" data-invalid={invalid}>
-                      <FieldLabel>扩展配置</FieldLabel>
+                      <FieldLabel htmlFor="demo-extConfig">{t('demo.extConfig')}</FieldLabel>
                       <Textarea
+                        id="demo-extConfig"
                         name="extConfig"
+                        aria-describedby={invalid ? `demo-${field.name}-error` : undefined}
                         rows={6}
                         className="font-mono"
                         placeholder={'{"key": "value"}'}
@@ -234,8 +246,8 @@ export function DemoFormDrawer({ demoId, open, onClose }: DemoFormDrawerProps) {
                         onChange={event => field.handleChange(event.target.value || null)}
                         onBlur={field.handleBlur}
                       />
-                      <FieldDescription>JSON 对象，保存该示例的自定义扩展属性</FieldDescription>
-                      <FieldError errors={field.state.meta.errors} />
+                      <FieldDescription>{t('demo.extConfigHint')}</FieldDescription>
+                      <LocalFieldError id={`demo-${field.name}-error`} errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -248,16 +260,16 @@ export function DemoFormDrawer({ demoId, open, onClose }: DemoFormDrawerProps) {
               {isSubmitting => (
                 <>
                   <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-                    取消
+                    {t('crud.cancel')}
                   </Button>
                   <Button type="submit" disabled={isSubmitting}>
                     {isSubmitting ? (
                       <>
                         <Spinner />
-                        保存中
+                        {t('crud.saving')}
                       </>
                     ) : (
-                      '保存'
+                      t('crud.save')
                     )}
                   </Button>
                 </>
@@ -270,7 +282,7 @@ export function DemoFormDrawer({ demoId, open, onClose }: DemoFormDrawerProps) {
           <QueryState state="error" className="p-6" onRetry={() => void detailQuery.refetch()} />
           <DrawerFooter>
             <Button type="button" variant="outline" onClick={onClose}>
-              取消
+              {t('crud.cancel')}
             </Button>
           </DrawerFooter>
         </div>
@@ -282,15 +294,13 @@ export function DemoFormDrawer({ demoId, open, onClose }: DemoFormDrawerProps) {
 }
 
 function DemoFormSkeleton({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n()
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div className="grid gap-4 sm:grid-cols-2">
           {Array.from({ length: 4 }, (_, index) => (
-            <div
-              key={index}
-              className={index === 3 ? 'flex flex-col gap-1.5 sm:col-span-2' : 'flex flex-col gap-1.5'}
-            >
+            <div key={index} className={index === 3 ? 'flex flex-col gap-1.5 sm:col-span-2' : 'flex flex-col gap-1.5'}>
               <Skeleton className="h-3.5 w-16" />
               <Skeleton className="h-9 w-full" />
             </div>
@@ -299,7 +309,7 @@ function DemoFormSkeleton({ onClose }: { onClose: () => void }) {
       </div>
       <DrawerFooter>
         <Button type="button" variant="outline" onClick={onClose}>
-          取消
+          {t('crud.cancel')}
         </Button>
       </DrawerFooter>
     </div>

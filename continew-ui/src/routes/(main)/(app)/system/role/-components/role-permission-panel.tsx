@@ -22,6 +22,8 @@ import {
   type RoleResp,
   updateRolePermission
 } from '@/lib/api/role'
+import { useI18n } from '@/lib/i18n'
+import type { LabelKey, Translator } from '@/lib/i18n/messages'
 
 import { RoleLinkageSwitch } from './role-linkage-switch'
 import { useRoleDetail } from './use-role-detail'
@@ -38,26 +40,26 @@ interface PermissionBaseline {
   readonly menuCheckStrictly: boolean
 }
 
-const PERMISSION_TYPE_LABELS: Readonly<Record<number, string | undefined>> = {
-  1: '目录',
-  2: '菜单',
-  3: '按钮'
+const PERMISSION_TYPE_KEYS: Readonly<Record<number, LabelKey | undefined>> = {
+  1: 'menu.type.directory',
+  2: 'menu.type.menu',
+  3: 'menu.type.button'
 }
 
 const EMPTY_BASELINE: PermissionBaseline = { menuIds: [], menuCheckStrictly: false }
 
-function toCheckablePermissionNodes(nodes: RolePermissionResp[]): CheckableTreeNode[] {
+function toCheckablePermissionNodes(nodes: RolePermissionResp[], t: Translator): CheckableTreeNode[] {
   return nodes.map(node => {
-    const typeLabel = PERMISSION_TYPE_LABELS[Number(node.type)]
+    const typeKey = PERMISSION_TYPE_KEYS[Number(node.type)]
 
     return {
       id: String(node.id),
       parentId: node.parentId ? String(node.parentId) : null,
       label: node.title,
       searchTerms: node.permission ?? '',
-      tag: typeLabel ? <Badge variant="secondary">{typeLabel}</Badge> : null,
+      tag: typeKey ? <Badge variant="secondary">{t(typeKey)}</Badge> : null,
       subtitle: node.permission ? <Badge variant="secondary">{node.permission}</Badge> : null,
-      children: node.children?.length ? toCheckablePermissionNodes(node.children) : undefined
+      children: node.children?.length ? toCheckablePermissionNodes(node.children, t) : undefined
     }
   })
 }
@@ -96,6 +98,7 @@ function collectButtonLayout(nodes: RolePermissionResp[], layout: ButtonLayout) 
 }
 
 export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyChange }: RolePermissionPanelProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
 
   const detail = useRoleDetail(role.id)
@@ -145,7 +148,7 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
     onDirtyChange(dirty)
   }, [dirty, onDirtyChange])
 
-  const treeNodes = React.useMemo(() => toCheckablePermissionNodes(permTree.data ?? []), [permTree.data])
+  const treeNodes = React.useMemo(() => toCheckablePermissionNodes(permTree.data ?? [], t), [permTree.data, t])
 
   const buttonLayout = React.useMemo(() => {
     const layout: ButtonLayout = { byParent: new Map(), hidden: new Set() }
@@ -169,13 +172,13 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
       return (
         <div
           role="group"
-          aria-label={`${node.label} 按钮权限`}
+          aria-label={t('role.buttonGroupAria', { name: node.label })}
           className="flex flex-col gap-1 pr-2 pb-2"
           style={{ paddingLeft: `calc(${context.depth + 1} * var(--tree-indent) + 0.375rem)` }}
         >
           <div className="flex items-center gap-2 pl-0.5 text-[11px] text-muted-foreground">
             <span className="tabular-nums">
-              已选 {selectedCount}/{buttons.length}
+              {t('role.selectedButtons', { selected: selectedCount, total: buttons.length })}
             </span>
             {interactive && (
               <div className="ml-auto flex items-center gap-2">
@@ -190,7 +193,7 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
                   }
                   className="rounded px-1 py-0.5 hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
                 >
-                  全选
+                  {t('crud.selectAll')}
                 </button>
                 <button
                   type="button"
@@ -203,7 +206,7 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
                   }
                   className="rounded px-1 py-0.5 hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
                 >
-                  清空
+                  {t('crud.clear')}
                 </button>
               </div>
             )}
@@ -247,7 +250,7 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
         </div>
       )
     },
-    [buttonLayout, isSaving, readOnly]
+    [buttonLayout, isSaving, readOnly, t]
   )
 
   const handleSave = async () => {
@@ -263,7 +266,7 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
 
       const next: PermissionBaseline = { menuIds: selectedMenuIds, menuCheckStrictly }
       setBaseline(next)
-      toast.add({ title: '功能权限已保存', type: 'success' })
+      toast.add({ title: t('role.permissionSavedToast'), type: 'success' })
       void queryClient.invalidateQueries({ queryKey: roleKeys.all })
     } catch {
       // The HTTP layer already reported the failure.
@@ -305,7 +308,7 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
           checkedKeys={selectedMenuIds}
           onCheckedChange={keys => setSelectedMenuIds(keys.map(String))}
           checkStrictly={menuCheckStrictly}
-          searchPlaceholder="搜索菜单或权限名"
+          searchPlaceholder={t('role.searchPermissions')}
           showSelectActions={!readOnly}
           readOnly={readOnly || isSaving}
           shouldHideNode={isHiddenNode}
@@ -325,11 +328,11 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
         <span className={cn('text-xs', dirty && !readOnly ? 'text-foreground' : 'text-muted-foreground')}>
           {readOnly
             ? role.isSystem
-              ? '系统内置角色不可修改功能权限'
-              : '当前账号无修改功能权限'
+              ? t('role.readOnlyPermissionBuiltIn')
+              : t('role.readOnlyPermission')
             : dirty
-              ? '功能权限有未保存的修改'
-              : '所有修改已保存'}
+              ? t('role.permissionDirty')
+              : t('role.allSaved')}
         </span>
 
         <div className="flex items-center gap-2">
@@ -344,16 +347,16 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
             }}
           >
             <RotateCcw />
-            放弃修改
+            {t('role.discardChanges')}
           </Button>
           <Button type="button" size="sm" disabled={!canSave} onClick={() => void handleSave()}>
             {isSaving ? (
               <>
                 <Spinner />
-                保存中
+                {t('crud.saving')}
               </>
             ) : (
-              '保存'
+              t('crud.save')
             )}
           </Button>
         </div>

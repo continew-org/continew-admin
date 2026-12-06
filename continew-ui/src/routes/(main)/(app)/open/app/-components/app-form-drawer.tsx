@@ -12,7 +12,7 @@ import { QueryState } from '@/components/query-state'
 import { RequiredMark } from '@/components/required-mark'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter } from '@/components/ui/drawer'
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -20,19 +20,22 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toast'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
+import { LocalFieldError } from '@/components/local-field-error'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { appKeys, createApp, type AppDetailResp, type AppReq, type AppStatus, updateApp } from '@/lib/api/app'
 
 import { useAppDetail } from './use-app-detail'
 
 const formSchema = z.object({
-  name: z.string().trim().min(1, '应用名称不能为空').max(100, '应用名称长度不能超过 100 个字符'),
+  name: z.string().trim().min(1, 'validation.appName').max(100, 'validation.appNameLength'),
   status: z.number().int().min(1).max(2),
   expireTime: z.string().refine(val => {
     if (!val) return true
     const date = new Date(val.replace(/-/g, '/'))
     return !Number.isNaN(date.getTime()) && date.getTime() > Date.now()
-  }, '失效时间必须是未来时间'),
-  description: z.string().max(200, '描述长度不能超过 200 个字符')
+  }, 'validation.appExpiry'),
+  description: z.string().max(200, 'validation.descriptionLength')
 })
 
 type FormValues = z.infer<typeof formSchema>
@@ -90,6 +93,7 @@ interface AppFormDrawerProps {
 }
 
 export function AppFormDrawer({ appId, open, onClose }: AppFormDrawerProps) {
+  const { t } = useI18n()
   const isCreate = appId === null
   const queryClient = useQueryClient()
   const formRef = React.useRef<HTMLFormElement>(null)
@@ -120,7 +124,7 @@ export function AppFormDrawer({ appId, open, onClose }: AppFormDrawerProps) {
 
       onClose()
       void queryClient.invalidateQueries({ queryKey: appKeys.all })
-      toast.add({ title: isCreate ? '新增应用成功' : '修改应用成功', type: 'success' })
+      toast.add({ title: isCreate ? translateNow('app.added') : translateNow('app.updated'), type: 'success' })
     }
   })
 
@@ -148,7 +152,7 @@ export function AppFormDrawer({ appId, open, onClose }: AppFormDrawerProps) {
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isCreate ? '新增应用' : '修改应用'}
+      title={isCreate ? t('app.add') : t('app.edit')}
       icon={<LayoutGrid className="size-4" />}
       width={30}
       canClose={() => !form.state.isSubmitting}
@@ -172,7 +176,7 @@ export function AppFormDrawer({ appId, open, onClose }: AppFormDrawerProps) {
                   return (
                     <Field data-invalid={invalid}>
                       <FieldLabel htmlFor="app-name">
-                        应用名称
+                        {t('app.name')}
                         <RequiredMark />
                       </FieldLabel>
                       <Input
@@ -182,10 +186,10 @@ export function AppFormDrawer({ appId, open, onClose }: AppFormDrawerProps) {
                         onChange={event => field.handleChange(event.target.value)}
                         onBlur={field.handleBlur}
                         maxLength={100}
-                        placeholder="请输入应用名称，例如：商城接口服务"
+                        placeholder={t('app.nameExample')}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -197,22 +201,22 @@ export function AppFormDrawer({ appId, open, onClose }: AppFormDrawerProps) {
 
                   return (
                     <Field data-invalid={invalid}>
-                      <FieldLabel htmlFor="app-expire-time">失效时间</FieldLabel>
+                      <FieldLabel htmlFor="app-expire-time">{t('app.expires')}</FieldLabel>
                       <ExpiryPicker
                         id="app-expire-time"
                         value={field.state.value}
                         onChange={field.handleChange}
-                        neverLabel="永久有效"
-                        placeholder="永久有效（点击设置失效时间）"
+                        neverLabel={t('app.noExpiry')}
+                        placeholder={t('app.chooseExpiry')}
                         invalid={invalid}
                       />
                       <FieldDescription>
                         <span className="flex items-center gap-1">
                           <Clock className="size-3" />
-                          留空表示永久有效；若设置则必须是未来时间
+                          {t('app.expiryHint')}
                         </span>
                       </FieldDescription>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -224,7 +228,7 @@ export function AppFormDrawer({ appId, open, onClose }: AppFormDrawerProps) {
 
                   return (
                     <Field data-invalid={invalid}>
-                      <FieldLabel htmlFor="app-description">应用描述</FieldLabel>
+                      <FieldLabel htmlFor="app-description">{t('app.description')}</FieldLabel>
                       <Textarea
                         id="app-description"
                         name="description"
@@ -233,10 +237,10 @@ export function AppFormDrawer({ appId, open, onClose }: AppFormDrawerProps) {
                         onBlur={field.handleBlur}
                         maxLength={200}
                         rows={3}
-                        placeholder="请输入应用描述信息（选填，最大 200 字）"
+                        placeholder={t('app.enterDescription')}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -249,9 +253,9 @@ export function AppFormDrawer({ appId, open, onClose }: AppFormDrawerProps) {
                   return (
                     <Field orientation="horizontal" data-invalid={invalid}>
                       <FieldContent>
-                        <FieldLabel>状态</FieldLabel>
+                        <FieldLabel>{t('crud.status')}</FieldLabel>
                         <FieldDescription>
-                          {field.state.value === 1 ? '启用后允许调用开放 API 接口' : '禁用后阻止所有调用请求'}
+                          {field.state.value === 1 ? t('app.enabledHint') : t('app.disabledHint')}
                         </FieldDescription>
                       </FieldContent>
                       <Switch
@@ -271,16 +275,16 @@ export function AppFormDrawer({ appId, open, onClose }: AppFormDrawerProps) {
               {isSubmitting => (
                 <>
                   <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-                    取消
+                    {t('crud.cancel')}
                   </Button>
                   <Button type="submit" disabled={isSubmitting}>
                     {isSubmitting ? (
                       <>
                         <Spinner />
-                        保存中
+                        {t('crud.saving')}
                       </>
                     ) : (
-                      '保存'
+                      t('crud.save')
                     )}
                   </Button>
                 </>

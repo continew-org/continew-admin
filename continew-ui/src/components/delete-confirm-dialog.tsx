@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
+import { useI18n } from '@/lib/i18n'
 import { reportError } from '@/lib/http'
 
 interface DeleteConfirmDialogProps {
@@ -52,16 +53,21 @@ export function DeleteConfirmDialog({
   title,
   description,
   icon,
-  confirmLabel = '删除',
-  pendingLabel = '删除中',
+  confirmLabel: confirmLabelProp,
+  pendingLabel: pendingLabelProp,
   action,
   invalidateKeys,
-  successMessage = '删除成功',
-  errorMessage = '删除失败',
+  successMessage: successMessageProp,
+  errorMessage: errorMessageProp,
   onSuccess,
   disabled = false,
   showConfirm = true
 }: DeleteConfirmDialogProps) {
+  const { t } = useI18n()
+  const confirmLabel = confirmLabelProp ?? t('crud.delete')
+  const pendingLabel = pendingLabelProp ?? t('crud.deleting')
+  const successMessage = successMessageProp === undefined ? t('crud.deleted') : successMessageProp
+  const errorMessage = errorMessageProp ?? t('crud.deleteFailed')
   const queryClient = useQueryClient()
 
   const mutation = useMutation({
@@ -100,7 +106,7 @@ export function DeleteConfirmDialog({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={mutation.isPending}>取消</AlertDialogCancel>
+          <AlertDialogCancel disabled={mutation.isPending}>{t('crud.cancel')}</AlertDialogCancel>
           {showConfirm ? (
             <AlertDialogAction
               variant="destructive"

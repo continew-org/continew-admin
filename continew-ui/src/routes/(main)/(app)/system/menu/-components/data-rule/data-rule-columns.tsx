@@ -8,14 +8,17 @@ import type { DataRuleResp } from '@/lib/api/data-rule'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 import { describeDataRule } from '@/lib/data-rule-summary'
+import type { Translator } from '@/lib/i18n/messages'
 
 export type DataRuleAction = 'edit' | 'delete'
 
 function RowActions({
   rule,
+  t,
   onAction
 }: {
   rule: DataRuleResp
+  t: Translator
   onAction: (action: DataRuleAction, rule: DataRuleResp) => void
 }) {
   return (
@@ -23,11 +26,11 @@ function RowActions({
       <DropdownMenuGroup>
         <DropdownMenuItem onClick={() => onAction('edit', rule)}>
           <PenLine />
-          修改规则
+          {t('dataRule.edit')}
         </DropdownMenuItem>
         <DropdownMenuItem variant="destructive" onClick={() => onAction('delete', rule)}>
           <Trash2 />
-          删除
+          {t('crud.delete')}
         </DropdownMenuItem>
       </DropdownMenuGroup>
     </RowActionsMenu>
@@ -35,42 +38,43 @@ function RowActions({
 }
 
 export function createDataRuleColumns(
-  onAction: (action: DataRuleAction, rule: DataRuleResp) => void
+  onAction: (action: DataRuleAction, rule: DataRuleResp) => void,
+  t: Translator
 ): ColumnDef<DataTableFeatures, DataRuleResp>[] {
   return [
     {
       id: 'index',
-      header: '序号',
+      header: t('crud.index'),
       enableHiding: false,
       cell: ({ row }) => <span className="tabular-nums">{row.index + 1}</span>
     },
     {
       accessorKey: 'name',
-      header: '规则名称',
+      header: t('dataRule.columnName'),
       cell: ({ row }) => <span className="font-medium">{row.original.name}</span>
     },
     {
       accessorKey: 'resourceName',
-      header: '数据资源',
+      header: t('dataRule.columnResource'),
       cell: ({ row }) => <span>{row.original.resourceName || EMPTY_PLACEHOLDER}</span>
     },
     {
       id: 'conditions',
-      header: '规则条件',
-      cell: ({ row }) => <span className="text-muted-foreground">{describeDataRule(row.original)}</span>
+      header: t('dataRule.columnConditions'),
+      cell: ({ row }) => <span className="text-muted-foreground">{describeDataRule(row.original, t)}</span>
     },
     {
       accessorKey: 'description',
-      header: '描述',
+      header: t('crud.description'),
       cell: ({ row }) => (
         <span className="inline-block max-w-60 truncate">{row.original.description || EMPTY_PLACEHOLDER}</span>
       )
     },
     {
       id: 'actions',
-      header: '操作',
+      header: t('crud.actions'),
       enableHiding: false,
-      cell: ({ row }) => <RowActions rule={row.original} onAction={onAction} />
+      cell: ({ row }) => <RowActions rule={row.original} t={t} onAction={onAction} />
     }
   ]
 }

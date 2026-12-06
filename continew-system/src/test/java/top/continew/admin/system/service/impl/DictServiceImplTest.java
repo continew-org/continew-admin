@@ -72,7 +72,7 @@ class DictServiceImplTest {
             .thenReturn(validator);
         dictMapper = mock(DictMapper.class);
         dictItemService = mock(DictItemService.class);
-        dictService = new DictServiceImpl(dictItemService);
+        dictService = new DictServiceImpl(dictItemService, mock());
         ReflectionTestUtils.setField(dictService, "baseMapper", dictMapper);
         // 父类 getById 经实体类缓存推导类型，mock Mapper 缺代理元数据，预置绕开
         ReflectionTestUtils.setField(dictService, "entityClass", DictDO.class);

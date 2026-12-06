@@ -7,7 +7,17 @@ import {
   socialLogin as socialLoginRequest
 } from '@/lib/api/auth'
 import type { UserInfoResp } from '@/lib/api/types'
-import { clearSession, getAccessToken, getAuthGeneration, setSession } from '@/lib/auth-session'
+import {
+  getTenantId,
+  clearSession,
+  getAccessToken,
+  getAuthGeneration,
+  setSession,
+  type SessionClearScope
+} from '@/lib/auth-session'
+import { assertGeneration, withSessionRequestLock } from '@/lib/http'
+import { enterAccountScope } from '@/lib/i18n/locale'
+import { t } from '@/lib/i18n/messages'
 import { encryptByRsa } from '@/lib/crypto'
 
 export type AuthStatus = 'anonymous' | 'authenticated'
@@ -39,9 +49,9 @@ export type AuthState = {
   isLoadingUser: boolean
   login: (params: LoginParams) => Promise<void>
   socialLogin: (params: SocialLoginParams) => Promise<void>
-  logout: () => void
-  clearLocalSession: () => void
-  loadUser: () => Promise<void>
+  logout: () => Promise<void>
+  clearLocalSession: (scope?: SessionClearScope) => void
+  loadUser: (options?: { fresh?: boolean; silent?: boolean }) => Promise<void>
 }
 
 type LoadState = {
@@ -62,17 +72,27 @@ export const createAuthStore = () => {
 
   return createStore<AuthState>()((set, get) => {
     const establishSession = async (
-      session: { accessToken: string; tenantId?: string | number | null },
+      request: (signal: AbortSignal) => Promise<{ accessToken: string; tenantId?: string | number | null }>,
       persist?: boolean
     ) => {
-      setSession({ accessToken: session.accessToken, tenantId: session.tenantId, persist })
-
+      // Captured before queueing, so a session cleared while this login waits cannot commit.
+      const previous = getAuthGeneration()
+      const generation = await withSessionRequestLock(previous, async signal => {
+        const session = await request(signal)
+        assertGeneration(previous)
+        setSession({ accessToken: session.accessToken, tenantId: session.tenantId, persist })
+        set({ ...anonymousState(), isLoadingUser: true })
+        return getAuthGeneration()
+      })
+      // Loading the profile may need a refresh, which must acquire its own cookie lock.
+      assertGeneration(generation)
       // Flip to authenticated only once the profile loads; a failed profile fetch must not leave
       // a token behind that the shell would read as a signed-in session.
       try {
         await get().loadUser()
+        assertGeneration(generation)
       } catch (error) {
-        get().clearLocalSession()
+        if (generation === getAuthGeneration()) get().clearLocalSession()
         throw error
       }
     }
@@ -86,34 +106,39 @@ export const createAuthStore = () => {
       // wait for `loadUser` before painting anything that depends on permissions.
       isLoadingUser: getAccessToken() !== null,
 
-      login: async ({ username, password, captcha, uuid, persist, tenantCode }) => {
-        const response = await loginRequest(
-          {
-            clientId: import.meta.env.VITE_CLIENT_ID,
-            authType: 'ACCOUNT',
-            username,
-            password: encryptByRsa(password),
-            captcha,
-            uuid
-          },
-          tenantCode
-        )
+      login: ({ username, password, captcha, uuid, persist, tenantCode }) =>
+        establishSession(
+          signal =>
+            loginRequest(
+              {
+                clientId: import.meta.env.VITE_CLIENT_ID,
+                authType: 'ACCOUNT',
+                username,
+                password: encryptByRsa(password),
+                captcha,
+                uuid
+              },
+              tenantCode,
+              signal
+            ),
+          persist
+        ),
 
-        await establishSession(response, persist)
-      },
+      socialLogin: params =>
+        establishSession(
+          signal =>
+            socialLoginRequest(
+              {
+                ...params,
+                clientId: import.meta.env.VITE_CLIENT_ID,
+                authType: 'SOCIAL'
+              },
+              signal
+            ),
+          true
+        ),
 
-      socialLogin: async params => {
-        const response = await socialLoginRequest({
-          ...params,
-          clientId: import.meta.env.VITE_CLIENT_ID,
-          authType: 'SOCIAL'
-        })
-
-        // There is no "remember me" on this path, so the session always persists.
-        await establishSession(response, true)
-      },
-
-      loadUser: () => {
+      loadUser: (options = {}) => {
         if (!getAccessToken()) {
           loadToken += 1
           loadState = null
@@ -123,19 +148,22 @@ export const createAuthStore = () => {
 
         const generation = getAuthGeneration()
 
-        if (loadState?.generation === generation) {
+        if (!options.fresh && loadState?.generation === generation) {
           return loadState.promise
         }
 
         const requestToken = ++loadToken
         set({ isLoadingUser: true })
 
-        const promise = getUserInfo()
+        const tenant = getTenantId()
+        const promise = getUserInfo(options.silent)
           .then(user => {
-            if (generation !== getAuthGeneration()) {
+            if (generation !== getAuthGeneration() || requestToken !== loadToken || tenant !== getTenantId()) {
               return
             }
 
+            if (user.id == null || !String(user.id).trim()) throw new Error(t('auth.profileLoadError'))
+            enterAccountScope(String(user.id), tenant)
             set({
               user,
               permissions: user.permissions ?? [],
@@ -156,17 +184,25 @@ export const createAuthStore = () => {
         return promise
       },
 
-      clearLocalSession: () => {
-        clearSession()
+      clearLocalSession: scope => {
+        clearSession(scope)
         loadToken += 1
         loadState = null
         set({ ...anonymousState(), isLoadingUser: false })
       },
 
       logout: () => {
-        void logoutRequest().catch(() => undefined)
+        const revoked = logoutRequest()
         get().clearLocalSession()
+        return revoked
       }
     }
   })
+}
+
+let sharedStore: ReturnType<typeof createAuthStore> | undefined
+
+/** Router loaders and the provider must see the same profile, initialized after token hydration. */
+export function getAuthStore() {
+  return (sharedStore ??= createAuthStore())
 }

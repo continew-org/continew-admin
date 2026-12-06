@@ -1,5 +1,7 @@
 import { CopyButton } from '@/components/copy-button'
 import { Badge } from '@/components/ui/badge'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import type { AppResp } from '@/lib/api/app'
 
 export function appLabel(app: Pick<AppResp, 'name'> | null | undefined) {
@@ -7,8 +9,9 @@ export function appLabel(app: Pick<AppResp, 'name'> | null | undefined) {
 }
 
 export function ExpireTimeCell({ expireTime }: { expireTime: string | null | undefined }) {
+  const { t } = useI18n()
   if (!expireTime) {
-    return <span className="text-sm text-muted-foreground">永久有效</span>
+    return <span className="text-sm text-muted-foreground">{t('app.noExpiry')}</span>
   }
 
   const isExpired = new Date(expireTime.replace(/-/g, '/')).getTime() < Date.now()
@@ -16,18 +19,19 @@ export function ExpireTimeCell({ expireTime }: { expireTime: string | null | und
   if (isExpired) {
     return (
       <div className="flex items-center gap-1.5">
-        <span className="text-sm text-destructive tabular-nums">{expireTime}</span>
+        <span className="text-sm text-destructive tabular-nums">{formatLocalDateTime(expireTime)}</span>
         <Badge variant="destructive" className="px-1.5 py-0 text-xs font-normal">
-          已过期
+          {t('app.expired')}
         </Badge>
       </div>
     )
   }
 
-  return <span className="text-sm tabular-nums">{expireTime}</span>
+  return <span className="text-sm tabular-nums">{formatLocalDateTime(expireTime)}</span>
 }
 
 export function AccessKeyCell({ accessKey }: { accessKey: string }) {
+  const { t } = useI18n()
   return (
     <div className="flex items-center gap-1.5">
       <span className="truncate text-sm" title={accessKey}>
@@ -35,8 +39,8 @@ export function AccessKeyCell({ accessKey }: { accessKey: string }) {
       </span>
       <CopyButton
         value={accessKey}
-        label="复制 Access Key"
-        successMessage="Access Key 已复制到剪贴板"
+        label={t('app.copyAccessKey')}
+        successMessage={t('app.accessCopied')}
         size="icon-sm"
         className="size-6 shrink-0"
       />

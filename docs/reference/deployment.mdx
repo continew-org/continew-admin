@@ -164,6 +164,29 @@ MySQL 与 Redis 配了健康检查，后端会等两者就绪后启动。首次�
 
 不使用任务调度时把 `application-prod.yml` 的 `snail-job.enabled` 改为 `false`；prod 默认为 `true`，未部署调度服务端会让任务相关功能报错。
 
+## 升级与回滚
+
+菜单和字典缓存的结构在 5.0.0 有调整。切换版本时安排维护窗口，停止菜单、角色授权、套餐、字典编辑和相关任务，摘除流量并停掉所有实例，清理以下 Redis 缓存后再启动目标版本，避免新旧结构混读。
+
+| 内容 | Redis 键 | 类型 |
+|:-----|:---------|:-----|
+| 角色菜单 | `ROLE_MENU:::<角色 ID>` | string |
+| 数据库字典 | `DICT:`，字段为字典编码 | hash |
+| 字典回填锁 | `DICT:fill-lock` | string |
+
+从旧版本升级时，旧的 `DICT::<字典编码>` 字符串键不再使用，可以一并清理。
+
+先只读核对键的归属和类型，确认属于本应用后再按完整实键删除。`DICT:fill-lock` 存在时，等锁释放后再操作。不要清空整个 Redis，也不要动会话、验证码等其他键。
+
+```bash
+redis-cli --scan --pattern 'ROLE_MENU:::*'
+redis-cli --scan --pattern 'DICT::*'
+redis-cli TYPE 'DICT:'
+redis-cli EXISTS 'DICT:fill-lock'
+```
+
+启动目标版本后，用有权限的账号检查 `/auth/user/route` 和 `/system/common/dict/{code}`：英语下已有译文的菜单和字典项显示英文，路径和字典值不变。回滚时保留新增的可空列和已存译文，不回退表结构，也不删除 Liquibase 记录。
+
 ## Nginx 配置
 
 `docker/nginx/conf/nginx.conf` 采用双站点结构，前后端各一个 server 块，共用一套 SSL 证书。

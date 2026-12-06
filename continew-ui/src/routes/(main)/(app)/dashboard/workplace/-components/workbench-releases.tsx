@@ -5,6 +5,7 @@ import { QueryState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useI18n } from '@/lib/i18n'
 import type { HubResponse, WorkbenchReleasesResp } from '@/lib/api/workbench'
 import { PROJECT_LINKS } from '@/navigation/route-titles'
 
@@ -21,13 +22,14 @@ interface ReleasesProps {
  * or non-http(s) value links to the releases page instead of wherever it points.
  */
 export function WorkbenchReleases({ query }: ReleasesProps) {
+  const { t } = useI18n()
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>更新日志</h2>
+          <h2>{t('workplace.releases')}</h2>
         </CardTitle>
-        <CardDescription>ContiNew Admin 版本更新</CardDescription>
+        <CardDescription>{t('workplace.releaseDescription')}</CardDescription>
         <CardAction>
           <Button
             variant="ghost"
@@ -36,7 +38,7 @@ export function WorkbenchReleases({ query }: ReleasesProps) {
             nativeButton={false}
             render={<a href={PROJECT_LINKS.releases} target="_blank" rel="noreferrer" />}
           >
-            全部版本
+            {t('workplace.allReleases')}
             <ExternalLink />
           </Button>
         </CardAction>
@@ -50,8 +52,9 @@ export function WorkbenchReleases({ query }: ReleasesProps) {
 }
 
 function ReleasesBody({ query }: ReleasesProps) {
+  const { t, locale } = useI18n()
   if (!query.isEnabled) {
-    return <QueryState state="empty" className="h-32" title="可前往全部版本查看发布记录" />
+    return <QueryState state="empty" className="h-32" title={t('workplace.releaseLinkHint')} />
   }
   if (query.isPending) {
     return (
@@ -67,7 +70,13 @@ function ReleasesBody({ query }: ReleasesProps) {
   }
   const items = query.data?.data.items ?? null
   if (!items || items.length === 0) {
-    return <QueryState state="empty" className="h-32" title={items === null ? '发布记录暂不可用' : '暂无正式版本'} />
+    return (
+      <QueryState
+        state="empty"
+        className="h-32"
+        title={items === null ? t('workplace.releasesUnavailable') : t('workplace.noReleases')}
+      />
+    )
   }
 
   return (
@@ -89,7 +98,7 @@ function ReleasesBody({ query }: ReleasesProps) {
                 {rest ? <span className="text-muted-foreground">{`｜${rest}`}</span> : null}
               </span>
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                {releaseDate(item.publishedAt)}
+                {releaseDate(item.publishedAt, locale)}
               </span>
             </a>
           </li>

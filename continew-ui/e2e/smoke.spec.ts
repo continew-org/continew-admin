@@ -1,11 +1,14 @@
-import { expect, test, type Response } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
 import {
   AUTH_STATE_FILE,
+  E2E_USERNAME,
+  apiResponse,
   collectSidebarTitles,
   findTitleByPath,
   isApiPath,
   loginViaUi,
+  verifyLogout,
   type ApiEnvelope,
   type PageData,
   type RouteNode
@@ -23,7 +26,6 @@ const MENU_API = '/api/auth/user/route'
 const NOTICE_LIST_API = '/api/system/notice'
 const USER_INFO_API = '/api/auth/user/info'
 const REFRESH_API = '/api/auth/refresh'
-const LOGOUT_API = '/api/auth/logout'
 
 test.describe('流程一：登录', () => {
   test('登录成功进入首页，侧栏渲染当前账号有权限的菜单', async ({ page }) => {
@@ -157,61 +159,57 @@ test.describe('只读流程（共享认证态）', () => {
 
 test.describe('流程三：会话刷新', () => {
   test('access token 失效后自动续期，页面不掉线', async ({ page }) => {
+    const loginInfo = apiResponse(page, 'GET', USER_INFO_API)
     await loginViaUi(page)
+    const signedIn = await loginInfo
+    const previous = await signedIn.request().headerValue('authorization')
+    expect(previous?.startsWith('Bearer ')).toBe(true)
+    const owner = (await signedIn.json()) as ApiEnvelope<{ id: string | number; username: string }>
+    expect(owner).toMatchObject({ success: true, data: { username: E2E_USERNAME } })
+    expect(String(owner.data.id)).toMatch(/^[1-9]\d*$/)
 
-    // 令牌在模块内存 + localStorage 双份（auth-session.ts）：只改 storage 不 reload 不会产生
-    // 401，必须改写存储后 reload 让 hydrateSession 把坏令牌读进内存；刷新 Cookie 保持有效
-    await page.evaluate(() => {
-      window.localStorage.setItem('continew.access-token', 'e2e-invalidated-token')
-    })
-
-    const userInfoResponses: Response[] = []
-    const collectUserInfo = (response: Response) => {
-      if (isApiPath(response.url(), USER_INFO_API)) {
-        userInfoResponses.push(response)
+    // 仅首个出站资料请求不带有效凭据，浏览器保存的会话归属和刷新 Cookie 保持原样。
+    let invalidateNext = true
+    await page.route(
+      url => url.pathname === USER_INFO_API,
+      route => {
+        if (route.request().method() !== 'GET' || !invalidateNext) return route.fallback()
+        invalidateNext = false
+        return route.fallback({
+          headers: { ...route.request().headers(), authorization: 'Bearer e2e-invalidated-token' }
+        })
       }
-    }
-    page.on('response', collectUserInfo)
-    const refreshResponsePromise = page.waitForResponse(
-      r => isApiPath(r.url(), REFRESH_API) && r.request().method() === 'POST'
     )
-    await page.reload()
-
-    // /auth/refresh 成功且返回了新的 access token
-    const refreshResponse = await refreshResponsePromise
-    expect(refreshResponse.ok()).toBeTruthy()
-    const refreshPayload = (await refreshResponse.json()) as ApiEnvelope<{ accessToken?: string }>
-    expect(refreshPayload.success).toBe(true)
-    expect(refreshPayload.data.accessToken).toBeTruthy()
-
-    // 原请求（恢复会话的 /auth/user/info）在刷新后重试成功
-    await expect
-      .poll(() => userInfoResponses.some(r => r.status() === 200), { message: 'refresh 后应有重试成功的请求' })
-      .toBe(true)
-
-    // 页面没有掉线回登录页
+    const [denied, refresh, retry] = await Promise.all([
+      apiResponse(page, 'GET', USER_INFO_API),
+      apiResponse(page, 'POST', REFRESH_API),
+      page.waitForResponse(
+        r => isApiPath(r.url(), USER_INFO_API) && r.request().method() === 'GET' && r.status() === 200
+      ),
+      page.reload()
+    ])
+    expect(denied.status()).toBe(401)
+    expect(await denied.json()).toMatchObject({ code: '401', success: false })
+    expect(refresh.status()).toBe(200)
+    const refreshed = (await refresh.json()) as ApiEnvelope<{ accessToken: string }>
+    expect(refreshed.success).toBe(true)
+    expect(Boolean(refreshed.data.accessToken)).toBe(true)
+    const renewed = `Bearer ${refreshed.data.accessToken}`
+    expect(renewed !== previous).toBe(true)
+    expect((await retry.request().headerValue('authorization')) === renewed).toBe(true)
+    expect(await retry.json()).toMatchObject({ success: true, data: { id: owner.data.id, username: E2E_USERNAME } })
     await expect(page).toHaveURL(/\/dashboard/)
     await expect(page).not.toHaveURL(/\/auth\/login/)
-    page.off('response', collectUserInfo)
+    await expect(userMenuTrigger(page)).toBeVisible()
   })
 })
 
 test.describe('流程五：登出', () => {
   test('登出回登录页，再访问受保护路由被挡回', async ({ page }) => {
+    const info = apiResponse(page, 'GET', USER_INFO_API)
     await loginViaUi(page)
-
-    // 头部用户菜单触发器无 aria-label，锚点理由见 selectors.ts
     await userMenuTrigger(page).click()
-    const logoutResponsePromise = page.waitForResponse(
-      r => isApiPath(r.url(), LOGOUT_API) && r.request().method() === 'POST'
-    )
-    await userMenuLogoutItem(page).click()
-
-    // 登出请求由前端 fire-and-forget 发出且错误被吞掉（auth-store），只有等响应才能证明服务端撤销了会话
-    const logoutResponse = await logoutResponsePromise
-    expect(logoutResponse.ok()).toBeTruthy()
-    const logoutPayload = (await logoutResponse.json()) as ApiEnvelope<unknown>
-    expect(logoutPayload.success).toBe(true)
+    await verifyLogout(page, userMenuLogoutItem(page), await info, E2E_USERNAME, '操作成功')
 
     await expect(page).toHaveURL(/\/auth\/login/)
 

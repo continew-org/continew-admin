@@ -54,38 +54,38 @@ public class ClientReq implements Serializable {
      * 客户端类型
      */
     @Schema(description = "客户端类型", example = "PC")
-    @NotBlank(message = "客户端类型不能为空")
-    @Length(max = 32, message = "客户端类型长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.client.type.required}")
+    @Length(max = 32, message = "{validation.client.type.maxLength}")
     private String clientType;
 
     /**
      * 认证类型
      */
     @Schema(description = "认证类型", example = "ACCOUNT")
-    @NotEmpty(message = "认证类型不能为空")
+    @NotEmpty(message = "{validation.auth.type.required}")
     private List<String> authType;
 
     /**
      * Token 最低活跃频率（单位：秒，-1：不限制，永不冻结）
      */
     @Schema(description = "Token 最低活跃频率（单位：秒，-1：不限制，永不冻结）", example = "1800")
-    @NotNull(message = "Token 最低活跃频率不能为空")
+    @NotNull(message = "{validation.client.tokenActivity.required}")
     private Long activeTimeout;
 
     /**
      * Token 有效期（单位：秒，-1：永不过期）
      */
     @Schema(description = "Token 有效期（单位：秒，-1：永不过期）", example = "86400")
-    @NotNull(message = "Token 有效期不能为空")
+    @NotNull(message = "{validation.client.tokenTtl.required}")
     private Long timeout;
 
     /**
      * Refresh Token 绝对有效期（单位：秒）
      */
     @Schema(description = "Refresh Token 有效期（单位：秒）", example = "2592000")
-    @NotNull(message = "Refresh Token 有效期不能为空")
-    @Min(value = 60, message = "Refresh Token 有效期不能少于 60 秒")
-    @Max(value = 315360000, message = "Refresh Token 有效期不能超过 10 年")
+    @NotNull(message = "{validation.client.refreshTtl.required}")
+    @Min(value = 60, message = "{validation.client.refreshTtl.min}")
+    @Max(value = 315360000, message = "{validation.client.refreshTtl.max}")
     private Long refreshTokenTimeout;
 
     /**
@@ -93,43 +93,45 @@ public class ClientReq implements Serializable {
      */
     @Schema(description = "Refresh Token 闲置失效（单位：秒，0：不限制，建议不小于 Token 最低活跃频率）",
         example = "14400")
-    @Min(value = 0, message = "Refresh Token 闲置失效不能小于 0")
-    @Max(value = 315360000, message = "Refresh Token 闲置失效不能超过 10 年")
+    @Min(value = 0, message = "{validation.client.refreshIdle.min}")
+    @Max(value = 315360000, message = "{validation.client.refreshIdle.max}")
     private Long refreshTokenIdleTimeout;
 
     /**
      * Refresh Token 传输模式
      */
     @Schema(description = "Refresh Token 传输模式", example = "COOKIE")
-    @NotNull(message = "Refresh Token 传输模式不能为空")
+    @NotNull(message = "{validation.client.refreshTransport.required}")
     private RefreshTokenModeEnum refreshTokenMode;
 
     /**
      * 是否允许同一账号多地同时登录（true：允许；false：新登录挤掉旧登录）
      */
     @Schema(description = "是否允许同一账号多地同时登录", example = "true")
-    @NotNull(message = "是否允许同一账号多地同时登录不能为空")
+    @NotNull(message = "{validation.client.concurrentLogin.required}")
     private Boolean isConcurrent;
 
     /**
      * 顶人下线的范围
      */
     @Schema(description = "顶人下线的范围", example = "ALL_DEVICE_TYPE")
-    @SpelNotNull(condition = "#this.isConcurrent == false", message = "顶人下线的范围无效")
+    @SpelNotNull(condition = "#this.isConcurrent == false",
+        message = "{validation.client.replaceScope.invalid}")
     private ReplacedRangeEnum replacedRange;
 
     /**
      * 同一账号最大登录数量（-1：不限制，只有在 isConcurrent=true，isShare=false 时才有效）
      */
     @Schema(description = "同一账号最大登录数量", example = "-1")
-    @NotNull(message = "同一账号最大登录数量不能为空")
+    @NotNull(message = "{validation.client.maxLogins.required}")
     private Integer maxLoginCount;
 
     /**
      * 溢出人数的下线方式
      */
     @Schema(description = "溢出人数的下线方式", example = "KICKOUT")
-    @SpelNotNull(condition = "#this.maxLoginCount != -1", message = "溢出人数的下线方式无效")
+    @SpelNotNull(condition = "#this.maxLoginCount != -1",
+        message = "{validation.client.overflowMode.invalid}")
     private LogoutModeEnum overflowLogoutMode;
 
     /**

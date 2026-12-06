@@ -5,6 +5,7 @@ import { Check, ChevronRight, Folder, FolderOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useI18n } from '@/lib/i18n'
 import { toggleCheckedKeys } from '@/lib/tree-check'
 import { buildTreeIndex, type TreeIndex, type TreeKey, type TreeNodeData } from '@/lib/tree-index'
 
@@ -84,11 +85,13 @@ export function Tree<T = Record<string, unknown>>({
   defaultExpandAll = false,
   searchKeyword = '',
   showIcons = true,
-  emptyText = '暂无匹配数据',
+  emptyText: emptyTextProp,
   shouldHideNode,
   renderNodeExtra,
   className
 }: TreeProps<T>) {
+  const { t } = useI18n()
+  const emptyText = emptyTextProp ?? t('crud.noMatches')
   const index = React.useMemo(() => externalIndex ?? buildTreeIndex(data), [externalIndex, data])
 
   const initialExpandedKeys = React.useMemo(() => {

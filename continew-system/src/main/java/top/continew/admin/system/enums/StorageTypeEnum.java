@@ -21,6 +21,7 @@ import cn.hutool.core.util.StrUtil;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import top.continew.admin.common.constant.RegexConstants;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.model.req.StorageReq;
 import top.continew.admin.system.validation.ValidationGroup;
 import top.continew.starter.core.constant.StringConstants;
@@ -47,9 +48,8 @@ public enum StorageTypeEnum implements BaseEnum<Integer> {
         @Override
         public void validate(StorageReq req) {
             ValidationUtils.validate(req, ValidationGroup.Storage.Local.class);
-            ValidationUtils
-                .throwIf(StrUtil.isNotBlank(req.getDomain()) && !UrlUtils.isHttpUrl(req
-                    .getDomain()), "访问路径格式不正确");
+            AdminMessages.reject(StrUtil.isNotBlank(req.getDomain()) && !UrlUtils.isHttpUrl(req
+                .getDomain()), "system.storage.accessPathInvalid");
         }
 
         @Override
@@ -69,13 +69,13 @@ public enum StorageTypeEnum implements BaseEnum<Integer> {
         @Override
         public void validate(StorageReq req) {
             ValidationUtils.validate(req, ValidationGroup.Storage.OSS.class);
-            ValidationUtils.throwIf(StrUtil.isNotBlank(req.getDomain()) && !ReUtil
-                .isMatch(RegexConstants.URL_HTTP_NOT_IP, req.getDomain()), "域名格式不正确");
+            AdminMessages.reject(StrUtil.isNotBlank(req.getDomain()) && !ReUtil
+                .isMatch(RegexConstants.URL_HTTP_NOT_IP, req.getDomain()),
+                "validation.domain.format");
             Long multipartUploadPartSize = req.getMultipartUploadPartSize();
-            ValidationUtils
-                .throwIf(multipartUploadPartSize != null
-                    && multipartUploadPartSize < StorageConstant.DEFAULT_MULTIPART_UPLOAD_PART_SIZE,
-                    "对象存储分片大小不能小于 5MB");
+            AdminMessages.reject(multipartUploadPartSize != null
+                && multipartUploadPartSize < StorageConstant.DEFAULT_MULTIPART_UPLOAD_PART_SIZE,
+                "system.storage.partSizeMin");
         }
     };
 

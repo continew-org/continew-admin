@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import { useEffect, useState } from 'react'
 
 import { Maximize, Minimize } from 'lucide-react'
@@ -12,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
  * leaving fullscreen with Esc or F11 keeps the button in sync.
  */
 export function FullscreenToggle() {
+  const { t } = useI18n()
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement))
 
   useEffect(() => {
@@ -36,7 +38,7 @@ export function FullscreenToggle() {
     void request.catch(() => {})
   }
 
-  const label = isFullscreen ? '退出全屏' : '进入全屏'
+  const label = isFullscreen ? t('shell.exitFullscreen') : t('shell.fullscreen')
 
   return (
     <Tooltip>

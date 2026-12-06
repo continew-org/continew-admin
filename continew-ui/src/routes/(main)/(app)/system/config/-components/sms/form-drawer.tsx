@@ -12,7 +12,7 @@ import { QueryState } from '@/components/query-state'
 import { RequiredMark } from '@/components/required-mark'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter } from '@/components/ui/drawer'
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -21,20 +21,27 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toast'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
+import { LocalFieldError } from '@/components/local-field-error'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { createSmsConfig, getSmsConfig, type SmsConfigReq, updateSmsConfig } from '@/lib/api/sms'
 import { smsKeys } from '@/lib/query-keys'
 
 const smsFormSchema = z.object({
-  name: z.string().trim().min(1, '请输入配置名称').max(100, '配置名称不能超过 100 个字符'),
-  supplier: z.string().min(1, '请选择服务厂商'),
-  accessKey: z.string().trim().min(1, '请输入 Access Key').max(255, 'Access Key 不能超过 255 个字符'),
-  secretKey: z.string().max(255, 'Secret Key 不能超过 255 个字符'),
-  signature: z.string().max(100, '短信签名不能超过 100 个字符'),
-  templateId: z.string().trim().min(1, '请输入模板 ID').max(50, '模板 ID 不能超过 50 个字符'),
-  weight: z.number().int('权重必须为整数').min(1, '权重最小为 1').max(100, '权重最大为 100'),
-  retryInterval: z.number().int('重试间隔必须为整数').min(1, '重试间隔最小为 1 秒'),
-  maxRetries: z.number().int('重试次数必须为整数').min(0, '重试次数最小为 0'),
-  maximum: z.number().int('发送上限必须为整数').min(1, '发送上限最小为 1'),
+  name: z.string().trim().min(1, 'validation.smsName').max(100, 'validation.smsNameLength'),
+  supplier: z.string().min(1, 'validation.smsProvider'),
+  accessKey: z.string().trim().min(1, 'validation.accessKey').max(255, 'validation.smsAccessKeyLength'),
+  secretKey: z.string().max(255, 'validation.smsSecretKeyLength'),
+  signature: z.string().max(100, 'validation.smsSignatureLength'),
+  templateId: z.string().trim().min(1, 'validation.smsTemplate').max(50, 'validation.smsTemplateLength'),
+  weight: z
+    .number()
+    .int('validation.smsWeightInteger')
+    .min(1, 'validation.smsWeightMin')
+    .max(100, 'validation.smsWeightMax'),
+  retryInterval: z.number().int('validation.smsRetryIntervalInteger').min(1, 'validation.smsRetryIntervalMin'),
+  maxRetries: z.number().int('validation.smsRetryCountInteger').min(0, 'validation.smsRetryCountMin'),
+  maximum: z.number().int('validation.smsSendLimitInteger').min(1, 'validation.smsSendLimitMin'),
   supplierConfig: z.string().refine(val => {
     if (!val || !val.trim()) return true
     try {
@@ -43,7 +50,7 @@ const smsFormSchema = z.object({
     } catch {
       return false
     }
-  }, '扩展配置必须为合法的 JSON 格式'),
+  }, 'validation.smsExtras'),
   status: z.number().int().min(1).max(2)
 })
 
@@ -68,9 +75,10 @@ const DEFAULT_FORM: FormValues = {
  * A create has to carry a secret, but an edit leaves the field empty to mean "keep the stored one".
  * The object schema cannot express that, so the rule only sits on the field for a create.
  */
-const createSecretKeyRule = z.string().trim().min(1, '请输入 Secret Key')
+const createSecretKeyRule = z.string().trim().min(1, 'validation.secretKey')
 
 function SmsFormSkeleton({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n()
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
@@ -119,9 +127,9 @@ function SmsFormSkeleton({ onClose }: { onClose: () => void }) {
       </div>
       <DrawerFooter>
         <Button type="button" variant="outline" onClick={onClose}>
-          取消
+          {t('crud.cancel')}
         </Button>
-        <Button disabled>保存</Button>
+        <Button disabled>{t('crud.save')}</Button>
       </DrawerFooter>
     </div>
   )
@@ -135,6 +143,7 @@ interface SmsFormDrawerProps {
 }
 
 export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsFormDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const isEdit = smsId !== null
   const formRef = React.useRef<HTMLFormElement>(null)
@@ -168,10 +177,10 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
       try {
         if (smsId === null) {
           await createSmsConfig(payload)
-          toast.add({ title: '新增短信配置成功', type: 'success' })
+          toast.add({ title: translateNow('sms.added'), type: 'success' })
         } else {
           await updateSmsConfig(smsId, payload)
-          toast.add({ title: '修改短信配置成功', type: 'success' })
+          toast.add({ title: translateNow('sms.updated'), type: 'success' })
         }
       } catch {
         // The HTTP layer already reported the failure.
@@ -235,7 +244,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isEdit ? '修改短信配置' : '新增短信配置'}
+      title={isEdit ? t('sms.edit') : t('sms.add')}
       icon={<MessageSquare className="size-4" />}
       width={32}
       closeDisabled={isSubmitting}
@@ -266,7 +275,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                     return (
                       <Field className="gap-1.5" data-invalid={invalid}>
                         <FieldLabel>
-                          配置名称
+                          {t('sms.configName')}
                           <RequiredMark />
                         </FieldLabel>
                         <Input
@@ -275,11 +284,11 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                           onChange={event => field.handleChange(event.target.value)}
                           onBlur={field.handleBlur}
                           maxLength={100}
-                          placeholder="请输入配置名称"
+                          placeholder={t('validation.smsName')}
                           disabled={isSubmitting}
                           aria-invalid={invalid}
                         />
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
@@ -292,7 +301,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                     return (
                       <Field className="gap-1.5" data-invalid={invalid}>
                         <FieldLabel>
-                          服务厂商
+                          {t('sms.supplier')}
                           <RequiredMark />
                         </FieldLabel>
                         <Select
@@ -305,7 +314,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                           }}
                         >
                           <SelectTrigger aria-invalid={invalid}>
-                            <SelectValue placeholder="请选择服务厂商" />
+                            <SelectValue placeholder={t('validation.smsProvider')} />
                           </SelectTrigger>
                           <SelectContent align="start" alignItemWithTrigger={false}>
                             <SelectGroup>
@@ -317,7 +326,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                             </SelectGroup>
                           </SelectContent>
                         </Select>
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
@@ -340,11 +349,11 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                         onChange={event => field.handleChange(event.target.value)}
                         onBlur={field.handleBlur}
                         maxLength={255}
-                        placeholder="请输入 Access Key"
+                        placeholder={t('validation.accessKey')}
                         disabled={isSubmitting}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -366,11 +375,11 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                         onChange={event => field.handleChange(event.target.value)}
                         onBlur={field.handleBlur}
                         maxLength={255}
-                        placeholder={isEdit ? '留空表示不修改' : '请输入 Secret Key'}
+                        placeholder={isEdit ? t('crud.leaveUnchanged') : t('validation.secretKey')}
                         disabled={isSubmitting}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -383,18 +392,18 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
 
                     return (
                       <Field data-invalid={invalid}>
-                        <FieldLabel>短信签名</FieldLabel>
+                        <FieldLabel>{t('sms.signature')}</FieldLabel>
                         <Input
                           name="signature"
                           value={field.state.value}
                           onChange={event => field.handleChange(event.target.value)}
                           onBlur={field.handleBlur}
                           maxLength={100}
-                          placeholder="请输入短信签名"
+                          placeholder={t('sms.enterSignature')}
                           disabled={isSubmitting}
                           aria-invalid={invalid}
                         />
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
@@ -407,7 +416,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                     return (
                       <Field data-invalid={invalid}>
                         <FieldLabel>
-                          模板 ID
+                          {t('sms.templateId')}
                           <RequiredMark />
                         </FieldLabel>
                         <Input
@@ -416,11 +425,11 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                           onChange={event => field.handleChange(event.target.value)}
                           onBlur={field.handleBlur}
                           maxLength={50}
-                          placeholder="请输入模板 ID"
+                          placeholder={t('validation.smsTemplate')}
                           disabled={isSubmitting}
                           aria-invalid={invalid}
                         />
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
@@ -434,7 +443,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
 
                     return (
                       <Field data-invalid={invalid}>
-                        <FieldLabel>负载均衡权重</FieldLabel>
+                        <FieldLabel>{t('sms.balancingWeight')}</FieldLabel>
                         <Input
                           name="weight"
                           type="number"
@@ -450,7 +459,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                           disabled={isSubmitting}
                           aria-invalid={invalid}
                         />
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
@@ -462,7 +471,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
 
                     return (
                       <Field data-invalid={invalid}>
-                        <FieldLabel>重试间隔</FieldLabel>
+                        <FieldLabel>{t('sms.retryInterval')}</FieldLabel>
                         <div className="relative">
                           <Input
                             name="retryInterval"
@@ -480,10 +489,10 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                             aria-invalid={invalid}
                           />
                           <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
-                            秒
+                            {t('date.secondsUnit')}
                           </span>
                         </div>
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
@@ -497,7 +506,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
 
                     return (
                       <Field className="gap-1.5" data-invalid={invalid}>
-                        <FieldLabel>重试次数</FieldLabel>
+                        <FieldLabel>{t('sms.retryCount')}</FieldLabel>
                         <Input
                           name="maxRetries"
                           type="number"
@@ -512,7 +521,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                           disabled={isSubmitting}
                           aria-invalid={invalid}
                         />
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
@@ -524,7 +533,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
 
                     return (
                       <Field className="gap-1.5" data-invalid={invalid}>
-                        <FieldLabel>发送上限</FieldLabel>
+                        <FieldLabel>{t('sms.sendLimit')}</FieldLabel>
                         <Input
                           name="maximum"
                           type="number"
@@ -539,7 +548,7 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                           disabled={isSubmitting}
                           aria-invalid={invalid}
                         />
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
@@ -553,8 +562,8 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldContent>
-                        <FieldLabel>厂商独立扩展配置</FieldLabel>
-                        <FieldDescription>针对特定供应商（如腾讯云 sdkAppId）的专有扩展参数</FieldDescription>
+                        <FieldLabel>{t('sms.providerExtras')}</FieldLabel>
+                        <FieldDescription>{t('sms.extrasHint')}</FieldDescription>
                       </FieldContent>
                       <Textarea
                         name="supplierConfig"
@@ -563,11 +572,11 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                         onBlur={field.handleBlur}
                         rows={2}
                         maxLength={500}
-                        placeholder="请输入厂商的（JSON 格式）扩展配置"
+                        placeholder={t('sms.enterExtras')}
                         disabled={isSubmitting}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -581,8 +590,8 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
                     data-invalid={field.state.meta.errors.length > 0}
                   >
                     <FieldContent>
-                      <FieldLabel className="cursor-pointer">状态</FieldLabel>
-                      <FieldDescription>禁用后该通道将不再参与短信发送</FieldDescription>
+                      <FieldLabel className="cursor-pointer">{t('crud.status')}</FieldLabel>
+                      <FieldDescription>{t('sms.disabledHint')}</FieldDescription>
                     </FieldContent>
                     <Switch
                       checked={field.state.value === 1}
@@ -598,16 +607,16 @@ export function SmsFormDrawer({ smsId, open, supplierOptions, onClose }: SmsForm
 
           <DrawerFooter>
             <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-              取消
+              {t('crud.cancel')}
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
                   <Spinner />
-                  保存中
+                  {t('crud.saving')}
                 </>
               ) : (
-                '保存'
+                t('crud.save')
               )}
             </Button>
           </DrawerFooter>

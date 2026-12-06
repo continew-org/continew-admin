@@ -12,7 +12,7 @@ import { QueryState } from '@/components/query-state'
 import { RequiredMark } from '@/components/required-mark'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter } from '@/components/ui/drawer'
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -20,17 +20,20 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toast'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
+import { LocalFieldError } from '@/components/local-field-error'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { createDept, deptKeys, getDept, type DeptReq, type DeptResp, updateDept } from '@/lib/api/dept'
 import { toDeptNodeData } from '@/lib/dept-tree'
 
 const formSchema = z.object({
   parentId: z
     .union([z.string(), z.number()])
-    .refine(val => val !== null && val !== undefined && val !== '', '请选择上级部门'),
-  name: z.string().trim().min(1, '部门名称不能为空').max(30, '部门名称长度不能超过 30 个字符'),
-  sort: z.number().int().min(1, '排序最小值为 1'),
+    .refine(val => val !== null && val !== undefined && val !== '', 'validation.parentDept'),
+  name: z.string().trim().min(1, 'validation.deptNameRequired').max(30, 'validation.deptNameLength'),
+  sort: z.number().int('validation.sortWhole').min(1, 'validation.sortMin'),
   status: z.union([z.literal(1), z.literal(2)]),
-  description: z.string().max(200, '描述长度不能超过 200 个字符')
+  description: z.string().max(200, 'validation.descriptionLength')
 })
 
 type FormValues = z.infer<typeof formSchema>
@@ -52,6 +55,7 @@ interface DeptFormDrawerProps {
 }
 
 export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClose }: DeptFormDrawerProps) {
+  const { t } = useI18n()
   const isEdit = deptId !== null
   const queryClient = useQueryClient()
   const formRef = React.useRef<HTMLFormElement>(null)
@@ -88,7 +92,7 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
 
       onClose()
       void queryClient.invalidateQueries({ queryKey: deptKeys.all })
-      toast.add({ title: isEdit ? '修改部门成功' : '新增部门成功', type: 'success' })
+      toast.add({ title: isEdit ? translateNow('dept.updated') : translateNow('dept.created'), type: 'success' })
     }
   })
 
@@ -144,7 +148,7 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isEdit ? '修改部门' : '新增部门'}
+      title={isEdit ? t('dept.edit') : t('dept.create')}
       icon={<Building2 className="size-4" />}
       width={30}
       closeDisabled={isSubmitting}
@@ -179,7 +183,7 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
                     return (
                       <Field data-invalid={invalid}>
                         <FieldLabel>
-                          上级部门
+                          {t('dept.parent')}
                           <RequiredMark />
                         </FieldLabel>
                         <ParentTreeSelect
@@ -190,20 +194,20 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
                           toNodeData={toDeptNodeData}
                           disabled={isSubmitting}
                           invalid={invalid}
-                          placeholder="选择上级部门"
-                          searchPlaceholder="搜索上级部门"
-                          emptyText="未找到相关部门"
+                          placeholder={t('dept.selectParent')}
+                          searchPlaceholder={t('dept.searchParent')}
+                          emptyText={t('crud.noMatchingDepts')}
                         />
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
                 </form.Field>
               ) : (
                 <Field>
-                  <FieldLabel>上级部门</FieldLabel>
-                  <Input value="顶级部门（根机构）" disabled readOnly />
-                  <FieldDescription>根机构部门不支持变更上级部门</FieldDescription>
+                  <FieldLabel>{t('dept.parent')}</FieldLabel>
+                  <Input value={t('dept.root')} disabled readOnly />
+                  <FieldDescription>{t('dept.rootHint')}</FieldDescription>
                 </Field>
               )}
 
@@ -214,7 +218,7 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
                   return (
                     <Field data-invalid={invalid}>
                       <FieldLabel htmlFor="dept-name">
-                        部门名称
+                        {t('dept.name')}
                         <RequiredMark />
                       </FieldLabel>
                       <Input
@@ -223,11 +227,11 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
                         value={field.state.value}
                         onChange={event => field.handleChange(event.target.value)}
                         onBlur={field.handleBlur}
-                        placeholder="请输入部门名称，例如：研发中心"
+                        placeholder={t('dept.enterName')}
                         disabled={isSubmitting}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -240,7 +244,7 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
                   return (
                     <Field data-invalid={invalid}>
                       <FieldLabel htmlFor="dept-sort">
-                        排序
+                        {t('crud.sort')}
                         <RequiredMark />
                       </FieldLabel>
                       <Input
@@ -251,11 +255,11 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
                         value={field.state.value}
                         onChange={event => field.handleChange(event.target.valueAsNumber || 1)}
                         onBlur={field.handleBlur}
-                        placeholder="请输入排序值（越小越靠前）"
+                        placeholder={t('dept.enterSort')}
                         disabled={isSubmitting}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -268,11 +272,9 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
                   return (
                     <Field orientation="horizontal" className="items-center justify-between" data-invalid={invalid}>
                       <FieldContent>
-                        <FieldLabel>部门状态</FieldLabel>
+                        <FieldLabel>{t('dept.status')}</FieldLabel>
                         <FieldDescription>
-                          {field.state.value === 1
-                            ? '启用状态，允许部门下属人员正常访问'
-                            : '禁用状态，禁用后该部门直属用户会话将失效'}
+                          {field.state.value === 1 ? t('dept.enabledHint') : t('dept.disabledHint')}
                         </FieldDescription>
                       </FieldContent>
                       <Switch
@@ -292,19 +294,19 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
 
                   return (
                     <Field data-invalid={invalid}>
-                      <FieldLabel htmlFor="dept-description">部门描述</FieldLabel>
+                      <FieldLabel htmlFor="dept-description">{t('dept.about')}</FieldLabel>
                       <Textarea
                         id="dept-description"
                         name="description"
                         value={field.state.value}
                         onChange={event => field.handleChange(event.target.value)}
                         onBlur={field.handleBlur}
-                        placeholder="请输入部门描述信息（选填，最大 200 字）"
+                        placeholder={t('dept.enterDescription')}
                         rows={3}
                         disabled={isSubmitting}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -314,16 +316,16 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
 
           <DrawerFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
-              取消
+              {t('crud.cancel')}
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
                   <Spinner />
-                  保存中
+                  {t('crud.saving')}
                 </>
               ) : (
-                '保存'
+                t('crud.save')
               )}
             </Button>
           </DrawerFooter>

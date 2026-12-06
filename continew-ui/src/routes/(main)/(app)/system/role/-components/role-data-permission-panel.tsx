@@ -30,6 +30,7 @@ import {
   updateRoleDataPermission
 } from '@/lib/api/role'
 import { describeDataRule } from '@/lib/data-rule-summary'
+import { useI18n } from '@/lib/i18n'
 
 import { DataScopeBadge } from './role-badge'
 import { RoleLinkageSwitch } from './role-linkage-switch'
@@ -48,11 +49,6 @@ interface RoleDataPermissionPanelProps {
   readonly canUpdate: boolean
   readonly onDirtyChange: (dirty: boolean) => void
 }
-
-const FIELD_ACCESS_ITEMS = DATA_FIELD_ACCESS_OPTIONS.map(option => ({
-  value: String(option.value),
-  label: option.label
-}))
 
 const EMPTY_FORM_VALUES: DataPermissionFormValues = {
   dataScope: 1,
@@ -81,6 +77,7 @@ export function RoleDataPermissionPanel({
   canUpdate,
   onDirtyChange
 }: RoleDataPermissionPanelProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { hasPermission } = usePermission()
@@ -151,9 +148,18 @@ export function RoleDataPermissionPanel({
     () =>
       DATA_SCOPE_OPTIONS.filter(option => option.value !== 5 || canReadDepts || values.dataScope === 5).map(option => ({
         value: String(option.value),
-        label: option.label
+        label: t(option.labelKey)
       })),
-    [canReadDepts, values.dataScope]
+    [canReadDepts, t, values.dataScope]
+  )
+
+  const fieldAccessItems = React.useMemo(
+    () =>
+      DATA_FIELD_ACCESS_OPTIONS.map(option => ({
+        value: String(option.value),
+        label: t(option.labelKey)
+      })),
+    [t]
   )
 
   const readOnly = Boolean(role.isSystem) || !canUpdate
@@ -181,7 +187,7 @@ export function RoleDataPermissionPanel({
     try {
       await updateRoleDataPermission(role.id, buildDataPermissionPayload(values, resources))
       setBaseline(values)
-      toast.add({ title: '数据权限已保存', type: 'success' })
+      toast.add({ title: t('role.dataSaved'), type: 'success' })
       void queryClient.invalidateQueries({ queryKey: roleKeys.all })
     } catch {
       // The HTTP layer already reported the failure.
@@ -211,11 +217,13 @@ export function RoleDataPermissionPanel({
           <section className="overflow-hidden rounded-lg border">
             <header className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-4 py-3">
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-medium">数据范围</h3>
+                <h3 className="text-sm font-medium">{t('role.dataScopeSection')}</h3>
                 <DataScopeBadge scope={values.dataScope} />
               </div>
               {values.dataScope === 5 && (
-                <span className="text-xs text-muted-foreground">已选 {values.deptIds.length} 个部门</span>
+                <span className="text-xs text-muted-foreground">
+                  {t('role.selectedDeptCount', { count: values.deptIds.length })}
+                </span>
               )}
             </header>
 
@@ -230,7 +238,7 @@ export function RoleDataPermissionPanel({
                   }))
                 }
               >
-                <SelectTrigger disabled={readOnly || isSaving} aria-label="数据范围">
+                <SelectTrigger disabled={readOnly || isSaving} aria-label={t('role.dataScopeSection')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent align="start" alignItemWithTrigger={false}>
@@ -244,9 +252,7 @@ export function RoleDataPermissionPanel({
                 </SelectContent>
               </Select>
 
-              <p className="text-xs leading-relaxed text-muted-foreground sm:pt-2">
-                数据范围决定角色能看到哪些数据行；自定义范围可指定部门。功能权限与字段权限相互独立，在本页一并保存。
-              </p>
+              <p className="text-xs leading-relaxed text-muted-foreground sm:pt-2">{t('role.scopeHint')}</p>
             </div>
 
             {values.dataScope === 5 && (
@@ -258,8 +264,8 @@ export function RoleDataPermissionPanel({
                     onCheckedChange={keys => setValues(current => ({ ...current, deptIds: keys.map(String) }))}
                     checkStrictly={values.deptCheckStrictly}
                     loading={depts.isPending}
-                    searchPlaceholder="搜索部门"
-                    emptyText="未找到相关部门"
+                    searchPlaceholder={t('crud.searchDepts')}
+                    emptyText={t('crud.noMatchingDepts')}
                     showSelectActions={!readOnly}
                     showExpandActions
                     readOnly={readOnly || isSaving}
@@ -273,12 +279,12 @@ export function RoleDataPermissionPanel({
                   />
                 ) : (
                   <p className="rounded-md border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">
-                    无部门查看权限，无法调整自定义部门
+                    {t('role.noDeptAccess')}
                   </p>
                 )}
 
                 {customScopeMissingDept && (
-                  <p className="text-xs text-destructive">自定义数据范围下至少需要选择一个部门</p>
+                  <p className="text-xs text-destructive">{t('role.customScopeMissingDept')}</p>
                 )}
               </div>
             )}
@@ -287,7 +293,7 @@ export function RoleDataPermissionPanel({
           <section className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-medium">规则与字段</h3>
+                <h3 className="text-sm font-medium">{t('role.rulesAndFields')}</h3>
                 <Badge variant="secondary" className="tabular-nums">
                   {groups.length}
                 </Badge>
@@ -299,8 +305,8 @@ export function RoleDataPermissionPanel({
                     <Search className="size-3.5" />
                   </InputGroupAddon>
                   <InputGroupInput
-                    aria-label="搜索资源、规则或字段"
-                    placeholder="搜索资源、规则或字段"
+                    aria-label={t('role.searchRulesFields')}
+                    placeholder={t('role.searchRulesFields')}
                     value={keyword}
                     onChange={event => setKeyword(event.target.value)}
                     className="h-full text-xs"
@@ -310,7 +316,7 @@ export function RoleDataPermissionPanel({
                       <InputGroupButton
                         type="button"
                         size="icon-xs"
-                        aria-label="清空搜索"
+                        aria-label={t('crud.clearSearch')}
                         onClick={() => setKeyword('')}
                       >
                         <X className="size-3.5" />
@@ -323,9 +329,9 @@ export function RoleDataPermissionPanel({
                   <Checkbox
                     checked={onlyModified}
                     onCheckedChange={checked => setOnlyModified(Boolean(checked))}
-                    aria-label="只看已修改"
+                    aria-label={t('role.onlyModified')}
                   />
-                  只看已修改
+                  {t('role.onlyModified')}
                 </label>
               </div>
             </div>
@@ -333,7 +339,7 @@ export function RoleDataPermissionPanel({
             {groups.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed px-4 py-12 text-center">
                 <p className="text-sm text-muted-foreground">
-                  {keyword.trim() || onlyModified ? '没有匹配的数据规则或字段' : '暂无可配置的数据规则或字段'}
+                  {keyword.trim() || onlyModified ? t('role.noMatchingRules') : t('role.noRules')}
                 </p>
                 {keyword.trim() || onlyModified ? (
                   <Button
@@ -345,7 +351,7 @@ export function RoleDataPermissionPanel({
                       setOnlyModified(false)
                     }}
                   >
-                    清除筛选
+                    {t('role.clearFilters')}
                   </Button>
                 ) : canOpenMenu ? (
                   <Button
@@ -354,7 +360,7 @@ export function RoleDataPermissionPanel({
                     size="sm"
                     onClick={() => void navigate({ to: '/system/menu' })}
                   >
-                    前往菜单管理配置
+                    {t('role.goToMenu')}
                   </Button>
                 ) : null}
               </div>
@@ -393,14 +399,17 @@ export function RoleDataPermissionPanel({
                           <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
                         )}
                         <h4 className="truncate text-sm font-medium">{group.name}</h4>
-                        {group.disabled && <Badge variant="outline">已停用</Badge>}
+                        {group.disabled && <Badge variant="outline">{t('role.disabledResource')}</Badge>}
                         {changedCount > 0 && (
                           <Badge variant="secondary" className="tabular-nums">
-                            已修改 {changedCount}
+                            {t('role.changedCount', { count: changedCount })}
                           </Badge>
                         )}
                         <span className="text-xs text-muted-foreground tabular-nums">
-                          {group.rules.length} 条规则 · {group.fields.length} 个字段
+                          {t('role.resourceSummary', {
+                            rules: group.rules.length,
+                            fields: group.fields.length
+                          })}
                         </span>
                       </button>
 
@@ -412,7 +421,7 @@ export function RoleDataPermissionPanel({
                           onClick={() => void navigate({ to: '/system/menu', search: { id: String(group.menuId) } })}
                         >
                           <ExternalLink />
-                          菜单节点
+                          {t('role.menuNode')}
                         </Button>
                       )}
                     </header>
@@ -433,7 +442,7 @@ export function RoleDataPermissionPanel({
                               className="flex w-full items-center gap-1.5 px-4 pt-2.5 pb-1 text-xs font-medium text-muted-foreground hover:text-foreground"
                             >
                               {rulesOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-                              数据规则
+                              {t('role.dataRules')}
                               <Badge variant="secondary" className="tabular-nums">
                                 {group.rules.length}
                               </Badge>
@@ -458,9 +467,13 @@ export function RoleDataPermissionPanel({
                                     <div className="min-w-0 flex-1">
                                       <div className="flex flex-wrap items-center gap-2">
                                         <span className="text-sm font-medium">{rule.name}</span>
-                                        {rule.status !== 1 && <Badge variant="outline">已停用</Badge>}
+                                        {rule.status !== 1 && (
+                                          <Badge variant="outline">{t('role.disabledResource')}</Badge>
+                                        )}
                                       </div>
-                                      <p className="mt-0.5 text-xs text-muted-foreground">{describeDataRule(rule)}</p>
+                                      <p className="mt-0.5 text-xs text-muted-foreground">
+                                        {describeDataRule(rule, t)}
+                                      </p>
                                     </div>
                                   </div>
                                 )
@@ -486,7 +499,7 @@ export function RoleDataPermissionPanel({
                               ) : (
                                 <ChevronRight className="size-3.5" />
                               )}
-                              字段权限
+                              {t('role.fieldPermissions')}
                               <Badge variant="secondary" className="tabular-nums">
                                 {group.fields.length}
                               </Badge>
@@ -504,7 +517,7 @@ export function RoleDataPermissionPanel({
                                     </div>
                                   </div>
                                   <Select
-                                    items={FIELD_ACCESS_ITEMS}
+                                    items={fieldAccessItems}
                                     value={String(values.fieldAccess[field.id] ?? 1)}
                                     onValueChange={value => setFieldAccess(field.id, Number(value) as DataFieldAccess)}
                                   >
@@ -513,8 +526,8 @@ export function RoleDataPermissionPanel({
                                     </SelectTrigger>
                                     <SelectContent align="end" alignItemWithTrigger={false}>
                                       <SelectGroup>
-                                        {DATA_FIELD_ACCESS_OPTIONS.map(option => (
-                                          <SelectItem key={option.value} value={String(option.value)}>
+                                        {fieldAccessItems.map(option => (
+                                          <SelectItem key={option.value} value={option.value}>
                                             {option.label}
                                           </SelectItem>
                                         ))}
@@ -539,11 +552,11 @@ export function RoleDataPermissionPanel({
         <span className={cn('text-xs', dirtyCount > 0 && !readOnly ? 'text-foreground' : 'text-muted-foreground')}>
           {readOnly
             ? role.isSystem
-              ? '系统内置角色不可修改数据权限'
-              : '当前账号无修改数据权限'
+              ? t('role.readOnlyDataBuiltIn')
+              : t('role.readOnlyData')
             : dirtyCount > 0
-              ? `已修改 ${dirtyCount} 项`
-              : '所有修改已保存'}
+              ? t('role.dataDirtyCount', { count: dirtyCount })
+              : t('role.allSaved')}
         </span>
 
         <div className="flex items-center gap-2">
@@ -555,16 +568,16 @@ export function RoleDataPermissionPanel({
             onClick={() => setValues(baseline)}
           >
             <RotateCcw />
-            放弃修改
+            {t('role.discardChanges')}
           </Button>
           <Button type="button" size="sm" disabled={!canSave} onClick={() => void handleSave()}>
             {isSaving ? (
               <>
                 <Spinner />
-                保存中
+                {t('crud.saving')}
               </>
             ) : (
-              '保存'
+              t('crud.save')
             )}
           </Button>
         </div>

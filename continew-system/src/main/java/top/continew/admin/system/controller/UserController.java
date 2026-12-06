@@ -33,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import top.continew.admin.common.base.controller.BaseController;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.util.SecureUtils;
 import top.continew.admin.system.model.query.UserQuery;
 import top.continew.admin.system.model.req.user.UserImportReq;
@@ -44,7 +45,6 @@ import top.continew.admin.system.model.resp.user.UserImportParseResp;
 import top.continew.admin.system.model.resp.user.UserImportResp;
 import top.continew.admin.system.model.resp.user.UserResp;
 import top.continew.admin.system.service.UserService;
-import top.continew.starter.core.util.validation.ValidationUtils;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 import top.continew.starter.extension.crud.enums.Api;
 
@@ -80,8 +80,8 @@ public class UserController
     @SaCheckPermission("system:user:import")
     @PostMapping("/import/parse")
     public UserImportParseResp parseImport(
-        @RequestPart @NotNull(message = "文件不能为空") MultipartFile file) {
-        ValidationUtils.throwIf(file::isEmpty, "文件不能为空");
+        @RequestPart @NotNull(message = "{validation.file.required}") MultipartFile file) {
+        AdminMessages.reject(file.isEmpty(), "validation.file.required");
         return baseService.parseImport(file);
     }
 
@@ -111,7 +111,8 @@ public class UserController
     public void resetPassword(@RequestBody @Valid UserPasswordResetReq req,
         @PathVariable Long id) {
         String newPassword =
-            SecureUtils.decryptPasswordByRsaPrivateKey(req.getNewPassword(), "新密码解密失败", true);
+            SecureUtils.decryptPasswordByRsaPrivateKey(req.getNewPassword(),
+                "auth.password.newDecryptFailed", true);
         req.setNewPassword(newPassword);
         baseService.resetPassword(req, id);
     }

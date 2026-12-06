@@ -52,6 +52,6 @@ public class OptionQuery implements Serializable {
      */
     @Schema(description = "类别", example = "SITE")
     @Query(type = QueryType.EQ)
-    @EnumValue(value = OptionCategoryEnum.class, message = "类别无效")
+    @EnumValue(value = OptionCategoryEnum.class, message = "{validation.option.category.invalid}")
     private String category;
 }

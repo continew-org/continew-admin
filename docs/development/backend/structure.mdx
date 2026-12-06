@@ -73,7 +73,7 @@ continew-admin
 
 ## 前端 continew-ui 目录
 
-前端 `continew-ui/` 基于 React 19 + TypeScript + Vite + Tailwind CSS 4，组件层是 shadcn/ui（base-nova 风格）。包管理器为 pnpm。路径别名 `@` 指向 `src`（`tsconfig.json` 的 `paths` 定义，`vite.config.ts` 的 `resolve.tsconfigPaths` 生效）。项目未接入 i18n，没有 `locale` 目录；站点标题从后端「网站配置」接口动态获取。
+前端 `continew-ui/` 基于 React 19 + TypeScript + Vite + Tailwind CSS 4，组件层是 shadcn/ui（base-nova 风格）。包管理器为 pnpm。路径别名 `@` 指向 `src`（`tsconfig.json` 的 `paths` 定义，`vite.config.ts` 的 `resolve.tsconfigPaths` 生效）。界面支持简体中文和英语：资源位于 `src/lib/i18n/`，界面语言保存在浏览器本地，后端按 `?locale` → `Accept-Language` → 简体中文协商请求语言；站点标题从后端「网站配置」接口动态获取。
 
 ```text
 continew-ui
@@ -86,7 +86,7 @@ continew-ui
    ├─ hooks           # 组合式函数（use-list-table、use-menu、use-permission、use-export 等）
    ├─ layouts         # 布局壳（BaseLayout）、头部、侧栏、页签栏、设置面板与页面效果
    ├─ lib             # 基础库：http（请求封装）、auth-session（会话）、route-access（路由守卫）、permission、
-   │                  #   query-client / query-keys（查询缓存）、api/（按后端模块分文件）、preferences/（外观偏好）
+   │                  #   query-client / query-keys（查询缓存）、i18n/（中英资源与语言状态）、api/（按后端模块分文件）、preferences/（外观偏好）
    ├─ navigation      # 菜单树到侧边栏分组的转换、菜单图标解析、静态路由标题
    ├─ routes          # TanStack 文件路由：目录即路由表，业务页 <模块>/route.tsx + -components/ 私有组件
    ├─ stores          # zustand 仓库（auth、tabs、preferences）

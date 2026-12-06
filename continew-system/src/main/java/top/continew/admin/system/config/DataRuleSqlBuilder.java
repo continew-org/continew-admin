@@ -23,6 +23,7 @@ import org.springframework.stereotype.Component;
 import top.continew.admin.common.context.RoleContext;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.DataRuleLogicEnum;
 import top.continew.admin.system.enums.DataRuleOperatorEnum;
 import top.continew.admin.system.enums.DataValueSourceEnum;
@@ -86,7 +87,9 @@ public class DataRuleSqlBuilder {
         Map<String, DataResourceFieldDO> fieldMap,
         String tableAlias) {
         if (CollUtil.isEmpty(conditions)) {
-            throw new DataPermissionException("数据规则未配置条件：" + rule.getId());
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.missingConditions", rule
+                    .getId()));
         }
         String sql = null;
         for (DataRuleConditionDO condition : conditions) {
@@ -108,12 +111,15 @@ public class DataRuleSqlBuilder {
         String tableAlias) {
         DataResourceFieldDO field = fieldMap.get(condition.getFieldKey());
         if (field == null) {
-            throw new DataPermissionException("数据规则字段不存在：" + condition.getFieldKey());
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.fieldKeyMissing", condition
+                    .getFieldKey()));
         }
         String column = this.column(field.getColumnName(), tableAlias);
         DataRuleOperatorEnum operator = condition.getOperator();
         if (operator == null) {
-            throw new DataPermissionException("数据规则运算符为空");
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.operatorMissing"));
         }
         if (operator.isValueIgnored()) {
             return column + " " + operator.getSymbol();
@@ -191,14 +197,16 @@ public class DataRuleSqlBuilder {
 
     private String numberLiteral(String value) {
         if (!NUMBER_PATTERN.matcher(value).matches()) {
-            throw new DataPermissionException("数据规则数值非法：" + value);
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.invalidNumber", value));
         }
         return new BigDecimal(value).toPlainString();
     }
 
     private String dateLiteral(String value) {
         if (!DATE_PATTERN.matcher(value).matches()) {
-            throw new DataPermissionException("数据规则日期非法：" + value);
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.invalidDate", value));
         }
         return "'" + value + "'";
     }
@@ -209,13 +217,16 @@ public class DataRuleSqlBuilder {
 
     private String column(String columnName, String tableAlias) {
         if (StrUtil.isEmpty(columnName) || !IDENTIFIER_PATTERN.matcher(columnName).matches()) {
-            throw new DataPermissionException("数据规则列名非法：" + columnName);
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.invalidColumn", columnName));
         }
         if (StrUtil.isEmpty(tableAlias)) {
             return columnName;
         }
         if (!IDENTIFIER_PATTERN.matcher(tableAlias).matches()) {
-            throw new DataPermissionException("数据规则表别名非法：" + tableAlias);
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.invalidTableAlias",
+                    tableAlias));
         }
         return tableAlias + "." + columnName;
     }

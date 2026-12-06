@@ -5,6 +5,9 @@ import { RowActionsMenu } from '@/components/row-actions-menu'
 import { TextCell } from '@/components/text-cell'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import type { JobResp, JobStatus } from '@/lib/api/job'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 
@@ -42,6 +45,7 @@ function RowActions({
   canDelete: boolean
   onAction: (action: JobAction, job: JobResp) => void
 }) {
+  const { t } = useI18n()
   const hasGroup = canTrigger || canUpdate || canViewLogs
   const hasSecondary = hasGroup || canDelete
 
@@ -54,8 +58,8 @@ function RowActions({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="任务详情"
-              title="任务详情"
+              aria-label={t('job.details')}
+              title={t('job.details')}
               onClick={() => onAction('detail', job)}
             >
               <Eye />
@@ -68,19 +72,19 @@ function RowActions({
             {canTrigger ? (
               <DropdownMenuItem onClick={() => onAction('trigger', job)}>
                 <Play />
-                执行
+                {t('job.run')}
               </DropdownMenuItem>
             ) : null}
             {canUpdate ? (
               <DropdownMenuItem onClick={() => onAction('edit', job)}>
                 <Pen />
-                修改
+                {t('crud.edit')}
               </DropdownMenuItem>
             ) : null}
             {canViewLogs ? (
               <DropdownMenuItem onClick={() => onAction('logs', job)}>
                 <ScrollText />
-                查看日志
+                {t('job.viewLogs')}
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuGroup>
@@ -89,7 +93,7 @@ function RowActions({
         {canDelete ? (
           <DropdownMenuItem variant="destructive" onClick={() => onAction('delete', job)}>
             <Trash2 />
-            删除
+            {t('crud.delete')}
           </DropdownMenuItem>
         ) : null}
       </RowActionsMenu>
@@ -98,20 +102,14 @@ function RowActions({
 }
 
 /** Builds the column set of the job table, in the order of the Vue client's page. */
-export function createJobColumns({
-  rowOffset,
-  canGet,
-  canTrigger,
-  canUpdate,
-  canViewLogs,
-  canDelete,
-  onAction,
-  onToggleStatus
-}: JobColumnOptions) {
+export function createJobColumns(
+  { rowOffset, canGet, canTrigger, canUpdate, canViewLogs, canDelete, onAction, onToggleStatus }: JobColumnOptions,
+  t: Translator
+) {
   const columns: ColumnDef<DataTableFeatures, JobResp>[] = [
     {
       id: 'index',
-      header: '序号',
+      header: t('crud.index'),
       enableHiding: false,
       cell: ({ row }) => (
         <div className="text-center text-sm text-muted-foreground tabular-nums">{rowOffset + row.index + 1}</div>
@@ -119,22 +117,22 @@ export function createJobColumns({
     },
     {
       accessorKey: 'jobName',
-      header: '任务名称',
+      header: t('job.name'),
       cell: ({ row }) => <TextCell value={row.original.jobName} />
     },
     {
       accessorKey: 'triggerType',
-      header: '调度类型',
+      header: t('job.scheduleType'),
       cell: ({ row }) => <TriggerTypeCell job={row.original} />
     },
     {
       accessorKey: 'taskType',
-      header: '任务类型',
+      header: t('job.taskType'),
       cell: ({ row }) => <TaskTypeCell job={row.original} />
     },
     {
       accessorKey: 'jobStatus',
-      header: () => <div className="text-center">状态</div>,
+      header: () => <div className="text-center">{t('crud.status')}</div>,
       cell: ({ row }) => (
         <div className="flex justify-center">
           <JobStatusSwitch job={row.original} canUpdate={canUpdate} onToggle={onToggleStatus} />
@@ -143,25 +141,25 @@ export function createJobColumns({
     },
     {
       accessorKey: 'description',
-      header: '描述',
+      header: t('crud.description'),
       cell: ({ row }) => <TextCell value={row.original.description} />
     },
     {
       accessorKey: 'createDt',
-      header: '创建时间',
-      cell: ({ row }) => <TextCell value={row.original.createDt} />
+      header: t('crud.createdAt'),
+      cell: ({ row }) => <TextCell value={formatLocalDateTime(row.original.createDt)} />
     },
     {
       accessorKey: 'updateDt',
-      header: '修改时间',
-      cell: ({ row }) => <TextCell value={row.original.updateDt} />
+      header: t('crud.updatedAt'),
+      cell: ({ row }) => <TextCell value={formatLocalDateTime(row.original.updateDt)} />
     }
   ]
 
   if (canGet || canTrigger || canUpdate || canViewLogs || canDelete) {
     columns.push({
       id: 'actions',
-      header: () => <div className="text-center">操作</div>,
+      header: () => <div className="text-center">{t('crud.actions')}</div>,
       enableHiding: false,
       cell: ({ row }) => (
         <RowActions

@@ -12,6 +12,7 @@ import { Card } from '@/components/ui/card'
 import { usePermission } from '@/hooks/use-permission'
 import { type DataResourceResp, type DataRuleResp, listDataRules } from '@/lib/api/data-rule'
 import { dataTableFeatures } from '@/lib/data-table-features'
+import { useI18n } from '@/lib/i18n'
 import { dataRuleKeys } from '@/lib/query-keys'
 
 import { createDataRuleColumns, type DataRuleAction } from './data-rule-columns'
@@ -19,7 +20,7 @@ import { DataRuleDeleteDialog } from './data-rule-delete-dialog'
 import { DataRuleFormDrawer } from './data-rule-form-drawer'
 
 const EMPTY_ROWS: DataRuleResp[] = []
-// 面板始终从菜单节点进入，资源列在标题中已经给出。
+// The panel is always opened from a menu node, so the resource column would duplicate the title.
 const COLUMN_VISIBILITY: ColumnVisibilityState = { resourceName: false }
 
 interface DataRulePanelProps {
@@ -27,6 +28,7 @@ interface DataRulePanelProps {
 }
 
 export function DataRulePanel({ resource }: DataRulePanelProps) {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const [formTarget, setFormTarget] = React.useState<{ ruleId: string | number | null } | null>(null)
   const [deletingRule, setDeletingRule] = React.useState<DataRuleResp | null>(null)
@@ -47,7 +49,7 @@ export function DataRulePanel({ resource }: DataRulePanelProps) {
     }
   }, [])
 
-  const columns = React.useMemo(() => createDataRuleColumns(handleRowAction), [handleRowAction])
+  const columns = React.useMemo(() => createDataRuleColumns(handleRowAction, t), [handleRowAction, t])
 
   const table = useTable({
     features: dataTableFeatures,
@@ -63,19 +65,19 @@ export function DataRulePanel({ resource }: DataRulePanelProps) {
       <Card className="shrink-0 gap-0 overflow-hidden py-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
           <div className="flex min-w-0 items-center gap-2">
-            <h3 className="text-base font-semibold tracking-tight">数据规则</h3>
+            <h3 className="text-base font-semibold tracking-tight">{t('dataRule.title')}</h3>
             <Badge variant="secondary" className="tabular-nums">
               {query.data?.length ?? 0}
             </Badge>
             <span className="truncate text-xs text-muted-foreground">
-              按「{resource.name}」数据资源过滤，绑定到角色后生效
+              {t('dataRule.hint', { name: resource.name })}
             </span>
           </div>
 
           {hasPermission('system:dataRule:create') && (
             <Button type="button" size="sm" onClick={() => setFormTarget({ ruleId: null })}>
               <Plus />
-              新增规则
+              {t('dataRule.create')}
             </Button>
           )}
         </div>

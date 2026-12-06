@@ -1,5 +1,6 @@
 import * as React from 'react'
 
+import { useI18n } from '@/lib/i18n'
 import { format, subDays } from 'date-fns'
 import type { DateRange } from 'react-day-picker'
 
@@ -13,6 +14,7 @@ interface DateRangePickerProps {
 }
 
 export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
+  const { t } = useI18n()
   const [open, setOpen] = React.useState(false)
   const [internalDateRange, setInternalDateRange] = React.useState<DateRange | undefined>(() => {
     const to = new Date()
@@ -20,14 +22,14 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
     return { from, to }
   })
   const dateRange = value ?? internalDateRange
-  let dateRangeLabel = 'Select date'
+  let dateRangeLabel = t('date.choose')
 
   if (dateRange?.from) {
-    dateRangeLabel = format(dateRange.from, 'd MMM yyyy')
+    dateRangeLabel = format(dateRange.from, 'yyyy-MM-dd')
   }
 
   if (dateRange?.from && dateRange.to) {
-    dateRangeLabel = `${format(dateRange.from, 'd MMM yyyy')} - ${format(dateRange.to, 'd MMM yyyy')}`
+    dateRangeLabel = `${format(dateRange.from, 'yyyy-MM-dd')} - ${format(dateRange.to, 'yyyy-MM-dd')}`
   }
 
   const handleDateChange = (nextValue: DateRange | undefined) => {

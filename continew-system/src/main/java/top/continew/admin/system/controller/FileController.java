@@ -17,6 +17,7 @@
 package top.continew.admin.system.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.hutool.core.util.StrUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import top.continew.admin.common.base.controller.BaseController;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.model.query.FileQuery;
 import top.continew.admin.system.model.req.FileReq;
 import top.continew.admin.system.model.resp.file.FileDirCalcSizeResp;
@@ -42,7 +44,6 @@ import top.continew.admin.system.model.resp.file.FileUploadProgressResp;
 import top.continew.admin.system.model.resp.file.FileUploadResp;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.StorageService;
-import top.continew.starter.core.util.validation.ValidationUtils;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 import top.continew.starter.extension.crud.enums.Api;
 import top.continew.starter.extension.crud.model.resp.IdResp;
@@ -86,10 +87,11 @@ public class FileController
         in = ParameterIn.QUERY)
     @SaCheckPermission("system:file:upload")
     @PostMapping("/upload")
-    public FileUploadResp upload(@NotNull(message = "文件不能为空") @RequestPart MultipartFile file,
+    public FileUploadResp upload(
+        @NotNull(message = "{validation.file.required}") @RequestPart MultipartFile file,
         @RequestParam(required = false) String parentPath,
         @RequestParam(required = false) String uploadTaskId) throws IOException {
-        ValidationUtils.throwIf(file::isEmpty, "文件不能为空");
+        AdminMessages.reject(file.isEmpty(), "validation.file.required");
         FileInfo fileInfo = baseService.upload(file, parentPath, null, uploadTaskId);
         return FileUploadResp.builder()
             .id(fileInfo.getFileId())
@@ -119,7 +121,7 @@ public class FileController
     @SaCheckPermission("system:file:createDir")
     @PostMapping("/dir")
     public IdResp<Long> createDir(@RequestBody @Valid FileReq req) {
-        ValidationUtils.throwIfBlank(req.getParentPath(), "上级目录不能为空");
+        AdminMessages.reject(StrUtil.isBlank(req.getParentPath()), "system.file.parentRequired");
         return new IdResp<>(baseService.createDir(req));
     }
 

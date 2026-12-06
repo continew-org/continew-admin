@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
 import { appKeys, type AppResp, getAppSecret } from '@/lib/api/app'
 
 interface AppSecretDialogProps {
@@ -26,6 +27,7 @@ interface AppSecretDialogProps {
 }
 
 function SecretField({ label, value, isMaskable = false }: { label: string; value: string; isMaskable?: boolean }) {
+  const { t } = useI18n()
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs font-medium text-muted-foreground">{label}</span>
@@ -39,8 +41,8 @@ function SecretField({ label, value, isMaskable = false }: { label: string; valu
         />
         <CopyButton
           value={value}
-          label={`复制 ${label}`}
-          successMessage={`${label} 已复制到剪贴板`}
+          label={t('app.copyField', { label })}
+          successMessage={t('app.copiedField', { label })}
           size="icon-sm"
           className="size-7 shrink-0"
         />
@@ -50,6 +52,7 @@ function SecretField({ label, value, isMaskable = false }: { label: string; valu
 }
 
 export function AppSecretDialog({ app, open, onClose }: AppSecretDialogProps) {
+  const { t } = useI18n()
   const appId = app?.id ?? null
   const shownApp = useLastRecord(app)
 
@@ -67,10 +70,10 @@ export function AppSecretDialog({ app, open, onClose }: AppSecretDialogProps) {
         <DialogHeader>
           <div className="flex items-center gap-2">
             <KeyRound className="size-4" />
-            <DialogTitle>应用密钥</DialogTitle>
+            <DialogTitle>{t('app.keys')}</DialogTitle>
           </div>
           <DialogDescription>
-            {shownApp ? `应用「${shownApp.name}」的接口调用认证凭证` : '查看应用密钥'}
+            {shownApp ? t('app.credentialsFor', { name: shownApp.name }) : t('app.viewCredentials')}
           </DialogDescription>
         </DialogHeader>
 
@@ -84,14 +87,14 @@ export function AppSecretDialog({ app, open, onClose }: AppSecretDialogProps) {
             <QueryState state="error" className="p-6" onRetry={() => void query.refetch()} />
           ) : query.data ? (
             <>
-              <SecretField label="Access Key (访问密钥)" value={query.data.accessKey} />
-              <SecretField label="Secret Key (私有密钥)" value={query.data.secretKey} isMaskable />
+              <SecretField label={t('app.accessKey')} value={query.data.accessKey} />
+              <SecretField label={t('app.secretKey')} value={query.data.secretKey} isMaskable />
 
               <Alert className="border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200">
                 <ShieldAlert className="size-4 text-amber-600 dark:text-amber-400" />
-                <AlertTitle>安全提示</AlertTitle>
+                <AlertTitle>{t('app.security')}</AlertTitle>
                 <AlertDescription className="text-amber-700/90 dark:text-amber-300/90">
-                  Secret Key 是调用 Open API 的签名密钥，切勿在前端、公开代码库或不安全网络环境中泄露。
+                  {t('app.securityHint')}
                 </AlertDescription>
               </Alert>
             </>
@@ -99,7 +102,7 @@ export function AppSecretDialog({ app, open, onClose }: AppSecretDialogProps) {
         </div>
 
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>关闭</DialogClose>
+          <DialogClose render={<Button variant="outline" />}>{t('crud.close')}</DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>

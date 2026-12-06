@@ -20,6 +20,7 @@ import { useAvailableHeight } from '@/hooks/use-available-height'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { usePermission } from '@/hooks/use-permission'
 import { listRoles, roleKeys, type RoleResp } from '@/lib/api/role'
+import { useI18n } from '@/lib/i18n'
 
 import { RoleDeleteDialog } from './role-delete-dialog'
 import { RoleDetailWorkspace } from './role-detail-workspace'
@@ -49,6 +50,7 @@ interface RoleListProps {
 }
 
 export function RoleList({ selectedId, onSelectedIdChange, activeTab, onTabChange }: RoleListProps) {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const canCreate = hasPermission('system:role:create')
 
@@ -171,15 +173,15 @@ export function RoleList({ selectedId, onSelectedIdChange, activeTab, onTabChang
       >
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="font-heading text-xl font-semibold tracking-tight">角色管理</h1>
-            <p className="mt-0.5 text-xs text-muted-foreground">在左侧选择角色，集中配置功能权限、数据权限与成员</p>
+            <h1 className="font-heading text-xl font-semibold tracking-tight">{t('role.page')}</h1>
+            <p className="mt-0.5 text-xs text-muted-foreground">{t('role.workbenchHint')}</p>
           </div>
 
           <div className="flex items-center gap-2">
             {canCreate && (
               <Button type="button" size="sm" onClick={() => setFormTarget(null)}>
                 <Plus />
-                新增角色
+                {t('role.create')}
               </Button>
             )}
 
@@ -187,8 +189,8 @@ export function RoleList({ selectedId, onSelectedIdChange, activeTab, onTabChang
               type="button"
               variant="outline"
               size="icon-sm"
-              aria-label="刷新角色列表"
-              title="刷新"
+              aria-label={t('role.refresh')}
+              title={t('tabs.refresh')}
               disabled={query.isFetching && !query.isPending}
               onClick={() => void query.refetch()}
             >
@@ -199,8 +201,8 @@ export function RoleList({ selectedId, onSelectedIdChange, activeTab, onTabChang
               type="button"
               variant="outline"
               size="icon-sm"
-              aria-label={fullscreen.isFullscreen ? '退出全屏' : '全屏显示'}
-              title={fullscreen.isFullscreen ? '退出全屏' : '全屏显示'}
+              aria-label={fullscreen.isFullscreen ? t('shell.exitFullscreen') : t('shell.fullscreen')}
+              title={fullscreen.isFullscreen ? t('shell.exitFullscreen') : t('shell.fullscreen')}
               onClick={fullscreen.toggleFullscreen}
             >
               {fullscreen.isFullscreen ? <Minimize2 /> : <Maximize2 />}
@@ -231,7 +233,7 @@ export function RoleList({ selectedId, onSelectedIdChange, activeTab, onTabChang
 
           <RoleDetailWorkspace
             role={effectiveRole}
-            emptyTitle={roles.length > 0 && keyword.trim() !== '' ? '当前搜索条件下没有匹配的角色' : undefined}
+            emptyTitle={roles.length > 0 && keyword.trim() !== '' ? t('role.noFilteredRoles') : undefined}
             isLoading={query.isPending}
             isError={query.isError}
             onRetry={() => void query.refetch()}
@@ -268,14 +270,12 @@ export function RoleList({ selectedId, onSelectedIdChange, activeTab, onTabChang
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle>
-            <AlertDialogDescription>
-              功能权限或数据权限中有尚未保存的修改，继续操作将丢失这些修改。
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t('role.discardTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('role.discardDescription')}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDiscard}>放弃修改并继续</AlertDialogAction>
+            <AlertDialogCancel>{t('crud.cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDiscard}>{t('role.discardContinue')}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

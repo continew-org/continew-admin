@@ -67,7 +67,7 @@ public class LogQuery implements Serializable {
      * 操作时间
      */
     @Schema(description = "操作时间", example = "2023-08-08 00:00:00,2023-08-08 23:59:59")
-    @Size(max = 2, message = "操作时间必须是一个范围")
+    @Size(max = 2, message = "{validation.operationTime.range}")
     private List<LocalDateTime> createTime;
 
     /**

@@ -2,6 +2,7 @@ import * as React from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { TreeSelect } from '@/components/ui/tree-select'
+import { useI18n } from '@/lib/i18n'
 import { deptKeys, getDeptTree, type DeptResp } from '@/lib/api/dept'
 import { toDeptNodeData } from '@/lib/dept-tree'
 
@@ -42,16 +43,19 @@ export function DeptTreeSelect({
   onChange,
   disabled = false,
   invalid = false,
-  placeholder = '请选择所属部门',
+  placeholder: placeholderProp,
   enabled = true,
   className,
   data: externalData,
   loading: externalLoading,
   triggerPrefix,
   showAllOption = false,
-  allOptionLabel = '全部',
+  allOptionLabel: allOptionLabelProp,
   placeholderColor = 'muted'
 }: DeptTreeSelectProps) {
+  const { t } = useI18n()
+  const placeholder = placeholderProp ?? t('crud.chooseDept')
+  const allOptionLabel = allOptionLabelProp ?? t('crud.all')
   const shouldQuery = externalData === undefined
 
   const depts = useQuery({
@@ -80,9 +84,9 @@ export function DeptTreeSelect({
       loading={isLoading}
       disabled={disabled || isError}
       invalid={invalid}
-      placeholder={isLoading ? '部门加载中' : isError ? '部门加载失败' : placeholder}
-      searchPlaceholder="搜索部门"
-      emptyText="未找到相关部门"
+      placeholder={isLoading ? t('crud.loadingDepts') : isError ? t('crud.deptError') : placeholder}
+      searchPlaceholder={t('crud.searchDepts')}
+      emptyText={t('crud.noMatchingDepts')}
       className={className}
       triggerPrefix={triggerPrefix}
       showAllOption={showAllOption}

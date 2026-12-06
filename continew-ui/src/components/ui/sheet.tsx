@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog'
+import { useI18n } from '@/lib/i18n'
 import { cn } from 'cn'
 
 import { Button } from '@/components/ui/button'
@@ -44,6 +45,7 @@ function SheetContent({
   side?: 'top' | 'right' | 'bottom' | 'left'
   showCloseButton?: boolean
 }) {
+  const { t } = useI18n()
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -63,7 +65,7 @@ function SheetContent({
             render={<Button variant="ghost" className="absolute top-3 right-3" size="icon-sm" />}
           >
             <XIcon />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{t('crud.close')}</span>
           </SheetPrimitive.Close>
         )}
       </SheetPrimitive.Popup>

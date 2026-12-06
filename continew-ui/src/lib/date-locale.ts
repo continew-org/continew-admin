@@ -1,9 +1,8 @@
-import { zhCN } from 'react-day-picker/locale'
+import { enUS, zhCN } from 'react-day-picker/locale'
 
-/**
- * The calendar locale (month and weekday names, week start). Chinese for now; once the app has a
- * language setting this is the one place that picks the locale for it.
- */
+import { useI18n } from './i18n'
+
+/** Calendar labels follow the UI without changing the dates sent to the API. */
 export function useDateLocale() {
-  return zhCN
+  return useI18n().locale === 'en-US' ? enUS : zhCN
 }

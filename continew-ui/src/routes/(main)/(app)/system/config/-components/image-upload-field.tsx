@@ -2,6 +2,7 @@ import * as React from 'react'
 
 import { ImagePlus, Upload } from 'lucide-react'
 
+import { useI18n } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -29,9 +30,11 @@ export function ImageUploadField({
   description,
   accept = 'image/*',
   previewClassName = 'size-full object-contain p-1.5',
-  invalidFileMessage = '请选择有效的图片文件',
+  invalidFileMessage: invalidFileMessageProp,
   disabled = false
 }: ImageUploadFieldProps) {
+  const { t } = useI18n()
+  const invalidFileMessage = invalidFileMessageProp ?? t('profile.avatarImage')
   const inputRef = React.useRef<HTMLInputElement>(null)
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {

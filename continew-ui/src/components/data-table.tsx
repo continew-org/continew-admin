@@ -6,6 +6,7 @@ import { QueryState } from '@/components/query-state'
 import { TablePagination } from '@/components/table-pagination'
 import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useI18n } from '@/lib/i18n'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 
 interface DataTableProps<TRow extends RowData> {
@@ -42,13 +43,15 @@ export function DataTable<TRow extends RowData>({
   isShowingPreviousRows,
   onRetry,
   skeletonWidths,
-  emptyTitle = '暂无数据',
+  emptyTitle: emptyTitleProp,
   className,
   stickyHeader = false,
   showPagination = true,
   containerClassName,
   fillHeight = false
 }: DataTableProps<TRow>) {
+  const { t } = useI18n()
+  const emptyTitle = emptyTitleProp ?? t('shell.noData')
   // The final row model applies filtering, sorting, expansion and pagination. Reading the expanded
   // model alone skipped pagination, so a client-paginated table rendered every row on every page.
   const rows = table.getRowModel().rows
@@ -128,7 +131,7 @@ export function DataTable<TRow extends RowData>({
               <TableCell colSpan={columnCount} className="h-32">
                 <QueryState
                   state={isError ? 'error' : 'empty'}
-                  title={isError ? '数据加载失败' : emptyTitle}
+                  title={isError ? t('shell.dataFailed') : emptyTitle}
                   onRetry={isError ? onRetry : undefined}
                 />
               </TableCell>

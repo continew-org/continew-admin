@@ -7,11 +7,12 @@ import { z } from 'zod'
 import { ListFilter, Plus, X } from 'lucide-react'
 
 import { EntityDrawer } from '@/components/entity-drawer'
+import { LocalFieldError } from '@/components/local-field-error'
 import { QueryState } from '@/components/query-state'
 import { RequiredMark } from '@/components/required-mark'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter } from '@/components/ui/drawer'
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -36,6 +37,7 @@ import {
   updateDataRule,
   VALUE_IGNORED_OPERATORS
 } from '@/lib/api/data-rule'
+import { useI18n } from '@/lib/i18n'
 import { dataRuleKeys } from '@/lib/query-keys'
 
 const OPERATOR_VALUES = [
@@ -57,25 +59,25 @@ const VALUE_SOURCE_VALUES = ['FIXED', 'CURRENT_USER', 'CURRENT_DEPT', 'CURRENT_R
 
 const conditionSchema = z
   .object({
-    fieldKey: z.string().min(1, '请选择字段'),
+    fieldKey: z.string().min(1, 'validation.dataRuleFieldRequired'),
     operator: z.enum(OPERATOR_VALUES),
     valueType: z.enum(VALUE_TYPE_VALUES),
     valueSource: z.enum(VALUE_SOURCE_VALUES),
-    value: z.string().max(255, '条件值长度不能超过 255 个字符'),
+    value: z.string().max(255, 'validation.dataRuleValueLength'),
     logic: z.enum(['AND', 'OR'])
   })
   .superRefine((condition, ctx) => {
     const needsValue = condition.valueSource === 'FIXED' && !VALUE_IGNORED_OPERATORS.has(condition.operator)
     if (needsValue && !condition.value.trim()) {
-      ctx.addIssue({ code: 'custom', path: ['value'], message: '条件值不能为空' })
+      ctx.addIssue({ code: 'custom', path: ['value'], message: 'validation.dataRuleValueRequired' })
     }
   })
 
 const formSchema = z.object({
-  resourceId: z.number().int().positive('请选择数据资源'),
-  name: z.string().trim().min(1, '规则名称不能为空').max(64, '规则名称长度不能超过 64 个字符'),
-  description: z.string().max(255, '描述长度不能超过 255 个字符'),
-  conditions: z.array(conditionSchema).min(1, '至少添加一个条件')
+  resourceId: z.number().int().positive('validation.dataRuleResourceRequired'),
+  name: z.string().trim().min(1, 'validation.dataRuleNameRequired').max(64, 'validation.dataRuleNameLength'),
+  description: z.string().max(255, 'validation.dataRuleDescriptionLength'),
+  conditions: z.array(conditionSchema).min(1, 'validation.dataRuleConditionsRequired')
 })
 
 type FormValues = z.infer<typeof formSchema>
@@ -96,16 +98,6 @@ const EMPTY_FORM: FormValues = {
   description: '',
   conditions: [{ ...EMPTY_CONDITION }]
 }
-
-const LOGIC_ITEMS = [
-  { value: 'AND', label: '且' },
-  { value: 'OR', label: '或' }
-]
-
-const VALUE_SOURCE_ITEMS = [
-  { value: 'FIXED', label: '固定值' },
-  ...DATA_VALUE_SOURCE_OPTIONS.map(option => ({ value: option.value, label: option.label }))
-]
 
 function operatorOptionsFor(field?: DataResourceFieldResp) {
   if (!field?.operators) {
@@ -134,16 +126,33 @@ function toFormValues(rule: DataRuleResp): FormValues {
 
 interface DataRuleFormDrawerProps {
   readonly ruleId: string | number | null
-  /** 从菜单节点进入时资源由该节点固定，不再提供资源选择。 */
+  /** Entering from a menu node fixes the resource, so no resource picker is shown. */
   readonly fixedResourceId?: number
   readonly open: boolean
   readonly onClose: () => void
 }
 
 export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: DataRuleFormDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const isCreate = ruleId === null
   const formRef = React.useRef<HTMLFormElement>(null)
+
+  const logicItems = React.useMemo(
+    () => [
+      { value: 'AND', label: t('dataRule.logicAnd') },
+      { value: 'OR', label: t('dataRule.logicOr') }
+    ],
+    [t]
+  )
+
+  const valueSourceItems = React.useMemo(
+    () => [
+      { value: 'FIXED', label: t('dataRule.valueSourceFixed') },
+      ...DATA_VALUE_SOURCE_OPTIONS.map(option => ({ value: option.value, label: t(option.labelKey) }))
+    ],
+    [t]
+  )
 
   const resources = useQuery({
     queryKey: dataRuleKeys.resources(),
@@ -183,10 +192,10 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
       try {
         if (ruleId === null) {
           await createDataRule(payload)
-          toast.add({ title: '新增数据规则成功', type: 'success' })
+          toast.add({ title: t('dataRule.created'), type: 'success' })
         } else {
           await updateDataRule(ruleId, payload)
-          toast.add({ title: '修改数据规则成功', type: 'success' })
+          toast.add({ title: t('dataRule.updated'), type: 'success' })
         }
       } catch {
         // The HTTP layer already reported the failure.
@@ -242,7 +251,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isCreate ? '新增数据规则' : '修改数据规则'}
+      title={isCreate ? t('dataRule.create') : t('dataRule.edit')}
       icon={<ListFilter className="size-4" />}
       width={40}
       closeDisabled={isSubmitting}
@@ -283,7 +292,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                     return (
                       <Field data-invalid={invalid}>
                         <FieldLabel>
-                          数据资源
+                          {t('dataRule.resource')}
                           <RequiredMark />
                         </FieldLabel>
                         <Select
@@ -298,7 +307,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                           }}
                         >
                           <SelectTrigger aria-invalid={invalid} disabled={isSubmitting}>
-                            <SelectValue placeholder="请选择数据资源" />
+                            <SelectValue placeholder={t('dataRule.chooseResource')} />
                           </SelectTrigger>
                           <SelectContent align="start" alignItemWithTrigger={false}>
                             <SelectGroup>
@@ -310,7 +319,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                             </SelectGroup>
                           </SelectContent>
                         </Select>
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
@@ -324,7 +333,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                   return (
                     <Field data-invalid={invalid}>
                       <FieldLabel>
-                        规则名称
+                        {t('dataRule.name')}
                         <RequiredMark />
                       </FieldLabel>
                       <Input
@@ -334,10 +343,10 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                         onBlur={field.handleBlur}
                         maxLength={64}
                         disabled={isSubmitting}
-                        placeholder="请输入规则名称"
+                        placeholder={t('dataRule.enterName')}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -347,13 +356,17 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                 {conditionsField => (
                   <Field>
                     <FieldLabel>
-                      规则条件
+                      {t('dataRule.conditions')}
                       <RequiredMark />
                     </FieldLabel>
 
                     {conditionsField.state.value.map((condition, index) => {
                       const selectedField = fields.find(item => item.fieldKey === condition.fieldKey)
                       const operatorOptions = operatorOptionsFor(selectedField)
+                      const operatorItems = operatorOptions.map(option => ({
+                        value: option.value,
+                        label: t(option.labelKey)
+                      }))
                       const needsValue =
                         condition.valueSource === 'FIXED' && !VALUE_IGNORED_OPERATORS.has(condition.operator)
 
@@ -365,7 +378,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                                 <form.Field name={`conditions[${index}].logic`}>
                                   {field => (
                                     <Select
-                                      items={LOGIC_ITEMS}
+                                      items={logicItems}
                                       value={field.state.value}
                                       onValueChange={value => field.handleChange(value as DataRuleLogic)}
                                     >
@@ -374,7 +387,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                                       </SelectTrigger>
                                       <SelectContent alignItemWithTrigger={false}>
                                         <SelectGroup>
-                                          {LOGIC_ITEMS.map(item => (
+                                          {logicItems.map(item => (
                                             <SelectItem key={item.value} value={item.value}>
                                               {item.label}
                                             </SelectItem>
@@ -385,13 +398,13 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                                   )}
                                 </form.Field>
                               )}
-                              <span>条件 {index + 1}</span>
+                              <span>{t('dataRule.conditionIndex', { index: index + 1 })}</span>
                             </div>
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon-xs"
-                              aria-label="删除条件"
+                              aria-label={t('dataRule.removeCondition')}
                               disabled={isSubmitting || conditionsField.state.value.length <= 1}
                               onClick={() => conditionsField.removeValue(index)}
                             >
@@ -409,7 +422,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
 
                                 return (
                                   <Field data-invalid={invalid}>
-                                    <FieldLabel>字段</FieldLabel>
+                                    <FieldLabel>{t('dataRule.field')}</FieldLabel>
                                     <Select
                                       items={fieldOptions}
                                       value={field.state.value}
@@ -429,7 +442,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                                       }}
                                     >
                                       <SelectTrigger aria-invalid={invalid} disabled={isSubmitting}>
-                                        <SelectValue placeholder="请选择字段" />
+                                        <SelectValue placeholder={t('dataRule.chooseField')} />
                                       </SelectTrigger>
                                       <SelectContent align="start" alignItemWithTrigger={false}>
                                         <SelectGroup>
@@ -441,7 +454,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                                         </SelectGroup>
                                       </SelectContent>
                                     </Select>
-                                    <FieldError errors={field.state.meta.errors} />
+                                    <LocalFieldError errors={field.state.meta.errors} />
                                   </Field>
                                 )
                               }}
@@ -450,9 +463,9 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                             <form.Field name={`conditions[${index}].operator`}>
                               {field => (
                                 <Field>
-                                  <FieldLabel>运算符</FieldLabel>
+                                  <FieldLabel>{t('dataRule.operator')}</FieldLabel>
                                   <Select
-                                    items={operatorOptions}
+                                    items={operatorItems}
                                     value={field.state.value}
                                     onValueChange={value => field.handleChange(value as DataRuleOperator)}
                                   >
@@ -461,7 +474,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                                     </SelectTrigger>
                                     <SelectContent align="start" alignItemWithTrigger={false}>
                                       <SelectGroup>
-                                        {operatorOptions.map(option => (
+                                        {operatorItems.map(option => (
                                           <SelectItem key={option.value} value={option.value}>
                                             {option.label}
                                           </SelectItem>
@@ -476,9 +489,9 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                             <form.Field name={`conditions[${index}].valueSource`}>
                               {field => (
                                 <Field>
-                                  <FieldLabel>值来源</FieldLabel>
+                                  <FieldLabel>{t('dataRule.valueSource')}</FieldLabel>
                                   <Select
-                                    items={VALUE_SOURCE_ITEMS}
+                                    items={valueSourceItems}
                                     value={field.state.value}
                                     onValueChange={value => field.handleChange(value as DataValueSource)}
                                   >
@@ -487,7 +500,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                                     </SelectTrigger>
                                     <SelectContent align="start" alignItemWithTrigger={false}>
                                       <SelectGroup>
-                                        {VALUE_SOURCE_ITEMS.map(option => (
+                                        {valueSourceItems.map(option => (
                                           <SelectItem key={option.value} value={option.value}>
                                             {option.label}
                                           </SelectItem>
@@ -509,7 +522,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
 
                                   return (
                                     <Field data-invalid={invalid}>
-                                      <FieldLabel>条件值</FieldLabel>
+                                      <FieldLabel>{t('dataRule.conditionValue')}</FieldLabel>
                                       <Input
                                         value={field.state.value}
                                         onChange={event => field.handleChange(event.target.value)}
@@ -518,12 +531,12 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                                         disabled={isSubmitting}
                                         placeholder={
                                           condition.operator === 'IN' || condition.operator === 'NOT_IN'
-                                            ? '多个值用英文逗号分隔'
-                                            : '请输入条件值'
+                                            ? t('dataRule.multiValueHint')
+                                            : t('dataRule.enterConditionValue')
                                         }
                                         aria-invalid={invalid}
                                       />
-                                      <FieldError errors={field.state.meta.errors} />
+                                      <LocalFieldError errors={field.state.meta.errors} />
                                     </Field>
                                   )
                                 }}
@@ -542,9 +555,9 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                       onClick={() => conditionsField.pushValue({ ...EMPTY_CONDITION })}
                     >
                       <Plus />
-                      添加条件
+                      {t('dataRule.addCondition')}
                     </Button>
-                    <FieldError errors={conditionsField.state.meta.errors} />
+                    <LocalFieldError errors={conditionsField.state.meta.errors} />
                   </Field>
                 )}
               </form.Field>
@@ -555,7 +568,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
 
                   return (
                     <Field data-invalid={invalid}>
-                      <FieldLabel>描述</FieldLabel>
+                      <FieldLabel>{t('crud.description')}</FieldLabel>
                       <Textarea
                         name="description"
                         value={field.state.value}
@@ -564,10 +577,10 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                         disabled={isSubmitting}
                         maxLength={255}
                         rows={2}
-                        placeholder="请输入规则描述信息（选填）"
+                        placeholder={t('dataRule.descriptionPlaceholder')}
                         aria-invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -577,16 +590,16 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
 
           <DrawerFooter>
             <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-              取消
+              {t('crud.cancel')}
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
                   <Spinner />
-                  保存中
+                  {t('crud.saving')}
                 </>
               ) : (
-                '保存'
+                t('crud.save')
               )}
             </Button>
           </DrawerFooter>

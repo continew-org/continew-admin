@@ -1,3 +1,5 @@
+import { LocalFieldError } from '@/components/local-field-error'
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { revalidateLogic, useForm, useSelector } from '@tanstack/react-form'
@@ -14,7 +16,7 @@ import { RichTextEditor } from '@/components/rich-text-editor'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter } from '@/components/ui/drawer'
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -50,9 +52,9 @@ function hasRichText(html: string) {
 
 const formSchema = z
   .object({
-    title: z.string().trim().min(1, '请输入标题').max(150, '标题长度不能超过 150 个字符'),
-    type: z.string().min(1, '请选择分类'),
-    content: z.string().refine(hasRichText, '请输入内容'),
+    title: z.string().trim().min(1, 'validation.noticeTitleRequired').max(150, 'validation.noticeTitleLength'),
+    type: z.string().min(1, 'validation.noticeCategory'),
+    content: z.string().refine(hasRichText, 'validation.noticeContent'),
     noticeScope: z.union([z.literal(1), z.literal(2)]),
     noticeUsers: z.array(z.string()),
     noticeMethods: z.array(z.number()).nullable(),
@@ -62,14 +64,14 @@ const formSchema = z
   })
   .superRefine((value, ctx) => {
     if (value.noticeScope === 2 && value.noticeUsers.length === 0) {
-      ctx.addIssue({ code: 'custom', path: ['noticeUsers'], message: '请选择通知用户' })
+      ctx.addIssue({ code: 'custom', path: ['noticeUsers'], message: 'validation.noticeUsers' })
     }
 
     if (value.isTiming) {
       if (!value.publishTime) {
-        ctx.addIssue({ code: 'custom', path: ['publishTime'], message: '请选择发布时间' })
+        ctx.addIssue({ code: 'custom', path: ['publishTime'], message: 'validation.noticePublishTime' })
       } else if (new Date(value.publishTime.replace(/-/g, '/')) <= new Date()) {
-        ctx.addIssue({ code: 'custom', path: ['publishTime'], message: '发布时间不能早于当前时间' })
+        ctx.addIssue({ code: 'custom', path: ['publishTime'], message: 'validation.noticePastTime' })
       }
     }
   })
@@ -111,6 +113,7 @@ interface NoticeFormDrawerProps {
 
 /** Creates or edits a notice; every action is a drawer, matching the user management screen. */
 export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerProps) {
+  const { t, locale } = useI18n()
   const queryClient = useQueryClient()
   const { typeOptions, scopeOptions, methodOptions, statusOptions } = useNoticeDicts()
 
@@ -156,12 +159,12 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
       try {
         if (noticeId === null) {
           await createNotice(body)
-          finish('新增成功')
+          finish(t('crud.created'))
           return
         }
 
         await updateNotice(noticeId, body)
-        finish('修改成功')
+        finish(t('crud.updated'))
       } catch {
         // The HTTP layer already reported the failure.
       }
@@ -208,13 +211,13 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
     }
   })
 
-  const getUserName = (id: string) => userNames.get(id) ?? `用户 ${id}`
+  const getUserName = (id: string) => userNames.get(id) ?? t('notice.userId', { id })
 
   return (
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isEdit ? '修改公告' : '新增公告'}
+      title={isEdit ? t('notice.edit') : t('notice.create')}
       icon={<Megaphone className="size-4" />}
       badge={isEdit && detail ? <NoticeStatusBadge status={detail.status} options={statusOptions} /> : undefined}
       width={48}
@@ -238,19 +241,19 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                   return (
                     <Field className="gap-1.5 sm:col-span-2" data-invalid={invalid}>
                       <FieldLabel>
-                        标题
+                        {t('crud.title')}
                         <RequiredMark />
                       </FieldLabel>
                       <Input
                         name="title"
                         value={field.state.value}
                         maxLength={150}
-                        placeholder="请输入公告标题"
+                        placeholder={t('notice.enterTitle')}
                         aria-invalid={invalid}
                         onChange={event => field.handleChange(event.target.value)}
                         onBlur={field.handleBlur}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -263,7 +266,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel>
-                        分类
+                        {t('notice.category')}
                         <RequiredMark />
                       </FieldLabel>
                       <Select
@@ -272,7 +275,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                         onValueChange={value => field.handleChange(value ?? '')}
                       >
                         <SelectTrigger className="w-full" aria-invalid={invalid}>
-                          <SelectValue placeholder="请选择分类" />
+                          <SelectValue placeholder={t('validation.noticeCategory')} />
                         </SelectTrigger>
                         <SelectContent alignItemWithTrigger={false}>
                           <SelectGroup>
@@ -284,7 +287,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                           </SelectGroup>
                         </SelectContent>
                       </Select>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -297,7 +300,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel>
-                        通知范围
+                        {t('notice.scope')}
                         <RequiredMark />
                       </FieldLabel>
                       <Select
@@ -307,7 +310,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                         onValueChange={value => field.handleChange(Number(value) as NoticeScope)}
                       >
                         <SelectTrigger className="w-full" aria-invalid={invalid} disabled={isPublished}>
-                          <SelectValue placeholder="请选择通知范围" />
+                          <SelectValue placeholder={t('notice.selectAudience')} />
                         </SelectTrigger>
                         <SelectContent alignItemWithTrigger={false}>
                           <SelectGroup>
@@ -319,7 +322,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                           </SelectGroup>
                         </SelectContent>
                       </Select>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -333,7 +336,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                     return (
                       <Field className="gap-1.5 sm:col-span-2" data-invalid={invalid}>
                         <FieldLabel>
-                          指定用户
+                          {t('notice.selectedUsers')}
                           <RequiredMark />
                         </FieldLabel>
                         <div className="flex flex-col gap-2 rounded-lg border p-3">
@@ -346,7 +349,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                               ))}
                             </div>
                           ) : (
-                            <p className="text-sm text-muted-foreground">尚未选择用户</p>
+                            <p className="text-sm text-muted-foreground">{t('notice.noUsers')}</p>
                           )}
                           <Button
                             type="button"
@@ -357,13 +360,13 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                             onClick={() => setUserPickerOpen(true)}
                           >
                             <UserPlus />
-                            选择用户
+                            {t('notice.chooseUsers')}
                           </Button>
                         </div>
                         <FieldDescription>
-                          {isPublished ? '公告已发布，通知用户不可修改' : '只有选中的用户能收到该公告'}
+                          {isPublished ? t('notice.recipientsLocked') : t('notice.recipientsHint')}
                         </FieldDescription>
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
@@ -376,11 +379,11 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                   const methodLabels = methodOptions
                     .filter(option => selectedMethods.includes(option.value))
                     .map(option => option.label)
-                    .join('、')
+                    .join(locale === 'zh-CN' ? '、' : ', ')
 
                   return (
                     <Field className="gap-1.5 sm:col-span-2">
-                      <FieldLabel>通知方式</FieldLabel>
+                      <FieldLabel>{t('notice.methods')}</FieldLabel>
                       <Select
                         multiple
                         items={methodOptions}
@@ -389,8 +392,8 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                         onValueChange={values => field.handleChange(values.map(Number))}
                       >
                         <SelectTrigger className="w-full">
-                          <SelectValue placeholder="请选择通知方式">
-                            {() => methodLabels || '请选择通知方式'}
+                          <SelectValue placeholder={t('notice.chooseMethods')}>
+                            {() => methodLabels || t('notice.chooseMethods')}
                           </SelectValue>
                         </SelectTrigger>
                         <SelectContent alignItemWithTrigger={false}>
@@ -403,7 +406,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                           </SelectGroup>
                         </SelectContent>
                       </Select>
-                      <FieldDescription>可多选；不选则只保存公告，不推送消息</FieldDescription>
+                      <FieldDescription>{t('notice.methodsHint')}</FieldDescription>
                     </Field>
                   )
                 }}
@@ -413,9 +416,9 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                 {field => (
                   <Field className="sm:col-span-2" orientation="horizontal">
                     <FieldContent>
-                      <FieldLabel>定时发布</FieldLabel>
+                      <FieldLabel>{t('notice.schedule')}</FieldLabel>
                       <FieldDescription>
-                        {field.state.value ? '到达发布时间后自动发布' : '保存或发布时立即生效'}
+                        {field.state.value ? t('notice.scheduleHint') : t('notice.immediateHint')}
                       </FieldDescription>
                     </FieldContent>
                     <Switch
@@ -435,7 +438,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                     return (
                       <Field className="gap-1.5 sm:col-span-2" data-invalid={invalid}>
                         <FieldLabel>
-                          发布时间
+                          {t('notice.publishTime')}
                           <RequiredMark />
                         </FieldLabel>
                         <NoticePublishTimePicker
@@ -444,7 +447,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                           invalid={invalid}
                           onChange={value => field.handleChange(value)}
                         />
-                        <FieldError errors={field.state.meta.errors} />
+                        <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
                   }}
@@ -455,8 +458,8 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                 {field => (
                   <Field className="sm:col-span-2" orientation="horizontal">
                     <FieldContent>
-                      <FieldLabel>置顶</FieldLabel>
-                      <FieldDescription>置顶公告在列表和通知中优先展示</FieldDescription>
+                      <FieldLabel>{t('shell.pinned')}</FieldLabel>
+                      <FieldDescription>{t('notice.pinHint')}</FieldDescription>
                     </FieldContent>
                     <Switch checked={field.state.value} onCheckedChange={checked => field.handleChange(checked)} />
                   </Field>
@@ -470,7 +473,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                   return (
                     <Field className="gap-1.5 sm:col-span-2" data-invalid={invalid}>
                       <FieldLabel>
-                        内容
+                        {t('notice.content')}
                         <RequiredMark />
                       </FieldLabel>
                       <RichTextEditor
@@ -478,7 +481,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
                         invalid={invalid}
                         onChange={html => field.handleChange(html)}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -491,23 +494,23 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
               {isSubmitting => (
                 <>
                   <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-                    取消
+                    {t('crud.cancel')}
                   </Button>
                   {!isPublished ? (
                     <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => submitAs(1)}>
-                      存草稿
+                      {t('notice.saveDraft')}
                     </Button>
                   ) : null}
                   <Button type="button" disabled={isSubmitting} onClick={() => submitAs(3)}>
                     {isSubmitting ? (
                       <>
                         <Spinner />
-                        {isPublished ? '保存中' : '发布中'}
+                        {isPublished ? t('crud.saving') : t('notice.publishing')}
                       </>
                     ) : isPublished ? (
-                      '保存'
+                      t('crud.save')
                     ) : (
-                      '发布'
+                      t('notice.publish')
                     )}
                   </Button>
                 </>
@@ -520,7 +523,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
           <QueryState state="error" className="p-6" onRetry={() => void detailQuery.refetch()} />
           <DrawerFooter>
             <Button type="button" variant="outline" onClick={onClose}>
-              取消
+              {t('crud.cancel')}
             </Button>
           </DrawerFooter>
         </div>
@@ -542,6 +545,7 @@ export function NoticeFormDrawer({ noticeId, open, onClose }: NoticeFormDrawerPr
 }
 
 function NoticeFormSkeleton({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n()
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -559,7 +563,7 @@ function NoticeFormSkeleton({ onClose }: { onClose: () => void }) {
       </div>
       <DrawerFooter>
         <Button type="button" variant="outline" onClick={onClose}>
-          取消
+          {t('crud.cancel')}
         </Button>
       </DrawerFooter>
     </div>

@@ -1,27 +1,35 @@
-import { createFileRoute, Navigate, notFound, type RegisteredRouter } from '@tanstack/react-router'
+import { createFileRoute, Navigate, notFound, useRouterState, type RegisteredRouter } from '@tanstack/react-router'
 
 import { Construction } from 'lucide-react'
 
+import { QueryState } from '@/components/query-state'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { ensureMenuLoaded } from '@/hooks/use-menu'
+import { Spinner } from '@/components/ui/spinner'
+import { useI18n } from '@/lib/i18n'
+import { useMenuRoutes } from '@/hooks/use-menu'
 import { findMenuByPath, toPathname } from '@/navigation/menu'
 
 export const Route = createFileRoute('/(main)/(app)/$')({
-  loader: async ({ location }) => {
-    const routes = await ensureMenuLoaded()
-    const entry = findMenuByPath(routes, location.pathname)
-
-    if (!entry) {
-      throw notFound()
-    }
-
-    return { entry, pathname: location.pathname }
-  },
   component: PlaceholderPage
 })
 
 function PlaceholderPage() {
-  const { entry, pathname } = Route.useLoaderData()
+  const { t } = useI18n()
+  // The router's location can already point at the next route while this placeholder is still
+  // mounted; the last committed match belongs to the page that is actually rendering.
+  const pathname = useRouterState({
+    select: state => state.matches.at(-1)?.pathname ?? state.location.pathname
+  })
+  const { data, isPending, isError, fetchStatus, refetch } = useMenuRoutes()
+  const entry = findMenuByPath(data ?? [], pathname)
+  if (!entry) {
+    if (fetchStatus === 'paused') {
+      return <QueryState state="error" title={t('http.network')} onRetry={() => void refetch()} />
+    }
+    if (isPending || fetchStatus !== 'idle') return <Spinner className="mx-auto my-8" />
+    if (isError) return <QueryState state="error" onRetry={() => void refetch()} />
+    throw notFound()
+  }
 
   if (entry.redirect && toPathname(entry.redirect) !== pathname) {
     return <Navigate<RegisteredRouter, string, string> href={entry.redirect} replace />
@@ -37,7 +45,7 @@ function PlaceholderPage() {
           <Construction className="size-8 text-muted-foreground" />
           <CardTitle>{entry.title}</CardTitle>
           <CardDescription>
-            {pagePath ? `该菜单入口还没有对应页面。可在 ${pagePath} 添加页面。` : '该菜单入口还没有对应页面。'}
+            {pagePath ? t('shell.missingPagePath', { path: pagePath }) : t('shell.missingPage')}
           </CardDescription>
         </CardHeader>
       </Card>

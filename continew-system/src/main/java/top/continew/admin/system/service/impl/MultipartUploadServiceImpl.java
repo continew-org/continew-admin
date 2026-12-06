@@ -21,6 +21,7 @@ import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.FileTypeEnum;
 import top.continew.admin.system.mapper.FileMapper;
 import top.continew.admin.system.model.entity.FileDO;
@@ -34,8 +35,6 @@ import top.continew.admin.system.service.StorageService;
 import top.continew.admin.system.util.FileNameGenerator;
 import top.continew.admin.system.util.StoragePathValidator;
 import top.continew.starter.core.constant.StringConstants;
-import top.continew.starter.core.exception.BaseException;
-import top.continew.starter.core.util.validation.CheckUtils;
 import top.continew.starter.storage.core.FileStorageService;
 import top.continew.starter.storage.domain.model.req.MultipartUploadInitReq;
 import top.continew.starter.storage.domain.model.resp.FileInfo;
@@ -67,8 +66,10 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
         String extName = FileUtil.extName(createReq.getFileName()).toLowerCase();
         List<String> allExtensions = FileTypeEnum.getAllExtensions();
         FileTypeEnum fileType = FileTypeEnum.getByExtension(extName);
-        CheckUtils.throwIf(fileType == FileTypeEnum.UNKNOWN, "不支持的文件类型，仅支持 {} 格式的文件", String
-            .join(StringConstants.COMMA, allExtensions));
+        if (fileType == FileTypeEnum.UNKNOWN) {
+            throw AdminMessages.business("system.file.unsupportedType", String
+                .join(StringConstants.COMMA, allExtensions));
+        }
         // 校验上级目录路径与文件名，防止通过 ../ 等路径穿越将文件写入存储根目录之外
         StoragePathValidator.validate(createReq.getParentPath());
         StoragePathValidator.validateName(createReq.getFileName());
@@ -83,7 +84,7 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
             .ne(FileDO::getType, FileTypeEnum.DIR)
             .exists();
         if (exists) {
-            throw new BaseException("文件名已存在：" + originalFileName);
+            throw AdminMessages.failure(null, "system.file.nameExists", originalFileName);
         }
 
         fileService.createParentDir(StrUtil.blankToDefault(parentPath, StringConstants.SLASH),
@@ -110,7 +111,7 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
         String path) {
         MultipartInitResp session = fileStorageService.getMultipartSession(uploadId);
         if (session == null) {
-            throw new BaseException("无效的 uploadId: " + uploadId);
+            throw AdminMessages.failure(null, "system.file.invalidUploadId", uploadId);
         }
         validatePartSize(file, session, partNumber);
         String sessionPath = session.getPath();
@@ -127,7 +128,7 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
                         file.getInputStream());
             return this.toAdminUploadResp(resp);
         } catch (IOException e) {
-            throw new BaseException("上传分片失败: " + e.getMessage(), e);
+            throw AdminMessages.failure(e, "system.file.uploadPartFailed", e.getMessage());
         }
     }
 
@@ -135,7 +136,7 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
     public FileDO completeMultipartUpload(String uploadId) {
         MultipartInitResp session = fileStorageService.getMultipartSession(uploadId);
         if (session == null) {
-            throw new BaseException("无效的 uploadId: " + uploadId);
+            throw AdminMessages.failure(null, "system.file.invalidUploadId", uploadId);
         }
         FileInfo fileInfo = fileStorageService.completeMultipartUpload(uploadId, null);
         StorageDO storage = storageService.getByCode(session.getPlatform());
@@ -212,7 +213,7 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
     private void validatePartSize(MultipartFile file, MultipartInitResp session,
         Integer partNumber) {
         if (partNumber == null || partNumber < 1) {
-            throw new BaseException("分片序号不合法: " + partNumber);
+            throw AdminMessages.failure(null, "system.file.invalidPart", partNumber);
         }
         Long sessionPartSize = session.getPartSize();
         Long sessionFileSize = session.getFileSize();
@@ -224,14 +225,14 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
         long fileSize = sessionFileSize;
         long totalParts = (fileSize + partSize - 1) / partSize;
         if (partNumber > totalParts) {
-            throw new BaseException("分片序号超出范围: " + partNumber);
+            throw AdminMessages.failure(null, "system.file.partOutOfRange", partNumber);
         }
         long expectedPartSize =
             partNumber < totalParts ? partSize : fileSize - (totalParts - 1) * partSize;
         long actualPartSize = file.getSize();
         if (actualPartSize != expectedPartSize) {
-            throw new BaseException("分片大小不匹配: partNumber=%s, expected=%s, actual=%s"
-                .formatted(partNumber, expectedPartSize, actualPartSize));
+            throw AdminMessages.failure(null, "system.file.partSizeMismatch", partNumber,
+                expectedPartSize, actualPartSize);
         }
     }
 

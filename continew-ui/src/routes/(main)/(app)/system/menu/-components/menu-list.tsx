@@ -12,6 +12,7 @@ import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { refreshMenus } from '@/hooks/use-menu'
 import { usePermission } from '@/hooks/use-permission'
 import { listDataResources } from '@/lib/api/data-rule'
+import { useI18n } from '@/lib/i18n'
 import { clearMenuCache, getMenuTree, MENU_TYPE, menuKeys, type MenuResp, type MenuType } from '@/lib/api/menu'
 import { reportError } from '@/lib/http'
 import { dataRuleKeys } from '@/lib/query-keys'
@@ -47,6 +48,7 @@ interface MenuListProps {
 }
 
 export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const { hasPermission } = usePermission()
 
@@ -126,10 +128,10 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
   const clearCacheMutation = useMutation({
     mutationFn: () => clearMenuCache(),
     onSuccess: () => {
-      toast.add({ title: '菜单缓存已成功清除', type: 'success' })
+      toast.add({ title: t('menu.cacheCleared'), type: 'success' })
       void refreshMenus(queryClient)
     },
-    onError: error => reportError(error, '清除缓存失败，请重试')
+    onError: error => reportError(error, t('menu.cacheClearFailed'))
   })
 
   const handleToggleExpand = React.useCallback((id: string) => {
@@ -190,6 +192,14 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
     setFormTarget({ menuId: node.id, parentId: node.parentId ?? null, defaultType: node.type })
   }, [])
 
+  const handleDelete = React.useCallback(
+    (node: MenuResp) => {
+      // Filtering can hide children; the cascade warning must count the stored subtree.
+      setDeletingMenu(findMenuNodeById(rawTree, node.id) ?? node)
+    },
+    [rawTree]
+  )
+
   const handleDeleted = React.useCallback(
     (deleted: MenuResp) => {
       // The selection also needs the fallback when it sat anywhere inside the deleted subtree.
@@ -221,13 +231,13 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
       >
         {/* 页面顶栏：主标题与全局操作 */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-          <h1 className="font-heading text-xl font-semibold tracking-tight">菜单管理</h1>
+          <h1 className="font-heading text-xl font-semibold tracking-tight">{t('menu.page')}</h1>
 
           <div className="flex items-center gap-2">
             {canCreate && (
               <Button type="button" size="sm" onClick={handleCreate}>
                 <Plus />
-                新增菜单
+                {t('menu.create')}
               </Button>
             )}
 
@@ -235,8 +245,8 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
               type="button"
               variant="outline"
               size="icon-sm"
-              aria-label="刷新菜单树"
-              title="刷新"
+              aria-label={t('menu.refreshTree')}
+              title={t('tabs.refresh')}
               disabled={query.isFetching && !query.isPending}
               onClick={() => void query.refetch()}
             >
@@ -252,7 +262,7 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
                 onClick={() => clearCacheMutation.mutate()}
               >
                 {clearCacheMutation.isPending ? <Spinner /> : <Trash2 />}
-                清除缓存
+                {t('crud.clearCache')}
               </Button>
             )}
 
@@ -260,8 +270,8 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
               type="button"
               variant="outline"
               size="icon-sm"
-              aria-label={fullscreen.isFullscreen ? '退出全屏' : '全屏显示'}
-              title={fullscreen.isFullscreen ? '退出全屏' : '全屏显示'}
+              aria-label={fullscreen.isFullscreen ? t('shell.exitFullscreen') : t('shell.fullscreen')}
+              title={fullscreen.isFullscreen ? t('shell.exitFullscreen') : t('shell.fullscreen')}
               onClick={fullscreen.toggleFullscreen}
             >
               {fullscreen.isFullscreen ? <Minimize2 /> : <Maximize2 />}
@@ -298,13 +308,13 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
             onCreateChildMenu={handleCreateChildMenu}
             onCreateButton={handleCreateButton}
             onEdit={handleEdit}
-            onDelete={setDeletingMenu}
+            onDelete={handleDelete}
           />
 
           <MenuDetailWorkspace
             node={selectedNode}
             dataResource={dataResource}
-            emptyTitle={rawTree.length > 0 && isFiltering ? '当前筛选条件下无匹配菜单' : undefined}
+            emptyTitle={rawTree.length > 0 && isFiltering ? t('menu.noFilteredMenus') : undefined}
             isLoading={query.isPending}
             keyword={navKeyword}
             statusFilter={navStatusFilter}
@@ -314,7 +324,7 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
             canDelete={canDelete}
             onSelectNode={handleSelectNode}
             onEdit={handleEdit}
-            onDelete={setDeletingMenu}
+            onDelete={handleDelete}
             onCreateChildMenu={handleCreateChildMenu}
             onCreateButton={handleCreateButton}
           />

@@ -7,6 +7,8 @@ import { useShallow } from 'zustand/react/shallow'
 
 import { cn } from 'cn'
 
+import { LanguageItems } from '@/components/language-switcher'
+import { useBreakpoint } from '@/hooks/use-breakpoint'
 import { Avatar, AvatarBadge, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,6 +24,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useLogout } from '@/hooks/use-logout'
+import { formatLocalMinute } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { listMessages, listUserNotices, messageKeys, readAllMessages } from '@/lib/api/message'
 import { reportError } from '@/lib/http'
 import { getInitials } from '@/lib/utils'
@@ -32,7 +36,7 @@ import { useUnreadCounts } from '@/routes/(main)/(app)/user/message/-components/
 import { useAuthStore } from '@/stores/auth/auth-provider'
 import { usePreferencesStore } from '@/stores/preferences/preferences-provider'
 
-import { useShellStore } from '../shell-store'
+import { refreshCurrentPage, useShellStore } from '../shell-store'
 
 export function HeaderIconButton({
   label,
@@ -55,16 +59,14 @@ export function HeaderIconButton({
 }
 
 export function RefreshButton() {
+  const { t } = useI18n()
   const router = useRouter()
-  const refresh = useShellStore(state => state.refresh)
+  const loadUser = useAuthStore(state => state.loadUser)
 
   return (
     <HeaderIconButton
-      label="刷新页面"
-      onClick={() => {
-        refresh()
-        void router.invalidate()
-      }}
+      label={t('shell.refreshPage')}
+      onClick={() => void refreshCurrentPage(loadUser, () => router.invalidate()).catch(reportError)}
     >
       <RotateCw />
     </HeaderIconButton>
@@ -72,20 +74,22 @@ export function RefreshButton() {
 }
 
 export function PreferencesButton() {
+  const { t } = useI18n()
   const setOpen = useShellStore(state => state.setPreferencesOpen)
 
   return (
-    <HeaderIconButton label="偏好设置" onClick={() => setOpen(true)}>
+    <HeaderIconButton label={t('shell.preferences')} onClick={() => setOpen(true)}>
       <Settings />
     </HeaderIconButton>
   )
 }
 
 export function LockScreenButton() {
+  const { t } = useI18n()
   const setOpen = useShellStore(state => state.setLockSetupOpen)
 
   return (
-    <HeaderIconButton label="锁定屏幕" onClick={() => setOpen(true)}>
+    <HeaderIconButton label={t('shell.lock')} onClick={() => setOpen(true)}>
       <Lock />
     </HeaderIconButton>
   )
@@ -106,6 +110,7 @@ function RecentRow({
   time?: string | null
   onClick: () => void
 }) {
+  const { locale } = useI18n()
   return (
     <button
       type="button"
@@ -115,8 +120,9 @@ function RecentRow({
       <UnreadDot unread={unread} />
       <span className={cn('min-w-0 flex-1 truncate', unread ? 'font-medium' : 'text-muted-foreground')}>{title}</span>
       {meta}
-      {/* `2026-11-20 14:02:33` → `11-20 14:02`: enough for a row, and no time-zone parsing. */}
-      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{time?.slice(5, 16)}</span>
+      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+        {formatLocalMinute(time, locale, true)}
+      </span>
     </button>
   )
 }
@@ -127,7 +133,8 @@ function RecentState({
   isEmpty,
   emptyText
 }: Record<'isPending' | 'isError' | 'isEmpty', boolean> & { emptyText: string }) {
-  const text = isPending ? '加载中…' : isError ? '加载失败' : isEmpty ? emptyText : null
+  const { t } = useI18n()
+  const text = isPending ? t('shell.loading') : isError ? t('shell.loadFailed') : isEmpty ? emptyText : null
   return text ? <p className="px-3 py-6 text-center text-xs text-muted-foreground">{text}</p> : null
 }
 
@@ -136,6 +143,7 @@ function RecentState({
  * the popover. The lists only load while it is open; the badge follows the message socket.
  */
 export function NotificationButton() {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const [open, setOpen] = React.useState(false)
   const [tab, setTab] = React.useState<'message' | 'notice'>('message')
@@ -153,7 +161,7 @@ export function NotificationButton() {
     queryFn: ({ signal }) => listUserNotices({ page: 1, size: RECENT_SIZE, sort: 'publishTime,desc' }, signal),
     enabled: open && tab === 'notice'
   })
-  const label = total > 0 ? `通知（${total} 条未读）` : '通知'
+  const label = total > 0 ? t('shell.unread', { count: total }) : t('shell.notifications')
 
   const readAll = async () => {
     setIsReading(true)
@@ -194,10 +202,12 @@ export function NotificationButton() {
           <Tabs value={tab} onValueChange={value => setTab(value as 'message' | 'notice')} className="gap-0">
             <TabsList variant="line" className="w-full justify-start gap-4 border-b px-3">
               <TabsTrigger value="message" className="flex-none">
-                消息{messageCount > 0 ? ` ${messageCount}` : ''}
+                {t('shell.messages')}
+                {messageCount > 0 ? ` ${messageCount}` : ''}
               </TabsTrigger>
               <TabsTrigger value="notice" className="flex-none">
-                公告{noticeCount > 0 ? ` ${noticeCount}` : ''}
+                {t('shell.notices')}
+                {noticeCount > 0 ? ` ${noticeCount}` : ''}
               </TabsTrigger>
             </TabsList>
             <TabsContent value="message" className="max-h-80 overflow-y-auto p-1">
@@ -205,7 +215,7 @@ export function NotificationButton() {
                 isPending={messages.isPending}
                 isError={messages.isError}
                 isEmpty={messages.data?.list.length === 0}
-                emptyText="暂无消息"
+                emptyText={t('shell.noMessages')}
               />
               {messages.data?.list.map(message => (
                 <RecentRow
@@ -226,14 +236,16 @@ export function NotificationButton() {
                 isPending={notices.isPending}
                 isError={notices.isError}
                 isEmpty={notices.data?.list.length === 0}
-                emptyText="暂无公告"
+                emptyText={t('shell.noNotices')}
               />
               {notices.data?.list.map(notice => (
                 <RecentRow
                   key={notice.id}
                   unread={!notice.isRead}
                   title={notice.title}
-                  meta={notice.isTop ? <span className="shrink-0 text-xs text-primary">置顶</span> : null}
+                  meta={
+                    notice.isTop ? <span className="shrink-0 text-xs text-primary">{t('shell.pinned')}</span> : null
+                  }
                   time={notice.publishTime}
                   onClick={() => {
                     setOpen(false)
@@ -252,7 +264,7 @@ export function NotificationButton() {
                 onClick={() => void readAll()}
               >
                 <CheckCheck />
-                全部已读
+                {t('shell.markRead')}
               </Button>
             ) : (
               <span />
@@ -263,7 +275,7 @@ export function NotificationButton() {
               render={<Link to="/user/message" search={{ tab }} />}
               onClick={() => setOpen(false)}
             >
-              查看全部
+              {t('shell.viewAll')}
             </Button>
           </div>
         </PopoverContent>
@@ -276,7 +288,9 @@ export function NotificationButton() {
 
 /** Current user menu: identity, department, roles, lock, preferences and logout. */
 export function UserMenu({ showPreferences }: { showPreferences: boolean }) {
+  const { t } = useI18n()
   const user = useAuthStore(state => state.user)
+  const compact = useBreakpoint(640, 'max')
   const logout = useLogout()
   const setPreferencesOpen = useShellStore(state => state.setPreferencesOpen)
   const setLockSetupOpen = useShellStore(state => state.setLockSetupOpen)
@@ -293,10 +307,15 @@ export function UserMenu({ showPreferences }: { showPreferences: boolean }) {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger nativeButton={false} render={<Avatar className="hover:cursor-pointer" />}>
-        <AvatarImage src={user?.avatar ?? undefined} alt={name} />
-        <AvatarFallback>{getInitials(name)}</AvatarFallback>
-        <AvatarBadge className="bg-green-600 dark:bg-green-800" />
+      <DropdownMenuTrigger
+        aria-label={t('shell.userMenu')}
+        render={<button type="button" className="rounded-full focus-visible:ring-2 focus-visible:ring-ring" />}
+      >
+        <Avatar>
+          <AvatarImage src={user?.avatar ?? undefined} alt={name} />
+          <AvatarFallback>{getInitials(name)}</AvatarFallback>
+          <AvatarBadge className="bg-green-600 dark:bg-green-800" />
+        </Avatar>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="min-w-56 space-y-1 rounded-lg" side="bottom" align="end" sideOffset={4}>
         <div className="flex items-center gap-2 px-1 py-1.5">
@@ -320,25 +339,31 @@ export function UserMenu({ showPreferences }: { showPreferences: boolean }) {
           </div>
         ) : null}
         <DropdownMenuSeparator />
+        {compact && (
+          <>
+            <LanguageItems />
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuGroup>
           <DropdownMenuItem render={<Link to="/dashboard/profile" />}>
             <CircleUser />
-            个人信息
+            {t('profile.personal')}
           </DropdownMenuItem>
           <DropdownMenuItem render={<Link to="/user/message" />}>
             <MessageSquare />
-            消息中心
+            {t('nav.messages')}
           </DropdownMenuItem>
           {showPreferences && (
             <DropdownMenuItem onClick={() => setPreferencesOpen(true)}>
               <Settings />
-              偏好设置
+              {t('shell.preferences')}
             </DropdownMenuItem>
           )}
           {lockScreen && (
             <DropdownMenuItem onClick={() => setLockSetupOpen(true)}>
               <Lock />
-              锁定屏幕
+              {t('shell.lock')}
               {shortcutLock && <DropdownMenuShortcut>Alt L</DropdownMenuShortcut>}
             </DropdownMenuItem>
           )}
@@ -346,7 +371,7 @@ export function UserMenu({ showPreferences }: { showPreferences: boolean }) {
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => void logout()}>
           <LogOut />
-          登出系统
+          {t('shell.logout')}
           {shortcutLogout && <DropdownMenuShortcut>Alt Q</DropdownMenuShortcut>}
         </DropdownMenuItem>
       </DropdownMenuContent>

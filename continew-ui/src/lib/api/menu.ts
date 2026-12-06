@@ -2,6 +2,12 @@ import { http, type Query } from '@/lib/http'
 
 export type MenuType = 1 | 2 | 3
 
+export const MENU_TYPE_KEYS = {
+  1: 'menu.type.directory',
+  2: 'menu.type.menu',
+  3: 'menu.type.button'
+} as const
+
 export const MENU_TYPE = {
   DIRECTORY: 1,
   MENU: 2,
@@ -15,17 +21,12 @@ export const MENU_STATUS = {
   DISABLED: 2
 } as const satisfies Record<string, MenuStatus>
 
-export const MENU_TYPE_MAP: Record<MenuType, string> = {
-  1: '目录',
-  2: '菜单',
-  3: '按钮'
-}
-
 /** One row/node in `GET /system/menu/tree`. */
 export interface MenuResp {
   id: string | number
   parentId: string | number | null
   title: string
+  titleEn?: string | null
   type: MenuType
   path: string | null
   name: string | null
@@ -49,6 +50,7 @@ export interface MenuResp {
 export interface MenuReq {
   type: MenuType
   title: string
+  titleEn?: string | null
   parentId?: string | number | null
   icon?: string | null
   sort: number

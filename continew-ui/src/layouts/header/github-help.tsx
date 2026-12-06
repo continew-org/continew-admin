@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import { PreviewCard } from '@animate-ui/react/primitives/base-ui/preview-card'
 import { siGithub } from 'simple-icons'
 
@@ -8,27 +9,28 @@ import { PROJECT_LINKS } from '@/navigation/route-titles'
 
 /** The help entry in the header toolbar: a GitHub icon that reveals the help links on hover. */
 export function GithubHelp() {
+  const { t } = useI18n()
   return (
     <PreviewCard.Root>
-      <PreviewCard.Trigger render={<Button variant="ghost" size="icon-sm" aria-label="需要帮助" />}>
+      <PreviewCard.Trigger render={<Button variant="ghost" size="icon-sm" aria-label={t('shell.help')} />}>
         <SimpleIcon icon={siGithub} className="size-4 fill-current" />
       </PreviewCard.Trigger>
       <PreviewCard.Portal>
         <PreviewCard.Positioner side="bottom" align="end" sideOffset={8} className="isolate z-50">
           <PreviewCard.Popup className="w-72 rounded-lg bg-popover p-4 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden">
             <div className="flex flex-col gap-1.5">
-              <p className="text-sm leading-none font-medium">需要帮助？</p>
+              <p className="text-sm leading-none font-medium">{t('shell.helpTitle')}</p>
               <p className="text-sm leading-relaxed text-muted-foreground">
-                {'遇到问题或有建议，请查阅'}
+                {t('shell.helpIntro')}
                 <a
                   className="text-foreground hover:underline"
                   href={PROJECT_LINKS.docs}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  在线文档
+                  {t('shell.docs')}
                 </a>
-                {'，或到'}
+                {t('shell.helpOr')}
                 <a
                   className="mx-1 inline-flex items-center gap-1 text-foreground hover:underline"
                   href={`${PROJECT_LINKS.repository}/issues`}
@@ -38,7 +40,7 @@ export function GithubHelp() {
                   <SimpleIcon icon={siGithub} aria-hidden className="size-3 fill-foreground" />
                   GitHub
                 </a>
-                {'提交。'}
+                {t('shell.helpEnd')}
               </p>
             </div>
           </PreviewCard.Popup>

@@ -11,6 +11,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { toast } from '@/components/ui/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useLogout } from '@/hooks/use-logout'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { PREFERENCE_DEFAULTS, PREFERENCE_KEYS } from '@/lib/preferences/preferences-config'
 import { usePreferencesStore, usePreferencesStoreApi } from '@/stores/preferences/preferences-provider'
 
@@ -23,10 +25,10 @@ import {
 } from './preference-sections'
 
 const TABS = [
-  { value: 'appearance', label: '外观', Content: AppearancePreferences },
-  { value: 'layout', label: '布局', Content: LayoutPreferences },
-  { value: 'shortcut', label: '快捷键', Content: ShortcutPreferences },
-  { value: 'general', label: '通用', Content: GeneralPreferences }
+  { value: 'appearance', labelKey: 'preferences.appearance', Content: AppearancePreferences },
+  { value: 'layout', labelKey: 'preferences.layout', Content: LayoutPreferences },
+  { value: 'shortcut', labelKey: 'preferences.shortcuts', Content: ShortcutPreferences },
+  { value: 'general', labelKey: 'preferences.general', Content: GeneralPreferences }
 ] as const
 
 /**
@@ -35,7 +37,7 @@ const TABS = [
  * zeroes both durations.
  */
 const TAB_TRIGGER_CLASS =
-  'relative z-10 inline-flex h-full items-center justify-center rounded-md px-1.5 text-sm font-medium whitespace-nowrap text-foreground/60 transition-colors duration-200 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none data-active:text-foreground'
+  'relative z-10 inline-flex h-full shrink-0 items-center justify-center rounded-md px-2 text-xs font-medium whitespace-nowrap text-foreground/60 transition-colors duration-200 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none data-active:text-foreground'
 
 const TAB_INDICATOR_CLASS =
   'absolute top-(--active-tab-top) left-(--active-tab-left) h-(--active-tab-height) w-(--active-tab-width) rounded-md bg-background shadow-sm transition-[left,width] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] dark:bg-input/30'
@@ -49,6 +51,7 @@ function useHasChanges() {
 }
 
 export function PreferencesSheet() {
+  const { t } = useI18n()
   const open = useShellStore(state => state.preferencesOpen)
   const setOpen = useShellStore(state => state.setPreferencesOpen)
   const [mounted, setMounted] = useState(false)
@@ -73,9 +76,13 @@ export function PreferencesSheet() {
     )
     try {
       await navigator.clipboard.writeText(JSON.stringify(diff, null, 2))
-      toast.add({ title: '已复制偏好配置', description: '可粘贴到 preferences-config.ts 作为默认值', type: 'success' })
+      toast.add({
+        title: translateNow('preferences.copied'),
+        description: translateNow('preferences.copyHint'),
+        type: 'success'
+      })
     } catch {
-      toast.add({ title: '复制失败，请检查浏览器剪贴板权限', type: 'error' })
+      toast.add({ title: translateNow('preferences.copyError'), type: 'error' })
     }
   }
 
@@ -91,10 +98,10 @@ export function PreferencesSheet() {
 
   return (
     <Sheet open={open && mounted} onOpenChange={setOpen}>
-      <SheetContent className="w-[400px] gap-0 sm:max-w-[400px]" showCloseButton>
+      <SheetContent className="w-full max-w-[400px] gap-0" showCloseButton>
         <SheetHeader className="border-b pr-24">
-          <SheetTitle>偏好设置</SheetTitle>
-          <SheetDescription>自定义偏好设置，实时预览</SheetDescription>
+          <SheetTitle>{t('shell.preferences')}</SheetTitle>
+          <SheetDescription>{t('preferences.description')}</SheetDescription>
           <div className="absolute top-3 right-11 flex items-center gap-0.5">
             <Tooltip>
               <TooltipTrigger
@@ -102,7 +109,7 @@ export function PreferencesSheet() {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="恢复默认"
+                    aria-label={t('preferences.restore')}
                     disabled={!hasChanges}
                     onClick={resetPreferences}
                     className="relative"
@@ -112,7 +119,7 @@ export function PreferencesSheet() {
                 {hasChanges && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />}
                 <RotateCcw />
               </TooltipTrigger>
-              <TooltipContent>恢复默认</TooltipContent>
+              <TooltipContent>{t('preferences.restore')}</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger
@@ -120,14 +127,14 @@ export function PreferencesSheet() {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={sticky ? '取消固定导航' : '固定导航'}
+                    aria-label={sticky ? t('preferences.unpinNav') : t('preferences.pinNav')}
                     onClick={() => setPreference('app_enable_sticky_preferences_nav', !sticky)}
                   />
                 }
               >
                 {sticky ? <PinOff /> : <Pin />}
               </TooltipTrigger>
-              <TooltipContent>{sticky ? '取消固定导航' : '固定导航'}</TooltipContent>
+              <TooltipContent>{sticky ? t('preferences.unpinNav') : t('preferences.pinNav')}</TooltipContent>
             </Tooltip>
           </div>
         </SheetHeader>
@@ -139,10 +146,10 @@ export function PreferencesSheet() {
         >
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className={cn('bg-popover px-4 pt-3 pb-2', sticky && 'sticky top-0 z-10')}>
-              <Tabs.List className="relative grid h-8 w-full grid-cols-4 items-center rounded-lg bg-muted text-sm text-muted-foreground">
+              <Tabs.List className="relative flex h-8 w-fit max-w-full [scrollbar-width:none] items-center overflow-x-auto rounded-lg bg-muted p-0.5 text-xs text-muted-foreground">
                 {TABS.map(tab => (
                   <Tabs.Tab key={tab.value} value={tab.value} className={TAB_TRIGGER_CLASS}>
-                    {tab.label}
+                    {t(tab.labelKey)}
                   </Tabs.Tab>
                 ))}
                 <Tabs.Indicator className={TAB_INDICATOR_CLASS} />
@@ -160,11 +167,11 @@ export function PreferencesSheet() {
           {canCopy && (
             <Button disabled={!hasChanges} onClick={() => void copy()}>
               <Copy />
-              复制偏好设置
+              {t('preferences.copy')}
             </Button>
           )}
           <Button variant="ghost" onClick={clearAndLogout}>
-            清空缓存 &amp; 退出登录
+            {t('preferences.clearAndExit')}
           </Button>
         </div>
       </SheetContent>

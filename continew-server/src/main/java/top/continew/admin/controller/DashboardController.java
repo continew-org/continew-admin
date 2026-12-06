@@ -27,13 +27,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.model.resp.dashboard.DashboardAccessTrendResp;
 import top.continew.admin.system.model.resp.dashboard.DashboardChartCommonResp;
 import top.continew.admin.system.model.resp.dashboard.DashboardNoticeResp;
 import top.continew.admin.system.model.resp.dashboard.DashboardOverviewCommonResp;
 import top.continew.admin.system.service.DashboardService;
 import top.continew.starter.cache.multicache.annotation.MultiCacheRefresh;
-import top.continew.starter.core.util.validation.ValidationUtils;
 import top.continew.starter.log.annotation.Log;
 
 import java.io.IOException;
@@ -86,7 +86,7 @@ public class DashboardController {
     @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX + "ACCESS_TREND", sync = true)
     @MultiCacheRefresh(refresh = 7200)
     public List<DashboardAccessTrendResp> listAccessTrend(@PathVariable Integer days) {
-        ValidationUtils.throwIf(7 != days && 30 != days, "仅支持查询近 7/30 天访问趋势信息");
+        AdminMessages.reject(7 != days && 30 != days, "system.dashboard.trendRange");
         return dashboardService.listAccessTrend(days);
     }
 

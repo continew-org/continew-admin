@@ -1,0 +1,92 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { PaginationArrow } from '@/components/pagination-arrow'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import { chooseDeviceLocale, leaveAccountScope } from '@/lib/i18n/locale'
+import { translator } from '@/lib/i18n/messages'
+import { dictKeys } from '@/lib/query-keys'
+import { createDeptColumns } from '@/routes/(main)/(app)/system/dept/-components/dept-columns'
+import { createDictItemColumns } from '@/routes/(main)/(app)/system/dict/-components/dict-columns'
+import { fileTypeLabel } from '@/routes/(main)/(app)/system/file/-components/file-display'
+import { useNoticeDicts } from '@/routes/(main)/(app)/system/notice/-components/use-notice-dicts'
+import { DATA_SCOPE_KEYS } from '@/lib/api/role'
+import { createUserColumns } from '@/routes/(main)/(app)/system/user/-components/user-columns'
+import { genderLabel, userLabel } from '@/routes/(main)/(app)/system/user/-components/user-display'
+
+afterEach(() => {
+  leaveAccountScope()
+  chooseDeviceLocale('zh-CN')
+})
+
+describe('management screens', () => {
+  it.each([
+    ['zh-CN', '英文标题', '英文标签', '昵称', '角色名称', '部门名称', '全部数据'],
+    ['en-US', 'English title', 'English label', 'Nickname', 'Role name', 'Department name', 'All data']
+  ] as const)(
+    'builds table headers in %s without changing column identity',
+    (locale, englishTitle, englishLabel, nickname, role, dept, allDataScope) => {
+      const t = translator(locale)
+      const action = vi.fn()
+      const opts = { canUpdate: true, canDelete: true, onAction: action }
+      expect(t('menu.englishTitle')).toBe(englishTitle)
+      expect(createDictItemColumns(opts, 0, t)).toContainEqual(
+        expect.objectContaining({ accessorKey: 'labelEn', header: englishLabel })
+      )
+      expect(createUserColumns(action, 0, [], t)).toContainEqual(
+        expect.objectContaining({ accessorKey: 'nickname', header: nickname })
+      )
+      expect(t('role.name')).toBe(role)
+      expect(t(DATA_SCOPE_KEYS[1])).toBe(allDataScope)
+      expect(createDeptColumns(action, t)).toContainEqual(
+        expect.objectContaining({ accessorKey: 'name', header: dept })
+      )
+    }
+  )
+
+  it('localizes application-owned options but leaves user names and dictionary records untouched', () => {
+    const client = new QueryClient()
+    client.setQueryData(dictKeys.code('notice_method_enum', 'en-US'), [{ value: 1, label: '系统消息' }])
+    function Options() {
+      const { t } = useI18n()
+      const dicts = useNoticeDicts()
+      return createElement(
+        'p',
+        null,
+        [
+          dicts.scopeOptions[0].label,
+          dicts.methodOptions[0].label,
+          genderLabel(2, t),
+          fileTypeLabel(3, t),
+          userLabel({ username: 'reader', nickname: '系统消息' })
+        ].join(' | ')
+      )
+    }
+    const view = createElement(QueryClientProvider, { client }, createElement(Options))
+    chooseDeviceLocale('zh-CN')
+    expect(renderToStaticMarkup(view)).toContain('所有人 | 系统消息 | 女 | 文档 | 系统消息(reader)')
+    chooseDeviceLocale('en-US')
+    expect(renderToStaticMarkup(view)).toContain('Everyone | 系统消息 | Female | Document | 系统消息(reader)')
+  })
+
+  it('uses localized pagination labels without changing disabled link semantics', () => {
+    const arrow = createElement(PaginationArrow, { direction: 'previous', disabled: true, onClick: vi.fn() })
+    chooseDeviceLocale('en-US')
+    expect(renderToStaticMarkup(arrow)).toContain('aria-label="Previous page"')
+    expect(renderToStaticMarkup(arrow)).toContain('aria-disabled="true"')
+    chooseDeviceLocale('zh-CN')
+    expect(renderToStaticMarkup(arrow)).toContain('aria-label="上一页"')
+  })
+
+  it('formats local date-time values without shifting date, clock time or missing values', () => {
+    const raw = '2026-03-08 02:30:05'
+    expect(formatLocalDateTime(raw, 'zh-CN')).toBe(raw)
+    expect(formatLocalDateTime(raw, 'en-US')).toBe('2026-03-08 02:30:05')
+    expect(formatLocalDateTime('2026-03-08 14:30', 'en-US')).toBe('2026-03-08 14:30:00')
+    expect(formatLocalDateTime(null, 'en-US')).toBe('')
+    expect(formatLocalDateTime('not a date', 'en-US')).toBe('not a date')
+  })
+})

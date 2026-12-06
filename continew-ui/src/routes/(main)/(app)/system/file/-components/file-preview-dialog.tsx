@@ -10,6 +10,7 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
 import type { FileResp } from '@/lib/api/file'
 
 import { formatFileSize } from './file-display'
@@ -24,6 +25,7 @@ interface FilePreviewDialogProps {
 
 /** Full-size image preview; non-image files open through their URL instead. */
 export function FilePreviewDialog({ file, open, canDownload, onClose, onDownload }: FilePreviewDialogProps) {
+  const { t } = useI18n()
   const shownFile = useLastRecord(file)
 
   return (
@@ -37,7 +39,7 @@ export function FilePreviewDialog({ file, open, canDownload, onClose, onDownload
     >
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle className="truncate">{shownFile?.originalName ?? '图片预览'}</DialogTitle>
+          <DialogTitle className="truncate">{shownFile?.originalName ?? t('file.imagePreview')}</DialogTitle>
           <DialogDescription>{shownFile ? formatFileSize(shownFile.size) : null}</DialogDescription>
         </DialogHeader>
 
@@ -53,12 +55,12 @@ export function FilePreviewDialog({ file, open, canDownload, onClose, onDownload
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
-            关闭
+            {t('crud.close')}
           </Button>
           {shownFile && canDownload ? (
             <Button type="button" onClick={() => onDownload(shownFile)}>
               <Download />
-              下载
+              {t('file.download')}
             </Button>
           ) : null}
         </DialogFooter>

@@ -1,5 +1,6 @@
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
 import { appKeys, deleteApp, type AppResp } from '@/lib/api/app'
 
 import { appLabel } from './app-display'
@@ -12,6 +13,7 @@ interface AppDeleteDialogProps {
 }
 
 export function AppDeleteDialog({ app, open, onClose }: AppDeleteDialogProps) {
+  const { t } = useI18n()
   const shownApp = useLastRecord(app)
   const shownLabel = appLabel(shownApp)
 
@@ -19,10 +21,8 @@ export function AppDeleteDialog({ app, open, onClose }: AppDeleteDialogProps) {
     <DeleteConfirmDialog
       open={open}
       onClose={onClose}
-      title="删除应用"
-      description={
-        shownApp ? `是否确定删除应用「${shownLabel}」？删除后不可恢复` : '是否确定删除该应用？删除后不可恢复'
-      }
+      title={t('app.delete')}
+      description={shownApp ? t('app.deleteNamed', { name: shownLabel }) : t('app.confirmDelete')}
       disabled={!app}
       action={async () => {
         if (app) await deleteApp(app.id)

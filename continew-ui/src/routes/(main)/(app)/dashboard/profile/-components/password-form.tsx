@@ -1,10 +1,12 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { revalidateLogic, useForm, useSelector } from '@tanstack/react-form'
 import { z } from 'zod'
 
+import { LocalFieldError } from '@/components/local-field-error'
 import { Button } from '@/components/ui/button'
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { useLogout } from '@/hooks/use-logout'
@@ -18,18 +20,18 @@ import { encryptByRsa } from '@/lib/crypto'
  */
 const formSchema = z
   .object({
-    oldPassword: z.string().min(1, { message: '请输入当前密码' }),
+    oldPassword: z.string().min(1, { message: 'validation.currentPassword' }),
     newPassword: z
       .string()
-      .min(8, { message: '新密码长度为 8-32 个字符' })
-      .max(32, { message: '新密码长度为 8-32 个字符' })
+      .min(8, { message: 'validation.passwordLength' })
+      .max(32, { message: 'validation.passwordLength' })
       .regex(/(?=.*\d)(?=.*[a-z])/, {
-        message: '新密码至少包含一个字母和一个数字'
+        message: 'validation.passwordPattern'
       }),
-    confirmPassword: z.string().min(1, { message: '请再次输入新密码' })
+    confirmPassword: z.string().min(1, { message: 'validation.confirmPassword' })
   })
   .refine(values => values.newPassword === values.confirmPassword, {
-    message: '两次输入的新密码不一致',
+    message: 'validation.passwordMismatch',
     path: ['confirmPassword']
   })
 
@@ -42,6 +44,7 @@ const EMPTY_FORM: PasswordFormValues = {
 }
 
 export function PasswordForm() {
+  const { t } = useI18n()
   const endSession = useLogout()
   const formRef = React.useRef<HTMLFormElement>(null)
 
@@ -58,7 +61,7 @@ export function PasswordForm() {
         newPassword = encryptByRsa(value.newPassword)
       } catch {
         // Encryption happens locally, so the HTTP layer is not there to report it.
-        toast.add({ title: '密码加密失败，请刷新页面后重试', type: 'error' })
+        toast.add({ title: t('profile.encryptionFailed'), type: 'error' })
         return
       }
 
@@ -67,14 +70,14 @@ export function PasswordForm() {
       } catch (error) {
         // `updatePassword` is a silent request, so this form is the only place that reports it.
         toast.add({
-          title: error instanceof Error ? error.message : '密码修改失败，请重试',
+          title: error instanceof Error ? error.message : t('profile.passwordFailed'),
           type: 'error'
         })
         return
       }
 
       form.reset({ ...EMPTY_FORM }, { keepDefaultValues: true })
-      toast.add({ title: '密码已修改，请使用新密码重新登录', type: 'success' })
+      toast.add({ title: t('profile.passwordChanged'), type: 'success' })
       // The backend signs the account out of every device after a password change, so
       // the local session is dropped instead of waiting for the next 401.
       await endSession({ revokeOnServer: false })
@@ -110,7 +113,7 @@ export function PasswordForm() {
 
             return (
               <Field className="gap-1.5" data-invalid={invalid}>
-                <FieldLabel htmlFor="password-current">当前密码</FieldLabel>
+                <FieldLabel htmlFor="password-current">{t('profile.currentPassword')}</FieldLabel>
                 <Input
                   id="password-current"
                   name="oldPassword"
@@ -121,8 +124,9 @@ export function PasswordForm() {
                   autoComplete="current-password"
                   disabled={isSubmitting}
                   aria-invalid={invalid}
+                  aria-describedby={invalid ? `${field.name}-error` : undefined}
                 />
-                <FieldError errors={field.state.meta.errors} />
+                <LocalFieldError id={`${field.name}-error`} errors={field.state.meta.errors} />
               </Field>
             )
           }}
@@ -134,7 +138,7 @@ export function PasswordForm() {
 
             return (
               <Field className="gap-1.5" data-invalid={invalid}>
-                <FieldLabel htmlFor="password-new">新密码</FieldLabel>
+                <FieldLabel htmlFor="password-new">{t('profile.newPassword')}</FieldLabel>
                 <Input
                   id="password-new"
                   name="newPassword"
@@ -145,8 +149,9 @@ export function PasswordForm() {
                   autoComplete="new-password"
                   disabled={isSubmitting}
                   aria-invalid={invalid}
+                  aria-describedby={invalid ? `${field.name}-error` : undefined}
                 />
-                <FieldError errors={field.state.meta.errors} />
+                <LocalFieldError id={`${field.name}-error`} errors={field.state.meta.errors} />
               </Field>
             )
           }}
@@ -158,7 +163,7 @@ export function PasswordForm() {
 
             return (
               <Field className="gap-1.5" data-invalid={invalid}>
-                <FieldLabel htmlFor="password-confirm">确认新密码</FieldLabel>
+                <FieldLabel htmlFor="password-confirm">{t('profile.confirmPassword')}</FieldLabel>
                 <Input
                   id="password-confirm"
                   name="confirmPassword"
@@ -169,8 +174,9 @@ export function PasswordForm() {
                   autoComplete="new-password"
                   disabled={isSubmitting}
                   aria-invalid={invalid}
+                  aria-describedby={invalid ? `${field.name}-error` : undefined}
                 />
-                <FieldError errors={field.state.meta.errors} />
+                <LocalFieldError id={`${field.name}-error`} errors={field.state.meta.errors} />
               </Field>
             )
           }}
@@ -178,7 +184,7 @@ export function PasswordForm() {
       </FieldGroup>
 
       <Button className="self-start" type="submit" disabled={isSubmitting}>
-        {isSubmitting ? '修改中…' : '修改密码'}
+        {isSubmitting ? t('profile.changing') : t('profile.password')}
       </Button>
     </form>
   )

@@ -1,9 +1,11 @@
+import { useI18n } from '@/lib/i18n'
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 
 import { BaseLayout, loadBaseLayout, PagePending } from '@/layouts'
 import { QueryState } from '@/components/query-state'
-import { ensureMenuLoaded } from '@/hooks/use-menu'
+import { withCurrentMenu } from '@/hooks/use-menu'
 import { requireAuth } from '@/lib/auth-guard'
+import { getAuthGeneration } from '@/lib/auth-session'
 import { requireRouteAccess } from '@/lib/route-access'
 import { NotFound } from '@/routes/-components/not-found'
 import { useAuthStore } from '@/stores/auth/auth-provider'
@@ -14,9 +16,10 @@ export const Route = createFileRoute('/(main)/(app)')({
 
     // The menu decides which pages exist for this user, so it has to settle before the shell
     // renders; a session that expired during that request must not slip through.
-    const routes = await ensureMenuLoaded()
-    requireAuth({ location })
-    requireRouteAccess(location.pathname, matches, routes)
+    await withCurrentMenu(routes => {
+      requireAuth({ location })
+      requireRouteAccess(location.pathname, matches, routes)
+    })
   },
   loader: loadBaseLayout,
   component: AppLayout,
@@ -24,8 +27,9 @@ export const Route = createFileRoute('/(main)/(app)')({
 })
 
 function AppLayout() {
+  const generation = useAuthStore(() => getAuthGeneration())
   return (
-    <BaseLayout {...Route.useLoaderData()}>
+    <BaseLayout key={generation} {...Route.useLoaderData()}>
       <AuthenticatedOutlet />
     </BaseLayout>
   )
@@ -39,6 +43,7 @@ function AppLayout() {
  * `GET /auth/user/info` lands.
  */
 function AuthenticatedOutlet() {
+  const { t } = useI18n()
   const status = useAuthStore(state => state.status)
   const isLoadingUser = useAuthStore(state => state.isLoadingUser)
   const hasUser = useAuthStore(state => state.user !== null)
@@ -61,7 +66,7 @@ function AuthenticatedOutlet() {
   return (
     <QueryState
       state="error"
-      title="用户信息加载失败"
+      title={t('auth.profileLoadError')}
       className="min-h-[calc(100dvh-8rem)]"
       onRetry={() => void loadUser()}
     />

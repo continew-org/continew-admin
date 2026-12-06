@@ -41,7 +41,7 @@ public class PhoneLoginReq extends LoginReq {
      * 手机号
      */
     @Schema(description = "手机号", example = "13811111111")
-    @NotBlank(message = "手机号不能为空")
+    @NotBlank(message = "{validation.phone.required}")
     @Mobile
     private String phone;
 
@@ -49,7 +49,7 @@ public class PhoneLoginReq extends LoginReq {
      * 验证码
      */
     @Schema(description = "验证码", example = "888888")
-    @NotBlank(message = "验证码不能为空")
-    @Length(max = 6, message = "验证码无效")
+    @NotBlank(message = "{validation.captcha.required}")
+    @Length(max = 6, message = "{validation.captcha.invalid}")
     private String captcha;
 }

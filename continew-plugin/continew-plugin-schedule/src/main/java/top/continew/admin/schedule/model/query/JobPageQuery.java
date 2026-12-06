@@ -40,13 +40,13 @@ public class JobPageQuery implements Serializable {
      * 页码
      */
     @Schema(description = "页码", example = "1")
-    @Min(value = 1, message = "页码最小值为 {value}")
+    @Min(value = 1, message = "{validation.page.min}")
     private Integer page = 1;
 
     /**
      * 每页条数
      */
     @Schema(description = "每页条数", example = "10")
-    @Range(min = 1, max = 1000, message = "每页条数（取值范围 {min}-{max}）")
+    @Range(min = 1, max = 1000, message = "{validation.page.size}")
     private Integer size = 10;
 }

@@ -62,7 +62,7 @@ export interface CaptchaResp {
 }
 
 export interface UserInfoResp {
-  id: number
+  id: string | number
   username: string
   nickname: string
   gender: number

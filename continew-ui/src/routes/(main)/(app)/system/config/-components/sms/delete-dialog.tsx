@@ -1,5 +1,6 @@
 import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
 import { deleteSmsConfigs, type SmsConfigResp } from '@/lib/api/sms'
 import { smsKeys } from '@/lib/query-keys'
 
@@ -10,6 +11,7 @@ interface SmsDeleteDialogProps {
 }
 
 export function SmsDeleteDialog({ sms, open, onClose }: SmsDeleteDialogProps) {
+  const { t } = useI18n()
   // Keep the config named after the dialog starts closing and `sms` is already null.
   const shownSms = useLastRecord(sms)
 
@@ -17,14 +19,14 @@ export function SmsDeleteDialog({ sms, open, onClose }: SmsDeleteDialogProps) {
     <DeleteConfirmDialog
       open={open}
       onClose={onClose}
-      title="删除短信配置"
-      description={`确定要删除短信配置「${shownSms?.name}」吗？操作不可撤销。`}
+      title={t('sms.delete')}
+      description={t('sms.deleteNamed', { name: shownSms?.name ?? '' })}
       disabled={!sms}
       action={async () => {
         if (sms) await deleteSmsConfigs([sms.id])
       }}
       invalidateKeys={[smsKeys.all]}
-      successMessage="删除配置成功"
+      successMessage={t('config.deleted')}
     />
   )
 }

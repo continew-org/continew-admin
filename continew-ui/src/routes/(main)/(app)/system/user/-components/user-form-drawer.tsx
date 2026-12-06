@@ -1,3 +1,6 @@
+import { LocalFieldError } from '@/components/local-field-error'
+import { t as translateNow } from '@/lib/i18n/messages'
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { revalidateLogic, useForm } from '@tanstack/react-form'
@@ -14,7 +17,7 @@ import { QueryState } from '@/components/query-state'
 import { RequiredMark } from '@/components/required-mark'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter } from '@/components/ui/drawer'
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -34,7 +37,7 @@ import {
   type UserStatus
 } from '@/lib/api/user'
 import { encryptByRsa } from '@/lib/crypto'
-import { PASSWORD_HINT, PASSWORD_PATTERN } from '@/lib/password'
+import { PASSWORD_PATTERN } from '@/lib/password'
 
 import { genderLabel } from './user-display'
 import { useUserDetail } from './use-user-detail'
@@ -52,28 +55,26 @@ const PHONE_PATTERN = /^(?:0|86|\+86)?1[3-9]\d{9}$/
 /** The backend's `@Email` accepts single-label domains, so only reject malformed input. */
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+$/
 
-const GENDER_ITEMS = ([0, 1, 2] as const).map(value => ({ value: String(value), label: genderLabel(value) }))
-
 const baseSchema = z.object({
-  nickname: z.string().regex(NAME_PATTERN, '昵称长度为 2-30 个字符，支持中文、字母、数字、下划线、短横线'),
-  username: z.string().regex(USERNAME_PATTERN, '用户名长度为 4-64 个字符，支持大小写字母、数字、下划线，且以字母开头'),
+  nickname: z.string().regex(NAME_PATTERN, 'validation.nicknamePattern'),
+  username: z.string().regex(USERNAME_PATTERN, 'validation.usernamePattern'),
   // Filled only when creating; `createSchema` adds the non-empty rule.
   password: z.string(),
-  phone: z.string().refine(value => value === '' || PHONE_PATTERN.test(value), '手机号格式不正确'),
+  phone: z.string().refine(value => value === '' || PHONE_PATTERN.test(value), 'validation.phone'),
   email: z
     .string()
-    .max(255, '邮箱长度不能超过 255 个字符')
-    .refine(value => value === '' || EMAIL_PATTERN.test(value), '邮箱格式不正确'),
+    .max(255, 'validation.emailLength')
+    .refine(value => value === '' || EMAIL_PATTERN.test(value), 'validation.email'),
   gender: z.number().int().min(0).max(2),
-  deptId: z.string().min(1, '请选择所属部门'),
-  roleIds: z.array(z.string()).min(1, '请至少选择一个角色'),
-  description: z.string().max(200, '描述长度不能超过 200 个字符'),
+  deptId: z.string().min(1, 'validation.userDept'),
+  roleIds: z.array(z.string()).min(1, 'validation.selectRole'),
+  description: z.string().max(200, 'validation.descriptionLength'),
   status: z.number().int().min(1).max(2)
 })
 
 /** Creating a user requires a password; editing never sends one, so the field stays optional. */
 const createSchema = baseSchema.extend({
-  password: z.string().min(1, '密码不能为空').regex(PASSWORD_PATTERN, PASSWORD_HINT)
+  password: z.string().min(1, 'validation.passwordRequired').regex(PASSWORD_PATTERN, 'validation.userPasswordPolicy')
 })
 
 type FormValues = z.infer<typeof baseSchema>
@@ -114,6 +115,7 @@ function toFormValues(user: UserDetailResp): FormValues {
 }
 
 function UserFormSkeleton({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n()
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
@@ -159,9 +161,9 @@ function UserFormSkeleton({ onClose }: { onClose: () => void }) {
 
       <DrawerFooter>
         <Button type="button" variant="outline" onClick={onClose}>
-          取消
+          {t('crud.cancel')}
         </Button>
-        <Button disabled>保存</Button>
+        <Button disabled>{t('crud.save')}</Button>
       </DrawerFooter>
     </div>
   )
@@ -183,11 +185,13 @@ interface UserFormDrawerProps {
  * Create/edit form for one user; only create mode renders the password field.
  */
 export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const formRef = React.useRef<HTMLFormElement>(null)
   const isCreate = userId === null
 
   // A new schema object on every render would re-register the validators, so it is tied to the mode.
+  const genderItems = ([0, 1, 2] as const).map(value => ({ value: String(value), label: genderLabel(value, t) }))
   const validationSchema = React.useMemo(() => (isCreate ? createSchema : baseSchema), [isCreate])
 
   // Shares its key with the detail drawer, so opening either one warms the other. Fetching on open
@@ -233,14 +237,14 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
           password = encryptByRsa(value.password)
         } catch {
           // Encryption happens locally, so the HTTP layer is not there to report it.
-          toast.add({ title: '密码加密失败，请刷新页面后重试', type: 'error' })
+          toast.add({ title: translateNow('profile.encryptionFailed'), type: 'error' })
           return
         }
 
         try {
           await createUser({ ...toUserReq(value), password })
 
-          finish('新增成功')
+          finish(t('crud.created'))
         } catch {
           // The HTTP layer already reported the failure.
         }
@@ -251,7 +255,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
       try {
         await updateUser(userId, toUserReq(value))
 
-        finish('修改成功')
+        finish(t('crud.updated'))
       } catch {
         // The HTTP layer already reported the failure.
       }
@@ -294,7 +298,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
               placeholder={input.placeholder}
               aria-invalid={invalid}
             />
-            <FieldError errors={field.state.meta.errors} />
+            <LocalFieldError errors={field.state.meta.errors} />
           </Field>
         )
       }}
@@ -323,11 +327,11 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
     >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
         <FieldGroup>
-          {renderTextField('nickname', '昵称', { maxLength: 30, placeholder: '请输入昵称' })}
+          {renderTextField('nickname', t('profile.nickname'), { maxLength: 30, placeholder: t('user.enterNickname') })}
 
-          {renderTextField('username', '用户名', {
+          {renderTextField('username', t('login.username'), {
             maxLength: 64,
-            placeholder: '请输入用户名',
+            placeholder: t('validation.username'),
             autoComplete: 'off'
           })}
 
@@ -339,7 +343,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
                 return (
                   <Field data-invalid={invalid}>
                     <FieldLabel htmlFor="user-create-password">
-                      密码
+                      {t('login.password')}
                       <RequiredMark />
                     </FieldLabel>
                     <PasswordInput
@@ -349,14 +353,14 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
                       onChange={event => field.handleChange(event.target.value)}
                       onBlur={field.handleBlur}
                       maxLength={32}
-                      placeholder="请输入密码"
+                      placeholder={t('validation.password')}
                       autoComplete="new-password"
                       aria-invalid={invalid}
                     />
                     {invalid ? (
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     ) : (
-                      <FieldDescription>{PASSWORD_HINT}</FieldDescription>
+                      <FieldDescription>{t('validation.userPasswordPolicy')}</FieldDescription>
                     )}
                   </Field>
                 )
@@ -364,15 +368,15 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
             </form.Field>
           ) : null}
 
-          {renderTextField('phone', '手机号码', {
+          {renderTextField('phone', t('profile.phone'), {
             maxLength: 14,
-            placeholder: '请输入手机号码',
+            placeholder: t('user.enterPhone'),
             autoComplete: 'off'
           })}
 
-          {renderTextField('email', '邮箱', {
+          {renderTextField('email', t('user.email'), {
             maxLength: 255,
-            placeholder: '请输入邮箱地址',
+            placeholder: t('user.enterEmail'),
             autoComplete: 'off'
           })}
 
@@ -382,9 +386,9 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
 
               return (
                 <Field data-invalid={invalid}>
-                  <FieldLabel>性别</FieldLabel>
+                  <FieldLabel>{t('profile.gender')}</FieldLabel>
                   <Select
-                    items={GENDER_ITEMS}
+                    items={genderItems}
                     value={String(field.state.value)}
                     onValueChange={value => field.handleChange(value ? Number(value) : field.state.value)}
                   >
@@ -393,7 +397,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
                     </SelectTrigger>
                     <SelectContent align="start" alignItemWithTrigger={false}>
                       <SelectGroup>
-                        {GENDER_ITEMS.map(item => (
+                        {genderItems.map(item => (
                           <SelectItem key={item.value} value={item.value}>
                             {item.label}
                           </SelectItem>
@@ -401,7 +405,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
                       </SelectGroup>
                     </SelectContent>
                   </Select>
-                  <FieldError errors={field.state.meta.errors} />
+                  <LocalFieldError errors={field.state.meta.errors} />
                 </Field>
               )
             }}
@@ -413,7 +417,10 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
 
               return (
                 <Field data-invalid={invalid}>
-                  <FieldLabel>所属部门{isRequired('deptId') && <RequiredMark />}</FieldLabel>
+                  <FieldLabel>
+                    {t('user.department')}
+                    {isRequired('deptId') && <RequiredMark />}
+                  </FieldLabel>
                   <DeptTreeSelect
                     data={depts.data}
                     loading={depts.isPending}
@@ -426,12 +433,12 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
                   {depts.isError && (
                     <QueryState
                       state="error"
-                      title="部门加载失败"
+                      title={t('crud.deptError')}
                       onRetry={() => void depts.refetch()}
                       className="p-2"
                     />
                   )}
-                  <FieldError errors={field.state.meta.errors} />
+                  <LocalFieldError errors={field.state.meta.errors} />
                 </Field>
               )
             }}
@@ -443,14 +450,17 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
 
               return (
                 <Field data-invalid={invalid}>
-                  <FieldLabel>角色{isRequired('roleIds') && <RequiredMark />}</FieldLabel>
+                  <FieldLabel>
+                    {t('user.roles')}
+                    {isRequired('roleIds') && <RequiredMark />}
+                  </FieldLabel>
                   <UserRoleSelect
                     value={field.state.value}
                     onChange={field.handleChange}
                     invalid={invalid}
                     enabled={open}
                   />
-                  <FieldError errors={field.state.meta.errors} />
+                  <LocalFieldError errors={field.state.meta.errors} />
                 </Field>
               )
             }}
@@ -462,7 +472,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
 
               return (
                 <Field data-invalid={invalid}>
-                  <FieldLabel>描述</FieldLabel>
+                  <FieldLabel>{t('crud.description')}</FieldLabel>
                   <Textarea
                     name="description"
                     value={field.state.value}
@@ -470,10 +480,10 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
                     onBlur={field.handleBlur}
                     rows={3}
                     maxLength={200}
-                    placeholder="请输入描述信息"
+                    placeholder={t('user.enterDescription')}
                     aria-invalid={invalid}
                   />
-                  <FieldError errors={field.state.meta.errors} />
+                  <LocalFieldError errors={field.state.meta.errors} />
                 </Field>
               )
             }}
@@ -486,9 +496,9 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
               return (
                 <Field orientation="horizontal" data-invalid={invalid}>
                   <FieldContent>
-                    <FieldLabel>状态</FieldLabel>
+                    <FieldLabel>{t('crud.status')}</FieldLabel>
                     <FieldDescription>
-                      {field.state.value === 1 ? '启用后该用户可以登录' : '禁用后该用户无法登录'}
+                      {field.state.value === 1 ? t('user.enabledHint') : t('user.disabledHint')}
                     </FieldDescription>
                   </FieldContent>
                   <Switch
@@ -508,16 +518,16 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
           {isSubmitting => (
             <>
               <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
-                取消
+                {t('crud.cancel')}
               </Button>
               <Button type="submit" disabled={isSubmitting}>
                 {isSubmitting ? (
                   <>
                     <Spinner />
-                    保存中
+                    {t('crud.saving')}
                   </>
                 ) : (
-                  '保存'
+                  t('crud.save')
                 )}
               </Button>
             </>
@@ -531,7 +541,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isCreate ? '新增用户' : '修改用户'}
+      title={isCreate ? t('user.create') : t('user.edit')}
       icon={isCreate ? <User2 className="size-4" /> : <Pen className="size-4" />}
       canClose={() => !form.state.isSubmitting}
     >
@@ -542,7 +552,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
       ) : (
         <DetailGate
           query={detail}
-          errorTitle="用户加载失败"
+          errorTitle={t('user.loadError')}
           errorClassName="p-6"
           skeleton={<UserFormSkeleton onClose={onClose} />}
         >

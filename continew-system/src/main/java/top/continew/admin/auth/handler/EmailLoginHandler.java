@@ -16,16 +16,17 @@
 
 package top.continew.admin.auth.handler;
 
+import cn.hutool.core.util.StrUtil;
 import org.springframework.stereotype.Component;
 import top.continew.admin.auth.AbstractLoginHandler;
 import top.continew.admin.auth.enums.AuthTypeEnum;
 import top.continew.admin.auth.model.req.EmailLoginReq;
 import top.continew.admin.auth.model.resp.LoginResp;
 import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.resp.ClientResp;
 import top.continew.starter.cache.redisson.util.RedisUtils;
-import top.continew.starter.core.util.validation.ValidationUtils;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -46,7 +47,7 @@ public class EmailLoginHandler extends AbstractLoginHandler<EmailLoginReq> {
         HttpServletResponse response) {
         // 验证邮箱
         UserDO user = userService.getByEmail(req.getEmail());
-        ValidationUtils.throwIfNull(user, "此邮箱未绑定本系统账号");
+        AdminMessages.reject(user == null, "auth.login.emailNotLinked");
         // 执行认证
         return super.authenticate(user, client, request, response);
     }
@@ -58,9 +59,8 @@ public class EmailLoginHandler extends AbstractLoginHandler<EmailLoginReq> {
         String email = req.getEmail();
         String captchaKey = CacheConstants.CAPTCHA_KEY_PREFIX + email;
         String captcha = RedisUtils.get(captchaKey);
-        ValidationUtils.throwIfBlank(captcha, CAPTCHA_EXPIRED);
-        ValidationUtils.throwIfNotEqualIgnoreCase(req.getCaptcha(), captcha,
-            CAPTCHA_ERROR);
+        AdminMessages.reject(StrUtil.isBlank(captcha), CAPTCHA_EXPIRED);
+        AdminMessages.reject(!StrUtil.equalsIgnoreCase(req.getCaptcha(), captcha), CAPTCHA_ERROR);
         RedisUtils.delete(captchaKey);
     }
 

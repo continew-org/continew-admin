@@ -96,7 +96,7 @@ function nonDefaultFieldAccess(access: Record<number, DataFieldAccess>): string 
     .join(',')
 }
 
-/** Counts the sections that differ; the save bar says "已修改 N 项" without listing every field. */
+/** Counts differing sections; the save bar shows the count without listing every field. */
 export function countDataPermissionChanges(
   current: DataPermissionFormValues,
   baseline: DataPermissionFormValues
@@ -165,7 +165,7 @@ export function groupDataPermissionResources(
   for (const [resourceId, orphan] of orphanRules) {
     groups.set(resourceId, {
       id: resourceId,
-      name: orphan[0]?.resourceName ?? `资源 ${resourceId}`,
+      name: orphan[0]?.resourceName ?? `#${resourceId}`,
       menuId: null,
       disabled: true,
       rules: orphan,

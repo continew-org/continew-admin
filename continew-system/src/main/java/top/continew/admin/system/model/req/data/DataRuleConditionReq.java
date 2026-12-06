@@ -43,23 +43,23 @@ public class DataRuleConditionReq implements Serializable {
     private static final long serialVersionUID = 1L;
 
     @Schema(description = "字段标识")
-    @NotBlank(message = "字段不能为空")
+    @NotBlank(message = "{validation.dataRule.field.required}")
     private String fieldKey;
 
     @Schema(description = "运算符")
-    @NotNull(message = "运算符不能为空")
+    @NotNull(message = "{validation.dataRule.operator.required}")
     private DataRuleOperatorEnum operator;
 
     @Schema(description = "值类型")
-    @NotNull(message = "值类型不能为空")
+    @NotNull(message = "{validation.dataRule.valueType.required}")
     private DataValueTypeEnum valueType;
 
     @Schema(description = "值来源")
-    @NotNull(message = "值来源不能为空")
+    @NotNull(message = "{validation.dataRule.valueSource.required}")
     private DataValueSourceEnum valueSource;
 
     @Schema(description = "条件值")
-    @Size(max = 255, message = "条件值长度不能超过 {max} 个字符")
+    @Size(max = 255, message = "{validation.dataRule.value.maxLength}")
     private String value;
 
     @Schema(description = "与上一个条件的逻辑关系")

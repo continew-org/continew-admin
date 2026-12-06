@@ -1,4 +1,5 @@
 import { http } from '@/lib/http'
+import type { LabelKey } from '@/lib/i18n/messages'
 
 export type DataValueType = 'STRING' | 'NUMBER' | 'DATE'
 
@@ -18,44 +19,38 @@ export type DataRuleOperator =
 
 export type DataValueSource = 'FIXED' | 'CURRENT_USER' | 'CURRENT_DEPT' | 'CURRENT_ROLE'
 export type DataRuleLogic = 'AND' | 'OR'
-/** 1: 启用，2: 禁用 */
+/** 1: enabled, 2: disabled */
 export type DataRuleStatus = 1 | 2
 
-export const DATA_RULE_OPERATOR_MAP: Readonly<Record<DataRuleOperator, string>> = {
-  EQ: '等于',
-  NE: '不等于',
-  GT: '大于',
-  GE: '大于等于',
-  LT: '小于',
-  LE: '小于等于',
-  LIKE: '包含',
-  NOT_LIKE: '不包含',
-  IN: '属于',
-  NOT_IN: '不属于',
-  IS_NULL: '为空',
-  IS_NOT_NULL: '不为空'
+export const DATA_RULE_OPERATOR_KEYS: Readonly<Record<DataRuleOperator, LabelKey>> = {
+  EQ: 'dataRule.operatorEq',
+  NE: 'dataRule.operatorNe',
+  GT: 'dataRule.operatorGt',
+  GE: 'dataRule.operatorGe',
+  LT: 'dataRule.operatorLt',
+  LE: 'dataRule.operatorLe',
+  LIKE: 'dataRule.operatorLike',
+  NOT_LIKE: 'dataRule.operatorNotLike',
+  IN: 'dataRule.operatorIn',
+  NOT_IN: 'dataRule.operatorNotIn',
+  IS_NULL: 'dataRule.operatorIsNull',
+  IS_NOT_NULL: 'dataRule.operatorIsNotNull'
 }
 
 export const DATA_RULE_OPERATOR_OPTIONS = (
-  Object.entries(DATA_RULE_OPERATOR_MAP) as Array<[DataRuleOperator, string]>
-).map(([value, label]) => ({ value, label }))
+  Object.entries(DATA_RULE_OPERATOR_KEYS) as Array<[DataRuleOperator, LabelKey]>
+).map(([value, labelKey]) => ({ value, labelKey }))
 
-export const DATA_VALUE_SOURCE_MAP: Readonly<Record<DataValueSource, string>> = {
-  FIXED: '',
-  CURRENT_USER: '当前用户',
-  CURRENT_DEPT: '当前部门',
-  CURRENT_ROLE: '当前角色'
+export const DATA_VALUE_SOURCE_KEYS: Readonly<Record<DataValueSource, LabelKey>> = {
+  FIXED: 'dataRule.valueSourceFixed',
+  CURRENT_USER: 'dataRule.valueSourceCurrentUser',
+  CURRENT_DEPT: 'dataRule.valueSourceCurrentDept',
+  CURRENT_ROLE: 'dataRule.valueSourceCurrentRole'
 }
 
-export const DATA_VALUE_SOURCE_OPTIONS = (Object.entries(DATA_VALUE_SOURCE_MAP) as Array<[DataValueSource, string]>)
+export const DATA_VALUE_SOURCE_OPTIONS = (Object.entries(DATA_VALUE_SOURCE_KEYS) as Array<[DataValueSource, LabelKey]>)
   .filter(([value]) => value !== 'FIXED')
-  .map(([value, label]) => ({ value, label }))
-
-export const DATA_VALUE_TYPE_MAP: Readonly<Record<DataValueType, string>> = {
-  STRING: '文本',
-  NUMBER: '数字',
-  DATE: '日期'
-}
+  .map(([value, labelKey]) => ({ value, labelKey }))
 
 /** Operators that take no condition value. */
 export const VALUE_IGNORED_OPERATORS: ReadonlySet<DataRuleOperator> = new Set(['IS_NULL', 'IS_NOT_NULL'])

@@ -43,28 +43,28 @@ public class UserImportReq implements Serializable {
      * 导入会话KEY
      */
     @Schema(description = "导入会话KEY", example = "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed")
-    @NotBlank(message = "导入已过期，请重新上传")
+    @NotBlank(message = "{validation.user.import.expired}")
     private String importKey;
 
     /**
      * 用户重复策略
      */
     @Schema(description = "重复用户策略", example = "1")
-    @NotNull(message = "重复用户策略不能为空")
+    @NotNull(message = "{validation.user.import.duplicateUsername.required}")
     private ImportPolicyEnum duplicateUser;
 
     /**
      * 重复邮箱策略
      */
     @Schema(description = "重复邮箱策略", example = "1")
-    @NotNull(message = "重复邮箱策略不能为空")
+    @NotNull(message = "{validation.user.import.duplicateEmail.required}")
     private ImportPolicyEnum duplicateEmail;
 
     /**
      * 重复手机策略
      */
     @Schema(description = "重复手机策略", example = "1")
-    @NotNull(message = "重复手机策略不能为空")
+    @NotNull(message = "{validation.user.import.duplicatePhone.required}")
     private ImportPolicyEnum duplicatePhone;
 
     /**

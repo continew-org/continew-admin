@@ -19,6 +19,7 @@ package top.continew.admin.system.service.impl;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.codec.Base64;
 import cn.hutool.core.util.IdUtil;
+import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.crypto.SecureUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,7 @@ import top.continew.admin.auth.adapter.ClientPolicyLockTargetResolver;
 import top.continew.admin.auth.model.query.OnlineUserQuery;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.common.base.service.BaseServiceImpl;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.mapper.ClientMapper;
 import top.continew.admin.system.model.entity.ClientDO;
 import top.continew.admin.system.model.query.ClientQuery;
@@ -36,7 +38,6 @@ import top.continew.admin.system.service.ClientService;
 import top.continew.starter.auth.refresh.token.api.AuthPolicyWriteLocked;
 import top.continew.starter.auth.refresh.token.service.SessionInvalidationService;
 import top.continew.starter.core.constant.StringConstants;
-import top.continew.starter.core.util.validation.CheckUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -80,8 +81,8 @@ public class ClientServiceImpl
      */
     private void checkIdleTimeout(ClientReq req) {
         Long idleTimeout = req.getRefreshTokenIdleTimeout();
-        CheckUtils.throwIf(idleTimeout != null && idleTimeout > 0 && idleTimeout < 60,
-            "Refresh Token 闲置失效需为 0（不限制）或不小于 60 秒");
+        AdminMessages.check(idleTimeout != null && idleTimeout > 0 && idleTimeout < 60,
+            "auth.client.idleRange");
     }
 
     @Override
@@ -106,8 +107,8 @@ public class ClientServiceImpl
         for (Long id : ids) {
             ClientDO client = this.getById(id);
             query.setClientId(client.getClientId());
-            CheckUtils.throwIfNotEmpty(onlineUserService.list(query), "客户端 [{}] 还存在在线用户，不允许删除",
-                client.getClientId());
+            AdminMessages.check(ObjectUtil.isNotEmpty(onlineUserService.list(query)),
+                "auth.client.inUse", client.getClientId());
             clientIds.add(client.getClientId());
         }
         // 所有客户端都通过在线校验后，再统一撤销长期会话，避免部分撤销后删除失败。

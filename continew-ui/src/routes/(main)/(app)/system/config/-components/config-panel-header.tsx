@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react'
 
 import { Check, Pencil, RefreshCw, RotateCcw, Undo2 } from 'lucide-react'
 
+import { useI18n } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from 'cn'
@@ -34,6 +35,7 @@ export function ConfigPanelHeader({
   onCancel,
   variant = 'panel'
 }: ConfigPanelHeaderProps) {
+  const { t } = useI18n()
   // React reuses this same DOM button as the submit button on the next render; without this the
   // browser can still submit the form after the click handler.
   const clickWithoutSubmit = (handler: () => void) => (event: MouseEvent<HTMLButtonElement>) => {
@@ -59,15 +61,15 @@ export function ConfigPanelHeader({
           <>
             <Button type="submit" size="sm" disabled={isSubmitting}>
               {isSubmitting ? <Spinner /> : <Check />}
-              保存
+              {t('crud.save')}
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={onResetForm} disabled={isSubmitting}>
               <RefreshCw />
-              重置
+              {t('crud.reset')}
             </Button>
             <Button type="button" size="sm" variant="ghost" onClick={onCancel} disabled={isSubmitting}>
               <Undo2 />
-              取消
+              {t('crud.cancel')}
             </Button>
           </>
         ) : (
@@ -75,11 +77,11 @@ export function ConfigPanelHeader({
             <>
               <Button type="button" size="sm" onClick={clickWithoutSubmit(onEdit)}>
                 <Pencil />
-                修改
+                {t('crud.edit')}
               </Button>
               <Button type="button" size="sm" variant="outline" onClick={clickWithoutSubmit(onResetDefault)}>
                 <RotateCcw />
-                恢复默认
+                {t('preferences.restore')}
               </Button>
             </>
           )

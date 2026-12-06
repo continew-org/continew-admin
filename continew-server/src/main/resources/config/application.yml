@@ -48,6 +48,10 @@ spring:
     allow-bean-definition-overriding: true
     # 允许循环依赖
     allow-circular-references: true
+  messages:
+    basename: i18n/messages,i18n/business,ValidationMessages
+    encoding: UTF-8
+    fallback-to-system-locale: false
   ## Jackson 配置
   jackson:
     # 大数值序列化模式
@@ -144,7 +148,7 @@ nextdoc4j:
 --- ### 全局响应配置
 continew-starter.web.response:
   # 是否开启国际化（默认：false）
-  i18n: false
+  i18n: true
   # 自定义失败 HTTP 状态码（默认：200，建议业务和通信状态码区分）
   default-http-status-code-on-error: 200
   # 自定义成功响应码（默认：0）

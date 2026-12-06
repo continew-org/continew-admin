@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { Spinner } from '@/components/ui/spinner'
+import { useI18n } from '@/lib/i18n'
 import type { StorageType } from '@/lib/api/storage'
 
 interface StorageToolbarProps {
@@ -29,23 +30,24 @@ export function StorageToolbar({
   onRefresh,
   onToggleFullscreen
 }: StorageToolbarProps) {
+  const { t } = useI18n()
   return (
     <>
       {canCreate && (
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button />}>
             <Plus />
-            新增存储
+            {t('storage.add')}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-40">
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={() => onCreate(1)}>
                 <HardDrive />
-                本地存储
+                {t('storage.local')}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onCreate(2)}>
                 <Cloud />
-                对象存储
+                {t('storage.object')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </DropdownMenuContent>
@@ -54,12 +56,12 @@ export function StorageToolbar({
 
       <Button variant="outline" disabled={isRefreshing} onClick={onRefresh}>
         {isRefreshing ? <Spinner /> : <RefreshCw />}
-        刷新
+        {t('tabs.refresh')}
       </Button>
 
       <Button variant="outline" onClick={onToggleFullscreen}>
         {isFullscreen ? <Minimize /> : <Maximize />}
-        表格全屏
+        {isFullscreen ? t('shell.exitFullscreen') : t('crud.tableFullscreen')}
       </Button>
     </>
   )

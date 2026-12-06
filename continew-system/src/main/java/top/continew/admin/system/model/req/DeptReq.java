@@ -44,29 +44,29 @@ public class DeptReq implements Serializable {
      * 上级部门 ID
      */
     @Schema(description = "上级部门 ID", example = "2")
-    @NotNull(message = "上级部门不能为空")
+    @NotNull(message = "{validation.dept.parent.required}")
     private Long parentId;
 
     /**
      * 名称
      */
     @Schema(description = "名称", example = "测试部")
-    @NotBlank(message = "名称不能为空")
-    @Length(max = 30, message = "名称长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.name.required}")
+    @Length(max = 30, message = "{validation.name.maxLength}")
     private String name;
 
     /**
      * 排序
      */
     @Schema(description = "排序", example = "1")
-    @Min(value = 1, message = "排序最小值为 {value}")
+    @Min(value = 1, message = "{validation.sort.min}")
     private Integer sort;
 
     /**
      * 描述
      */
     @Schema(description = "描述", example = "测试部描述信息")
-    @Length(max = 200, message = "描述长度不能超过 {max} 个字符")
+    @Length(max = 200, message = "{validation.description.maxLength}")
     private String description;
 
     /**

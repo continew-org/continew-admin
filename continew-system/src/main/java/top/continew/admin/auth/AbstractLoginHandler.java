@@ -52,8 +52,8 @@ public abstract class AbstractLoginHandler<T extends LoginReq> implements LoginH
     @Resource
     protected AuthTokenService authTokenService;
 
-    protected static final String CAPTCHA_EXPIRED = "验证码已失效";
-    protected static final String CAPTCHA_ERROR = "验证码不正确";
+    protected static final String CAPTCHA_EXPIRED = "auth.captcha.expired";
+    protected static final String CAPTCHA_ERROR = "auth.captcha.incorrect";
 
     @Override
     public void preLogin(T req, ClientResp client, HttpServletRequest request) {

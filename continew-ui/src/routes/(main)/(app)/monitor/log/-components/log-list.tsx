@@ -16,6 +16,8 @@ import { useExport } from '@/hooks/use-export'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { useListTable } from '@/hooks/use-list-table'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import {
   exportLoginLogs,
   exportOperationLogs,
@@ -29,7 +31,7 @@ import {
 import type { PageResp } from '@/lib/api/types'
 import { createRecentDateRange, toDateTimeRangeQuery } from '@/lib/date-range'
 
-import { createLoginLogColumns, createOperationLogColumns, LOG_COLUMN_LABELS } from './log-columns'
+import { createLoginLogColumns, createOperationLogColumns, getLogColumnLabels } from './log-columns'
 import { LogDetailDrawer } from './log-detail-drawer'
 import { LogTable } from './log-table'
 
@@ -38,15 +40,23 @@ type LogMode = 'login' | 'operation'
 /** The log query sorts on its own `t1` table alias, by the SQL column the mapper selects. */
 const DEFAULT_SORT = 't1.create_time,desc'
 
-const STATUS_OPTIONS = [
-  { value: 'all', label: '全部' },
-  { value: '1', label: '成功' },
-  { value: '2', label: '失败' }
-]
+function getStatusOptions(t: Translator) {
+  return [
+    { value: 'all', label: t('crud.all') },
+    { value: '1', label: t('crud.success') },
+    { value: '2', label: t('crud.failed') }
+  ]
+}
 
-const PLACEHOLDERS: Record<LogMode, { operator: string; ip: string; date: string }> = {
-  login: { operator: '搜索登录用户', ip: '搜索登录 IP 或 IP 归属地', date: '登录时间' },
-  operation: { operator: '搜索操作人', ip: '搜索操作 IP 或 IP 归属地', date: '操作时间' }
+function getPlaceholders(t: Translator): Record<LogMode, { operator: string; ip: string; date: string }> {
+  return {
+    login: { operator: t('monitor.searchLoginUser'), ip: t('monitor.searchLoginIp'), date: t('workplace.time') },
+    operation: {
+      operator: t('monitor.searchOperator'),
+      ip: t('monitor.searchOperationIp'),
+      date: t('monitor.operationTime')
+    }
+  }
 }
 
 interface LogListProps {
@@ -55,8 +65,9 @@ interface LogListProps {
 
 /** One log tab: its filters, its table and, for operation rows, the detail drawer. */
 export function LogList({ mode }: LogListProps) {
+  const { t } = useI18n()
   const isLogin = mode === 'login'
-  const placeholders = PLACEHOLDERS[mode]
+  const placeholders = getPlaceholders(t)[mode]
   const fullscreen = useFullscreenTransition()
   const { hasPermission } = usePermission()
   const canExport = hasPermission('monitor:log:export')
@@ -103,9 +114,9 @@ export function LogList({ mode }: LogListProps) {
   const buildColumns = React.useCallback(
     (rowOffset: number) =>
       isLogin
-        ? createLoginLogColumns(rowOffset)
-        : createOperationLogColumns({ rowOffset, canViewDetail, onDetail: handleDetail }),
-    [isLogin, canViewDetail, handleDetail]
+        ? createLoginLogColumns(rowOffset, t)
+        : createOperationLogColumns({ rowOffset, canViewDetail, onDetail: handleDetail }, t),
+    [isLogin, canViewDetail, handleDetail, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<LogResp, PageResp<LogResp>>({
@@ -164,8 +175,8 @@ export function LogList({ mode }: LogListProps) {
         className="col-span-2"
       />
       <FilterSelect
-        label="状态"
-        options={STATUS_OPTIONS}
+        label={t('crud.status')}
+        options={getStatusOptions(t)}
         value={status === undefined ? 'all' : String(status)}
         onValueChange={handleStatusChange}
         className="w-full sm:w-32"
@@ -182,12 +193,12 @@ export function LogList({ mode }: LogListProps) {
       onRefresh={() => void query.refetch()}
       onToggleFullscreen={fullscreen.toggleFullscreen}
       onResetColumns={resetColumns}
-      columnLabels={LOG_COLUMN_LABELS}
+      columnLabels={getLogColumnLabels(t)}
       actions={
         canExport ? (
           <Button variant="outline" disabled={isExporting} onClick={() => void exportData(queryFilters)}>
             {isExporting ? <Spinner /> : <Download />}
-            导出
+            {t('crud.export')}
           </Button>
         ) : null
       }

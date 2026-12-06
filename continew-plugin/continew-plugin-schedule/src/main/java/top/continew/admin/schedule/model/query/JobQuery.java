@@ -52,6 +52,6 @@ public class JobQuery extends JobPageQuery {
      * 任务状态
      */
     @Schema(description = "任务状态", example = "1")
-    @EnumValue(value = JobStatusEnum.class, message = "任务状态无效")
+    @EnumValue(value = JobStatusEnum.class, message = "{validation.job.status.invalid}")
     private Integer jobStatus;
 }

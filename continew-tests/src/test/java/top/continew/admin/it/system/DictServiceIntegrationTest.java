@@ -21,18 +21,22 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.it.BaseIntegrationTest;
+import top.continew.admin.system.model.entity.DictItemDO;
+import top.continew.admin.system.model.req.DictItemReq;
 import top.continew.admin.system.model.req.DictReq;
+import top.continew.admin.system.service.DictItemService;
 import top.continew.admin.system.service.DictService;
-import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 字典 Service 集成测试（L2）
@@ -53,19 +57,25 @@ import java.util.List;
 class DictServiceIntegrationTest extends BaseIntegrationTest {
 
     private static final Long DEFAULT_TENANT_ID = 0L;
-    private static final String PROBE_DICT_CODE = "it_dict_" + System.nanoTime();
+    private final String probeDictCode = "it_dict_" + System.nanoTime();
 
     @Autowired
     private DictService dictService;
 
     @Autowired
+    private DictItemService dictItemService;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private RedissonClient redis;
 
     @AfterEach
     void removeProbeData() {
         jdbcTemplate.update("DELETE FROM sys_dict_item WHERE dict_id IN "
-            + "(SELECT id FROM sys_dict WHERE code = ?)", PROBE_DICT_CODE);
-        jdbcTemplate.update("DELETE FROM sys_dict WHERE code = ?", PROBE_DICT_CODE);
+            + "(SELECT id FROM sys_dict WHERE code = ?)", probeDictCode);
+        jdbcTemplate.update("DELETE FROM sys_dict WHERE code = ?", probeDictCode);
     }
 
     /**
@@ -77,16 +87,16 @@ class DictServiceIntegrationTest extends BaseIntegrationTest {
 
         DictReq req = new DictReq();
         req.setName("IT集成字典重复" + System.nanoTime());
-        req.setCode(PROBE_DICT_CODE);
+        req.setCode(probeDictCode);
         assertThatThrownBy(
             () -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> dictService.create(req)))
             .as("重复编码应被拒绝")
             .isInstanceOf(BusinessException.class)
-            .hasMessage("编码为 [%s] 的字典已存在".formatted(PROBE_DICT_CODE));
+            .hasMessage("编码为 [%s] 的字典已存在".formatted(probeDictCode));
 
         Long rowCount =
             jdbcTemplate.queryForObject("SELECT COUNT(*) FROM sys_dict WHERE code = ?", Long.class,
-                PROBE_DICT_CODE);
+                probeDictCode);
         assertThat(rowCount).as("唯一冲突不应产生新字典行").isEqualTo(1L);
     }
 
@@ -97,7 +107,8 @@ class DictServiceIntegrationTest extends BaseIntegrationTest {
     void deleteShouldCascadeItemsAndEvictCache() {
         Long dictId = insertProbeDict();
         Long itemId = insertProbeDictItem(dictId);
-        CacheUtils.put(CacheConstants.DICT_KEY_PREFIX, PROBE_DICT_CODE, List.of("stub"));
+        assertThat(dictItemService.listByDictCode(probeDictCode)).hasSize(1);
+        assertThat(redis.getMap(CacheConstants.DICT_KEY_PREFIX)).containsKey(probeDictCode);
 
         TenantUtils.execute(DEFAULT_TENANT_ID, () -> dictService.delete(List.of(dictId)));
 
@@ -108,8 +119,44 @@ class DictServiceIntegrationTest extends BaseIntegrationTest {
         assertThat(jdbcTemplate.queryForObject("SELECT deleted FROM sys_dict_item WHERE id = ?",
             Long.class,
             itemId)).as("字典项应被级联逻辑删除").isEqualTo(itemId);
-        Object cachedDict = CacheUtils.get(CacheConstants.DICT_KEY_PREFIX, PROBE_DICT_CODE);
-        assertThat(cachedDict).as("删除字典后 DICT 缓存应失效").isNull();
+        assertThat(redis.getMap(CacheConstants.DICT_KEY_PREFIX).containsKey(probeDictCode))
+            .isFalse();
+        assertThat(dictItemService.listByDictCode(probeDictCode)).isEmpty();
+    }
+
+    @Test
+    void legacyWritesKeepTheTranslationAndClearingWritesSqlNull() {
+        Long dictId = insertProbeDict();
+        Long itemId = insertProbeDictItem(dictId);
+        jdbcTemplate.update("UPDATE sys_dict_item SET label_en = ? WHERE id = ?", "Original",
+            itemId);
+        PlatformTranslationFixture.run(DEFAULT_TENANT_ID, "system:dictItem:update", () -> {
+            DictItemDO stale = dictItemService.getById(itemId);
+            assertThat(stale.getLabelEn()).isEqualTo("Original");
+            DictItemReq req = new DictItemReq();
+            req.setDictId(dictId);
+            req.setLabel(stale.getLabel());
+            req.setValue(stale.getValue());
+            req.setLabelEn("  New label  ");
+            dictItemService.update(req, itemId);
+            assertThat(dictItemService.listByDictCode(probeDictCode, Locale.US).get(0).getLabel())
+                .isEqualTo("New label");
+            stale.setSort(7);
+            dictItemService.updateById(stale);
+            req.setLabelEn(null);
+            req.setLabel("新主标签");
+            dictItemService.update(req, itemId);
+            assertThat(dictItemService.getById(itemId).getLabelEn()).isEqualTo("New label");
+            assertThat(dictItemService.listByDictCode(probeDictCode).get(0).getLabel())
+                .isEqualTo("新主标签");
+            req.setLabelEn("  ");
+            dictItemService.update(req, itemId);
+            assertThat(dictItemService.getById(itemId).getLabelEn()).isNull();
+            assertThat(dictItemService.listByDictCode(probeDictCode, Locale.US).get(0).getLabel())
+                .isEqualTo("新主标签");
+            dictItemService.delete(List.of(itemId));
+            assertThat(dictItemService.listByDictCode(probeDictCode, Locale.US)).isEmpty();
+        });
     }
 
     /**
@@ -121,9 +168,9 @@ class DictServiceIntegrationTest extends BaseIntegrationTest {
         jdbcTemplate.update(
             "INSERT INTO sys_dict (name, code, is_system, create_user, create_time, deleted) "
                 + "VALUES (?, ?, b'0', 1, NOW(), 0)",
-            "IT集成字典" + System.nanoTime(), PROBE_DICT_CODE);
+            "IT集成字典" + System.nanoTime(), probeDictCode);
         return jdbcTemplate.queryForObject("SELECT id FROM sys_dict WHERE code = ?", Long.class,
-            PROBE_DICT_CODE);
+            probeDictCode);
     }
 
     /**

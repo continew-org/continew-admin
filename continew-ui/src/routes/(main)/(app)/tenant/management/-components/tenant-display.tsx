@@ -1,3 +1,5 @@
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 
 /** `domain` holds a host without a protocol, so the link adds one when it opens. */
@@ -17,5 +19,10 @@ export function DomainCell({ domain }: { domain: string | null }) {
 
 /** An empty expiry means the tenant never expires. */
 export function ExpireTimeCell({ value }: { value: string | null }) {
-  return <span className={value ? 'text-sm' : 'text-sm text-muted-foreground'}>{value || '永不过期'}</span>
+  const { t } = useI18n()
+  return (
+    <span className={value ? 'text-sm' : 'text-sm text-muted-foreground'}>
+      {formatLocalDateTime(value) || t('date.never')}
+    </span>
+  )
 }

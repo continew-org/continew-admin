@@ -41,7 +41,7 @@ public class RoleDataPermissionReq implements Serializable {
     private static final long serialVersionUID = 1L;
 
     @Schema(description = "数据范围")
-    @NotNull(message = "数据范围不能为空")
+    @NotNull(message = "{validation.roleDataPermission.dataScope.required}")
     private DataScopeEnum dataScope;
 
     @Schema(description = "自定义数据范围的部门 ID 列表")
@@ -51,7 +51,7 @@ public class RoleDataPermissionReq implements Serializable {
     private Boolean deptCheckStrictly;
 
     @Schema(description = "绑定的数据规则 ID 列表")
-    @NotNull(message = "数据规则列表不能为空")
+    @NotNull(message = "{validation.roleDataPermission.rules.required}")
     private List<Long> ruleIds;
 
     @Schema(description = "字段权限列表")

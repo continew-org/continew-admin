@@ -31,6 +31,7 @@ import top.continew.admin.common.context.RoleContext;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.enums.DataScopeEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.model.entity.data.DataResourceDO;
 import top.continew.admin.system.model.entity.data.DataRuleConditionDO;
 import top.continew.admin.system.model.entity.data.DataRuleDO;
@@ -158,7 +159,7 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         try {
             return CCJSqlParserUtil.parseCondExpression(sql);
         } catch (JSQLParserException e) {
-            throw new DataPermissionException("构建数据规则条件失败", e);
+            throw new DataPermissionException(AdminMessages.text("system.dataRule.buildFailed"), e);
         }
     }
 

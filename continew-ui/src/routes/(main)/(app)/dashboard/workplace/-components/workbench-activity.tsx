@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import type { UseQueryResult } from '@tanstack/react-query'
@@ -33,8 +34,8 @@ import {
 } from './workbench-data'
 
 const RANGE_ITEMS = [
-  { value: '30d', label: '近 30 天' },
-  { value: '6m', label: '近 6 个月' }
+  { value: '30d', label: 'workplace.days30' },
+  { value: '6m', label: 'workplace.months6' }
 ] as const
 
 function WorkbenchRangeSwitch({
@@ -46,9 +47,10 @@ function WorkbenchRangeSwitch({
   readonly disabled: boolean
   readonly onChange: (range: WorkbenchRange) => void
 }) {
+  const { t } = useI18n()
   return (
     <ToggleGroup
-      aria-label="统计周期"
+      aria-label={t('workplace.range')}
       variant="outline"
       size="sm"
       spacing={0}
@@ -66,7 +68,7 @@ function WorkbenchRangeSwitch({
           value={item.value}
           className="aria-pressed:bg-primary aria-pressed:text-primary-foreground"
         >
-          {item.label}
+          {t(item.label)}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
@@ -74,6 +76,7 @@ function WorkbenchRangeSwitch({
 }
 
 function AuthorRow({ author }: { author: WorkbenchAuthor }) {
+  const { t } = useI18n()
   const avatar = resolveAvatarUrl(author.avatarUrl, WORKBENCH_HUB_BASE)
   const unlinked = author.authorId === UNLINKED_AUTHOR_ID
   const profile = githubProfileUrl(author.authorId)
@@ -105,7 +108,9 @@ function AuthorRow({ author }: { author: WorkbenchAuthor }) {
       )}
       <span className="shrink-0 text-sm font-medium tabular-nums">
         {author.count}
-        <span className="ml-0.5 text-xs font-normal text-muted-foreground">次</span>
+        <span className="ml-0.5 text-xs font-normal text-muted-foreground">
+          {t(author.count === 1 ? 'workplace.oneCommit' : 'workplace.commitUnit')}
+        </span>
       </span>
     </li>
   )
@@ -125,14 +130,15 @@ export function WorkbenchActivity({
   query,
   onRangeChange
 }: ActivityProps & { onRangeChange: (range: WorkbenchRange) => void }) {
+  const { t } = useI18n()
   return (
     <Card role="region" aria-labelledby="workbench-activity" className="@container/activity">
       <CardHeader className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-1">
           <CardTitle>
-            <h2 id="workbench-activity">近期提交</h2>
+            <h2 id="workbench-activity">{t('workplace.activity')}</h2>
           </CardTitle>
-          <CardDescription>Open ContiNew 仓库更新热度</CardDescription>
+          <CardDescription>{t('workplace.activityDescription')}</CardDescription>
         </div>
         <WorkbenchRangeSwitch range={range} disabled={!query.isEnabled} onChange={onRangeChange} />
       </CardHeader>
@@ -147,12 +153,13 @@ export function WorkbenchActivity({
 }
 
 function ActivityBody({ range, query }: ActivityProps) {
+  const { t, locale } = useI18n()
   // The selection is a `periodStart`, not an index: the two ranges have different bucket lists.
   const [selectedStart, setSelectedStart] = React.useState<string | null>(null)
 
   const meta = query.data?.data
   // The projection is derived from the response, so it only changes when the response does.
-  const bars = React.useMemo(() => (meta ? toCommitBars(meta, meta.buckets) : []), [meta])
+  const bars = React.useMemo(() => (meta ? toCommitBars(meta, meta.buckets, locale) : []), [meta, locale])
   const selected = bars.find(bar => bar.periodStart === selectedStart)
   const shades = React.useMemo(() => authorShades(bars.map(bar => bar.authors)), [bars])
 
@@ -169,10 +176,10 @@ function ActivityBody({ range, query }: ActivityProps) {
   const hasDetail = selected ? !selected.partial || selected.authors.length > 0 : windowHasData
 
   const selectBar = (periodStart: string) => setSelectedStart(current => (current === periodStart ? null : periodStart))
-  const selectHint = range === '6m' ? '选择月份，查看当月贡献榜。' : '选择日期，查看当天贡献榜。'
+  const selectHint = range === '6m' ? t('workplace.selectMonth') : t('workplace.selectDay')
 
   if (!query.isEnabled) {
-    return <QueryState state="empty" className="col-span-full row-span-full" title="暂无提交统计" />
+    return <QueryState state="empty" className="col-span-full row-span-full" title={t('workplace.noStats')} />
   }
   if (query.isPending) {
     return <Skeleton className="col-span-full row-span-full" />
@@ -181,16 +188,20 @@ function ActivityBody({ range, query }: ActivityProps) {
     return <QueryState state="error" className="col-span-full row-span-full" onRetry={() => void query.refetch()} />
   }
   if (bars.length === 0) {
-    return <QueryState state="empty" className="col-span-full row-span-full" title="暂无提交数据" />
+    return <QueryState state="empty" className="col-span-full row-span-full" title={t('workplace.noCommits')} />
   }
 
   return (
     <>
       <div className="flex min-w-0 flex-col">
         <div className="flex items-baseline justify-between gap-2">
-          <h3 className="text-sm font-medium">{range === '6m' ? '每月提交次数' : '每日提交次数'}</h3>
+          <h3 className="text-sm font-medium">
+            {range === '6m' ? t('workplace.monthlyCommits') : t('workplace.dailyCommits')}
+          </h3>
           <span className="text-xs text-muted-foreground tabular-nums">
-            {windowHasData ? `${windowPartial ? '已知小计' : '合计'} ${windowTotal} 次` : '暂无可用提交明细'}
+            {windowHasData
+              ? t(windowPartial ? 'workplace.subtotal' : 'workplace.total', { count: windowTotal })
+              : t('workplace.noDetails')}
           </span>
         </div>
 
@@ -213,7 +224,9 @@ function ActivityBody({ range, query }: ActivityProps) {
                   const active = bar.periodStart === selectedStart
                   const height = (bar.total / axis.max) * 100
                   const missing = bar.partial && bar.authors.length === 0
-                  const summary = missing ? '暂无可用提交明细' : `${bar.partial ? '已知小计 ' : ''}${bar.total} 次提交`
+                  const summary = missing
+                    ? t('workplace.noDetails')
+                    : t(bar.partial ? 'workplace.barSubtotal' : 'workplace.barTotal', { count: bar.total })
 
                   return (
                     <button
@@ -278,27 +291,28 @@ function ActivityBody({ range, query }: ActivityProps) {
           </div>
         </div>
 
-        <p className="mt-2 text-xs text-muted-foreground">
-          {windowPartial ? '部分提交数据不完整，合计仅含已记录的提交。' : selectHint}
-        </p>
+        <p className="mt-2 text-xs text-muted-foreground">{windowPartial ? t('workplace.partialHint') : selectHint}</p>
       </div>
 
       <section
-        aria-label="贡献榜"
+        aria-label={t('workplace.leaders')}
         className="flex h-64 min-w-0 flex-col border-t pt-3 @[35rem]/activity:border-t-0 @[35rem]/activity:border-l @[35rem]/activity:pt-0 @[35rem]/activity:pl-5"
       >
         <div className="flex min-h-6 items-baseline justify-between gap-1">
-          <h3 className="shrink-0 -translate-x-px text-sm font-medium">贡献榜</h3>
+          <h3 className="shrink-0 -translate-x-px text-sm font-medium">{t('workplace.leaders')}</h3>
           {hasDetail && (
             <p className="min-w-0 text-right text-xs wrap-anywhere text-muted-foreground tabular-nums">
-              {`${partial ? '已知 ' : ''}${leaderboard.total} 次提交 · ${leaderboard.contributors} 位贡献者`}
+              {t(partial ? 'workplace.leaderSubtotal' : 'workplace.leaderStats', {
+                count: leaderboard.total,
+                people: leaderboard.contributors
+              })}
             </p>
           )}
         </div>
         {(selected || partial) && (
           <div className="mt-1 flex min-h-6 items-center gap-1 text-xs text-muted-foreground">
             {selected && <span className="truncate">{selected.label}</span>}
-            {partial && <Badge variant="secondary">部分数据</Badge>}
+            {partial && <Badge variant="secondary">{t('workplace.partial')}</Badge>}
             {selected && (
               <Button
                 variant="ghost"
@@ -307,7 +321,7 @@ function ActivityBody({ range, query }: ActivityProps) {
                 onClick={() => setSelectedStart(null)}
               >
                 <RotateCcw />
-                重置筛选
+                {t('workplace.reset')}
               </Button>
             )}
           </div>
@@ -316,7 +330,7 @@ function ActivityBody({ range, query }: ActivityProps) {
         <div className="mt-2 min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto">
           {leaderboard.rows.length === 0 ? (
             <p className="flex min-h-8 items-center text-xs text-muted-foreground">
-              {partial ? '该周期暂无可用提交明细' : '该周期没有提交'}
+              {partial ? t('workplace.noPeriodDetail') : t('workplace.noPeriodCommits')}
             </p>
           ) : (
             <ol>

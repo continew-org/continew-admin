@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { cn } from 'cn'
@@ -25,14 +26,17 @@ interface DateRangeFilterProps {
  * Unlike `DateRangePicker`, it starts empty when the caller passes no value, so a screen
  * can decide whether a range applies by default.
  */
-export function DateRangeFilter({ value, onChange, placeholder = '选择日期', className }: DateRangeFilterProps) {
+export function DateRangeFilter({ value, onChange, placeholder: placeholderProp, className }: DateRangeFilterProps) {
+  const { t } = useI18n()
+  const placeholder = placeholderProp ?? t('date.choose')
   const [open, setOpen] = React.useState(false)
   const isMobile = useIsMobile()
   let label = placeholder
 
   if (value?.from) {
-    const from = format(value.from, 'yyyy-MM-dd')
-    label = value.to ? `${from} - ${format(value.to, 'yyyy-MM-dd')}` : from
+    const displayDate = (date: Date) => format(date, 'yyyy-MM-dd')
+    const from = displayDate(value.from)
+    label = value.to ? `${from} - ${displayDate(value.to)}` : from
   }
 
   return (

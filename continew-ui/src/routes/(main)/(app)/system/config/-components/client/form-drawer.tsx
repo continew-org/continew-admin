@@ -11,7 +11,7 @@ import { QueryState } from '@/components/query-state'
 import { RequiredMark } from '@/components/required-mark'
 import { Button } from '@/components/ui/button'
 import { DrawerFooter } from '@/components/ui/drawer'
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -20,11 +20,14 @@ import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
+import { LocalFieldError } from '@/components/local-field-error'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { createClient, getClient, updateClient, type ClientReq } from '@/lib/api/client'
 import { clientKeys } from '@/lib/query-keys'
 
 import { ClientAuthTypeSelect } from './auth-type-select'
-import { AUTH_TYPE_OPTIONS, LOGOUT_MODE_PRESETS, REFRESH_TOKEN_MODE_OPTIONS, REPLACED_RANGE_PRESETS } from './columns'
+import { getRefreshTokenModeOptions } from './columns'
 
 const INTEGER_TEXT_PATTERN = /^-?\d+$/
 
@@ -33,21 +36,21 @@ const INTEGER_TEXT_PATTERN = /^-?\d+$/
  * made `valueAsNumber` return `NaN`, which the previous code replaced with `-1` — a real business
  * value ("unlimited" / "never expires"), so clearing a field silently changed what would be saved.
  */
-const integerText = z.string().trim().regex(INTEGER_TEXT_PATTERN, '请输入有效整数')
+const integerText = z.string().trim().regex(INTEGER_TEXT_PATTERN, 'validation.integer')
 
 /** `null` when the text is not an integer yet; `-1` stays a real, valid value. */
 const toNumber = (text: string) => (INTEGER_TEXT_PATTERN.test(text.trim()) ? Number(text) : null)
 
 const clientFormSchema = z
   .object({
-    clientType: z.string().min(1, '请选择客户端类型'),
-    authType: z.array(z.string()).min(1, '请至少选择一种认证类型'),
+    clientType: z.string().min(1, 'validation.clientType'),
+    authType: z.array(z.string()).min(1, 'validation.clientAuth'),
     activeTimeout: integerText,
     timeout: integerText,
     refreshTokenTimeout: integerText
-      .refine(value => Number(value) >= 60, 'Refresh Token 有效期不能少于 60 秒')
-      .refine(value => Number(value) <= 315360000, 'Refresh Token 有效期不能超过 10 年'),
-    refreshTokenMode: z.string().min(1, '请选择 Refresh Token 传输模式'),
+      .refine(value => Number(value) >= 60, 'validation.refreshMin')
+      .refine(value => Number(value) <= 315360000, 'validation.refreshMax'),
+    refreshTokenMode: z.string().min(1, 'validation.refreshMode'),
     isConcurrent: z.boolean(),
     replacedRange: z.string().optional(),
     maxLoginCount: integerText,
@@ -61,21 +64,21 @@ const clientFormSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['replacedRange'],
-        message: '不允许并发登录时必须选择顶人下线的范围'
+        message: 'validation.replaceRange'
       })
     }
     if (data.isConcurrent && maxLoginCount !== null && maxLoginCount !== -1 && !data.overflowLogoutMode) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['overflowLogoutMode'],
-        message: '设置最大登录数量时必须选择溢出人数的下线方式'
+        message: 'validation.overflowMode'
       })
     }
     if (data.isConcurrent && maxLoginCount !== null && maxLoginCount <= 0 && maxLoginCount !== -1) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['maxLoginCount'],
-        message: '最大登录数量只能为 -1 或正整数'
+        message: 'validation.sessionCount'
       })
     }
   })
@@ -97,6 +100,7 @@ const DEFAULT_FORM_VALUES: ClientFormValues = {
 }
 
 function ClientFormSkeleton({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n()
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
@@ -116,9 +120,9 @@ function ClientFormSkeleton({ onClose }: { onClose: () => void }) {
 
       <DrawerFooter>
         <Button type="button" variant="outline" onClick={onClose}>
-          取消
+          {t('crud.cancel')}
         </Button>
-        <Button disabled>保存</Button>
+        <Button disabled>{t('crud.save')}</Button>
       </DrawerFooter>
     </div>
   )
@@ -128,9 +132,9 @@ interface ClientFormDrawerProps {
   readonly clientId: string | number | null
   readonly open: boolean
   readonly clientTypeOptions: { label: string; value: string }[]
-  readonly authTypeOptions?: { label: string; value: string }[]
-  readonly replacedRangeOptions?: { label: string; value: string }[]
-  readonly logoutModeOptions?: { label: string; value: string }[]
+  readonly authTypeOptions: { label: string; value: string }[]
+  readonly replacedRangeOptions: { label: string; value: string }[]
+  readonly logoutModeOptions: { label: string; value: string }[]
   readonly onClose: () => void
 }
 
@@ -138,11 +142,13 @@ export function ClientFormDrawer({
   clientId,
   open,
   clientTypeOptions,
-  authTypeOptions = AUTH_TYPE_OPTIONS,
-  replacedRangeOptions = REPLACED_RANGE_PRESETS,
-  logoutModeOptions = LOGOUT_MODE_PRESETS,
+  authTypeOptions,
+  replacedRangeOptions,
+  logoutModeOptions,
   onClose
 }: ClientFormDrawerProps) {
+  const { t } = useI18n()
+  const refreshModes = getRefreshTokenModeOptions(t)
   const queryClient = useQueryClient()
   const isEdit = Boolean(clientId)
   const formRef = React.useRef<HTMLFormElement>(null)
@@ -178,7 +184,7 @@ export function ClientFormDrawer({
         return
       }
 
-      toast.add({ title: isEdit ? '修改客户端成功' : '新增客户端成功', type: 'success' })
+      toast.add({ title: isEdit ? translateNow('client.updated') : translateNow('client.created'), type: 'success' })
       void queryClient.invalidateQueries({ queryKey: clientKeys.all })
       onClose()
     }
@@ -266,7 +272,7 @@ export function ClientFormDrawer({
     <EntityDrawer
       open={open}
       onClose={onClose}
-      title={isEdit ? '修改客户端' : '新增客户端'}
+      title={isEdit ? t('client.edit') : t('client.add')}
       icon={<Smartphone className="size-4" />}
       width={36}
       closeDisabled={isSubmitting}
@@ -297,7 +303,7 @@ export function ClientFormDrawer({
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel>
-                        客户端类型
+                        {t('client.type')}
                         <RequiredMark />
                       </FieldLabel>
                       <Select
@@ -310,7 +316,7 @@ export function ClientFormDrawer({
                         }}
                       >
                         <SelectTrigger className="w-full" aria-invalid={invalid}>
-                          <SelectValue placeholder="请选择客户端类型" />
+                          <SelectValue placeholder={t('validation.clientType')} />
                         </SelectTrigger>
                         <SelectContent align="start" alignItemWithTrigger={false}>
                           <SelectGroup>
@@ -322,7 +328,7 @@ export function ClientFormDrawer({
                           </SelectGroup>
                         </SelectContent>
                       </Select>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -336,7 +342,7 @@ export function ClientFormDrawer({
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel>
-                        认证类型
+                        {t('client.authTypes')}
                         <RequiredMark />
                       </FieldLabel>
                       <ClientAuthTypeSelect
@@ -346,7 +352,7 @@ export function ClientFormDrawer({
                         disabled={isSubmitting}
                         invalid={invalid}
                       />
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -360,13 +366,13 @@ export function ClientFormDrawer({
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel className="flex items-center gap-1">
-                        <span>Token 最低活跃频率</span>
+                        <span>{t('client.activeTimeout')}</span>
                         <RequiredMark />
                         <Tooltip>
                           <TooltipTrigger render={<span className="inline-flex cursor-help text-muted-foreground" />}>
                             <HelpCircle className="size-3.5" />
                           </TooltipTrigger>
-                          <TooltipContent side="top">-1：不限制，永不冻结</TooltipContent>
+                          <TooltipContent side="top">{t('client.activeHint')}</TooltipContent>
                         </Tooltip>
                       </FieldLabel>
                       <div className="relative">
@@ -381,10 +387,10 @@ export function ClientFormDrawer({
                           aria-invalid={invalid}
                         />
                         <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
-                          秒
+                          {t('date.secondsUnit')}
                         </span>
                       </div>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -398,13 +404,13 @@ export function ClientFormDrawer({
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel className="flex items-center gap-1">
-                        <span>Token 有效期</span>
+                        <span>{t('client.timeout')}</span>
                         <RequiredMark />
                         <Tooltip>
                           <TooltipTrigger render={<span className="inline-flex cursor-help text-muted-foreground" />}>
                             <HelpCircle className="size-3.5" />
                           </TooltipTrigger>
-                          <TooltipContent side="top">-1：永不过期</TooltipContent>
+                          <TooltipContent side="top">{t('client.timeoutHint')}</TooltipContent>
                         </Tooltip>
                       </FieldLabel>
                       <div className="relative">
@@ -419,10 +425,10 @@ export function ClientFormDrawer({
                           aria-invalid={invalid}
                         />
                         <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
-                          秒
+                          {t('date.secondsUnit')}
                         </span>
                       </div>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -439,13 +445,13 @@ export function ClientFormDrawer({
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel className="flex items-center gap-1">
-                        <span>Refresh Token 有效期</span>
+                        <span>{t('client.refreshTimeout')}</span>
                         <RequiredMark />
                         <Tooltip>
                           <TooltipTrigger render={<span className="inline-flex cursor-help text-muted-foreground" />}>
                             <HelpCircle className="size-3.5" />
                           </TooltipTrigger>
-                          <TooltipContent side="top">轮换不会延长该绝对有效期；单位：秒</TooltipContent>
+                          <TooltipContent side="top">{t('client.refreshHint')}</TooltipContent>
                         </Tooltip>
                       </FieldLabel>
                       <div className="relative">
@@ -460,10 +466,10 @@ export function ClientFormDrawer({
                           aria-invalid={invalid}
                         />
                         <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
-                          秒
+                          {t('date.secondsUnit')}
                         </span>
                       </div>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -477,11 +483,11 @@ export function ClientFormDrawer({
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel>
-                        Refresh Token 传输模式
+                        {t('client.refreshMode')}
                         <RequiredMark />
                       </FieldLabel>
                       <Select
-                        items={REFRESH_TOKEN_MODE_OPTIONS}
+                        items={refreshModes}
                         value={field.state.value}
                         disabled={isSubmitting}
                         onValueChange={val => {
@@ -490,11 +496,11 @@ export function ClientFormDrawer({
                         }}
                       >
                         <SelectTrigger className="w-full" aria-invalid={invalid}>
-                          <SelectValue placeholder="请选择 Refresh Token 传输模式" />
+                          <SelectValue placeholder={t('validation.refreshMode')} />
                         </SelectTrigger>
                         <SelectContent align="start" alignItemWithTrigger={false}>
                           <SelectGroup>
-                            {REFRESH_TOKEN_MODE_OPTIONS.map(opt => (
+                            {refreshModes.map(opt => (
                               <SelectItem key={opt.value} value={opt.value}>
                                 {opt.label}
                               </SelectItem>
@@ -502,7 +508,7 @@ export function ClientFormDrawer({
                           </SelectGroup>
                         </SelectContent>
                       </Select>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -517,8 +523,8 @@ export function ClientFormDrawer({
                     data-invalid={field.state.meta.errors.length > 0}
                   >
                     <FieldContent>
-                      <FieldLabel>是否允许同一账号多地同时登录</FieldLabel>
-                      <FieldDescription>新登录是否允许与旧登录共存</FieldDescription>
+                      <FieldLabel>{t('client.allowConcurrent')}</FieldLabel>
+                      <FieldDescription>{t('client.concurrentHint')}</FieldDescription>
                     </FieldContent>
                     <Switch
                       checked={field.state.value}
@@ -538,7 +544,7 @@ export function ClientFormDrawer({
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel>
-                        顶人下线的范围
+                        {t('client.replaceScope')}
                         {!isConcurrent && <RequiredMark />}
                       </FieldLabel>
                       <Select
@@ -548,7 +554,9 @@ export function ClientFormDrawer({
                         onValueChange={val => field.handleChange(val || undefined)}
                       >
                         <SelectTrigger className="w-full" aria-invalid={invalid}>
-                          <SelectValue placeholder={isConcurrent ? '允许并发登录时不适用' : '请选择顶人下线的范围'} />
+                          <SelectValue
+                            placeholder={isConcurrent ? t('client.concurrentNotApplicable') : t('client.chooseRange')}
+                          />
                         </SelectTrigger>
                         <SelectContent align="start" alignItemWithTrigger={false}>
                           <SelectGroup>
@@ -560,7 +568,7 @@ export function ClientFormDrawer({
                           </SelectGroup>
                         </SelectContent>
                       </Select>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -574,12 +582,12 @@ export function ClientFormDrawer({
                   return (
                     <Field className="gap-1.5" data-invalid={invalid}>
                       <FieldLabel className="flex items-center gap-1">
-                        <span>同一账号最大登录数量</span>
+                        <span>{t('client.maxSessions')}</span>
                         <Tooltip>
                           <TooltipTrigger render={<span className="inline-flex cursor-help text-muted-foreground" />}>
                             <HelpCircle className="size-3.5" />
                           </TooltipTrigger>
-                          <TooltipContent side="top">-1：不限制</TooltipContent>
+                          <TooltipContent side="top">{t('client.unlimitedHint')}</TooltipContent>
                         </Tooltip>
                       </FieldLabel>
                       <div className="relative">
@@ -594,10 +602,10 @@ export function ClientFormDrawer({
                           aria-invalid={invalid}
                         />
                         <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
-                          个
+                          {t('client.sessionUnit')}
                         </span>
                       </div>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -616,7 +624,7 @@ export function ClientFormDrawer({
                   return (
                     <Field className="gap-1.5 sm:col-span-2" data-invalid={invalid}>
                       <FieldLabel>
-                        溢出人数的下线方式
+                        {t('client.excessPolicy')}
                         {!disabled && <RequiredMark />}
                       </FieldLabel>
                       <Select
@@ -627,7 +635,7 @@ export function ClientFormDrawer({
                       >
                         <SelectTrigger className="w-full" aria-invalid={invalid}>
                           <SelectValue
-                            placeholder={disabled ? '最大登录数量未限制时不适用' : '请选择溢出人数的下线方式'}
+                            placeholder={disabled ? t('client.unlimitedNotApplicable') : t('client.chooseOverflow')}
                           />
                         </SelectTrigger>
                         <SelectContent align="start" alignItemWithTrigger={false}>
@@ -640,7 +648,7 @@ export function ClientFormDrawer({
                           </SelectGroup>
                         </SelectContent>
                       </Select>
-                      <FieldError errors={field.state.meta.errors} />
+                      <LocalFieldError errors={field.state.meta.errors} />
                     </Field>
                   )
                 }}
@@ -655,8 +663,8 @@ export function ClientFormDrawer({
                     data-invalid={field.state.meta.errors.length > 0}
                   >
                     <FieldContent>
-                      <FieldLabel>状态</FieldLabel>
-                      <FieldDescription>启用或禁用该客户端通道</FieldDescription>
+                      <FieldLabel>{t('crud.status')}</FieldLabel>
+                      <FieldDescription>{t('client.enableHint')}</FieldDescription>
                     </FieldContent>
                     <Switch
                       checked={field.state.value === 1}
@@ -672,11 +680,11 @@ export function ClientFormDrawer({
 
           <DrawerFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
-              取消
+              {t('crud.cancel')}
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting && <Spinner className="size-4" />}
-              保存
+              {t('crud.save')}
             </Button>
           </DrawerFooter>
         </form>

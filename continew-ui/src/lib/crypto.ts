@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n/messages'
 import { JSEncrypt } from 'jsencrypt'
 
 /**
@@ -10,7 +11,7 @@ export function encryptByRsa(plainText: string): string {
   const publicKey = import.meta.env.VITE_APP_RSA_PUBLIC_KEY
 
   if (!publicKey || publicKey.startsWith('REPLACE_WITH')) {
-    throw new Error('VITE_APP_RSA_PUBLIC_KEY is not configured.')
+    throw new Error(t('login.encryptionNotConfigured'))
   }
 
   const encryptor = new JSEncrypt()
@@ -19,7 +20,7 @@ export function encryptByRsa(plainText: string): string {
   const encrypted = encryptor.encrypt(plainText)
 
   if (!encrypted) {
-    throw new Error('Failed to encrypt the payload with the configured RSA public key.')
+    throw new Error(t('login.encryptionFailed'))
   }
 
   return encrypted

@@ -10,6 +10,9 @@ import { TableSearch } from '@/components/table-search'
 import { TableToolbar } from '@/components/table-toolbar'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { useListTable } from '@/hooks/use-list-table'
+import { formatLocalDateTime } from '@/lib/display-date'
+import { useI18n } from '@/lib/i18n'
+import type { Translator } from '@/lib/i18n/messages'
 import { listUserNotices, type UserNoticePageQuery } from '@/lib/api/message'
 import type { NoticeResp } from '@/lib/api/notice'
 import type { PageResp } from '@/lib/api/types'
@@ -27,12 +30,13 @@ type NoticeColumn = ColumnDef<DataTableFeatures, NoticeResp>
 
 function createNoticeColumns(
   typeOptions: { value: string; label: string }[],
-  onView: (notice: NoticeResp) => void
+  onView: (notice: NoticeResp) => void,
+  t: Translator
 ): NoticeColumn[] {
   return [
     {
       accessorKey: 'title',
-      header: '标题',
+      header: t('crud.title'),
       cell: ({ row }) => (
         <button
           type="button"
@@ -43,30 +47,35 @@ function createNoticeColumns(
           <span className={row.original.isRead ? 'truncate text-muted-foreground' : 'truncate font-medium'}>
             {row.original.title}
           </span>
-          {row.original.isTop && <span className="shrink-0 text-xs text-primary">置顶</span>}
+          {row.original.isTop && <span className="shrink-0 text-xs text-primary">{t('shell.pinned')}</span>}
         </button>
       )
     },
     {
       accessorKey: 'type',
-      header: '分类',
+      header: t('notice.category'),
       cell: ({ row }) => <NoticeTypeBadge type={row.original.type} options={typeOptions} />
     },
     {
       accessorKey: 'isRead',
-      header: '状态',
+      header: t('crud.status'),
       cell: ({ row }) => (
         <span className={row.original.isRead ? 'text-muted-foreground' : 'text-destructive'}>
-          {row.original.isRead ? '已读' : '未读'}
+          {row.original.isRead ? t('message.read') : t('message.unread')}
         </span>
       )
     },
-    { accessorKey: 'createUserString', header: '发布人' },
-    { accessorKey: 'publishTime', header: '发布时间' }
+    { accessorKey: 'createUserString', header: t('notice.publisher') },
+    {
+      accessorKey: 'publishTime',
+      header: t('notice.publishTime'),
+      cell: ({ row }) => formatLocalDateTime(row.original.publishTime)
+    }
   ]
 }
 
 export function NoticeList() {
+  const { t } = useI18n()
   const { typeOptions } = useNoticeDicts()
   const fullscreen = useFullscreenTransition()
   const [viewId, setViewId] = React.useState<string | number | null>(null)
@@ -91,8 +100,8 @@ export function NoticeList() {
   )
 
   const buildColumns = React.useCallback(
-    () => createNoticeColumns(typeOptions, notice => setViewId(notice.id)),
-    [typeOptions]
+    () => createNoticeColumns(typeOptions, notice => setViewId(notice.id), t),
+    [typeOptions, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<NoticeResp, PageResp<NoticeResp>>({
@@ -113,10 +122,15 @@ export function NoticeList() {
 
   const filters = (
     <>
-      <TableSearch className="col-span-2 h-8 w-full md:w-56" clearable placeholder="搜索标题" onSearch={handleSearch} />
+      <TableSearch
+        className="col-span-2 h-8 w-full md:w-56"
+        clearable
+        placeholder={t('message.searchTitle')}
+        onSearch={handleSearch}
+      />
       <FilterSelect
-        label="分类"
-        options={[{ value: 'all', label: '全部' }, ...typeOptions]}
+        label={t('notice.category')}
+        options={[{ value: 'all', label: t('crud.all') }, ...typeOptions]}
         value={type ?? 'all'}
         onValueChange={handleTypeChange}
         className="w-full sm:w-36"
@@ -139,8 +153,8 @@ export function NoticeList() {
   return (
     <>
       <ListPageCard
-        title="我的公告"
-        description="收到的系统公告，查看后自动标记为已读"
+        title={t('message.notices')}
+        description={t('message.noticesDescription')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}
@@ -152,7 +166,7 @@ export function NoticeList() {
             isError={query.isError}
             isShowingPreviousRows={query.isPlaceholderData}
             onRetry={() => void query.refetch()}
-            emptyTitle="暂无公告"
+            emptyTitle={t('shell.noNotices')}
             fillHeight
           />
         </TableFillArea>

@@ -4,18 +4,20 @@ import { Activity, CalendarCheck, Globe2, TrendingDown, TrendingUp, UsersRound }
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useI18n } from '@/lib/i18n'
 import { dashboardKeys, getDashboardIpOverview, getDashboardPvOverview } from '@/lib/api/dashboard'
 
-function formatNumber(value: number | undefined) {
-  return value === undefined ? '—' : value.toLocaleString('zh-CN')
-}
-
 function MetricValue({ value, isPending }: { value: number | undefined; isPending: boolean }) {
+  const { locale } = useI18n()
   if (isPending) {
     return <Skeleton className="h-8 w-24" />
   }
 
-  return <div className="text-3xl leading-none font-medium tracking-tight tabular-nums">{formatNumber(value)}</div>
+  return (
+    <div className="text-3xl leading-none font-medium tracking-tight tabular-nums">
+      {value?.toLocaleString(locale) ?? '—'}
+    </div>
+  )
 }
 
 function GrowthBadge({ growth }: { growth: number | undefined }) {
@@ -36,6 +38,7 @@ function GrowthBadge({ growth }: { growth: number | undefined }) {
 }
 
 export function DashboardMetrics() {
+  const { t } = useI18n()
   const pv = useQuery({
     queryKey: dashboardKeys.overviewPv(),
     queryFn: ({ signal }) => getDashboardPvOverview(signal)
@@ -52,12 +55,12 @@ export function DashboardMetrics() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <Activity className="size-4 text-muted-foreground" />
-            <CardDescription>累计访问量</CardDescription>
+            <CardDescription>{t('analysis.totalViews')}</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-1">
           <MetricValue value={pv.data?.total} isPending={pv.isPending} />
-          <p className="text-sm text-muted-foreground">系统累计访问次数（PV）</p>
+          <p className="text-sm text-muted-foreground">{t('analysis.totalViewsHint')}</p>
         </CardContent>
       </Card>
 
@@ -65,7 +68,7 @@ export function DashboardMetrics() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <CalendarCheck className="size-4 text-muted-foreground" />
-            <CardDescription>今日访问量</CardDescription>
+            <CardDescription>{t('analysis.todayViews')}</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-1">
@@ -73,7 +76,7 @@ export function DashboardMetrics() {
             <MetricValue value={pv.data?.today} isPending={pv.isPending} />
             <GrowthBadge growth={pv.data?.growth} />
           </div>
-          <p className="text-sm text-muted-foreground">较昨日访问量变化</p>
+          <p className="text-sm text-muted-foreground">{t('analysis.todayViewsHint')}</p>
         </CardContent>
       </Card>
 
@@ -81,12 +84,12 @@ export function DashboardMetrics() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <Globe2 className="size-4 text-muted-foreground" />
-            <CardDescription>累计独立 IP</CardDescription>
+            <CardDescription>{t('analysis.totalIps')}</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-1">
           <MetricValue value={ip.data?.total} isPending={ip.isPending} />
-          <p className="text-sm text-muted-foreground">系统累计访问 IP 数</p>
+          <p className="text-sm text-muted-foreground">{t('analysis.totalIpsHint')}</p>
         </CardContent>
       </Card>
 
@@ -94,7 +97,7 @@ export function DashboardMetrics() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <UsersRound className="size-4 text-muted-foreground" />
-            <CardDescription>今日独立 IP</CardDescription>
+            <CardDescription>{t('analysis.todayIps')}</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-1">
@@ -102,7 +105,7 @@ export function DashboardMetrics() {
             <MetricValue value={ip.data?.today} isPending={ip.isPending} />
             <GrowthBadge growth={ip.data?.growth} />
           </div>
-          <p className="text-sm text-muted-foreground">较昨日独立 IP 变化</p>
+          <p className="text-sm text-muted-foreground">{t('analysis.todayIpsHint')}</p>
         </CardContent>
       </Card>
     </div>

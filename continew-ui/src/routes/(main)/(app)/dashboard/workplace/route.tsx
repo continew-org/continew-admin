@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { useQuery } from '@tanstack/react-query'
@@ -29,14 +30,15 @@ function Page() {
 }
 
 function WorkbenchPanels() {
+  const { t, locale } = useI18n()
   const [range, setRange] = React.useState<WorkbenchRange>('30d')
   const commits = useQuery(commitsQueryOptions(range))
   const stars = useQuery(starsQueryOptions('6m'))
   const releases = useQuery(releasesQueryOptions())
   const samples = [
-    commits.data?.source === 'mock' && '近期提交',
-    stars.data?.source === 'mock' && 'Star 趋势',
-    releases.data?.source === 'mock' && '更新日志'
+    commits.data?.source === 'mock' && t('workplace.activity'),
+    stars.data?.source === 'mock' && t('workplace.stars'),
+    releases.data?.source === 'mock' && t('workplace.releases')
   ].filter(Boolean)
   // A stale snapshot is still shown, but its age must be visible instead of reading as current data.
   const staleAt = [
@@ -57,9 +59,13 @@ function WorkbenchPanels() {
         <WorkbenchNotices />
       </div>
       {samples.length > 0 && (
-        <p className="col-span-full text-xs text-muted-foreground">示例数据：{samples.join('、')}</p>
+        <p className="col-span-full text-xs text-muted-foreground">
+          {t('workplace.sampleData', { panels: samples.join(locale === 'zh-CN' ? '、' : ', ') })}
+        </p>
       )}
-      {staleAt && <p className="col-span-full text-xs text-muted-foreground">部分数据为旧快照：更新于 {staleAt}</p>}
+      {staleAt && (
+        <p className="col-span-full text-xs text-muted-foreground">{t('workplace.staleData', { time: staleAt })}</p>
+      )}
     </div>
   )
 }

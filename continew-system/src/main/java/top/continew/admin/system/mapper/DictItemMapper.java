@@ -19,7 +19,6 @@ package top.continew.admin.system.mapper;
 import org.apache.ibatis.annotations.Param;
 import top.continew.admin.system.model.entity.DictItemDO;
 import top.continew.starter.data.mapper.BaseMapper;
-import top.continew.starter.extension.crud.model.resp.LabelValueResp;
 
 import java.util.List;
 
@@ -37,5 +36,5 @@ public interface DictItemMapper extends BaseMapper<DictItemDO> {
      * @param dictCode 字典编码
      * @return 字典项列表
      */
-    List<LabelValueResp> listByDictCode(@Param("dictCode") String dictCode);
+    List<DictItemDO> listByDictCode(@Param("dictCode") String dictCode);
 }

@@ -43,24 +43,24 @@ public class DataRuleReq implements Serializable {
     private static final long serialVersionUID = 1L;
 
     @Schema(description = "资源 ID")
-    @NotNull(message = "资源不能为空")
+    @NotNull(message = "{validation.dataRule.resource.required}")
     private Long resourceId;
 
     @Schema(description = "规则名称")
-    @NotBlank(message = "规则名称不能为空")
-    @Size(max = 64, message = "规则名称长度不能超过 {max} 个字符")
+    @NotBlank(message = "{validation.dataRule.name.required}")
+    @Size(max = 64, message = "{validation.dataRule.name.maxLength}")
     private String name;
 
     @Schema(description = "描述")
-    @Size(max = 255, message = "描述长度不能超过 {max} 个字符")
+    @Size(max = 255, message = "{validation.dataRule.description.maxLength}")
     private String description;
 
     @Schema(description = "状态")
-    @NotNull(message = "状态不能为空")
+    @NotNull(message = "{validation.dataRule.status.required}")
     private DisEnableStatusEnum status;
 
     @Schema(description = "条件列表")
     @Valid
-    @NotEmpty(message = "数据规则条件不能为空")
+    @NotEmpty(message = "{validation.dataRule.conditions.required}")
     private List<DataRuleConditionReq> conditions;
 }

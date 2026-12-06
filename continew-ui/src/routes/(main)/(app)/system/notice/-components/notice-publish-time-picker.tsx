@@ -1,5 +1,7 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
+import { formatLocalDateTime } from '@/lib/display-date'
 import { format, parse } from 'date-fns'
 
 import { CalendarIcon } from 'lucide-react'
@@ -19,7 +21,6 @@ interface NoticePublishTimePickerProps {
 }
 
 const VALUE_FORMAT = 'yyyy-MM-dd HH:mm:ss'
-const DISPLAY_FORMAT = 'yyyy-MM-dd HH:mm'
 
 function parseValue(value: string | null) {
   if (!value) {
@@ -37,6 +38,7 @@ export function NoticePublishTimePicker({
   disabled = false,
   invalid = false
 }: NoticePublishTimePickerProps) {
+  const { t, locale } = useI18n()
   const parsed = parseValue(value)
   const [date, setDate] = React.useState<Date | undefined>(parsed ?? undefined)
   const [time, setTime] = React.useState(parsed ? format(parsed, 'HH:mm') : '09:00')
@@ -70,7 +72,7 @@ export function NoticePublishTimePicker({
         }
       >
         <CalendarIcon />
-        {parsed ? format(parsed, DISPLAY_FORMAT) : '选择发布时间'}
+        {parsed ? formatLocalDateTime(value?.slice(0, 16), locale) : t('notice.chooseTime')}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-auto p-3">
         <Calendar
@@ -82,9 +84,10 @@ export function NoticePublishTimePicker({
           }}
         />
         <div className="mt-2 flex items-center gap-2 border-t pt-2">
-          <span className="text-xs text-muted-foreground">时间</span>
+          <span className="text-xs text-muted-foreground">{t('date.time')}</span>
           <Input
             type="time"
+            aria-label={t('date.time')}
             step={60}
             value={time}
             disabled={disabled}

@@ -18,6 +18,8 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { useLastRecord } from '@/hooks/use-last-record'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import { triggerJob, type JobResp } from '@/lib/api/job'
 import { jobLogKeys } from '@/lib/query-keys'
 
@@ -30,6 +32,7 @@ interface JobTriggerDialogProps {
 
 /** Confirms running a job outside its schedule. */
 export function JobTriggerDialog({ job, open, onClose }: JobTriggerDialogProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const [isSubmitting, setIsSubmitting] = React.useState(false)
   const shownJob = useLastRecord(job)
@@ -47,7 +50,7 @@ export function JobTriggerDialog({ job, open, onClose }: JobTriggerDialogProps) 
       onClose()
       // A manual run creates a job batch, so a cached log list is stale.
       void queryClient.invalidateQueries({ queryKey: jobLogKeys.lists() })
-      toast.add({ title: '执行请求已下发', type: 'success' })
+      toast.add({ title: translateNow('job.triggered'), type: 'success' })
     } catch {
       // The HTTP layer already reported the failure.
     } finally {
@@ -70,21 +73,21 @@ export function JobTriggerDialog({ job, open, onClose }: JobTriggerDialogProps) 
           <AlertDialogMedia className="bg-primary/10 text-primary">
             <Play />
           </AlertDialogMedia>
-          <AlertDialogTitle>执行任务</AlertDialogTitle>
+          <AlertDialogTitle>{t('job.runJob')}</AlertDialogTitle>
           <AlertDialogDescription>
-            {shownJob ? `是否确定立即执行一次任务「${shownJob.jobName}」？` : '是否确定立即执行一次该任务？'}
+            {shownJob ? t('job.runNamed', { name: shownJob.jobName }) : t('job.confirmRun')}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={isSubmitting}>取消</AlertDialogCancel>
+          <AlertDialogCancel disabled={isSubmitting}>{t('crud.cancel')}</AlertDialogCancel>
           <AlertDialogAction disabled={isSubmitting} onClick={() => void handleTrigger()}>
             {isSubmitting ? (
               <>
                 <Spinner />
-                执行中
+                {t('job.runningAction')}
               </>
             ) : (
-              '执行'
+              t('job.run')
             )}
           </AlertDialogAction>
         </AlertDialogFooter>

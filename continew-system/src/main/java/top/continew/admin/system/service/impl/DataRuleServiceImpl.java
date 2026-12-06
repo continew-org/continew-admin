@@ -23,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.DataFieldAccessEnum;
 import top.continew.admin.system.enums.DataRuleLogicEnum;
 import top.continew.admin.system.enums.DataValueSourceEnum;
@@ -52,7 +53,6 @@ import top.continew.admin.system.service.DataRuleService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleService;
 import top.continew.starter.core.util.CollUtils;
-import top.continew.starter.core.util.validation.CheckUtils;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -150,7 +150,8 @@ public class DataRuleServiceImpl implements DataRuleService {
             return;
         }
         List<DataRuleDO> rules = baseMapper.selectByIds(ids);
-        this.checkAllExists(ids, CollUtils.mapToSet(rules, DataRuleDO::getId), "数据规则");
+        this.checkAllExists(ids, CollUtils.mapToSet(rules, DataRuleDO::getId),
+            "system.dataRule.rulesMissing");
         conditionMapper.lambdaUpdate().in(DataRuleConditionDO::getRuleId, ids).remove();
         roleDataRuleMapper.lambdaUpdate().in(RoleDataRuleDO::getRuleId, ids).remove();
         baseMapper.deleteByIds(ids);
@@ -185,7 +186,8 @@ public class DataRuleServiceImpl implements DataRuleService {
             .toList();
         if (CollUtil.isNotEmpty(ruleIds)) {
             List<DataRuleDO> rules = baseMapper.selectByIds(ruleIds);
-            this.checkAllExists(ruleIds, CollUtils.mapToSet(rules, DataRuleDO::getId), "数据规则");
+            this.checkAllExists(ruleIds, CollUtils.mapToSet(rules, DataRuleDO::getId),
+                "system.dataRule.rulesMissing");
         }
         roleDataRuleMapper.lambdaUpdate().eq(RoleDataRuleDO::getRoleId, roleId).remove();
         this.toRoleRules(roleId, ruleIds).forEach(roleDataRuleMapper::insert);
@@ -228,21 +230,21 @@ public class DataRuleServiceImpl implements DataRuleService {
 
     private DataRuleDO getById(Long id) {
         DataRuleDO rule = baseMapper.selectById(id);
-        CheckUtils.throwIfNull(rule, "数据规则不存在");
+        AdminMessages.check(rule == null, "system.dataRule.notFound");
         return rule;
     }
 
     private RoleDO getRole(Long roleId) {
         RoleDO role = roleService.getById(roleId);
-        CheckUtils.throwIfNull(role, "角色不存在");
+        AdminMessages.check(role == null, "system.role.unavailable");
         return role;
     }
 
     private DataResourceDO getResource(Long resourceId) {
         DataResourceDO resource = dataResourceService.getById(resourceId);
-        CheckUtils.throwIfNull(resource, "数据资源不存在");
-        CheckUtils.throwIf(!DisEnableStatusEnum.ENABLE.equals(resource
-            .getStatus()), "数据资源已禁用");
+        AdminMessages.check(resource == null, "system.dataResource.notFound");
+        AdminMessages.check(!DisEnableStatusEnum.ENABLE.equals(resource
+            .getStatus()), "system.dataResource.disabled");
         return resource;
     }
 
@@ -252,21 +254,26 @@ public class DataRuleServiceImpl implements DataRuleService {
             .eq(DataRuleDO::getName, req.getName())
             .ne(id != null, DataRuleDO::getId, id)
             .exists();
-        CheckUtils.throwIf(exists, "名称为 [{}] 的数据规则已存在", req.getName());
+        AdminMessages.check(exists, "system.dataRule.nameDuplicate", req.getName());
     }
 
     private void validateConditions(DataRuleReq req, Long resourceId) {
         Map<String, DataResourceFieldDO> fieldMap = dataResourceService.mapFields(resourceId);
-        CheckUtils.throwIf(CollUtil.isEmpty(req.getConditions()), "数据规则条件不能为空");
+        AdminMessages.check(CollUtil.isEmpty(req.getConditions()),
+            "system.dataRule.conditionsRequired");
         for (DataRuleConditionReq condition : req.getConditions()) {
             DataResourceFieldDO field = fieldMap.get(condition.getFieldKey());
-            CheckUtils.throwIfNull(field, "数据规则字段 [{}] 不存在", condition.getFieldKey());
-            CheckUtils.throwIf(!this.supportsOperator(field, condition), "字段 [{}] 不支持运算符 [{}]",
-                field.getFieldName(), condition.getOperator().getDescription());
+            AdminMessages.check(field == null, "system.dataRule.fieldNotFound",
+                condition.getFieldKey());
+            AdminMessages.check(!this.supportsOperator(field, condition),
+                "system.dataRule.operatorUnsupported",
+                field.getFieldName(), AdminMessages.enumLabel("data_rule_operator_enum", condition
+                    .getOperator(), condition.getOperator().getDescription()));
             boolean needsValue = (condition.getValueSource() == null || condition
                 .getValueSource() == DataValueSourceEnum.FIXED) && !condition.getOperator()
                     .isValueIgnored();
-            CheckUtils.throwIf(needsValue && ObjectUtil.isEmpty(condition.getValue()), "条件值不能为空");
+            AdminMessages.check(needsValue && ObjectUtil.isEmpty(condition.getValue()),
+                "system.dataRule.valueRequired");
         }
     }
 
@@ -333,8 +340,8 @@ public class DataRuleServiceImpl implements DataRuleService {
             .map(RoleDataFieldReq::getResourceFieldId)
             .collect(Collectors.toCollection(LinkedHashSet::new));
         List<DataResourceFieldDO> existingFields = dataResourceService.listFieldsByIds(fieldIds);
-        this.checkAllExists(fieldIds,
-            CollUtils.mapToSet(existingFields, DataResourceFieldDO::getId), "数据字段");
+        this.checkAllExists(fieldIds, CollUtils
+            .mapToSet(existingFields, DataResourceFieldDO::getId), "system.dataRule.fieldsMissing");
         fields.forEach(req -> {
             RoleDataFieldDO roleField = new RoleDataFieldDO();
             roleField.setRoleId(roleId);
@@ -377,8 +384,8 @@ public class DataRuleServiceImpl implements DataRuleService {
         }).toList();
     }
 
-    private void checkAllExists(Collection<Long> expected, Collection<Long> actual, String name) {
+    private void checkAllExists(Collection<Long> expected, Collection<Long> actual, String key) {
         Collection<Long> missing = CollUtil.subtract(expected, actual);
-        CheckUtils.throwIfNotEmpty(missing, "所选{} [{}] 不存在", name, CollUtil.join(missing, ","));
+        AdminMessages.check(!missing.isEmpty(), key, CollUtil.join(missing, ","));
     }
 }

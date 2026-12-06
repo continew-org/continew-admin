@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { useListTable } from '@/hooks/use-list-table'
 import { usePermission } from '@/hooks/use-permission'
+import { useI18n } from '@/lib/i18n'
 import { listPackageDict, packageKeys } from '@/lib/api/package'
 import { listTenants, tenantKeys, type TenantPageQuery, type TenantResp } from '@/lib/api/tenant'
 import type { PageResp } from '@/lib/api/types'
@@ -53,6 +54,7 @@ const SKELETON_WIDTHS: Record<string, string> = {
 }
 
 export function TenantList() {
+  const { t } = useI18n()
   const { hasPermission } = usePermission()
   const canCreate = hasPermission('tenant:management:create')
   const canGet = hasPermission('tenant:management:get')
@@ -75,7 +77,7 @@ export function TenantList() {
   })
 
   const packageItems = [
-    { value: 'all', label: '全部' },
+    { value: 'all', label: t('crud.all') },
     ...(packages.data ?? []).map(option => ({ value: String(option.value), label: option.label }))
   ]
 
@@ -114,8 +116,11 @@ export function TenantList() {
 
   const buildColumns = React.useCallback(
     (rowOffset: number) =>
-      createTenantColumns({ rowOffset, canGet, canUpdate, canUpdateAdminPassword, canDelete, onAction: handleAction }),
-    [canGet, canUpdate, canUpdateAdminPassword, canDelete, handleAction]
+      createTenantColumns(
+        { rowOffset, canGet, canUpdate, canUpdateAdminPassword, canDelete, onAction: handleAction },
+        t
+      ),
+    [canGet, canUpdate, canUpdateAdminPassword, canDelete, handleAction, t]
   )
 
   const { query, table, resetPage, resetColumns } = useListTable<TenantResp, PageResp<TenantResp>>({
@@ -140,11 +145,11 @@ export function TenantList() {
       <TableSearch
         clearable
         className="col-span-2 h-8 w-full sm:w-64"
-        placeholder="搜索名称、描述"
+        placeholder={t('crud.searchNameDescription')}
         onSearch={handleKeywordSearch}
       />
       <FilterSelect
-        label="套餐"
+        label={t('tenant.package')}
         options={packageItems}
         value={packageId ?? 'all'}
         onValueChange={handlePackageChange}
@@ -156,7 +161,7 @@ export function TenantList() {
   const actions = (
     <TableToolbar
       table={table}
-      columnLabels={{ status: '状态' }}
+      columnLabels={{ status: t('crud.status') }}
       isRefreshing={query.isFetching && !query.isPending}
       isFullscreen={fullscreen.isFullscreen}
       onRefresh={() => void query.refetch()}
@@ -166,7 +171,7 @@ export function TenantList() {
         canCreate ? (
           <Button onClick={() => setFormTarget({ tenantId: null })}>
             <Plus />
-            新增租户
+            {t('tenant.add')}
           </Button>
         ) : null
       }
@@ -176,8 +181,8 @@ export function TenantList() {
   return (
     <>
       <ListPageCard
-        title="租户管理"
-        description="管理租户、套餐关联与租户管理员账号"
+        title={t('tenant.title')}
+        description={t('tenant.description')}
         filters={filters}
         actions={actions}
         fullscreen={fullscreen}

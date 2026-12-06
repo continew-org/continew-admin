@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/card'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { RoleResp } from '@/lib/api/role'
+import { useI18n } from '@/lib/i18n'
 
 import { BuiltInBadge, DataScopeBadge } from './role-badge'
 
@@ -38,6 +39,8 @@ export function RoleListPanel({
   canCreate,
   onCreate
 }: RoleListPanelProps) {
+  const { t } = useI18n()
+
   return (
     <Card className="flex min-h-0 flex-col gap-0 overflow-hidden py-0 lg:h-full">
       <div className="shrink-0 border-b p-3">
@@ -46,15 +49,20 @@ export function RoleListPanel({
             <Search className="size-3.5" />
           </InputGroupAddon>
           <InputGroupInput
-            aria-label="搜索角色"
-            placeholder="搜索名称、编码、描述"
+            aria-label={t('role.search')}
+            placeholder={t('role.searchWorkbench')}
             value={keyword}
             onChange={event => onKeywordChange(event.target.value)}
             className="h-full text-sm max-[769px]:text-base!"
           />
           {keyword && (
             <InputGroupAddon align="inline-end">
-              <InputGroupButton type="button" size="icon-xs" aria-label="清空搜索" onClick={() => onKeywordChange('')}>
+              <InputGroupButton
+                type="button"
+                size="icon-xs"
+                aria-label={t('crud.clearSearch')}
+                onClick={() => onKeywordChange('')}
+              >
                 <X className="size-3.5" />
               </InputGroupButton>
             </InputGroupAddon>
@@ -73,15 +81,17 @@ export function RoleListPanel({
           <QueryState state="error" className="py-10" onRetry={onRetry} />
         ) : roles.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center">
-            <p className="text-sm text-muted-foreground">{hasRawData ? '未找到匹配的角色' : '暂无角色'}</p>
+            <p className="text-sm text-muted-foreground">
+              {hasRawData ? t('role.noFilteredRoles') : t('role.noRoles')}
+            </p>
             {hasRawData ? (
               <Button type="button" variant="outline" size="sm" onClick={() => onKeywordChange('')}>
-                清空搜索
+                {t('crud.clearSearch')}
               </Button>
             ) : canCreate ? (
               <Button type="button" size="sm" onClick={onCreate}>
                 <Plus />
-                新增角色
+                {t('role.create')}
               </Button>
             ) : null}
           </div>

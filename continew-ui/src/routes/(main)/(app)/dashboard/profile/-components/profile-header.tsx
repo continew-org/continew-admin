@@ -1,3 +1,4 @@
+import { useI18n } from '@/lib/i18n'
 import * as React from 'react'
 
 import { Camera } from 'lucide-react'
@@ -17,6 +18,7 @@ interface ProfileHeaderProps {
 }
 
 export function ProfileHeader({ profile }: ProfileHeaderProps) {
+  const { t } = useI18n()
   const loadUser = useAuthStore(state => state.loadUser)
   const fileRef = React.useRef<HTMLInputElement>(null)
   const [isUploading, setIsUploading] = React.useState(false)
@@ -30,7 +32,7 @@ export function ProfileHeader({ profile }: ProfileHeaderProps) {
     }
 
     if (!file.type.startsWith('image/')) {
-      toast.add({ title: '请选择有效的图片文件', type: 'error' })
+      toast.add({ title: t('profile.avatarImage'), type: 'error' })
       return
     }
 
@@ -38,7 +40,7 @@ export function ProfileHeader({ profile }: ProfileHeaderProps) {
     try {
       await updateAvatar(file)
       await loadUser()
-      toast.add({ title: '头像已更新', type: 'success' })
+      toast.add({ title: t('profile.avatarUpdated'), type: 'success' })
     } catch {
       // The HTTP layer already reported the failure.
     } finally {
@@ -80,7 +82,7 @@ export function ProfileHeader({ profile }: ProfileHeaderProps) {
               )}
             >
               {isUploading ? <Spinner /> : <Camera className="size-4" />}
-              <span className="text-[10px] leading-none">更换头像</span>
+              <span className="text-[10px] leading-none">{t('profile.changeAvatar')}</span>
             </span>
           </button>
         </div>

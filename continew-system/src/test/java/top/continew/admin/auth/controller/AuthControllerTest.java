@@ -70,6 +70,8 @@ class AuthControllerTest {
         UserInfoResp info = readWithSessionService("current");
 
         assertEquals(session.getIp(), info.getLoginIp());
+        verify(users).getProfile(1L);
+        verifyNoMoreInteractions(users);
         assertEquals(loginTime, info.getLoginTime());
         verify(sessions).getSession("current");
         verifyNoMoreInteractions(sessions);

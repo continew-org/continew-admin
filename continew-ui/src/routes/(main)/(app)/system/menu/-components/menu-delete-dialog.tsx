@@ -4,6 +4,7 @@ import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
 import { refreshMenus } from '@/hooks/use-menu'
 import { deleteMenu, type MenuResp } from '@/lib/api/menu'
+import { useI18n } from '@/lib/i18n'
 
 import { countDescendants } from './menu-tree'
 
@@ -14,38 +15,41 @@ interface MenuDeleteDialogProps {
   readonly onDeleted?: (menu: MenuResp) => void
 }
 
-function describeDescendants(navCount: number, buttonCount: number): string {
-  const parts: string[] = []
-  if (navCount > 0) parts.push(`${navCount} 个下级目录或菜单`)
-  if (buttonCount > 0) parts.push(`${buttonCount} 个按钮权限`)
-  return parts.join('和')
-}
-
 export function MenuDeleteDialog({ menu, open, onClose, onDeleted }: MenuDeleteDialogProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
   const shownMenu = useLastRecord(menu)
 
   const { navCount, buttonCount } = shownMenu ? countDescendants(shownMenu) : { navCount: 0, buttonCount: 0 }
   const hasDescendants = navCount + buttonCount > 0
+  const describeDescendants = () => {
+    const parts: string[] = []
+    if (navCount > 0) parts.push(t('menu.descendantNav', { count: navCount }))
+    if (buttonCount > 0) parts.push(t('menu.descendantButtons', { count: buttonCount }))
+    return parts.join(t('menu.descendantJoin'))
+  }
 
   const description = hasDescendants ? (
     <span className="block space-y-1">
       <span className="font-medium text-destructive">
-        删除「{shownMenu?.title}」将同时删除其下 {describeDescendants(navCount, buttonCount)}。
+        {t('menu.deleteCascadeIntro', {
+          name: shownMenu?.title ?? '',
+          descendants: describeDescendants()
+        })}
       </span>
-      <span className="block text-xs text-muted-foreground">已分配给角色的相关权限会一并失效，此操作不可撤回。</span>
+      <span className="block text-xs text-muted-foreground">{t('menu.deleteCascadeNote')}</span>
     </span>
   ) : (
-    `确定要删除菜单「${shownMenu?.title ?? ''}」吗？删除后配置将立即失效，此操作不可撤回。`
+    t('menu.confirmDelete', { name: shownMenu?.title ?? '' })
   )
 
   return (
     <DeleteConfirmDialog
       open={open}
       onClose={onClose}
-      title={hasDescendants ? '级联删除菜单' : '删除菜单'}
+      title={hasDescendants ? t('menu.deleteCascade') : t('menu.delete')}
       description={description}
-      confirmLabel={hasDescendants ? '确认级联删除' : '删除'}
+      confirmLabel={hasDescendants ? t('menu.confirmCascadeDelete') : t('crud.delete')}
       disabled={!menu}
       action={async () => {
         if (menu) {
@@ -54,8 +58,8 @@ export function MenuDeleteDialog({ menu, open, onClose, onDeleted }: MenuDeleteD
           onDeleted?.(menu)
         }
       }}
-      errorMessage="删除失败，请重试"
-      successMessage={menu ? `菜单「${menu.title}」已删除` : null}
+      errorMessage={t('crud.deleteRetry')}
+      successMessage={menu ? t('menu.deleted', { name: menu.title }) : null}
     />
   )
 }

@@ -124,7 +124,7 @@ public class RoleController
     @SaCheckPermission("system:role:assign")
     @PostMapping("/{id}/user")
     public void assignToUsers(@PathVariable("id") Long id,
-        @RequestBody @NotEmpty(message = "用户ID列表不能为空") List<Long> userIds) {
+        @RequestBody @NotEmpty(message = "{validation.user.ids.required}") List<Long> userIds) {
         baseService.assignToUsers(id, userIds);
     }
 
@@ -132,7 +132,7 @@ public class RoleController
     @SaCheckPermission("system:role:unassign")
     @DeleteMapping("/user")
     public void unassignFromUsers(
-        @RequestBody @NotEmpty(message = "用户列表不能为空") List<Long> userRoleIds) {
+        @RequestBody @NotEmpty(message = "{validation.users.required}") List<Long> userRoleIds) {
         userRoleService.deleteByIds(userRoleIds);
     }
 

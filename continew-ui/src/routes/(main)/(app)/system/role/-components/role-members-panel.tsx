@@ -14,6 +14,8 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { toast } from '@/components/ui/toast'
+import { useI18n } from '@/lib/i18n'
+import { t as translateNow, type Translator } from '@/lib/i18n/messages'
 import { listRoleUsers, roleKeys, type RoleResp, type RoleUserResp, unassignRoleFromUsers } from '@/lib/api/role'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 import { dataTableFeatures, type DataTableFeatures } from '@/lib/data-table-features'
@@ -36,12 +38,10 @@ interface MemberColumnOptions {
   readonly rowOffset: number
 }
 
-function createMemberColumns({
-  canUnassign,
-  isUnassigning,
-  onUnassign,
-  rowOffset
-}: MemberColumnOptions): ColumnDef<DataTableFeatures, RoleUserResp>[] {
+function createMemberColumns(
+  { canUnassign, isUnassigning, onUnassign, rowOffset }: MemberColumnOptions,
+  t: Translator
+): ColumnDef<DataTableFeatures, RoleUserResp>[] {
   const columns: ColumnDef<DataTableFeatures, RoleUserResp>[] = [
     {
       id: 'select',
@@ -52,6 +52,7 @@ function createMemberColumns({
         return (
           <div className="flex items-center justify-center">
             <Checkbox
+              aria-label={t('crud.selectPage')}
               checked={isAll}
               indeterminate={!isAll && isSome}
               onCheckedChange={value => table.toggleAllPageRowsSelected(Boolean(value))}
@@ -61,7 +62,11 @@ function createMemberColumns({
       },
       cell: ({ row }) => (
         <div className="flex items-center justify-center">
-          <Checkbox checked={row.getIsSelected()} onCheckedChange={value => row.toggleSelected(Boolean(value))} />
+          <Checkbox
+            aria-label={row.original.nickname || row.original.username}
+            checked={row.getIsSelected()}
+            onCheckedChange={value => row.toggleSelected(Boolean(value))}
+          />
         </div>
       ),
       enableSorting: false,
@@ -69,28 +74,28 @@ function createMemberColumns({
     },
     {
       id: 'index',
-      header: '序号',
+      header: t('crud.index'),
       enableSorting: false,
       cell: ({ row }) => <span className="tabular-nums">{rowOffset + row.index + 1}</span>
     },
     {
       accessorKey: 'nickname',
-      header: '昵称',
+      header: t('profile.nickname'),
       cell: ({ row }) => <span>{row.original.nickname || EMPTY_PLACEHOLDER}</span>
     },
     {
       accessorKey: 'username',
-      header: '用户名',
+      header: t('login.username'),
       cell: ({ row }) => <span>{row.original.username || EMPTY_PLACEHOLDER}</span>
     },
     {
       accessorKey: 'deptName',
-      header: '所属部门',
+      header: t('user.department'),
       cell: ({ row }) => <span>{row.original.deptName || EMPTY_PLACEHOLDER}</span>
     },
     {
       accessorKey: 'status',
-      header: '状态',
+      header: t('crud.status'),
       cell: ({ row }) => <StatusCell status={row.original.status} />
     }
   ]
@@ -98,11 +103,11 @@ function createMemberColumns({
   if (canUnassign) {
     columns.push({
       id: 'actions',
-      header: () => <div className="text-center">操作</div>,
+      header: () => <div className="text-center">{t('crud.actions')}</div>,
       cell: ({ row }) => (
         <div className="flex items-center justify-center">
-          <Button variant="destructive" size="sm" disabled={isUnassigning} onClick={() => onUnassign(row.original)}>
-            取消授权
+          <Button variant="destructive" disabled={isUnassigning} onClick={() => onUnassign(row.original)}>
+            {t('role.unassign')}
           </Button>
         </div>
       )
@@ -113,6 +118,7 @@ function createMemberColumns({
 }
 
 export function RoleMembersPanel({ role, canAssign, canUnassign }: RoleMembersPanelProps) {
+  const { t } = useI18n()
   const queryClient = useQueryClient()
 
   const [pagination, setPagination] = React.useState<PaginationState>({ pageIndex: 0, pageSize: 10 })
@@ -152,7 +158,7 @@ export function RoleMembersPanel({ role, canAssign, canUnassign }: RoleMembersPa
       setIsUnassigning(true)
       try {
         await unassignRoleFromUsers([member.id])
-        toast.add({ title: '已取消成员角色授权', type: 'success' })
+        toast.add({ title: translateNow('role.unassigned'), type: 'success' })
         refreshMembers()
       } catch {
         // The HTTP layer already reported the failure.
@@ -172,7 +178,7 @@ export function RoleMembersPanel({ role, canAssign, canUnassign }: RoleMembersPa
     setIsUnassigning(true)
     try {
       await unassignRoleFromUsers(selectedIds)
-      toast.add({ title: `已批量取消 ${selectedIds.length} 名成员授权`, type: 'success' })
+      toast.add({ title: translateNow('role.unassignedCount', { count: selectedIds.length }), type: 'success' })
       setRowSelection({})
       refreshMembers()
     } catch {
@@ -189,13 +195,16 @@ export function RoleMembersPanel({ role, canAssign, canUnassign }: RoleMembersPa
 
   const columns = React.useMemo(
     () =>
-      createMemberColumns({
-        canUnassign,
-        isUnassigning,
-        onUnassign: handleUnassignSingle,
-        rowOffset: pagination.pageIndex * pagination.pageSize
-      }),
-    [canUnassign, isUnassigning, handleUnassignSingle, pagination.pageIndex, pagination.pageSize]
+      createMemberColumns(
+        {
+          canUnassign,
+          isUnassigning,
+          onUnassign: handleUnassignSingle,
+          rowOffset: pagination.pageIndex * pagination.pageSize
+        },
+        t
+      ),
+    [canUnassign, isUnassigning, handleUnassignSingle, pagination.pageIndex, pagination.pageSize, t]
   )
 
   const table = useTable({
@@ -217,14 +226,14 @@ export function RoleMembersPanel({ role, canAssign, canUnassign }: RoleMembersPa
     <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 md:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="w-full sm:w-64">
-          <TableSearch className="h-8" placeholder="搜索用户名或昵称" onSearch={handleSearch} />
+          <TableSearch className="h-8" placeholder={t('role.searchMembers')} onSearch={handleSearch} />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {canAssign && (
             <Button size="sm" onClick={() => setIsAddOpen(true)}>
               <Plus />
-              添加成员
+              {t('role.addMembers')}
             </Button>
           )}
           {canUnassign && (
@@ -235,7 +244,7 @@ export function RoleMembersPanel({ role, canAssign, canUnassign }: RoleMembersPa
               onClick={() => void handleUnassignBatch()}
             >
               <Trash2 />
-              {selectedCount > 0 ? `批量取消 ${selectedCount} 个授权` : '批量取消授权'}
+              {selectedCount > 0 ? t('role.removeCount', { count: selectedCount }) : t('role.removeSelected')}
             </Button>
           )}
         </div>
@@ -283,7 +292,7 @@ export function RoleMembersPanel({ role, canAssign, canUnassign }: RoleMembersPa
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-32">
-                  <QueryState state="empty" title="暂无成员数据" />
+                  <QueryState state="empty" title={t('role.noMembers')} />
                 </TableCell>
               </TableRow>
             )}
