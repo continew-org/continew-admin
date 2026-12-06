@@ -11,6 +11,15 @@ import { buildTreeIndex, type TreeIndex, type TreeKey, type TreeNodeData } from 
 export { buildTreeIndex } from '@/lib/tree-index'
 export type { TreeIndex, TreeIndexOptions, TreeKey, TreeNodeData } from '@/lib/tree-index'
 
+export interface TreeNodeExtraContext {
+  depth: number
+  expanded: boolean
+  checkedKeys: ReadonlySet<TreeKey>
+  disabledKeys: ReadonlySet<TreeKey>
+  toggle: (key: TreeKey) => void
+  setNodesChecked: (keys: TreeKey[], checked: boolean) => void
+}
+
 export interface TreeProps<T = Record<string, unknown>> {
   data: TreeNodeData<T>[]
   index?: TreeIndex<T>
@@ -26,6 +35,10 @@ export interface TreeProps<T = Record<string, unknown>> {
   searchKeyword?: string
   showIcons?: boolean
   emptyText?: React.ReactNode
+  /** Nodes matching this predicate keep their selection state but are not rendered as rows. */
+  shouldHideNode?: (node: TreeNodeData<T>) => boolean
+  /** Renders extra content (such as inline action chips) under an expanded node. */
+  renderNodeExtra?: (node: TreeNodeData<T>, context: TreeNodeExtraContext) => React.ReactNode
   className?: string
 }
 
@@ -72,6 +85,8 @@ export function Tree<T = Record<string, unknown>>({
   searchKeyword = '',
   showIcons = true,
   emptyText = '暂无匹配数据',
+  shouldHideNode,
+  renderNodeExtra,
   className
 }: TreeProps<T>) {
   const index = React.useMemo(() => externalIndex ?? buildTreeIndex(data), [externalIndex, data])
@@ -148,6 +163,33 @@ export function Tree<T = Record<string, unknown>>({
     [checkedKeySet, checkStrictly, disabledKeySet, index, onCheckedChange]
   )
 
+  const handleSetNodesChecked = React.useCallback(
+    (keys: TreeKey[], checked: boolean) => {
+      let working = new Set(checkedKeySet)
+      let changed = false
+
+      for (const key of keys) {
+        if (disabledKeySet.has(key) || working.has(key) === checked) continue
+        working = new Set(
+          toggleCheckedKeys({
+            index,
+            nodeId: key,
+            checked: !checked,
+            checkedKeys: working,
+            checkStrictly,
+            disabledKeys: disabledKeySet
+          })
+        )
+        changed = true
+      }
+
+      if (changed) {
+        onCheckedChange?.(Array.from(working))
+      }
+    },
+    [checkedKeySet, checkStrictly, disabledKeySet, index, onCheckedChange]
+  )
+
   const lastAutoExpandedKey = React.useRef<TreeKey | null | undefined>(undefined)
   React.useEffect(() => {
     if (selectedKey === undefined || selectedKey === null) {
@@ -195,17 +237,22 @@ export function Tree<T = Record<string, unknown>>({
     function traverse(nodes: TreeNodeData<T>[], depth: number) {
       for (const node of nodes) {
         const hasChildren = Boolean(node.children && node.children.length > 0)
+        const hidden = shouldHideNode?.(node) ?? false
 
         if (searchMatchInfo) {
           if (!searchMatchInfo.matchedNodeKeys.has(node.id)) {
             continue
           }
-          list.push({ node, depth, hasChildren })
+          if (!hidden) {
+            list.push({ node, depth, hasChildren })
+          }
           if (hasChildren && searchMatchInfo.searchExpandedKeys.has(node.id)) {
             traverse(node.children ?? [], depth + 1)
           }
         } else {
-          list.push({ node, depth, hasChildren })
+          if (!hidden) {
+            list.push({ node, depth, hasChildren })
+          }
           if (hasChildren && expandedKeySet.has(node.id)) {
             traverse(node.children ?? [], depth + 1)
           }
@@ -215,7 +262,7 @@ export function Tree<T = Record<string, unknown>>({
 
     traverse(data, 0)
     return list
-  }, [data, searchMatchInfo, expandedKeySet])
+  }, [data, searchMatchInfo, expandedKeySet, shouldHideNode])
 
   const toggleExpand = React.useCallback(
     (key: TreeKey, e: React.MouseEvent) => {
@@ -284,123 +331,137 @@ export function Tree<T = Record<string, unknown>>({
         const isIndeterminate =
           checkable && !checkStrictly && !isChecked && hasChildren && indeterminateKeySet.has(node.id)
 
+        const extra =
+          renderNodeExtra && (searchMatchInfo || isExpanded)
+            ? renderNodeExtra(node, {
+                depth,
+                expanded: searchMatchInfo ? true : isExpanded,
+                checkedKeys: checkedKeySet,
+                disabledKeys: disabledKeySet,
+                toggle: handleToggleCheck,
+                setNodesChecked: handleSetNodesChecked
+              })
+            : null
+
         return (
-          <div
-            key={node.id}
-            ref={el => {
-              if (el) itemRefs.current.set(node.id, el)
-              return () => {
-                itemRefs.current.delete(node.id)
-              }
-            }}
-            role="treeitem"
-            aria-selected={checkable ? undefined : isSelected}
-            aria-checked={checkable ? (isIndeterminate ? 'mixed' : isChecked) : undefined}
-            aria-expanded={hasChildren ? isExpanded : undefined}
-            aria-disabled={node.disabled || undefined}
-            tabIndex={node.id === tabStopKey ? 0 : -1}
-            className={cn(
-              'relative flex min-h-8 w-fit min-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-7.5',
-              node.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-              !checkable && isSelected
-                ? 'bg-accent font-medium text-accent-foreground'
-                : 'text-foreground hover:bg-accent/60 hover:text-accent-foreground'
-            )}
-            style={{ paddingLeft: `calc(${depth} * var(--tree-indent) + 0.375rem)` }}
-            onFocus={() => setFocusedKey(node.id)}
-            onClick={() => handleSelect(node)}
-            onKeyDown={e => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                handleSelect(node)
-              } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault()
-                moveFocus(node.id, e.key === 'ArrowDown' ? 1 : -1)
-              } else if (e.key === 'ArrowRight' && hasChildren && !isExpanded && !searchMatchInfo) {
-                e.preventDefault()
-                const next = new Set(expandedKeySet)
-                next.add(node.id)
-                updateExpandedKeys(next)
-              } else if (e.key === 'ArrowLeft' && hasChildren && isExpanded && !searchMatchInfo) {
-                e.preventDefault()
-                const next = new Set(expandedKeySet)
-                next.delete(node.id)
-                updateExpandedKeys(next)
-              }
-            }}
-          >
-            {hasChildren ? (
-              searchMatchInfo ? (
-                // Search forces the matched path open; the toggle would be a no-op, so show a
-                // static, non-interactive caret instead of a dead button.
-                <span
-                  aria-hidden
-                  className="-ml-1 flex size-6 shrink-0 items-center justify-center text-muted-foreground/40 sm:ml-0 sm:size-4"
-                >
-                  <ChevronRight
-                    className={cn('size-3.5 transition-transform duration-150', isExpanded && 'rotate-90')}
-                  />
-                </span>
+          <React.Fragment key={node.id}>
+            <div
+              ref={el => {
+                if (el) itemRefs.current.set(node.id, el)
+                return () => {
+                  itemRefs.current.delete(node.id)
+                }
+              }}
+              role="treeitem"
+              aria-selected={checkable ? undefined : isSelected}
+              aria-checked={checkable ? (isIndeterminate ? 'mixed' : isChecked) : undefined}
+              aria-expanded={hasChildren ? isExpanded : undefined}
+              aria-disabled={node.disabled || undefined}
+              tabIndex={node.id === tabStopKey ? 0 : -1}
+              className={cn(
+                'relative flex min-h-8 w-fit min-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-7.5',
+                node.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+                !checkable && isSelected
+                  ? 'bg-accent font-medium text-accent-foreground'
+                  : 'text-foreground hover:bg-accent/60 hover:text-accent-foreground'
+              )}
+              style={{ paddingLeft: `calc(${depth} * var(--tree-indent) + 0.375rem)` }}
+              onFocus={() => setFocusedKey(node.id)}
+              onClick={() => handleSelect(node)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  handleSelect(node)
+                } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  moveFocus(node.id, e.key === 'ArrowDown' ? 1 : -1)
+                } else if (e.key === 'ArrowRight' && hasChildren && !isExpanded && !searchMatchInfo) {
+                  e.preventDefault()
+                  const next = new Set(expandedKeySet)
+                  next.add(node.id)
+                  updateExpandedKeys(next)
+                } else if (e.key === 'ArrowLeft' && hasChildren && isExpanded && !searchMatchInfo) {
+                  e.preventDefault()
+                  const next = new Set(expandedKeySet)
+                  next.delete(node.id)
+                  updateExpandedKeys(next)
+                }
+              }}
+            >
+              {hasChildren ? (
+                searchMatchInfo ? (
+                  // Search forces the matched path open; the toggle would be a no-op, so show a
+                  // static, non-interactive caret instead of a dead button.
+                  <span
+                    aria-hidden
+                    className="-ml-1 flex size-6 shrink-0 items-center justify-center text-muted-foreground/40 sm:ml-0 sm:size-4"
+                  >
+                    <ChevronRight
+                      className={cn('size-3.5 transition-transform duration-150', isExpanded && 'rotate-90')}
+                    />
+                  </span>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    tabIndex={-1}
+                    className="-ml-1 touch-manipulation text-muted-foreground sm:ml-0 sm:size-4"
+                    onClick={e => toggleExpand(node.id, e)}
+                  >
+                    <ChevronRight
+                      className={cn('size-3.5 transition-transform duration-150', isExpanded && 'rotate-90')}
+                    />
+                  </Button>
+                )
               ) : (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
+                <span className="-ml-1 size-6 shrink-0 sm:ml-0 sm:size-4" />
+              )}
+
+              {checkable && (
+                // Display only: the treeitem owns focus, clicks and `aria-checked`.
+                <Checkbox
+                  checked={isChecked}
+                  indeterminate={isIndeterminate}
+                  disabled={node.disabled}
                   tabIndex={-1}
-                  className="-ml-1 touch-manipulation text-muted-foreground sm:ml-0 sm:size-4"
-                  onClick={e => toggleExpand(node.id, e)}
-                >
-                  <ChevronRight
-                    className={cn('size-3.5 transition-transform duration-150', isExpanded && 'rotate-90')}
-                  />
-                </Button>
-              )
-            ) : (
-              <span className="-ml-1 size-6 shrink-0 sm:ml-0 sm:size-4" />
-            )}
+                  aria-hidden
+                  className="pointer-events-none"
+                />
+              )}
 
-            {checkable && (
-              // Display only: the treeitem owns focus, clicks and `aria-checked`.
-              <Checkbox
-                checked={isChecked}
-                indeterminate={isIndeterminate}
-                disabled={node.disabled}
-                tabIndex={-1}
-                aria-hidden
-                className="pointer-events-none"
-              />
-            )}
+              {showIcons && (node.icon || hasChildren) && (
+                <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+                  {node.icon ? (
+                    React.isValidElement(node.icon) ? (
+                      node.icon
+                    ) : (
+                      React.createElement(node.icon as React.ComponentType<{ className?: string }>, {
+                        className: 'size-4'
+                      })
+                    )
+                  ) : hasChildren ? (
+                    isExpanded ? (
+                      <FolderOpen className="size-4 text-primary/80" />
+                    ) : (
+                      <Folder className="size-4 text-primary/80" />
+                    )
+                  ) : null}
+                </span>
+              )}
 
-            {showIcons && (node.icon || hasChildren) && (
-              <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
-                {node.icon ? (
-                  React.isValidElement(node.icon) ? (
-                    node.icon
-                  ) : (
-                    React.createElement(node.icon as React.ComponentType<{ className?: string }>, {
-                      className: 'size-4'
-                    })
-                  )
-                ) : hasChildren ? (
-                  isExpanded ? (
-                    <FolderOpen className="size-4 text-primary/80" />
-                  ) : (
-                    <Folder className="size-4 text-primary/80" />
-                  )
-                ) : null}
-              </span>
-            )}
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <span className="shrink-0">
+                  <HighlightText text={node.label} keyword={trimmedSearch} />
+                </span>
+                {node.tag}
+                {node.subtitle}
+              </div>
 
-            <div className="flex items-center gap-1.5 whitespace-nowrap">
-              <span className="shrink-0">
-                <HighlightText text={node.label} keyword={trimmedSearch} />
-              </span>
-              {node.tag}
-              {node.subtitle}
+              {!checkable && isSelected && <Check className="size-4 shrink-0 text-primary" />}
             </div>
-
-            {!checkable && isSelected && <Check className="size-4 shrink-0 text-primary" />}
-          </div>
+            {extra}
+          </React.Fragment>
         )
       })}
     </div>

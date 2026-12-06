@@ -133,7 +133,7 @@ public class AuthController {
     @GetMapping("/user/info")
     public UserInfoResp getUserInfo() {
         UserContext userContext = UserContextHolder.getContext();
-        UserDetailResp userDetailResp = userService.get(userContext.getId());
+        UserDetailResp userDetailResp = userService.getProfile(userContext.getId());
         UserInfoResp userInfoResp =
             BeanUtil.copyProperties(userDetailResp, UserInfoResp.class);
         userInfoResp.setPermissions(userContext.getPermissions());

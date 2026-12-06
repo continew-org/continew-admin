@@ -19,16 +19,18 @@ package top.continew.admin.system.service.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import cn.hutool.extra.spring.SpringUtil;
-import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
-import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -79,6 +81,8 @@ class UserServiceImplDeleteTest {
 
     @BeforeEach
     void setUp() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(),
+            UserDO.class.getName()), UserDO.class);
         springUtilMock = mockStatic(SpringUtil.class);
         Validator validator = mock(Validator.class);
         springUtilMock.when(() -> SpringUtil.getBean(Validator.class))
@@ -103,6 +107,7 @@ class UserServiceImplDeleteTest {
         cacheUtilsMock.close();
         userContextMock.close();
         springUtilMock.close();
+        TableInfoHelper.remove(UserDO.class);
     }
 
     @Test
@@ -112,7 +117,7 @@ class UserServiceImplDeleteTest {
             () -> userService.delete(ids));
 
         assertEquals("不允许删除当前用户", exception.getMessage());
-        verify(userMapper, never()).lambdaQuery();
+        verifyNoInteractions(userMapper);
     }
 
     @Test
@@ -164,14 +169,7 @@ class UserServiceImplDeleteTest {
         return user;
     }
 
-    @SuppressWarnings("unchecked")
     private void stubExistingUsers(List<UserDO> users) {
-        LambdaQueryChainWrapper<UserDO> chain = mock(LambdaQueryChainWrapper.class);
-        when(userMapper.lambdaQuery()).thenReturn(chain);
-        lenient().when(chain.select(any(SFunction.class), any(SFunction.class),
-            any(SFunction.class))).thenReturn(chain);
-        lenient().when(chain.in(any(SFunction.class), any(java.util.Collection.class)))
-            .thenReturn(chain);
-        when(chain.list()).thenReturn(users);
+        when(userMapper.selectList(any(Wrapper.class))).thenReturn(users);
     }
 }

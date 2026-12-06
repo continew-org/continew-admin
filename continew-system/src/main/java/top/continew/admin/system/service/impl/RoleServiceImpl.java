@@ -123,6 +123,39 @@ public class RoleServiceImpl
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateDataScope(Long roleId,
+        DataScopeEnum dataScope,
+        List<Long> deptIds,
+        Boolean deptCheckStrictly) {
+        CheckUtils.throwIfNull(dataScope, "数据范围不能为空");
+        RoleDO role = this.getById(roleId);
+        CheckUtils.throwIfNull(role, "角色不存在");
+        CheckUtils.throwIf(Boolean.TRUE.equals(role.getIsSystem()), "[{}] 是系统内置角色，不允许修改数据权限",
+            role.getName());
+        List<Long> normalizedDeptIds = dataScope == DataScopeEnum.CUSTOM
+            ? CollUtil.emptyIfNull(deptIds).stream().filter(ObjectUtil::isNotNull).distinct()
+                .toList()
+            : Collections.emptyList();
+        CheckUtils.throwIf(dataScope == DataScopeEnum.CUSTOM && CollUtil
+            .isEmpty(normalizedDeptIds), "自定义数据权限下必须至少选择一个部门");
+        boolean strict = Boolean.TRUE.equals(deptCheckStrictly);
+        boolean dataScopeChanged = ObjectUtil.notEqual(dataScope, role.getDataScope());
+        boolean deptCheckStrictlyChanged = ObjectUtil.notEqual(strict, role.getDeptCheckStrictly());
+        if (dataScopeChanged || deptCheckStrictlyChanged) {
+            baseMapper.lambdaUpdate()
+                .set(RoleDO::getDataScope, dataScope)
+                .set(RoleDO::getDeptCheckStrictly, strict)
+                .eq(RoleDO::getId, roleId)
+                .update();
+        }
+        boolean deptChanged = roleDeptService.add(normalizedDeptIds, roleId);
+        if (dataScopeChanged || deptChanged) {
+            TransactionUtils.afterCommit(() -> this.updateUserContext(roleId));
+        }
+    }
+
+    @Override
     public void beforeDelete(List<Long> ids) {
         List<RoleDO> roles = baseMapper.lambdaQuery()
             .select(RoleDO::getName, RoleDO::getIsSystem)

@@ -31,7 +31,6 @@ import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
 import top.continew.admin.system.model.entity.data.DataResourceDO;
 import top.continew.admin.system.model.entity.data.DataResourceFieldDO;
 import top.continew.admin.system.model.entity.data.RoleDataFieldDO;
-import top.continew.admin.system.model.resp.user.UserDetailResp;
 import top.continew.admin.system.model.resp.user.UserResp;
 import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.DataResourceService;
@@ -101,11 +100,11 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
         if (resource == null) {
             return;
         }
-        Map<String, DataFieldAccessEnum> accessMap = this.getAccessMap(resource.getId(), roleIds);
-        if (CollUtil.isEmpty(accessMap)) {
+        Map<String, DataResourceFieldDO> fieldMap = dataResourceService.mapFields(resource.getId());
+        if (CollUtil.isEmpty(fieldMap)) {
             return;
         }
-        Map<String, DataResourceFieldDO> fieldMap = dataResourceService.mapFields(resource.getId());
+        Map<String, DataFieldAccessEnum> accessMap = this.getAccessMap(resource.getId(), roleIds);
         list.forEach(item -> this.applyItem(item, accessMap, fieldMap));
     }
 
@@ -128,26 +127,34 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
     }
 
     private DataFieldAccessEnum mergeAccess(List<DataFieldAccessEnum> accesses) {
-        if (accesses.stream().noneMatch(access -> access != DataFieldAccessEnum.HIDDEN)) {
+        if (accesses.stream().anyMatch(access -> access == DataFieldAccessEnum.HIDDEN)) {
             return DataFieldAccessEnum.HIDDEN;
         }
-        if (accesses.stream()
-            .anyMatch(access -> access == DataFieldAccessEnum.READ_WRITE
-                || access == DataFieldAccessEnum.READ_ONLY)) {
+        if (accesses.stream().anyMatch(access -> access == DataFieldAccessEnum.MASK)) {
+            return DataFieldAccessEnum.MASK;
+        }
+        if (accesses.stream().anyMatch(access -> access == DataFieldAccessEnum.READ_ONLY)) {
             return DataFieldAccessEnum.READ_ONLY;
         }
-        return DataFieldAccessEnum.MASK;
+        return DataFieldAccessEnum.READ_WRITE;
     }
 
     private void applyItem(Object item,
         Map<String, DataFieldAccessEnum> accessMap,
         Map<String, DataResourceFieldDO> fieldMap) {
-        accessMap.forEach((fieldKey, access) -> {
-            if (access != DataFieldAccessEnum.HIDDEN && access != DataFieldAccessEnum.MASK) {
-                return;
-            }
+        // 列表默认按字段脱敏类型展示，角色显式授予读写权限后才显示原值
+        boolean maskByDefault = item instanceof UserResp;
+        fieldMap.forEach((fieldKey, field) -> {
             if (BeanUtil.getPropertyDescriptor(item.getClass(), fieldKey) == null) {
                 return;
+            }
+            DataFieldAccessEnum access = accessMap.get(fieldKey);
+            if (access == null) {
+                if (!maskByDefault || field.getMaskType() == null
+                    || field.getMaskType() == DataMaskTypeEnum.DEFAULT) {
+                    return;
+                }
+                access = DataFieldAccessEnum.MASK;
             }
             Object value = BeanUtil.getProperty(item, fieldKey);
             if (value == null) {
@@ -155,14 +162,8 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
             }
             if (access == DataFieldAccessEnum.HIDDEN) {
                 BeanUtil.setProperty(item, fieldKey, null);
-                return;
-            }
-            // 列表响应已由 @JsonMask 统一脱敏，此处只处理详情和导出等原始值出口
-            if (item instanceof UserResp) {
-                return;
-            }
-            if (item instanceof UserDetailResp && value instanceof String text) {
-                BeanUtil.setProperty(item, fieldKey, this.mask(fieldMap.get(fieldKey), text));
+            } else if (access == DataFieldAccessEnum.MASK && value instanceof String text) {
+                BeanUtil.setProperty(item, fieldKey, this.mask(field, text));
             }
         });
     }

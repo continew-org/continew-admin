@@ -86,22 +86,21 @@ public class DataRuleSqlBuilder {
         Map<String, DataResourceFieldDO> fieldMap,
         String tableAlias) {
         if (CollUtil.isEmpty(conditions)) {
-            return "1 = 1";
+            throw new DataPermissionException("数据规则未配置条件：" + rule.getId());
         }
-        StringBuilder sql = new StringBuilder();
-        for (int i = 0; i < conditions.size(); i++) {
-            DataRuleConditionDO condition = conditions.get(i);
-            if (i > 0) {
-                DataRuleLogicEnum logic = condition.getLogic() == null
-                    ? DataRuleLogicEnum.AND
-                    : condition.getLogic();
-                sql.append(' ').append(logic.getValue()).append(' ');
+        String sql = null;
+        for (DataRuleConditionDO condition : conditions) {
+            String conditionSql = "(" + this.buildCondition(condition, fieldMap, tableAlias) + ")";
+            if (sql == null) {
+                sql = conditionSql;
+                continue;
             }
-            sql.append('(')
-                .append(this.buildCondition(condition, fieldMap, tableAlias))
-                .append(')');
+            DataRuleLogicEnum logic = condition.getLogic() == null
+                ? DataRuleLogicEnum.AND
+                : condition.getLogic();
+            sql = "(" + sql + " " + logic.getValue() + " " + conditionSql + ")";
         }
-        return sql.toString();
+        return sql;
     }
 
     private String buildCondition(DataRuleConditionDO condition,

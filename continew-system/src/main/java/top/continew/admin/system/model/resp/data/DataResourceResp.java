@@ -46,6 +46,9 @@ public class DataResourceResp implements Serializable {
     @Schema(description = "资源名称")
     private String name;
 
+    @Schema(description = "关联菜单 ID")
+    private Long menuId;
+
     @Schema(description = "描述")
     private String description;
 

@@ -154,7 +154,7 @@ class AuthControllerTest {
         context.setId(1L);
         UserDetailResp profile = new UserDetailResp();
         profile.setUsername("user");
-        when(users.get(1L)).thenReturn(profile);
+        when(users.getProfile(1L)).thenReturn(profile);
         try (MockedStatic<UserContextHolder> holder = mockStatic(UserContextHolder.class);
             MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
             holder.when(UserContextHolder::getContext).thenReturn(context);

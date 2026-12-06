@@ -50,6 +50,7 @@ export const roleKeys = {
   all: ['system', 'role'] as const,
   lists: () => [...roleKeys.all, 'list'] as const,
   list: (query?: RolePageQuery) => [...roleKeys.lists(), query] as const,
+  fullList: () => [...roleKeys.lists(), 'full'] as const,
   dicts: () => [...roleKeys.all, 'dict'] as const,
   details: () => [...roleKeys.all, 'detail'] as const,
   detail: (id: string | number | null) => [...roleKeys.details(), id] as const,

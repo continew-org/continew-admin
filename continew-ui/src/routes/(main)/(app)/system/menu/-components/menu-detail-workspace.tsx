@@ -14,10 +14,12 @@ import { Card } from '@/components/ui/card'
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { type DataResourceResp } from '@/lib/api/data-rule'
 import { MENU_TYPE, MENU_TYPE_MAP, type MenuResp } from '@/lib/api/menu'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 import { resolveMenuIcon } from '@/navigation/menu-icons'
 
+import { DataRulePanel } from './data-rule/data-rule-panel'
 import {
   getMenuButtonCount,
   MENU_TYPE_TONES,
@@ -34,6 +36,8 @@ const STICKY_HEAD_CLASS = cn(
 
 interface MenuDetailWorkspaceProps {
   readonly node: MenuResp | null
+  /** 关联到当前菜单节点的数据资源；有值时展示该资源的数据规则配置。 */
+  readonly dataResource?: DataResourceResp | null
   readonly emptyTitle?: string
   readonly isLoading: boolean
   /** The tree's filters also narrow the lists here, so one search explains what both panels show. */
@@ -103,6 +107,7 @@ function resolveChildIcon(child: MenuResp) {
 
 export function MenuDetailWorkspace({
   node,
+  dataResource,
   emptyTitle,
   isLoading,
   keyword,
@@ -441,6 +446,8 @@ export function MenuDetailWorkspace({
           )}
         </div>
       </Card>
+
+      {dataResource && <DataRulePanel resource={dataResource} />}
     </div>
   )
 }

@@ -134,11 +134,13 @@ function toFormValues(rule: DataRuleResp): FormValues {
 
 interface DataRuleFormDrawerProps {
   readonly ruleId: string | number | null
+  /** 从菜单节点进入时资源由该节点固定，不再提供资源选择。 */
+  readonly fixedResourceId?: number
   readonly open: boolean
   readonly onClose: () => void
 }
 
-export function DataRuleFormDrawer({ ruleId, open, onClose }: DataRuleFormDrawerProps) {
+export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: DataRuleFormDrawerProps) {
   const queryClient = useQueryClient()
   const isCreate = ruleId === null
   const formRef = React.useRef<HTMLFormElement>(null)
@@ -164,7 +166,7 @@ export function DataRuleFormDrawer({ ruleId, open, onClose }: DataRuleFormDrawer
         resourceId: value.resourceId,
         name: value.name.trim(),
         description: value.description.trim() || null,
-        status: 1,
+        status: detail.data?.status ?? 1,
         conditions: value.conditions.map((condition, index) => ({
           fieldKey: condition.fieldKey,
           operator: condition.operator,
@@ -214,7 +216,13 @@ export function DataRuleFormDrawer({ ruleId, open, onClose }: DataRuleFormDrawer
     record: detail.data,
     version: detail.dataUpdatedAt,
     buildValues: ({ isEdit: editing, record }) =>
-      editing && record ? toFormValues(record) : { ...EMPTY_FORM, conditions: [{ ...EMPTY_CONDITION }] },
+      editing && record
+        ? toFormValues(record)
+        : {
+            ...EMPTY_FORM,
+            resourceId: fixedResourceId ?? 0,
+            conditions: [{ ...EMPTY_CONDITION }]
+          },
     apply: values => form.reset(values, { keepDefaultValues: true })
   })
 
@@ -267,45 +275,47 @@ export function DataRuleFormDrawer({ ruleId, open, onClose }: DataRuleFormDrawer
         >
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
             <FieldGroup>
-              <form.Field name="resourceId" validators={{ onDynamic: formSchema.shape.resourceId }}>
-                {field => {
-                  const invalid = field.state.meta.errors.length > 0
+              {fixedResourceId === undefined && (
+                <form.Field name="resourceId" validators={{ onDynamic: formSchema.shape.resourceId }}>
+                  {field => {
+                    const invalid = field.state.meta.errors.length > 0
 
-                  return (
-                    <Field data-invalid={invalid}>
-                      <FieldLabel>
-                        数据资源
-                        <RequiredMark />
-                      </FieldLabel>
-                      <Select
-                        items={(resources.data ?? []).map(resource => ({
-                          value: String(resource.id),
-                          label: resource.name
-                        }))}
-                        value={field.state.value > 0 ? String(field.state.value) : ''}
-                        onValueChange={value => {
-                          field.handleChange(Number(value))
-                          form.setFieldValue('conditions', [{ ...EMPTY_CONDITION }])
-                        }}
-                      >
-                        <SelectTrigger aria-invalid={invalid} disabled={isSubmitting}>
-                          <SelectValue placeholder="请选择数据资源" />
-                        </SelectTrigger>
-                        <SelectContent align="start" alignItemWithTrigger={false}>
-                          <SelectGroup>
-                            {(resources.data ?? []).map(resource => (
-                              <SelectItem key={resource.id} value={String(resource.id)}>
-                                {resource.name}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                      <FieldError errors={field.state.meta.errors} />
-                    </Field>
-                  )
-                }}
-              </form.Field>
+                    return (
+                      <Field data-invalid={invalid}>
+                        <FieldLabel>
+                          数据资源
+                          <RequiredMark />
+                        </FieldLabel>
+                        <Select
+                          items={(resources.data ?? []).map(resource => ({
+                            value: String(resource.id),
+                            label: resource.name
+                          }))}
+                          value={field.state.value > 0 ? String(field.state.value) : ''}
+                          onValueChange={value => {
+                            field.handleChange(Number(value))
+                            form.setFieldValue('conditions', [{ ...EMPTY_CONDITION }])
+                          }}
+                        >
+                          <SelectTrigger aria-invalid={invalid} disabled={isSubmitting}>
+                            <SelectValue placeholder="请选择数据资源" />
+                          </SelectTrigger>
+                          <SelectContent align="start" alignItemWithTrigger={false}>
+                            <SelectGroup>
+                              {(resources.data ?? []).map(resource => (
+                                <SelectItem key={resource.id} value={String(resource.id)}>
+                                  {resource.name}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                        <FieldError errors={field.state.meta.errors} />
+                      </Field>
+                    )
+                  }}
+                </form.Field>
+              )}
 
               <form.Field name="name" validators={{ onDynamic: formSchema.shape.name }}>
                 {field => {

@@ -18,11 +18,13 @@ package top.continew.admin.system.model.req.data;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+import top.continew.admin.common.enums.DataScopeEnum;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.io.Serial;
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -37,6 +39,16 @@ public class RoleDataPermissionReq implements Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;
+
+    @Schema(description = "数据范围")
+    @NotNull(message = "数据范围不能为空")
+    private DataScopeEnum dataScope;
+
+    @Schema(description = "自定义数据范围的部门 ID 列表")
+    private List<Long> deptIds = new ArrayList<>();
+
+    @Schema(description = "自定义数据范围的部门选择是否父子节点关联")
+    private Boolean deptCheckStrictly;
 
     @Schema(description = "绑定的数据规则 ID 列表")
     @NotNull(message = "数据规则列表不能为空")

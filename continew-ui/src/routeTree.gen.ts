@@ -27,7 +27,6 @@ import { Route as mainappOpenAppRouteRouteImport } from './routes/(main)/(app)/o
 import { Route as mainappScheduleJobRouteRouteImport } from './routes/(main)/(app)/schedule/job/route'
 import { Route as mainappScheduleLogRouteRouteImport } from './routes/(main)/(app)/schedule/log/route'
 import { Route as mainappSystemConfigRouteRouteImport } from './routes/(main)/(app)/system/config/route'
-import { Route as mainappSystemDataRuleRouteRouteImport } from './routes/(main)/(app)/system/data-rule/route'
 import { Route as mainappSystemDeptRouteRouteImport } from './routes/(main)/(app)/system/dept/route'
 import { Route as mainappSystemDictRouteRouteImport } from './routes/(main)/(app)/system/dict/route'
 import { Route as mainappSystemFileRouteRouteImport } from './routes/(main)/(app)/system/file/route'
@@ -134,12 +133,6 @@ const mainappSystemConfigRouteRoute =
     path: '/system/config',
     getParentRoute: () => mainappRouteRoute,
   } as any)
-const mainappSystemDataRuleRouteRoute =
-  mainappSystemDataRuleRouteRouteImport.update({
-    id: '/system/data-rule',
-    path: '/system/data-rule',
-    getParentRoute: () => mainappRouteRoute,
-  } as any)
 const mainappSystemDeptRouteRoute = mainappSystemDeptRouteRouteImport.update({
   id: '/system/dept',
   path: '/system/dept',
@@ -216,7 +209,6 @@ export interface FileRoutesByFullPath {
   '/schedule/job': typeof mainappScheduleJobRouteRoute
   '/schedule/log': typeof mainappScheduleLogRouteRoute
   '/system/config': typeof mainappSystemConfigRouteRoute
-  '/system/data-rule': typeof mainappSystemDataRuleRouteRoute
   '/system/dept': typeof mainappSystemDeptRouteRoute
   '/system/dict': typeof mainappSystemDictRouteRoute
   '/system/file': typeof mainappSystemFileRouteRoute
@@ -247,7 +239,6 @@ export interface FileRoutesByTo {
   '/schedule/job': typeof mainappScheduleJobRouteRoute
   '/schedule/log': typeof mainappScheduleLogRouteRoute
   '/system/config': typeof mainappSystemConfigRouteRoute
-  '/system/data-rule': typeof mainappSystemDataRuleRouteRoute
   '/system/dept': typeof mainappSystemDeptRouteRoute
   '/system/dict': typeof mainappSystemDictRouteRoute
   '/system/file': typeof mainappSystemFileRouteRoute
@@ -280,7 +271,6 @@ export interface FileRoutesById {
   '/(main)/(app)/schedule/job': typeof mainappScheduleJobRouteRoute
   '/(main)/(app)/schedule/log': typeof mainappScheduleLogRouteRoute
   '/(main)/(app)/system/config': typeof mainappSystemConfigRouteRoute
-  '/(main)/(app)/system/data-rule': typeof mainappSystemDataRuleRouteRoute
   '/(main)/(app)/system/dept': typeof mainappSystemDeptRouteRoute
   '/(main)/(app)/system/dict': typeof mainappSystemDictRouteRoute
   '/(main)/(app)/system/file': typeof mainappSystemFileRouteRoute
@@ -313,7 +303,6 @@ export interface FileRouteTypes {
     | '/schedule/job'
     | '/schedule/log'
     | '/system/config'
-    | '/system/data-rule'
     | '/system/dept'
     | '/system/dict'
     | '/system/file'
@@ -344,7 +333,6 @@ export interface FileRouteTypes {
     | '/schedule/job'
     | '/schedule/log'
     | '/system/config'
-    | '/system/data-rule'
     | '/system/dept'
     | '/system/dict'
     | '/system/file'
@@ -376,7 +364,6 @@ export interface FileRouteTypes {
     | '/(main)/(app)/schedule/job'
     | '/(main)/(app)/schedule/log'
     | '/(main)/(app)/system/config'
-    | '/(main)/(app)/system/data-rule'
     | '/(main)/(app)/system/dept'
     | '/(main)/(app)/system/dict'
     | '/(main)/(app)/system/file'
@@ -528,13 +515,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof mainappSystemConfigRouteRouteImport
       parentRoute: typeof mainappRouteRoute
     }
-    '/(main)/(app)/system/data-rule': {
-      id: '/(main)/(app)/system/data-rule'
-      path: '/system/data-rule'
-      fullPath: '/system/data-rule'
-      preLoaderRoute: typeof mainappSystemDataRuleRouteRouteImport
-      parentRoute: typeof mainappRouteRoute
-    }
     '/(main)/(app)/system/dept': {
       id: '/(main)/(app)/system/dept'
       path: '/system/dept'
@@ -626,7 +606,6 @@ interface mainappRouteRouteChildren {
   mainappScheduleJobRouteRoute: typeof mainappScheduleJobRouteRoute
   mainappScheduleLogRouteRoute: typeof mainappScheduleLogRouteRoute
   mainappSystemConfigRouteRoute: typeof mainappSystemConfigRouteRoute
-  mainappSystemDataRuleRouteRoute: typeof mainappSystemDataRuleRouteRoute
   mainappSystemDeptRouteRoute: typeof mainappSystemDeptRouteRoute
   mainappSystemDictRouteRoute: typeof mainappSystemDictRouteRoute
   mainappSystemFileRouteRoute: typeof mainappSystemFileRouteRoute
@@ -653,7 +632,6 @@ const mainappRouteRouteChildren: mainappRouteRouteChildren = {
   mainappScheduleJobRouteRoute: mainappScheduleJobRouteRoute,
   mainappScheduleLogRouteRoute: mainappScheduleLogRouteRoute,
   mainappSystemConfigRouteRoute: mainappSystemConfigRouteRoute,
-  mainappSystemDataRuleRouteRoute: mainappSystemDataRuleRouteRoute,
   mainappSystemDeptRouteRoute: mainappSystemDeptRouteRoute,
   mainappSystemDictRouteRoute: mainappSystemDictRouteRoute,
   mainappSystemFileRouteRoute: mainappSystemFileRouteRoute,

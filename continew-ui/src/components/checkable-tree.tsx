@@ -8,7 +8,7 @@ import { TreeExpandActions } from '@/components/tree-expand-actions'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { buildTreeIndex, Tree, type TreeNodeData, TreeSkeleton } from '@/components/ui/tree'
+import { buildTreeIndex, Tree, type TreeNodeData, type TreeNodeExtraContext, TreeSkeleton } from '@/components/ui/tree'
 import { useTreeExpansion } from '@/hooks/use-tree-expansion'
 
 export type CheckableTreeNode<T = Record<string, unknown>> = TreeNodeData<T>
@@ -26,9 +26,25 @@ export interface CheckableTreeProps<T = Record<string, unknown>> {
   readonly showIcons?: boolean
   /** Fills the remaining height of a flex parent instead of the fixed `max-h-72` tree box. */
   readonly fillHeight?: boolean
+  /** Keeps search, expansion and scrolling usable while locking every checkbox. */
+  readonly readOnly?: boolean
+  /** Nodes matching this predicate keep their selection state but are not rendered as rows. */
+  readonly shouldHideNode?: (node: CheckableTreeNode<T>) => boolean
+  /** Renders extra content (such as inline action chips) under an expanded node. */
+  readonly renderNodeExtra?: (node: CheckableTreeNode<T>, context: TreeNodeExtraContext) => React.ReactNode
+  /** Renders extra controls in the search toolbar, before the expand and select actions. */
+  readonly toolbarExtra?: React.ReactNode
   readonly className?: string
   readonly treeContainerClassName?: string
   readonly emptyText?: string
+}
+
+function lockNodes<T>(nodes: CheckableTreeNode<T>[]): CheckableTreeNode<T>[] {
+  return nodes.map(node => ({
+    ...node,
+    disabled: true,
+    children: node.children ? lockNodes(node.children) : undefined
+  }))
 }
 
 export function CheckableTree<T = Record<string, unknown>>({
@@ -43,13 +59,18 @@ export function CheckableTree<T = Record<string, unknown>>({
   showSelectActions = true,
   showIcons = false,
   fillHeight = false,
+  readOnly = false,
+  shouldHideNode,
+  renderNodeExtra,
+  toolbarExtra,
   className,
   treeContainerClassName,
   emptyText = '暂无匹配节点'
 }: CheckableTreeProps<T>) {
   const [search, setSearch] = React.useState('')
 
-  const index = React.useMemo(() => buildTreeIndex(data), [data])
+  const displayData = React.useMemo(() => (readOnly ? lockNodes(data) : data), [data, readOnly])
+  const index = React.useMemo(() => buildTreeIndex(displayData), [displayData])
   const { expandedKeys, setExpandedKeys, expandAll, collapseAll } = useTreeExpansion({
     keys: index.allKeys,
     autoExpandOnLoad: true
@@ -85,7 +106,7 @@ export function CheckableTree<T = Record<string, unknown>>({
   return (
     <div className={cn('flex flex-col gap-2.5', fillHeight && 'min-h-0 flex-1', className)}>
       {/* Header action bar with pure icon buttons matching Dept tree */}
-      <div className="flex shrink-0 items-center justify-between gap-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         {showSearch && (
           <div className="min-w-0 flex-1">
             <InputGroup className="h-8">
@@ -108,36 +129,46 @@ export function CheckableTree<T = Record<string, unknown>>({
           </div>
         )}
 
-        <div className="flex shrink-0 items-center gap-0.5">
-          {showExpandActions && !isSearching && (
-            <TreeExpandActions onExpandAll={expandAll} onCollapseAll={collapseAll} />
-          )}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {toolbarExtra}
 
-          {showSelectActions && (
-            <>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button type="button" variant="ghost" size="icon-xs" aria-label="全选" onClick={handleSelectAll} />
-                  }
-                >
-                  <SquareCheck className="size-3.5" />
-                </TooltipTrigger>
-                <TooltipContent side="top">全选</TooltipContent>
-              </Tooltip>
+          <div className="flex items-center gap-0.5">
+            {showExpandActions && !isSearching && (
+              <TreeExpandActions onExpandAll={expandAll} onCollapseAll={collapseAll} />
+            )}
 
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button type="button" variant="ghost" size="icon-xs" aria-label="清空" onClick={handleClearAll} />
-                  }
-                >
-                  <Square className="size-3.5" />
-                </TooltipTrigger>
-                <TooltipContent side="top">清空</TooltipContent>
-              </Tooltip>
-            </>
-          )}
+            {showSelectActions && !readOnly && (
+              <>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="全选"
+                        onClick={handleSelectAll}
+                      />
+                    }
+                  >
+                    <SquareCheck className="size-3.5" />
+                  </TooltipTrigger>
+                  <TooltipContent side="top">全选</TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button type="button" variant="ghost" size="icon-xs" aria-label="清空" onClick={handleClearAll} />
+                    }
+                  >
+                    <Square className="size-3.5" />
+                  </TooltipTrigger>
+                  <TooltipContent side="top">清空</TooltipContent>
+                </Tooltip>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -149,7 +180,7 @@ export function CheckableTree<T = Record<string, unknown>>({
         )}
       >
         <Tree
-          data={data}
+          data={displayData}
           index={index}
           checkable
           checkedKeys={checkedKeyStrings}
@@ -160,6 +191,8 @@ export function CheckableTree<T = Record<string, unknown>>({
           searchKeyword={search}
           emptyText={emptyText}
           showIcons={showIcons}
+          shouldHideNode={shouldHideNode}
+          renderNodeExtra={renderNodeExtra}
         />
       </div>
 

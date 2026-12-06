@@ -84,7 +84,7 @@ public class RoleController
         return dataRuleService.getRolePermission(id);
     }
 
-    @Operation(summary = "修改数据权限", description = "修改角色数据规则和字段权限")
+    @Operation(summary = "修改数据权限", description = "修改角色数据范围、数据规则和字段权限")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @SaCheckPermission("system:role:dataPermission")
     @PutMapping("/{id}/dataPermission")

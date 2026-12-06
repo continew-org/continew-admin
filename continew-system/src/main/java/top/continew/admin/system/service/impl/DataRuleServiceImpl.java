@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.system.enums.DataFieldAccessEnum;
 import top.continew.admin.system.enums.DataRuleLogicEnum;
+import top.continew.admin.system.enums.DataValueSourceEnum;
 import top.continew.admin.system.mapper.data.DataRuleConditionMapper;
 import top.continew.admin.system.mapper.data.DataRuleMapper;
 import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
@@ -48,6 +49,7 @@ import top.continew.admin.system.model.resp.data.RoleDataFieldResp;
 import top.continew.admin.system.model.resp.data.RoleDataPermissionResp;
 import top.continew.admin.system.service.DataResourceService;
 import top.continew.admin.system.service.DataRuleService;
+import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleService;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.core.util.validation.CheckUtils;
@@ -77,12 +79,12 @@ public class DataRuleServiceImpl implements DataRuleService {
     private final RoleDataFieldMapper roleDataFieldMapper;
     private final DataResourceService dataResourceService;
     private final RoleService roleService;
+    private final RoleDeptService roleDeptService;
 
     @Override
     public List<DataRuleResp> list(Long resourceId) {
         List<DataRuleDO> rules = baseMapper.lambdaQuery()
             .eq(resourceId != null, DataRuleDO::getResourceId, resourceId)
-            .eq(DataRuleDO::getStatus, DisEnableStatusEnum.ENABLE)
             .orderByAsc(DataRuleDO::getSort)
             .orderByAsc(DataRuleDO::getId)
             .list();
@@ -156,8 +158,11 @@ public class DataRuleServiceImpl implements DataRuleService {
 
     @Override
     public RoleDataPermissionResp getRolePermission(Long roleId) {
-        this.getRole(roleId);
+        RoleDO role = this.getRole(roleId);
         RoleDataPermissionResp resp = new RoleDataPermissionResp();
+        resp.setDataScope(role.getDataScope());
+        resp.setDeptIds(roleDeptService.listDeptIdByRoleId(roleId));
+        resp.setDeptCheckStrictly(role.getDeptCheckStrictly());
         resp.setResources(dataResourceService.list());
         resp.setRules(this.list(null));
         List<RoleDataRuleDO> roleRules = roleDataRuleMapper.lambdaQuery()
@@ -171,9 +176,8 @@ public class DataRuleServiceImpl implements DataRuleService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateRolePermission(Long roleId, RoleDataPermissionReq req) {
-        RoleDO role = this.getRole(roleId);
-        CheckUtils.throwIf(Boolean.TRUE.equals(role.getIsSystem()), "[{}] 是系统内置角色，不允许修改数据权限",
-            role.getName());
+        roleService.updateDataScope(roleId, req.getDataScope(), req.getDeptIds(),
+            req.getDeptCheckStrictly());
         List<Long> ruleIds = req.getRuleIds()
             .stream()
             .filter(ObjectUtil::isNotNull)
@@ -259,8 +263,10 @@ public class DataRuleServiceImpl implements DataRuleService {
             CheckUtils.throwIfNull(field, "数据规则字段 [{}] 不存在", condition.getFieldKey());
             CheckUtils.throwIf(!this.supportsOperator(field, condition), "字段 [{}] 不支持运算符 [{}]",
                 field.getFieldName(), condition.getOperator().getDescription());
-            CheckUtils.throwIf(!condition.getOperator()
-                .isValueIgnored() && ObjectUtil.isEmpty(condition.getValue()), "条件值不能为空");
+            boolean needsValue = (condition.getValueSource() == null || condition
+                .getValueSource() == DataValueSourceEnum.FIXED) && !condition.getOperator()
+                    .isValueIgnored();
+            CheckUtils.throwIf(needsValue && ObjectUtil.isEmpty(condition.getValue()), "条件值不能为空");
         }
     }
 

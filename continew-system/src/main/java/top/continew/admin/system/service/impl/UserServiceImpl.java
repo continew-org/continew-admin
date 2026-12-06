@@ -246,10 +246,23 @@ public class UserServiceImpl
 
     @Override
     public UserDetailResp get(Long id) {
-        UserDetailResp resp = super.get(id);
-        if (resp != null) {
-            dataFieldPermissionService.apply(DataResourceConstants.USER, List.of(resp));
+        UserDO user = this.getScopedById(id);
+        if (user == null) {
+            return null;
         }
+        UserDetailResp resp = BeanUtil.toBean(user, this.getDetailClass());
+        this.fill(resp);
+        dataFieldPermissionService.apply(DataResourceConstants.USER, List.of(resp));
+        return resp;
+    }
+
+    @Override
+    public UserDetailResp getProfile(Long id) {
+        UserDO user = super.getById(id);
+        CheckUtils.throwIfNull(user, "用户不存在");
+        UserDetailResp resp = BeanUtil.toBean(user, this.getDetailClass());
+        this.fill(resp);
+        dataFieldPermissionService.apply(DataResourceConstants.USER, List.of(resp));
         return resp;
     }
 
@@ -323,10 +336,9 @@ public class UserServiceImpl
     @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
     public void delete(List<Long> userIds) {
         CheckUtils.throwIf(CollUtil.contains(userIds, UserContextHolder.getUserId()), "不允许删除当前用户");
-        List<UserDO> users = baseMapper.lambdaQuery()
+        List<UserDO> users = baseMapper.selectList(Wrappers.<UserDO>lambdaQuery()
             .select(UserDO::getId, UserDO::getNickname, UserDO::getIsSystem)
-            .in(UserDO::getId, userIds)
-            .list();
+            .in(UserDO::getId, userIds));
         List<Long> existingUserIds = CollUtils.mapToList(users, UserDO::getId);
         Collection<Long> missingUserIds = CollUtil.subtract(userIds, existingUserIds);
         CheckUtils.throwIfNotEmpty(missingUserIds, "所选用户 [{}] 不存在",
@@ -995,9 +1007,24 @@ public class UserServiceImpl
      * @return 用户信息
      */
     private UserDO getById(Long id) {
-        UserDO user = baseMapper.selectById(id);
+        UserDO user = this.getScopedById(id);
         CheckUtils.throwIfNull(user, "用户不存在");
         return user;
+    }
+
+    /**
+     * 按数据权限查询用户
+     *
+     * <p>身份与鉴权场景（登录、刷新令牌、个人中心）使用不带数据权限的
+     * {@code IService#getById}，避免用户尚未建立完整上下文时被行级条件过滤。</p>
+     *
+     * @param id ID
+     * @return 用户信息，不存在或超出数据范围时为 null
+     */
+    private UserDO getScopedById(Long id) {
+        List<UserDO> users = baseMapper.selectList(Wrappers.<UserDO>lambdaQuery()
+            .eq(UserDO::getId, id));
+        return users.isEmpty() ? null : users.get(0);
     }
 
     /**

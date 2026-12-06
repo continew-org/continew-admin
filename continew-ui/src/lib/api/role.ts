@@ -209,16 +209,22 @@ export interface RoleDataFieldResp {
   access: DataFieldAccess
 }
 
-/** Everything the role data-permission drawer renders. */
+/** Everything the role data-permission panel renders. */
 export interface RoleDataPermissionResp {
+  dataScope: DataScope
+  deptIds: Array<string | number>
+  deptCheckStrictly: boolean
   resources: DataResourceResp[]
   rules: DataRuleResp[]
   ruleIds: number[]
   fields: RoleDataFieldResp[]
 }
 
-/** Payload for `PUT /system/role/{id}/dataPermission`. */
+/** Payload for `PUT /system/role/{id}/dataPermission`; one request saves scope, rules and fields. */
 export interface RoleDataPermissionUpdateReq {
+  dataScope: DataScope
+  deptIds?: Array<string | number>
+  deptCheckStrictly?: boolean
   ruleIds: number[]
   fields: Array<{ resourceFieldId: number; access: DataFieldAccess }>
 }

@@ -11,8 +11,10 @@ import { useAvailableHeight } from '@/hooks/use-available-height'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { refreshMenus } from '@/hooks/use-menu'
 import { usePermission } from '@/hooks/use-permission'
+import { listDataResources } from '@/lib/api/data-rule'
 import { clearMenuCache, getMenuTree, MENU_TYPE, menuKeys, type MenuResp, type MenuType } from '@/lib/api/menu'
 import { reportError } from '@/lib/http'
+import { dataRuleKeys } from '@/lib/query-keys'
 
 import { MenuDeleteDialog } from './menu-delete-dialog'
 import { MenuDetailWorkspace } from './menu-detail-workspace'
@@ -52,6 +54,7 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
   const canUpdate = hasPermission('system:menu:update')
   const canDelete = hasPermission('system:menu:delete')
   const canClearCache = hasPermission('system:menu:clearCache')
+  const canReadDataRules = hasPermission('system:dataRule:list')
 
   const fullscreen = useFullscreenTransition()
   const workbenchRef = React.useRef<HTMLDivElement>(null)
@@ -103,6 +106,22 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
     if (effectiveSelectedId === null) return null
     return findMenuNodeById(rawTree, effectiveSelectedId)
   }, [effectiveSelectedId, rawTree])
+
+  const dataResources = useQuery({
+    queryKey: dataRuleKeys.resources(),
+    queryFn: ({ signal }) => listDataResources(signal),
+    enabled: canReadDataRules
+  })
+
+  // 数据资源声明了归属菜单时，规则配置跟随该菜单节点展示。
+  const dataResource = React.useMemo(() => {
+    if (!selectedNode) return null
+    return (
+      dataResources.data?.find(
+        resource => resource.menuId !== null && Number(resource.menuId) === Number(selectedNode.id)
+      ) ?? null
+    )
+  }, [dataResources.data, selectedNode])
 
   const clearCacheMutation = useMutation({
     mutationFn: () => clearMenuCache(),
@@ -284,6 +303,7 @@ export function MenuList({ selectedId, onSelectedIdChange }: MenuListProps) {
 
           <MenuDetailWorkspace
             node={selectedNode}
+            dataResource={dataResource}
             emptyTitle={rawTree.length > 0 && isFiltering ? '当前筛选条件下无匹配菜单' : undefined}
             isLoading={query.isPending}
             keyword={navKeyword}

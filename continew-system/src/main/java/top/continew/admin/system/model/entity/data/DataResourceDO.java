@@ -47,6 +47,11 @@ public class DataResourceDO extends BaseDO {
     private String name;
 
     /**
+     * 关联菜单 ID
+     */
+    private Long menuId;
+
+    /**
      * 表名
      */
     private String tableName;

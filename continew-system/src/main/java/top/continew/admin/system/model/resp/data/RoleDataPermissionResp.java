@@ -18,6 +18,7 @@ package top.continew.admin.system.model.resp.data;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+import top.continew.admin.common.enums.DataScopeEnum;
 
 import java.io.Serial;
 import java.io.Serializable;
@@ -35,6 +36,15 @@ public class RoleDataPermissionResp implements Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;
+
+    @Schema(description = "数据范围")
+    private DataScopeEnum dataScope;
+
+    @Schema(description = "自定义数据范围的部门 ID 列表")
+    private List<Long> deptIds;
+
+    @Schema(description = "自定义数据范围的部门选择是否父子节点关联")
+    private Boolean deptCheckStrictly;
 
     @Schema(description = "数据资源列表")
     private List<DataResourceResp> resources;

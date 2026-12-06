@@ -457,6 +457,7 @@ CREATE TABLE IF NOT EXISTS `sys_data_resource` (
     `id`            bigint       AUTO_INCREMENT              COMMENT 'ID',
     `resource_key`  varchar(64)  NOT NULL                    COMMENT '资源标识',
     `name`          varchar(64)  NOT NULL                    COMMENT '资源名称',
+    `menu_id`       bigint       DEFAULT NULL                COMMENT '关联菜单ID',
     `table_name`    varchar(64)  NOT NULL                    COMMENT '表名',
     `id_column`     varchar(64)  NOT NULL DEFAULT 'id'       COMMENT 'ID 列',
     `dept_column`   varchar(64)  DEFAULT NULL                COMMENT '部门列',
@@ -580,9 +581,9 @@ CREATE TABLE IF NOT EXISTS `sys_role_data_field` (
 -- changeset charles7c:data-permission-resource-data-mysql
 -- comment 初始化用户数据资源
 INSERT INTO `sys_data_resource`
-(`id`, `resource_key`, `name`, `table_name`, `id_column`, `dept_column`, `owner_column`, `admin_exempt`, `description`, `status`, `sort`, `create_user`, `create_time`)
+(`id`, `resource_key`, `name`, `menu_id`, `table_name`, `id_column`, `dept_column`, `owner_column`, `admin_exempt`, `description`, `status`, `sort`, `create_user`, `create_time`)
 VALUES
-(1, 'system.user', '用户管理', 'sys_user', 'id', 'dept_id', 'create_user', b'1', '用户数据行权限和敏感字段权限', 1, 1, 1, NOW());
+(1, 'system.user', '用户管理', 1010, 'sys_user', 'id', 'dept_id', 'create_user', b'1', '用户数据行权限和敏感字段权限', 1, 1, 1, NOW());
 
 INSERT INTO `sys_data_resource_field`
 (`id`, `resource_id`, `field_key`, `field_name`, `column_name`, `value_type`, `operators`, `mask_type`, `status`, `sort`, `create_user`, `create_time`)

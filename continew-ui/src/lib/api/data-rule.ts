@@ -77,6 +77,8 @@ export interface DataResourceResp {
   id: number
   resourceKey: string
   name: string
+  /** Menu node that hosts this resource's data rules; null means no menu entry. */
+  menuId: number | null
   description: string | null
   adminExempt: boolean
   status: 1 | 2

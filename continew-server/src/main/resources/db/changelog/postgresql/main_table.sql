@@ -737,6 +737,7 @@ CREATE TABLE IF NOT EXISTS "sys_data_resource" (
     "id"            int8         NOT NULL,
     "resource_key"  varchar(64)  NOT NULL,
     "name"          varchar(64)  NOT NULL,
+    "menu_id"       int8         DEFAULT NULL,
     "table_name"    varchar(64)  NOT NULL,
     "id_column"     varchar(64)  NOT NULL DEFAULT 'id',
     "dept_column"   varchar(64)  DEFAULT NULL,
@@ -866,9 +867,9 @@ COMMENT ON TABLE "sys_role_data_field" IS '角色和数据字段访问权限关�
 -- changeset charles7c:data-permission-resource-data-postgresql
 -- comment 初始化用户数据资源
 INSERT INTO "sys_data_resource"
-("id", "resource_key", "name", "table_name", "id_column", "dept_column", "owner_column", "admin_exempt", "description", "status", "sort", "create_user", "create_time")
+("id", "resource_key", "name", "menu_id", "table_name", "id_column", "dept_column", "owner_column", "admin_exempt", "description", "status", "sort", "create_user", "create_time")
 VALUES
-(1, 'system.user', '用户管理', 'sys_user', 'id', 'dept_id', 'create_user', true, '用户数据行权限和敏感字段权限', 1, 1, 1, NOW());
+(1, 'system.user', '用户管理', 1010, 'sys_user', 'id', 'dept_id', 'create_user', true, '用户数据行权限和敏感字段权限', 1, 1, 1, NOW());
 
 INSERT INTO "sys_data_resource_field"
 ("id", "resource_id", "field_key", "field_name", "column_name", "value_type", "operators", "mask_type", "status", "sort", "create_user", "create_time")

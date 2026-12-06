@@ -13,7 +13,7 @@ description: 角色数据范围、数据规则与字段访问策略如何在 Map
 
 ## 五种数据范围
 
-`DataScopeEnum`（common `enums` 包）定义五种范围，在「角色管理」按角色配置。
+`DataScopeEnum`（common `enums` 包）定义五种范围，在「角色管理」左侧选中角色后，于右侧「数据权限」页签配置。
 
 | 枚举 | 值 | 含义 | 拼接到 SQL 的条件 |
 |:-----|:---|:-----|:------------------|
@@ -23,7 +23,7 @@ description: 角色数据范围、数据规则与字段访问策略如何在 Map
 | `SELF` | 4 | 仅本人 | `create_user = 当前用户 ID` |
 | `CUSTOM` | 5 | 自定义 | `dept_id IN (SELECT dept_id FROM sys_role_dept WHERE role_id = ?)` |
 
-`CUSTOM` 的部门集合来自角色的「数据权限」配置，保存时写入 `sys_role_dept` 关联表。用户持多个角色时，各角色的条件按 OR 归并；任一角色为 `ALL` 时直接放行全部数据。
+`CUSTOM` 的部门集合来自角色「数据权限」页签中的自定义部门，保存时写入 `sys_role_dept` 关联表。用户持多个角色时，各角色的条件按 OR 归并；任一角色为 `ALL` 时直接放行全部数据。
 
 ## 过滤入口
 
@@ -68,7 +68,25 @@ Starter 的 `DefaultDataPermissionHandler` 对标注 `@DataPermission` 的 Mappe
 
 条件支持的值来源有 `FIXED`、`CURRENT_USER`、`CURRENT_DEPT`、`CURRENT_ROLE`，后三种在查询时从当前用户上下文取值。`IN`、`NOT_IN` 的固定值按英文逗号拆分；条件值为空时，`IN` 生成 `1 = 0`，`NOT_IN` 生成 `1 = 1`。
 
-`DataRuleSqlBuilder` 负责把规则转成 SQL 片段，只接受白名单内的标识符、数值与日期格式，字符串做转义，不拼接用户直接输入的 SQL。规则之间用 `OR` 连接，规则内部条件按保存的 `AND` / `OR` 顺序连接。
+`DataRuleSqlBuilder` 负责把规则转成 SQL 片段，只接受白名单内的标识符、数值与日期格式，字符串做转义，不拼接用户直接输入的 SQL。规则之间用 `OR` 连接；规则内部条件从左到右依次组合，每一步用括号显式包裹，例如 `A OR B AND C` 会生成 `((A OR B) AND C)`，不依赖数据库默认优先级。规则未配置任何条件时直接抛异常（fail-close），不退化为放行。
+
+## 角色数据权限接口
+
+角色的数据范围、规则绑定与字段策略由 `GET/PUT /system/role/{id}/dataPermission` 维护，两个接口都要求 `system:role:dataPermission` 权限。
+
+查询响应 `RoleDataPermissionResp` 包含：
+
+| 字段 | 说明 |
+|:-----|:-----|
+| `dataScope` | 当前数据范围 |
+| `deptIds` | 自定义范围下已选部门 |
+| `deptCheckStrictly` | 部门选择是否独立勾选（不联动） |
+| `resources` / `rules` | 当前租户可用的资源与规则（含已停用规则） |
+| `ruleIds` / `fields` | 已绑定的规则与字段策略 |
+
+修改请求 `RoleDataPermissionReq` 提交同一个聚合体：`dataScope`、`deptIds`、`deptCheckStrictly`、`ruleIds` 与 `fields`。`DataRuleServiceImpl.updateRolePermission` 在同一事务内先调用 `RoleService.updateDataScope` 更新范围与 `sys_role_dept`，再替换 `sys_role_data_rule` 与 `sys_role_data_field`，因此界面上的「保存」不会出现只写入一部分的状态。
+
+`CUSTOM` 至少需要一个部门，非 `CUSTOM` 会把部门关联清空；系统内置角色直接拒绝修改。数据范围变更在事务提交后刷新该角色下用户的 `UserContext`，在线会话需重新登录或刷新令牌后生效；规则与字段策略在每次查询时读取数据库，保存后下一次请求即生效。
 
 ## 业务资源接入
 
@@ -91,6 +109,8 @@ IPage<GoodsDetailResp> selectGoodsPage(@Param("page") IPage<GoodsDO> page,
 
 `@DataScopeResource` 由处理器按 `MappedStatement` 的 Mapper 类与方法名反射读取，只对显式标注的方法生效。`DataPermissionMapper` 继承来的 `selectList`、`selectById`、`deleteById` 等方法如果要叠加规则，需要在 Mapper 中重写并补上注解，否则只应用角色数据范围。
 
+身份读取不要叠加数据权限：登录、刷新令牌与个人中心在完整用户上下文建立前就要读取用户，`selectById`、`updateById` 保持无注解；业务详情与更新先用带数据权限的 `selectList` 校验行范围，查不到即视为不存在。
+
 </Step>
 <Step>
 
@@ -107,24 +127,25 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 </Step>
 <Step>
 
-在「系统管理 -> 数据规则」创建规则，再到「角色管理 -> 数据权限」绑定。规则与字段策略每次查询时从数据库读取，保存后下一次请求生效；角色数据范围仍随 `UserContext` 缓存，修改后需要重新登录或刷新令牌。
+在「系统管理 -> 菜单管理」选中关联资源的内置菜单（`sys_data_resource.menu_id`，当前为用户管理），在详情下方创建规则，再到「角色管理」左侧选中角色、在「数据权限」页签绑定。数据规则管理权限以「菜单管理」按钮权限的形式授予角色。数据范围、规则与字段策略在同一页保存，规则与字段策略每次查询时从数据库读取，保存后下一次请求生效；角色数据范围仍随 `UserContext` 缓存，修改后需要重新登录或刷新令牌。
 
 </Step>
 </Steps>
 
 ## 字段访问策略
 
-`sys_role_data_field.access` 取值 1 到 4，对应读写、只读、脱敏、隐藏。用户持多个角色时按以下顺序合并：
+`sys_role_data_field.access` 取值 1 到 4，对应读写、只读、脱敏、隐藏。用户持多个角色时按「隐藏优先，其次脱敏，最后只读」合并：
 
-- 全部为隐藏时结果为隐藏。
-- 存在读写或只读时结果为只读。
-- 其余情况为脱敏。
+- 任一角色配置隐藏时结果为隐藏。
+- 无隐藏但存在脱敏时结果为脱敏。
+- 无隐藏、脱敏但存在只读时结果为只读。
+- 全部为读写时结果为读写。
 
-应用结果时，隐藏字段在响应对象中置空；脱敏按字段注册的 `mask_type` 调用 `DesensitizedUtil` 处理。列表响应 `UserResp` 已由 `@JsonMask` 统一脱敏，字段策略只处理详情与导出等使用原始值的出口。未登录与超级管理员直接跳过。
+应用结果时，隐藏字段在响应对象中置空；脱敏按字段注册的 `mask_type` 调用 `DesensitizedUtil` 处理；读写与只读保留原值。列表出口（`UserResp`）对注册了非默认 `mask_type` 的字段默认脱敏，角色显式授予读写或只读后才返回原值；详情与导出按字段策略处理。未登录与超级管理员直接跳过。
 
 ## 使用现状
 
-`UserMapper` 的分页、列表、详情、更新与删除方法都标了 `@DataScopeResource(DataResourceConstants.USER)`，用户业务在分页、列表、详情与导出出口调用 `DataFieldPermissionService`，因此用户管理同时具备数据范围、数据规则与字段策略。`AppMapper` 仍只继承 `DataPermissionMapper`，只受角色数据范围约束。
+`UserMapper` 的分页、查询列表与删除方法标了 `@DataScopeResource(DataResourceConstants.USER)`，详情与更新通过带数据范围过滤的 `selectList` 校验行范围；登录、刷新令牌与个人中心等身份读取使用不带数据权限的 `selectById`。用户业务在分页、列表、详情与导出出口调用 `DataFieldPermissionService`，因此用户管理同时具备数据范围、数据规则与字段策略。`AppMapper` 仍只继承 `DataPermissionMapper`，只受角色数据范围约束。
 
 后续业务模块按上面的接入步骤套用即可，不需要在 Service 里手写过滤逻辑。规则与绑定关系的管理接口位于 `/system/data/rule` 与 `/system/role/{id}/dataPermission`，使用说明见[数据规则](/docs/admin/manual/system/data-rule)与[角色管理](/docs/admin/manual/system/role)。
 

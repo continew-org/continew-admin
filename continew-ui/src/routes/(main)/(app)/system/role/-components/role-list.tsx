@@ -1,174 +1,284 @@
 import * as React from 'react'
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { type ColumnVisibilityState, type PaginationState, useTable } from '@tanstack/react-table'
+import { useQuery } from '@tanstack/react-query'
 
-import { Plus } from 'lucide-react'
+import { cn } from 'cn'
+import { Maximize2, Minimize2, Plus, RefreshCw } from 'lucide-react'
 
-import { DataTable } from '@/components/data-table'
-import { ListPageCard } from '@/components/list-page-card'
-import { TableFillArea } from '@/components/table-fill-area'
-import { TableSearch } from '@/components/table-search'
-import { TableToolbar } from '@/components/table-toolbar'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { useAvailableHeight } from '@/hooks/use-available-height'
 import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
-import { usePageClamp } from '@/hooks/use-page-clamp'
+import { usePermission } from '@/hooks/use-permission'
 import { listRoles, roleKeys, type RoleResp } from '@/lib/api/role'
-import { dataTableFeatures } from '@/lib/data-table-features'
 
-import { createRoleColumns, type RoleAction } from './role-columns'
-import { RoleDataPermissionDrawer } from './role-data-permission-drawer'
 import { RoleDeleteDialog } from './role-delete-dialog'
-import { RoleDetailDrawer } from './role-detail-drawer'
+import { RoleDetailWorkspace } from './role-detail-workspace'
 import { RoleFormDrawer } from './role-form-drawer'
-import { RolePermissionDrawer } from './role-permission-drawer'
-import { RoleUserDrawer } from './role-user-drawer'
-
-const HIDDEN_BY_DEFAULT: ColumnVisibilityState = {
-  createUserString: false,
-  updateUserString: false,
-  updateTime: false
-}
+import { RoleListPanel } from './role-list-panel'
+import { type RoleTab, filterRoles, pickFallbackRoleId } from './role-workbench'
 
 const DEFAULT_SORT = 'sort,asc,id,desc'
-const EMPTY_ROWS: RoleResp[] = []
+const EMPTY_ROLES: RoleResp[] = []
+const EMPTY_DIRTY: Record<RoleTab, boolean> = {
+  overview: false,
+  permission: false,
+  data: false,
+  members: false
+}
 
-export function RoleList() {
-  const [pagination, setPagination] = React.useState<PaginationState>({ pageIndex: 0, pageSize: 10 })
-  const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>(HIDDEN_BY_DEFAULT)
-  const [keyword, setKeyword] = React.useState('')
+type PendingIntent =
+  | { readonly kind: 'role'; readonly role: RoleResp }
+  | { readonly kind: 'tab'; readonly tab: RoleTab }
 
-  // One state per overlay: a null value means it is closed, so "which record" and "is it open" can
-  // never drift apart. The form drawer holds an object, because a null id there means 新增.
-  const [detailRoleId, setDetailRoleId] = React.useState<string | number | null>(null)
-  const [formTarget, setFormTarget] = React.useState<{ roleId: string | number | null } | null>(null)
-  const [permissionRole, setPermissionRole] = React.useState<RoleResp | null>(null)
-  const [dataPermissionRole, setDataPermissionRole] = React.useState<RoleResp | null>(null)
-  const [userRole, setUserRole] = React.useState<RoleResp | null>(null)
-  const [deletingRole, setDeletingRole] = React.useState<RoleResp | null>(null)
+interface RoleListProps {
+  /** The selected role id, kept in the URL by the route so a refresh or a shared link restores it. */
+  readonly selectedId: string | null
+  readonly onSelectedIdChange: (id: string | null) => void
+  readonly activeTab: RoleTab
+  readonly onTabChange: (tab: RoleTab) => void
+}
+
+export function RoleList({ selectedId, onSelectedIdChange, activeTab, onTabChange }: RoleListProps) {
+  const { hasPermission } = usePermission()
+  const canCreate = hasPermission('system:role:create')
 
   const fullscreen = useFullscreenTransition()
+  const workbenchRef = React.useRef<HTMLDivElement>(null)
+  const remeasureWorkbench = useAvailableHeight(workbenchRef, '--role-workbench-height')
 
-  const queryParams = { description: keyword || undefined, sort: DEFAULT_SORT }
+  const [keyword, setKeyword] = React.useState('')
+  const [dirtyTabs, setDirtyTabs] = React.useState<Record<RoleTab, boolean>>(EMPTY_DIRTY)
+  const [discardVersion, setDiscardVersion] = React.useState(0)
+  const [pendingIntent, setPendingIntent] = React.useState<PendingIntent | null>(null)
+  // `undefined` means the form is closed; `null` opens it in create mode, a role opens it for edit.
+  const [formTarget, setFormTarget] = React.useState<RoleResp | null | undefined>(undefined)
+  const [deletingRole, setDeletingRole] = React.useState<RoleResp | null>(null)
 
   const query = useQuery({
-    queryKey: roleKeys.list(queryParams),
-    queryFn: ({ signal }) => listRoles(queryParams, signal),
-    placeholderData: keepPreviousData
+    queryKey: roleKeys.fullList(),
+    queryFn: ({ signal }) => listRoles({ sort: DEFAULT_SORT }, signal)
   })
 
-  const roles = query.data ?? EMPTY_ROWS
+  const roles = query.data ?? EMPTY_ROLES
 
-  usePageClamp(roles.length, pagination, setPagination)
+  React.useLayoutEffect(() => {
+    remeasureWorkbench()
+  }, [remeasureWorkbench, query.isPending, roles.length])
 
-  const handleSearch = (next: string) => {
-    setKeyword(next)
-    setPagination(current => (current.pageIndex === 0 ? current : { ...current, pageIndex: 0 }))
-  }
+  const filteredRoles = React.useMemo(() => filterRoles(roles, keyword), [keyword, roles])
 
-  const handleRowAction = React.useCallback((action: RoleAction, role: RoleResp) => {
-    if (action === 'detail') {
-      setDetailRoleId(role.id)
+  const selectedRole = React.useMemo(
+    () => roles.find(role => selectedId !== null && String(role.id) === selectedId) ?? null,
+    [roles, selectedId]
+  )
+
+  // Filtering narrows the list without stealing the selection: a role hidden by the keyword keeps its
+  // open tab and any unsaved edits until the user picks another row.
+  const effectiveRole = selectedRole ?? filteredRoles[0] ?? null
+
+  // A stale id in the URL (deleted role, old link) is canonicalized to the first row; a filtered-out id is not.
+  React.useEffect(() => {
+    if (query.isPending || query.isError) return
+    if (roles.length === 0) {
+      if (selectedId !== null) onSelectedIdChange(null)
       return
     }
-
-    if (action === 'edit') {
-      setFormTarget({ roleId: role.id })
-      return
+    if (selectedId !== null && !roles.some(role => String(role.id) === selectedId)) {
+      onSelectedIdChange(String(roles[0].id))
     }
+  }, [onSelectedIdChange, query.isError, query.isPending, roles, selectedId])
 
-    if (action === 'permission') {
-      setPermissionRole(role)
-      return
-    }
+  const resetDirtyTabs = React.useCallback(() => setDirtyTabs(EMPTY_DIRTY), [])
 
-    if (action === 'dataPermission') {
-      setDataPermissionRole(role)
-      return
-    }
+  // A URL change from the outside (back/forward, a shared link) starts a new role with a clean slate.
+  const lastSelectedIdRef = React.useRef<string | null>(null)
+  React.useEffect(() => {
+    if (lastSelectedIdRef.current === selectedId) return
+    lastSelectedIdRef.current = selectedId
+    resetDirtyTabs()
+  }, [resetDirtyTabs, selectedId])
 
-    if (action === 'members') {
-      setUserRole(role)
-      return
-    }
+  const hasDirty = Object.values(dirtyTabs).some(Boolean)
 
-    if (action === 'delete') {
-      setDeletingRole(role)
-    }
+  const handleDirtyChange = React.useCallback((tab: RoleTab, dirty: boolean) => {
+    setDirtyTabs(previous => (previous[tab] === dirty ? previous : { ...previous, [tab]: dirty }))
   }, [])
 
-  const columns = React.useMemo(() => createRoleColumns(handleRowAction), [handleRowAction])
+  const handleSelectRole = (role: RoleResp) => {
+    if (effectiveRole && String(effectiveRole.id) === String(role.id)) return
+    if (hasDirty) {
+      setPendingIntent({ kind: 'role', role })
+      return
+    }
+    resetDirtyTabs()
+    onSelectedIdChange(String(role.id))
+  }
 
-  const table = useTable({
-    features: dataTableFeatures,
-    data: roles,
-    columns,
-    state: { columnVisibility, pagination },
-    autoResetPageIndex: false,
-    onColumnVisibilityChange: setColumnVisibility,
-    onPaginationChange: setPagination,
-    getRowId: row => String(row.id)
-  })
+  const handleTabChange = (tab: RoleTab) => {
+    if (tab === activeTab) return
+    if (hasDirty) {
+      setPendingIntent({ kind: 'tab', tab })
+      return
+    }
+    onTabChange(tab)
+  }
 
-  const filters = <TableSearch className="h-8" placeholder="搜索角色名称、编码" onSearch={handleSearch} />
+  const confirmDiscard = () => {
+    setDiscardVersion(current => current + 1)
+    resetDirtyTabs()
 
-  const actions = (
-    <TableToolbar
-      table={table}
-      isRefreshing={query.isFetching && !query.isPending}
-      isFullscreen={fullscreen.isFullscreen}
-      onRefresh={() => void query.refetch()}
-      onToggleFullscreen={fullscreen.toggleFullscreen}
-      onResetColumns={() => setColumnVisibility(HIDDEN_BY_DEFAULT)}
-      actions={
-        <Button onClick={() => setFormTarget({ roleId: null })}>
-          <Plus />
-          新增角色
-        </Button>
-      }
-    />
-  )
+    if (pendingIntent?.kind === 'role') {
+      onSelectedIdChange(String(pendingIntent.role.id))
+    } else if (pendingIntent?.kind === 'tab') {
+      onTabChange(pendingIntent.tab)
+    }
+
+    setPendingIntent(null)
+  }
+
+  const handleCreated = (roleId: string | number) => {
+    resetDirtyTabs()
+    onSelectedIdChange(String(roleId))
+  }
+
+  const handleDeleted = (deleted: RoleResp) => {
+    if (selectedId !== null && String(deleted.id) === selectedId) {
+      resetDirtyTabs()
+      onSelectedIdChange(pickFallbackRoleId(roles, deleted.id))
+    }
+  }
 
   return (
     <>
-      <ListPageCard
-        title="角色管理"
-        description="管理系统角色、数据权限范围及关联角色"
-        filters={filters}
-        actions={actions}
-        fullscreen={fullscreen}
+      {fullscreen.isFullscreen && <div ref={fullscreen.spacerRef} style={{ height: fullscreen.reservedHeight }} />}
+
+      <div
+        ref={fullscreen.fullscreenRef}
+        className={cn(
+          'flex min-h-0 flex-1 flex-col gap-4',
+          fullscreen.isFullscreen && 'h-screen bg-background p-4 md:p-6'
+        )}
       >
-        <TableFillArea fullscreen={fullscreen}>
-          <DataTable
-            table={table}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="font-heading text-xl font-semibold tracking-tight">角色管理</h1>
+            <p className="mt-0.5 text-xs text-muted-foreground">在左侧选择角色，集中配置功能权限、数据权限与成员</p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {canCreate && (
+              <Button type="button" size="sm" onClick={() => setFormTarget(null)}>
+                <Plus />
+                新增角色
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label="刷新角色列表"
+              title="刷新"
+              disabled={query.isFetching && !query.isPending}
+              onClick={() => void query.refetch()}
+            >
+              <RefreshCw className={cn(query.isFetching && !query.isPending && 'animate-spin')} />
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label={fullscreen.isFullscreen ? '退出全屏' : '全屏显示'}
+              title={fullscreen.isFullscreen ? '退出全屏' : '全屏显示'}
+              onClick={fullscreen.toggleFullscreen}
+            >
+              {fullscreen.isFullscreen ? <Minimize2 /> : <Maximize2 />}
+            </Button>
+          </div>
+        </div>
+
+        <div
+          ref={workbenchRef}
+          className={cn(
+            'grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[296px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]',
+            !fullscreen.isFullscreen && 'lg:h-(--role-workbench-height) lg:max-h-(--role-workbench-height) lg:flex-none'
+          )}
+        >
+          <RoleListPanel
+            roles={filteredRoles}
+            hasRawData={roles.length > 0}
+            selectedId={effectiveRole?.id ?? null}
+            keyword={keyword}
+            onKeywordChange={setKeyword}
             isLoading={query.isPending}
             isError={query.isError}
-            isShowingPreviousRows={query.isPlaceholderData}
             onRetry={() => void query.refetch()}
-            fillHeight
-            skeletonWidths={['mx-auto w-4', 'mx-auto w-6', 'w-24', 'w-20', 'mx-auto w-16 rounded-full', 'w-20']}
+            onSelect={handleSelectRole}
+            canCreate={canCreate}
+            onCreate={() => setFormTarget(null)}
           />
-        </TableFillArea>
-      </ListPageCard>
 
-      <RoleDetailDrawer roleId={detailRoleId} open={detailRoleId !== null} onClose={() => setDetailRoleId(null)} />
+          <RoleDetailWorkspace
+            role={effectiveRole}
+            emptyTitle={roles.length > 0 && keyword.trim() !== '' ? '当前搜索条件下没有匹配的角色' : undefined}
+            isLoading={query.isPending}
+            isError={query.isError}
+            onRetry={() => void query.refetch()}
+            activeTab={activeTab}
+            onTabChange={handleTabChange}
+            dirtyTabs={dirtyTabs}
+            discardVersion={discardVersion}
+            onDirtyChange={handleDirtyChange}
+            onEdit={role => setFormTarget(role)}
+            onDelete={setDeletingRole}
+          />
+        </div>
+      </div>
+
       <RoleFormDrawer
-        roleId={formTarget?.roleId ?? null}
-        open={formTarget !== null}
-        onClose={() => setFormTarget(null)}
+        roleId={formTarget === undefined ? null : (formTarget?.id ?? null)}
+        open={formTarget !== undefined}
+        onClose={() => setFormTarget(undefined)}
+        onCreated={handleCreated}
       />
-      <RolePermissionDrawer
-        role={permissionRole}
-        open={permissionRole !== null}
-        onClose={() => setPermissionRole(null)}
+
+      <RoleDeleteDialog
+        role={deletingRole}
+        open={deletingRole !== null}
+        onClose={() => setDeletingRole(null)}
+        onDeleted={handleDeleted}
       />
-      <RoleDataPermissionDrawer
-        role={dataPermissionRole}
-        open={dataPermissionRole !== null}
-        onClose={() => setDataPermissionRole(null)}
-      />
-      <RoleUserDrawer role={userRole} open={userRole !== null} onClose={() => setUserRole(null)} />
-      <RoleDeleteDialog role={deletingRole} open={deletingRole !== null} onClose={() => setDeletingRole(null)} />
+
+      <AlertDialog
+        open={pendingIntent !== null}
+        onOpenChange={open => {
+          if (!open) setPendingIntent(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle>
+            <AlertDialogDescription>
+              功能权限或数据权限中有尚未保存的修改，继续操作将丢失这些修改。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDiscard}>放弃修改并继续</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   )
 }

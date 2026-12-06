@@ -105,8 +105,46 @@ class DataRuleSqlBuilderTest {
             firstConditions, 2L, secondConditions));
 
         assertEquals(
-            "((t1.dept_id = 7) AND (t1.username LIKE 'o''brien')) OR ((t1.create_user = 5))",
+            "(((t1.dept_id = 7) AND (t1.username LIKE 'o''brien'))) OR ((t1.create_user = 5))",
             sql);
+    }
+
+    @Test
+    void shouldCombineConditionsLeftToRightWithExplicitGrouping() {
+        when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of("username", field(
+            "username", "username", DataValueTypeEnum.STRING), "deptId",
+            field("deptId", "dept_id", DataValueTypeEnum.NUMBER), "createUser", field(
+                "createUser", "create_user", DataValueTypeEnum.NUMBER)));
+        UserContext userContext = new UserContext();
+        userContext.setId(5L);
+        userContext.setDeptId(7L);
+        userContextHolder.when(UserContextHolder::getContext).thenReturn(userContext);
+        DataRuleDO rule = new DataRuleDO();
+        rule.setId(1L);
+        List<DataRuleConditionDO> conditions = List.of(condition("username",
+            DataRuleOperatorEnum.EQ, DataValueSourceEnum.FIXED, "a", DataValueTypeEnum.STRING,
+            null),
+            condition(
+                "deptId", DataRuleOperatorEnum.EQ, DataValueSourceEnum.CURRENT_DEPT, null, null,
+                DataRuleLogicEnum.OR),
+            condition(
+                "createUser", DataRuleOperatorEnum.EQ, DataValueSourceEnum.CURRENT_USER, null,
+                null, DataRuleLogicEnum.AND));
+
+        String sql = builder.build(RESOURCE_ID, "t1", List.of(rule), Map.of(1L, conditions));
+
+        assertEquals(
+            "((((t1.username = 'a') OR (t1.dept_id = 7)) AND (t1.create_user = 5)))", sql);
+    }
+
+    @Test
+    void shouldThrowWhenRuleHasNoConditions() {
+        when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of());
+        DataRuleDO rule = new DataRuleDO();
+        rule.setId(9L);
+
+        assertThrows(DataPermissionException.class, () -> builder.build(RESOURCE_ID, "t1", List.of(
+            rule), Map.of()));
     }
 
     @Test

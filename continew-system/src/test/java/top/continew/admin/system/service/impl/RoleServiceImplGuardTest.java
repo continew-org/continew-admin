@@ -36,6 +36,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
+import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWrapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -186,6 +187,58 @@ class RoleServiceImplGuardTest {
     }
 
     @Test
+    void shouldRejectDataScopeChangeForSystemRoleOnDataPermission() {
+        doReturn(role("custom", true, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .updateDataScope(ROLE_ID, DataScopeEnum.ALL, List.of(), false));
+
+        assertEquals("[测试角色] 是系统内置角色，不允许修改数据权限", exception.getMessage());
+        verify(roleDeptService(), never()).add(any(), eq(ROLE_ID));
+    }
+
+    @Test
+    void shouldRejectMissingRoleOnDataScopeUpdate() {
+        doReturn(null).when(roleService).getById(ROLE_ID);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .updateDataScope(ROLE_ID, DataScopeEnum.ALL, List.of(), false));
+
+        assertEquals("角色不存在", exception.getMessage());
+    }
+
+    @Test
+    void shouldRequireDeptForCustomDataScope() {
+        doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .updateDataScope(ROLE_ID, DataScopeEnum.CUSTOM, List.of(), false));
+
+        assertEquals("自定义数据权限下必须至少选择一个部门", exception.getMessage());
+    }
+
+    @Test
+    void shouldClearDeptsWhenDataScopeIsNotCustom() {
+        RoleDO role = role("custom", false, DataScopeEnum.ALL);
+        role.setDeptCheckStrictly(false);
+        doReturn(role).when(roleService).getById(ROLE_ID);
+
+        roleService.updateDataScope(ROLE_ID, DataScopeEnum.ALL, List.of(1L, 2L), false);
+
+        verify(roleDeptService()).add(eq(List.of()), eq(ROLE_ID));
+    }
+
+    @Test
+    void shouldRefreshUserContextWhenDataScopeChanges() {
+        doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
+        mockRoleUpdateChain();
+
+        roleService.updateDataScope(ROLE_ID, DataScopeEnum.ALL, List.of(), false);
+
+        transactionUtilsMock.verify(() -> TransactionUtils.afterCommit(any()));
+    }
+
+    @Test
     void shouldRejectDeleteOfSystemRole() {
         stubRoleQuery(List.of(role("测试角色", true, DataScopeEnum.DEPT)));
         List<Long> ids = List.of(ROLE_ID);
@@ -325,6 +378,15 @@ class RoleServiceImplGuardTest {
         doReturn(chain).when(chain).select(any(SFunction.class));
         doReturn(chain).when(chain).in(any(SFunction.class), any(Collection.class));
         when(chain.list()).thenReturn(roles);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void mockRoleUpdateChain() {
+        LambdaUpdateChainWrapper<RoleDO> chain = mock(LambdaUpdateChainWrapper.class);
+        when(chain.set(any(SFunction.class), any())).thenReturn(chain);
+        when(chain.eq(any(SFunction.class), any())).thenReturn(chain);
+        when(chain.update()).thenReturn(true);
+        when(roleMapper.lambdaUpdate()).thenReturn(chain);
     }
 
     private void stubIdQuery(java.util.Optional<RoleDO> result) {

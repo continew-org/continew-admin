@@ -78,16 +78,6 @@ public interface UserMapper extends DataPermissionMapper<UserDO> {
     @DataPermission
     @DataScopeResource(DataResourceConstants.USER)
     @Override
-    UserDO selectById(@Param("id") Serializable id);
-
-    @DataPermission
-    @DataScopeResource(DataResourceConstants.USER)
-    @Override
-    int updateById(@Param(Constants.ENTITY) UserDO entity);
-
-    @DataPermission
-    @DataScopeResource(DataResourceConstants.USER)
-    @Override
     int deleteById(@Param("id") Serializable id);
 
     /**
