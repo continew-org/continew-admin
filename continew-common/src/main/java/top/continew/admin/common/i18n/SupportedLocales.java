@@ -57,20 +57,15 @@ public final class SupportedLocales {
     }
 
     /**
-     * 显式参数优先于账号偏好，均未指定时再协商请求头，最终回退简体中文。
+     * 显式参数优先，未指定时协商请求头，最终回退简体中文。
      *
      * @param explicit       临时语言参数
-     * @param preference     已验证的账号偏好
      * @param acceptLanguage 浏览器语言范围与权重
      * @return 本次请求的规范语言
      */
-    public static Locale select(String explicit, Locale preference, String acceptLanguage) {
+    public static Locale select(String explicit, String acceptLanguage) {
         if (explicit != null && !explicit.isBlank()) {
             return normalizeOrChinese(explicit);
-        }
-        Locale saved = preference == null ? null : normalize(preference.toLanguageTag());
-        if (saved != null) {
-            return saved;
         }
         if (acceptLanguage == null || acceptLanguage.isBlank()) {
             return Locale.SIMPLIFIED_CHINESE;

@@ -14,20 +14,20 @@
  * limitations under the License.
  */
 
-package top.continew.admin.system.model.req.user;
-
-import io.swagger.v3.oas.annotations.media.Schema;
-
-import jakarta.validation.constraints.NotBlank;
+package top.continew.admin.common.context;
 
 /**
- * 本人语言偏好
+ * 已通过登录会话与令牌租户校验的账号身份。
  *
- * @param locale 支持的语言标记
+ * @param userId 用户 ID
+ * @param tenantId 令牌所属租户，单租户模式为空
  * @author Charles7c
  * @since 5.0.0
  */
-@Schema(description = "修改本人语言偏好")
-public record UserLocaleUpdateReq(@Schema(description = "界面语言",
-    example = "en-US") @NotBlank(message = "{user.locale.unsupported}") String locale) {
+public record VerifiedAccount(Long userId, Long tenantId) {
+
+    /**
+     * 请求属性名。
+     */
+    public static final String ATTRIBUTE = "continew.auth.verifiedAccount";
 }

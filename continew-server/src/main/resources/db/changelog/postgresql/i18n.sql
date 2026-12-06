@@ -180,3 +180,7 @@ WITH seed (id, dict_id, code, label, item_value, label_en) AS (VALUES
 UPDATE sys_dict_item i SET label_en = s.label_en FROM seed s JOIN sys_dict d ON d.id = s.dict_id AND d.code = s.code
 WHERE i.id = s.id AND i.dict_id = s.dict_id AND i.deleted = 0 AND d.deleted = 0 AND i.label_en IS NULL
   AND i.label = s.label AND i.value = s.item_value;
+
+-- changeset charles7c:3
+-- comment 移除账号语言偏好
+ALTER TABLE sys_user DROP COLUMN locale;

@@ -11,7 +11,7 @@ import type {
   WorkbenchStarBucket,
   WorkbenchStarsResp
 } from '@/lib/api/workbench'
-import { acceptProfileLocale, localeRevision, resetAccountLocale } from '@/lib/i18n/locale'
+import { chooseDeviceLocale, enterAccountScope, leaveAccountScope } from '@/lib/i18n/locale'
 import { workbenchKeys } from '@/lib/query-keys'
 import { Route } from '@/routes/(main)/(app)/dashboard/workplace/route'
 
@@ -84,7 +84,8 @@ function renderPage(client: QueryClient): string {
 
 describe('workbench panels', () => {
   it('renders English product copy without translating a nickname, a Hub release title or a contributor', () => {
-    acceptProfileLocale(localeRevision(), '7', null, 'en-US')
+    chooseDeviceLocale('en-US')
+    enterAccountScope('7', null)
     readUser.mockReturnValueOnce({ nickname: '工作台', loginTime: '2026-03-08 02:30:05' })
     try {
       const markup = renderWorkbench({
@@ -107,7 +108,8 @@ describe('workbench panels', () => {
       expect(markup).toContain('用户管理')
       expect(markup).not.toContain('近期提交')
     } finally {
-      resetAccountLocale()
+      chooseDeviceLocale('zh-CN')
+      leaveAccountScope()
     }
   })
 

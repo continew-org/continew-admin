@@ -2,13 +2,6 @@ import { http } from '@/lib/http'
 
 import type { UserPasswordUpdateReq } from './types'
 
-import type { Locale } from '@/lib/i18n/locale'
-
-/** Saves only the signed-in user's preference; the shared selector owns error feedback. */
-export function updateLocale(locale: Locale) {
-  return http.patch<void>('/user/profile/locale', { locale }, { silent: true, redirectOnForbidden: false })
-}
-
 export interface AvatarResp {
   avatar: string
 }

@@ -1,16 +1,6 @@
 export const common = {
   'locale.change': ['切换语言，当前：{name}', 'Change language, current: {name}'],
   'locale.label': ['界面语言', 'Display language'],
-  'locale.saving': ['正在保存语言…', 'Saving language…'],
-  'locale.unsaved': ['语言未保存，请重试', 'Language wasn’t saved. Try again.'],
-  'locale.unconfirmed': [
-    '未能确认语言是否保存，正在重新读取个人信息',
-    'Couldn’t confirm the save. Checking your profile again.'
-  ],
-  'locale.readFailed': [
-    '未能读取已保存的语言，当前显示未变。恢复连接后请刷新页面。',
-    'Could not read your saved language. The display is unchanged. Refresh after reconnecting.'
-  ],
   'locale.visitOnly': ['仅本次有效', 'For this visit only'],
   'http.expired': ['登录状态已失效，请重新登录', 'Your session has expired. Sign in again.'],
   'http.refreshUnavailable': [

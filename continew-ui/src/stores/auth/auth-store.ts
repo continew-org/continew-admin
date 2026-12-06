@@ -16,7 +16,7 @@ import {
   type SessionClearScope
 } from '@/lib/auth-session'
 import { assertGeneration, withSessionRequestLock } from '@/lib/http'
-import { acceptProfileLocale, localeRevision } from '@/lib/i18n/locale'
+import { enterAccountScope } from '@/lib/i18n/locale'
 import { t } from '@/lib/i18n/messages'
 import { encryptByRsa } from '@/lib/crypto'
 
@@ -155,7 +155,6 @@ export const createAuthStore = () => {
         const requestToken = ++loadToken
         set({ isLoadingUser: true })
 
-        const revision = localeRevision()
         const tenant = getTenantId()
         const promise = getUserInfo(options.silent)
           .then(user => {
@@ -164,9 +163,9 @@ export const createAuthStore = () => {
             }
 
             if (user.id == null || !String(user.id).trim()) throw new Error(t('auth.profileLoadError'))
-            const accepted = acceptProfileLocale(revision, String(user.id), tenant, user.locale)
+            enterAccountScope(String(user.id), tenant)
             set({
-              user: accepted ? user : { ...user, locale: get().user?.locale },
+              user,
               permissions: user.permissions ?? [],
               roles: user.roles ?? [],
               status: 'authenticated'

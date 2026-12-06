@@ -83,18 +83,17 @@ export function login(req: AccountLoginReq, tenantCode?: string) {
 
 登录密码在调用前经 `src/lib/crypto.ts` 的 `encryptByRsa` 用 `VITE_APP_RSA_PUBLIC_KEY` 加密（PKCS#1 v1.5 填充，与后端私钥配对）。
 
-## 请求语言与本人偏好
+## 请求语言
 
-自 5.0.0 起，Admin 接口支持 `zh-CN` 和 `en-US`，也接受 `zh`、`en`、下划线写法及大小写变体。请求按以下顺序选语言：
+自 5.0.0 起，Admin 接口支持 `zh-CN` 和 `en-US`，也接受 `zh`、`en`、下划线写法及大小写变体。界面语言保存在浏览器本地，不跟账号走；请求按以下顺序选语言：
 
 1. 非空的 `?locale=` 只覆盖这一次请求。不支持的显式值（如 `fr`）直接回退简体中文；空白参数按未指定处理。
-2. 已验证账号在当前租户保存的偏好。匿名、签名、凭据无效或租户不匹配的请求不借用账号偏好。权限或密码策略在会话检查前拒绝请求时，也只按请求参数和请求头选择错误提示语言，不刷新会话活跃时间。
-3. `Accept-Language` 中受支持且 `q` 大于零的语言，权重高的优先。同一种语言先看地区标记，再看泛语言和 `*`。例如未设偏好时，`en;q=1,en-US;q=0,zh;q=0.5` 选中文：`en-US` 已被明确排除。
-4. 都未命中时用简体中文，不取服务器操作系统的语言。
+2. `Accept-Language` 中受支持且 `q` 大于零的语言，权重高的优先。同一种语言先看地区标记，再看泛语言和 `*`。例如 `en;q=1,en-US;q=0,zh;q=0.5` 选中文：`en-US` 已被明确排除。
+3. 都未命中时用简体中文，不取服务器操作系统的语言。
 
-登录页的选择只存在浏览器的 `continew.locale.anonymous`。个人设置调用 `PATCH /user/profile/locale`，JSON 请求体为 `{"locale":"en-US"}`，需要本人凭据，不传用户 ID；空值或不支持的值不能保存。`GET /auth/user/info` 的 `data.locale` 是已保存的规范值，未设置为 `null`。单次请求 `GET /auth/user/info?locale=zh-CN` 可以得到中文 `msg` 和仍为 `en-US` 的 `data.locale`。跨设备登录或重新加载本人资料后才会更新界面，不会把一次 GET 的显示语言写回去。
+`buildHeaders` 为每个 Admin 请求注入当前界面语言的 `Accept-Language`，因此不传 `locale` 的请求自然使用界面语言；需要固定语言时再显式传 `?locale=`，不要给普通业务请求统一追加该参数。
 
-普通业务请求不要统一追加 `locale`，否则会盖过账号偏好。菜单和字典是按语言缓存的展示数据，查询函数显式传入该查询键中的语言，避免慢响应写进另一种语言的缓存。外站 `getRaw` 不经 Admin 的 `buildHeaders`，不会注入账号语言头。
+语言选择只存在浏览器的 `continew.locale`，登录前后是同一份：匿名页切换立即生效，登录沿用该选择，退出也不清除。菜单按「账号、租户、语言」缓存，字典按「编码、语言」缓存；换号、切换租户或切换语言后不复用旧缓存，查询函数显式传入该查询键中的语言，避免慢响应写进另一种语言的缓存。外站 `getRaw` 不经 Admin 的 `buildHeaders`，不会注入界面语言头。
 
 ## 会话与令牌存储
 
@@ -182,7 +181,8 @@ queryClient.invalidateQueries({ queryKey: userKeys.all })
 ## 相关源码
 
 - [AdminLocaleResolver](https://github.com/continew-org/continew-admin/blob/dev/continew-server/src/main/java/top/continew/admin/config/i18n/AdminLocaleResolver.java)：单次请求的语言来源
-- [UserProfileController](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/controller/UserProfileController.java)：本人偏好写入入口
+- [SupportedLocales](https://github.com/continew-org/continew-admin/blob/dev/continew-common/src/main/java/top/continew/admin/common/i18n/SupportedLocales.java)：支持范围、权重解析与回退
+- [locale.ts](https://github.com/continew-org/continew-admin/blob/dev/continew-ui/src/lib/i18n/locale.ts)：设备语言与账号作用域
 - [src/lib/http.ts](https://github.com/continew-org/continew-admin/blob/dev/continew-ui/src/lib/http.ts)：请求封装本体（地址合成、刷新、错误提示）
 - [src/lib/auth-session.ts](https://github.com/continew-org/continew-admin/blob/dev/continew-ui/src/lib/auth-session.ts)：Access Token 存储与认证代次
 - [src/lib/api/](https://github.com/continew-org/continew-admin/tree/dev/continew-ui/src/lib/api)：API 定义全目录

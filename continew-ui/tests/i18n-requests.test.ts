@@ -15,13 +15,14 @@ import {
   setSession,
   watchSessionOwner
 } from '@/lib/auth-session'
-import { downloadFile, getRaw, http, setForbiddenHandler } from '@/lib/http'
+import { downloadFile, getRaw, http } from '@/lib/http'
 import {
-  ANONYMOUS_LOCALE_KEY,
+  DEVICE_LOCALE_KEY,
+  chooseDeviceLocale,
   getLocale,
   getLocaleState,
   initializeLocale,
-  resetAccountLocale
+  leaveAccountScope
 } from '@/lib/i18n/locale'
 import { getCachedMenu, menuQueryKey } from '@/lib/menu-cache'
 import { queryClient } from '@/lib/query-client'
@@ -35,7 +36,7 @@ vi.mock('@/components/ui/toast', () => ({ toast: { add: notify } }))
 
 const transport = vi.fn<typeof fetch>()
 const envelope = (data: unknown, msg = '') => Response.json({ success: true, code: '0', msg, data })
-const profile = (id: string, locale: string | null) => envelope({ id, locale, permissions: [], roles: [] })
+const profile = (id: string) => envelope({ id, permissions: [], roles: [] })
 const requestHeaders = (index: number) => new Headers(transport.mock.calls[index][1]?.headers)
 const pathname = (input: RequestInfo | URL) => new URL(String(input), 'https://admin.example').pathname
 const paths = () => transport.mock.calls.map(([url]) => pathname(url).replace(/^\/api/, ''))
@@ -96,15 +97,16 @@ function fillQuota(storage: Storage) {
 function session(owner: string, tenant = '0') {
   setSession({ accessToken: token(owner), tenantId: tenant })
 }
-async function restore(owner: string, locale: string | null, tenant = '0') {
+async function restore(owner: string, device: 'zh-CN' | 'en-US' | null = null, tenant = '0') {
+  if (device) chooseDeviceLocale(device)
   session(owner, tenant)
-  transport.mockResolvedValueOnce(profile(owner, locale))
+  transport.mockResolvedValueOnce(profile(owner))
   await getAuthStore().getState().loadUser()
 }
 
-describe('admin requests and account locale', () => {
-  it('never PATCHes from the login page, sets the captcha/login headers and sends no private headers to the Hub', async () => {
-    await chooseLanguage('en-US', true)
+describe('admin requests and device locale', () => {
+  it('keeps the language choice local while setting the captcha/login headers and sending no private headers to the Hub', async () => {
+    chooseLanguage('en-US')
     expect(transport).not.toHaveBeenCalled()
     transport
       .mockResolvedValueOnce(envelope({ isEnabled: false }))
@@ -121,24 +123,24 @@ describe('admin requests and account locale', () => {
     expect(transport.mock.calls[2][1]).toMatchObject({ credentials: 'omit' })
     expect([...requestHeaders(2)]).toEqual([])
   })
-  it('keeps the sign-in page anonymous even when the previous account still has a valid token', async () => {
+  it('keeps the device language on the sign-in page even when the previous account still has a valid token', async () => {
     await restore('a', 'en-US')
-    resetAccountLocale()
-    expect(getLocale()).toBe('zh-CN')
-    await chooseLanguage('en-US', true)
+    leaveAccountScope()
+    expect(getLocale()).toBe('en-US')
     expect(paths()).toEqual(['/auth/user/info'])
-    expect(window.localStorage.getItem(ANONYMOUS_LOCALE_KEY)).toBe('en-US')
-    transport.mockResolvedValueOnce(profile('b', 'zh-CN')).mockResolvedValueOnce(envelope([]))
+    expect(window.localStorage.getItem(DEVICE_LOCALE_KEY)).toBe('en-US')
+    transport.mockResolvedValueOnce(profile('b')).mockResolvedValueOnce(envelope([]))
     session('b', '9')
     await ensureMenuLoaded()
-    expect(getLocaleState().scope).toEqual({ owner: 'b', tenant: '9', locale: 'zh-CN' })
+    expect(getLocaleState().scope).toEqual({ owner: 'b', tenant: '9', locale: 'en-US' })
   })
-  it('loads the profile before preloading a menu, pins the display query to that language and resumes the anonymous locale on logout', async () => {
+  it('loads the profile before preloading a menu, pins the display query to the device language and keeps it after logout', async () => {
+    chooseDeviceLocale('en-US')
     session('a')
-    transport.mockResolvedValueOnce(profile('a', 'en-US')).mockResolvedValueOnce(envelope([{ id: 5, title: 'Teams' }]))
+    transport.mockResolvedValueOnce(profile('a')).mockResolvedValueOnce(envelope([{ id: 5, title: 'Teams' }]))
     expect(await ensureMenuLoaded()).toEqual([{ id: 5, title: 'Teams' }])
     expect(paths()).toEqual(['/auth/user/info', '/auth/user/route'])
-    expect(requestHeaders(0).get('Accept-Language')).toBe('zh-CN')
+    expect(requestHeaders(0).get('Accept-Language')).toBe('en-US')
     expect(requestHeaders(1).get('Accept-Language')).toBe('en-US')
     expect(String(transport.mock.calls[0][0])).not.toContain('locale=')
     expect(String(transport.mock.calls[1][0])).toContain('locale=en-US')
@@ -151,92 +153,27 @@ describe('admin requests and account locale', () => {
     expect(requestHeaders(2).get('Accept-Language')).toBe('en-US')
     expect(ownsBrowserSession(token('a'))).toBe(false)
     expect(getCachedMenu({ owner: 'a', tenant: '0', locale: 'en-US' })).toBeNull()
-    expect(getLocale()).toBe('zh-CN')
-    expect(window.localStorage.getItem(ANONYMOUS_LOCALE_KEY)).toBeNull()
-  })
-  it('shares one account PATCH across entry points, keeps the old header until confirmation and never stores it as anonymous', async () => {
-    await restore('a', null)
-    const gate = deferred<Response>()
-    transport.mockReturnValueOnce(gate.promise)
-    const change = chooseLanguage('en-US')
-    await chooseLanguage('en-US')
-    expect(paths()).toEqual(['/auth/user/info', '/user/profile/locale'])
-    expect(transport.mock.calls[1][1]).toMatchObject({ method: 'PATCH', body: JSON.stringify({ locale: 'en-US' }) })
-    expect(requestHeaders(1).get('Accept-Language')).toBe('zh-CN')
-    expect(getLocaleState().saving).toBe(true)
-    gate.resolve(envelope(null))
-    await change
     expect(getLocale()).toBe('en-US')
-    expect(getAuthStore().getState().user?.locale).toBe('en-US')
-    expect(window.localStorage.getItem(ANONYMOUS_LOCALE_KEY)).toBeNull()
-    transport.mockResolvedValueOnce(profile('a', 'zh-CN'))
-    await getAuthStore().getState().loadUser()
-    expect(getLocale()).toBe('zh-CN')
-  })
-  it('shows an explicit server rejection verbatim once, or the localized save fallback when no message exists', async () => {
-    await restore('a', 'en-US')
-    for (const [msg, expected] of [
-      ['工作台', '工作台'],
-      ['', 'Language wasn’t saved. Try again.']
-    ]) {
-      notify.mockClear()
-      transport.mockResolvedValueOnce(Response.json({ success: false, code: '1', msg, data: null }))
-      await chooseLanguage('zh-CN')
-      expect(notify).toHaveBeenCalledExactlyOnceWith({ title: expected, type: 'error' })
-      expect(getLocaleState()).toMatchObject({ locale: 'en-US', saving: false })
-    }
-    expect(paths()).toEqual(['/auth/user/info', '/user/profile/locale', '/user/profile/locale'])
-  })
-  it('keeps a rejected preference in its editor without bypassing the normal forbidden handler for other requests', async () => {
-    const forbidden = vi.fn()
-    setForbiddenHandler(forbidden)
-    try {
-      await restore('a', 'en-US')
-      const rejected = () =>
-        Response.json({ success: false, code: '403', msg: 'Restricted', data: null }, { status: 403 })
-      transport.mockResolvedValueOnce(rejected()).mockResolvedValueOnce(rejected())
-      await chooseLanguage('zh-CN')
-      expect(forbidden).not.toHaveBeenCalled()
-      expect(getLocale()).toBe('en-US')
-      await expect(http.get('/private', { silent: true })).rejects.toThrow('Restricted')
-      expect(forbidden).toHaveBeenCalledTimes(1)
-    } finally {
-      setForbiddenHandler(null)
-    }
+    expect(window.localStorage.getItem(DEVICE_LOCALE_KEY)).toBe('en-US')
   })
   it('does not erase a different login persisted by another tab', async () => {
     await restore('a', 'en-US')
     window.localStorage.setItem('continew.access-token', 'another-session')
     window.localStorage.setItem('continew.tenant-id', 'other-tenant')
     clearSession()
-    expect(getLocale()).toBe('zh-CN')
+    expect(getLocale()).toBe('en-US')
     expect(window.localStorage.getItem('continew.access-token')).toBe('another-session')
     expect(window.localStorage.getItem('continew.tenant-id')).toBe('other-tenant')
   })
-  it('reconciles an unknown write result by GET, without a compensating PATCH', async () => {
+  it('discards a late profile across logout and a tenant change, including when both accounts share a UI language', async () => {
     await restore('a', 'zh-CN')
-    transport.mockRejectedValueOnce(new TypeError('connection closed')).mockResolvedValueOnce(profile('a', 'en-US'))
-    await chooseLanguage('en-US')
-    expect(paths()).toEqual(['/auth/user/info', '/user/profile/locale', '/auth/user/info'])
-    expect(getLocale()).toBe('en-US')
-    expect(notify).toHaveBeenCalledExactlyOnceWith({
-      title: '未能确认语言是否保存，正在重新读取个人信息',
-      type: 'warning'
-    })
-  })
-  it('discards a late profile and PATCH across logout and a tenant change, including when both accounts have the same UI language', async () => {
-    await restore('a', 'zh-CN')
-    const read = deferred<Response>(),
-      patch = deferred<Response>()
-    transport.mockReturnValueOnce(read.promise).mockReturnValueOnce(patch.promise)
-    const staleRead = getAuthStore().getState().loadUser(),
-      staleWrite = chooseLanguage('en-US')
+    const read = deferred<Response>()
+    transport.mockReturnValueOnce(read.promise)
+    const staleRead = getAuthStore().getState().loadUser()
     getAuthStore().getState().clearLocalSession()
     await restore('b', 'zh-CN', '9')
-    read.resolve(profile('a', 'en-US'))
-    patch.resolve(envelope(null))
+    read.resolve(profile('a'))
     await expect(staleRead).rejects.toMatchObject({ code: 'SESSION_CHANGED' })
-    await staleWrite
     expect(getAuthStore().getState().user?.id).toBe('b')
     expect(getLocaleState().scope).toEqual({ owner: 'b', tenant: '9', locale: 'zh-CN' })
     expect(notify).not.toHaveBeenCalled()
@@ -246,7 +183,7 @@ describe('admin requests and account locale', () => {
     queryClient.setQueryData(menuQueryKey(getLocaleState().scope), [{ id: 4, title: 'Only A' }])
     const result = withCurrentMenu(routes => routes.map(route => route.title))
     session('b', '9')
-    transport.mockResolvedValueOnce(profile('b', 'en-US')).mockResolvedValueOnce(envelope([{ id: 8, title: 'Only B' }]))
+    transport.mockResolvedValueOnce(profile('b')).mockResolvedValueOnce(envelope([{ id: 8, title: 'Only B' }]))
     await expect(result).resolves.toEqual(['Only B'])
   })
   it('retries navigation in the current language instead of consuming a superseded empty result', async () => {
@@ -256,10 +193,9 @@ describe('admin requests and account locale', () => {
     const read = vi.fn(routes => routes.map((route: { title: string }) => route.title))
     const pending = withCurrentMenu(read)
     await vi.waitFor(() => expect(paths().at(-1)).toBe('/auth/user/route'))
-    transport.mockResolvedValueOnce(envelope(null))
-    await chooseLanguage('en-US')
     transport.mockResolvedValueOnce(envelope([{ id: 7, title: '运营标题' }]))
-    stale.resolve(envelope([{ id: 7, title: '旧标题' }]))
+    chooseLanguage('en-US')
+    stale.resolve(envelope(null))
     await expect(pending).resolves.toEqual(['运营标题'])
     expect(read).toHaveBeenCalledOnce()
     expect(String(transport.mock.calls.at(-1)?.[0])).toContain('locale=en-US')
@@ -284,7 +220,7 @@ describe('admin requests and account locale', () => {
       if (reason === 'offline') reading.reject(new TypeError('offline'))
       else if (reason === 'replaced') {
         session('b', '9')
-        reading.resolve(profile('a', 'en-US'))
+        reading.resolve(profile('a'))
       } else reading.resolve(new Response(null, { status: reason === 'expired' ? 401 : 403 }))
       await refresh
       if (reason === 'offline') {
@@ -300,17 +236,6 @@ describe('admin requests and account locale', () => {
       }
     }
   )
-  it('reports an inconclusive profile read without repeating the locale write', async () => {
-    await restore('a', 'en-US')
-    transport.mockRejectedValueOnce(new TypeError('offline')).mockRejectedValueOnce(new TypeError('offline'))
-    await chooseLanguage('zh-CN')
-    expect(paths()).toEqual(['/auth/user/info', '/user/profile/locale', '/auth/user/info'])
-    expect(getLocale()).toBe('en-US')
-    expect(notify).toHaveBeenLastCalledWith({
-      title: expect.stringContaining('Refresh after reconnecting'),
-      type: 'error'
-    })
-  })
   it.each([
     ['captcha', getImageCaptcha],
     ['download', () => downloadFile('/export')]
@@ -396,7 +321,7 @@ describe('admin requests and account locale', () => {
         localStorage: shared,
         sessionStorage: window.sessionStorage
       })
-      shared.setItem(ANONYMOUS_LOCALE_KEY, 'zh-CN')
+      shared.setItem(DEVICE_LOCALE_KEY, 'en-US')
       await restore('same', 'en-US', '9')
       transport.mockResolvedValueOnce(envelope([{ id: 5, title: 'Teams' }]))
       const menu = await ensureMenuLoaded()
@@ -418,7 +343,7 @@ describe('admin requests and account locale', () => {
       peer.hydrateSession()
       expect(peer.getAccessToken()).toBe(token('same'))
       const peerStore = (await import('@/stores/auth/auth-store')).getAuthStore()
-      transport.mockResolvedValueOnce(profile('same', 'en-US'))
+      transport.mockResolvedValueOnce(profile('same'))
       await peerStore.getState().loadUser()
       const peerExpired = vi.fn(() => peerStore.getState().clearLocalSession())
       const stopPeer = peer.watchSessionOwner(peerExpired)
@@ -462,9 +387,9 @@ describe('admin requests and account locale', () => {
         expect(shared.getItem('continew.session-owner')).toBe('same')
         expect(shared.getItem('continew.access-token')).toBe(token('same'))
         expect(shared.getItem('continew.tenant-id')).toBe('9')
-        expect(shared.getItem(ANONYMOUS_LOCALE_KEY)).toBe('zh-CN')
+        expect(shared.getItem(DEVICE_LOCALE_KEY)).toBe('en-US')
         expect(getCachedMenu(scope)).toEqual(menu)
-        expect(peerStore.getState()).toMatchObject({ status: 'authenticated', user: { id: 'same', locale: 'en-US' } })
+        expect(peerStore.getState()).toMatchObject({ status: 'authenticated', user: { id: 'same' } })
         peer.hydrateSession()
         expect(peer.getAccessToken()).toBe(token('same'))
         expect(peer.getTenantId()).toBe('9')
@@ -502,19 +427,6 @@ describe('admin requests and account locale', () => {
     })
     expect(requestHeaders(3).get('X-Tenant-Id')).toBe('0')
   })
-  it('never retries a locale PATCH with a different session’s refresh cookie or logs that session out', async () => {
-    browserLock()
-    setSession({ accessToken: token('a'), tenantId: '0' })
-    transport.mockResolvedValueOnce(profile('a', 'en-US'))
-    await getAuthStore().getState().loadUser()
-    transport
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
-      .mockResolvedValueOnce(envelope({ accessToken: token('b'), tenantId: '0' }))
-    await chooseLanguage('zh-CN')
-    expect(paths()).toEqual(['/auth/user/info', '/user/profile/locale', '/auth/refresh'])
-    expect(getAccessToken()).toBeNull()
-    expect(getLocaleState().scope).toBeNull()
-  })
   it.each([
     ['b', '0'],
     ['a', '9']
@@ -542,7 +454,7 @@ describe('admin requests and account locale', () => {
     await vi.waitFor(() => expect(paths().at(-1)).toBe('/auth/user/info'))
     expect(queryClient.getQueryData(messages.queryKey)).toBeUndefined()
     expect(transport.mock.calls[1][1]?.signal?.aborted).toBe(true)
-    info.resolve(profile(owner, 'zh-CN'))
+    info.resolve(profile(owner))
     await login
     const current = { list: [{ title: 'current' }], total: 1 }
     transport.mockResolvedValueOnce(envelope(current)).mockResolvedValueOnce(envelope(current))
@@ -721,7 +633,7 @@ describe('admin requests and account locale', () => {
         if (path.endsWith('/auth/user/info')) {
           const id =
             new Headers(init?.headers).get('Authorization') === `Bearer ${token('second', 2)}` ? 'second' : 'first'
-          return profile(id, 'en-US')
+          return profile(id)
         }
         const current = ++count
         const id = current === 1 ? 'first' : 'second'
@@ -761,7 +673,7 @@ describe('admin requests and account locale', () => {
     async phase => {
       const shared = window.localStorage
       session('first', '9')
-      transport.mockResolvedValueOnce(profile('same-account', 'en-US'))
+      transport.mockResolvedValueOnce(profile('same-account'))
       await getAuthStore().getState().loadUser()
       transport.mockClear()
       const start = deferred<void>()
@@ -807,7 +719,7 @@ describe('admin requests and account locale', () => {
       browserLock()
       transport
         .mockResolvedValueOnce(envelope({ accessToken: token('next'), tenantId: '9' }))
-        .mockResolvedValueOnce(profile('same-account', 'en-US'))
+        .mockResolvedValueOnce(profile('same-account'))
       await store.getState().socialLogin({ source: 'test' })
       expect(store.getState().user?.id).toBe('same-account')
       peer.hydrateSession()
@@ -919,7 +831,7 @@ describe('admin requests and account locale', () => {
       })
       transport
         .mockResolvedValueOnce(envelope({ accessToken: token('stale'), tenantId: '0' }))
-        .mockResolvedValueOnce(profile('stale', 'zh-CN'))
+        .mockResolvedValueOnce(profile('stale'))
       const pending = store.socialLogin({ source: 'first' })
       if (action === 'clear') store.clearLocalSession()
       else session('next', '9')
@@ -933,7 +845,7 @@ describe('admin requests and account locale', () => {
     queuedBrowserLock()
     transport
       .mockResolvedValueOnce(envelope({ accessToken: token('first'), tenantId: '0' }))
-      .mockResolvedValueOnce(profile('first', 'en-US'))
+      .mockResolvedValueOnce(profile('first'))
     const store = getAuthStore().getState()
     const first = store.socialLogin({ source: 'first' })
     const second = store.socialLogin({ source: 'second' })
@@ -1087,7 +999,7 @@ describe('admin requests and account locale', () => {
     expect(getAccessToken()).toBeNull()
     expect(localStorage.getItem('continew.session-owner')).toBe('second')
   })
-  it('uses the active account language when logging out explicitly, without adding tenant or locale query parameters', async () => {
+  it('uses the device language when logging out explicitly, without adding tenant or locale query parameters', async () => {
     await restore('a', 'en-US')
     const lock = browserLock()
     transport.mockResolvedValueOnce(envelope(null))
@@ -1102,6 +1014,6 @@ describe('admin requests and account locale', () => {
     expect(requestHeaders(1).get('Accept-Language')).toBe('en-US')
     expect(requestHeaders(1).has('X-Tenant-Id')).toBe(false)
     clearSession()
-    expect(getLocale()).toBe('zh-CN')
+    expect(getLocale()).toBe('en-US')
   })
 })

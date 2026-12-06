@@ -71,7 +71,7 @@ export function useMenuRoutes() {
   })
 }
 
-/** Restore the authenticated owner and their saved language before consulting either menu cache. */
+/** Restore the authenticated owner before consulting either menu cache. */
 export async function ensureMenuLoaded(): Promise<RouteResp[]> {
   const generation = getAuthGeneration()
   try {

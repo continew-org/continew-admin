@@ -16,8 +16,6 @@
 
 package top.continew.admin.system.controller;
 
-import cn.dev33.satoken.exception.NotLoginException;
-import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.util.StrUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -35,7 +33,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -48,12 +45,10 @@ import top.continew.admin.system.enums.SocialSourceEnum;
 import top.continew.admin.system.model.entity.user.UserSocialDO;
 import top.continew.admin.system.model.req.user.UserBasicInfoUpdateReq;
 import top.continew.admin.system.model.req.user.UserEmailUpdateReq;
-import top.continew.admin.system.model.req.user.UserLocaleUpdateReq;
 import top.continew.admin.system.model.req.user.UserPasswordUpdateReq;
 import top.continew.admin.system.model.req.user.UserPhoneUpdateReq;
 import top.continew.admin.system.model.resp.AvatarResp;
 import top.continew.admin.system.model.resp.user.UserSocialBindResp;
-import top.continew.admin.system.service.UserLocalePreferenceService;
 import top.continew.admin.system.service.UserService;
 import top.continew.admin.system.service.UserSocialService;
 import top.continew.starter.auth.justauth.AuthRequestFactory;
@@ -83,7 +78,6 @@ public class UserProfileController {
     private static final String DECRYPT_FAILED = "auth.password.currentDecryptFailed";
     private static final String CAPTCHA_EXPIRED = "auth.captcha.expired";
     private final UserService userService;
-    private final UserLocalePreferenceService localePreferences;
     private final UserSocialService userSocialService;
     // 第三方登录为可选能力，未启用时 Starter 不注册 AuthRequestFactory，故惰性获取
     private final ObjectProvider<AuthRequestFactory> authRequestFactoryProvider;
@@ -113,25 +107,6 @@ public class UserProfileController {
     @PatchMapping("/basic/info")
     public void updateBasicInfo(@RequestBody @Valid UserBasicInfoUpdateReq req) {
         userService.updateBasicInfo(req, UserContextHolder.getUserId());
-    }
-
-    /**
-     * 修改当前已认证账号的语言偏好。
-     *
-     * @param req 语言偏好
-     * @param account 经登录会话和租户校验的账号
-     * @since 5.0.0
-     */
-    @Operation(summary = "修改语言偏好", description = "修改本人的界面语言")
-    @PatchMapping("/locale")
-    public void updateLocale(@RequestBody @Valid UserLocaleUpdateReq req,
-        @Parameter(hidden = true) @RequestAttribute(
-            name = UserLocalePreferenceService.ACCOUNT_ATTRIBUTE,
-            required = false) UserLocalePreferenceService.Account account) {
-        if (account == null) {
-            throw new NotLoginException("需要本人登录凭据", StpUtil.TYPE, NotLoginException.NOT_TOKEN);
-        }
-        localePreferences.update(account, req.locale());
     }
 
     /**

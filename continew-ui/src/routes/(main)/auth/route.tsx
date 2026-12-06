@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react'
-import { resetAccountLocale } from '@/lib/i18n/locale'
+import { leaveAccountScope } from '@/lib/i18n/locale'
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 import { cn } from 'cn'
 
@@ -26,8 +26,8 @@ function AuthBrand({ logo, title, className }: { logo: string; title: string; cl
 }
 
 function AuthLayout() {
-  // The sign-in form belongs to the browser, even if another account still has a token.
-  useLayoutEffect(resetAccountLocale, [])
+  // The sign-in form belongs to the device, even if another account still has a token.
+  useLayoutEffect(() => leaveAccountScope(), [])
   const { title, logo, copyright, beian } = useSiteOptions()
 
   return (
@@ -36,7 +36,7 @@ function AuthLayout() {
         <header className="mb-8 flex items-center justify-between md:justify-end">
           <AuthBrand logo={logo} title={title} className="md:hidden" />
           <div className="flex shrink-0 items-center gap-1">
-            <LanguageSwitcher anonymous />
+            <LanguageSwitcher />
             <ThemeSwitcher showTooltip={false} />
           </div>
         </header>
