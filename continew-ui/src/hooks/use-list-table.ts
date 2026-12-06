@@ -11,6 +11,7 @@ import {
 
 import { usePageClamp } from '@/hooks/use-page-clamp'
 import { dataTableFeatures, type DataTableFeatures } from '@/lib/data-table-features'
+import { pinActionsColumn } from '@/lib/table-pin-actions'
 
 interface PageData<TRow> {
   readonly list: TRow[]
@@ -74,6 +75,8 @@ export function useListTable<TRow extends RowData, TData extends PageData<TRow>>
     features: dataTableFeatures,
     data: query.data?.list ?? emptyRows,
     columns,
+    enableColumnPinning: false,
+    initialState: { columnPinning: pinActionsColumn(columns), columnSizing: { actions: 96 } },
     state: { columnVisibility, pagination },
     manualPagination: true,
     rowCount,

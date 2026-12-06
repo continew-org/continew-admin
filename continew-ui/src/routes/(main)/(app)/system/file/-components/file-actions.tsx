@@ -31,7 +31,7 @@ export function FileActions({ file, canDownload, canUpdate, canDelete, handlers 
   const isDir = file.type === 0
 
   return (
-    <div className="flex items-center justify-end">
+    <div className="inline-flex items-center">
       <RowActionsMenu>
         <DropdownMenuGroup>
           <DropdownMenuItem

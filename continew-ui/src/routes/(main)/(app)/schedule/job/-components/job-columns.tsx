@@ -46,7 +46,8 @@ function RowActions({
   onAction: (action: JobAction, job: JobResp) => void
 }) {
   const { t } = useI18n()
-  const hasGroup = canTrigger || canUpdate || canViewLogs
+  const canEditInMenu = canGet && canUpdate
+  const hasGroup = canTrigger || canEditInMenu || canViewLogs
   const hasSecondary = hasGroup || canDelete
 
   return (
@@ -64,6 +65,16 @@ function RowActions({
             >
               <Eye />
             </Button>
+          ) : canUpdate ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t('crud.edit')}
+              title={t('crud.edit')}
+              onClick={() => onAction('edit', job)}
+            >
+              <Pen />
+            </Button>
           ) : undefined
         }
       >
@@ -75,7 +86,7 @@ function RowActions({
                 {t('job.run')}
               </DropdownMenuItem>
             ) : null}
-            {canUpdate ? (
+            {canEditInMenu ? (
               <DropdownMenuItem onClick={() => onAction('edit', job)}>
                 <Pen />
                 {t('crud.edit')}

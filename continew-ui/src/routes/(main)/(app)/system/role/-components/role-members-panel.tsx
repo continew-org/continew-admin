@@ -19,6 +19,8 @@ import { t as translateNow, type Translator } from '@/lib/i18n/messages'
 import { listRoleUsers, roleKeys, type RoleResp, type RoleUserResp, unassignRoleFromUsers } from '@/lib/api/role'
 import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 import { dataTableFeatures, type DataTableFeatures } from '@/lib/data-table-features'
+import { getPinnedCellStyle } from '@/lib/pinned-column-style'
+import { pinActionsColumn } from '@/lib/table-pin-actions'
 
 import { RoleUserAddDrawer } from './role-user-add-drawer'
 
@@ -211,6 +213,8 @@ export function RoleMembersPanel({ role, canAssign, canUnassign }: RoleMembersPa
     features: dataTableFeatures,
     data: query.data?.list ?? EMPTY_MEMBERS,
     columns,
+    enableColumnPinning: false,
+    initialState: { columnPinning: pinActionsColumn(columns), columnSizing: { actions: 96 } },
     state: { pagination, rowSelection },
     manualPagination: true,
     rowCount: total,
@@ -251,12 +255,16 @@ export function RoleMembersPanel({ role, canAssign, canUnassign }: RoleMembersPa
       </div>
 
       <div className="flex min-h-[320px] min-w-0 flex-1 flex-col rounded-md border *:data-[slot=table-container]:min-h-0 *:data-[slot=table-container]:flex-1 *:data-[slot=table-container]:overflow-auto md:min-h-0">
-        <Table>
+        <Table scrollArea>
           <TableHeader>
             {table.getHeaderGroups().map(headerGroup => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map(header => (
-                  <TableHead key={header.id}>
+                  <TableHead
+                    key={header.id}
+                    pinned={header.column.getIsPinned()}
+                    style={getPinnedCellStyle(header.column)}
+                  >
                     {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                   </TableHead>
                 ))}
@@ -267,9 +275,9 @@ export function RoleMembersPanel({ role, canAssign, canUnassign }: RoleMembersPa
           <TableBody>
             {table.getRowModel().rows.length ? (
               table.getRowModel().rows.map(row => (
-                <TableRow key={row.id} className={row.getIsSelected() ? 'bg-muted/30' : undefined}>
+                <TableRow key={row.id} data-state={row.getIsSelected() ? 'selected' : undefined}>
                   {row.getVisibleCells().map(cell => (
-                    <TableCell key={cell.id}>
+                    <TableCell key={cell.id} pinned={cell.column.getIsPinned()} style={getPinnedCellStyle(cell.column)}>
                       <table.FlexRender cell={cell} />
                     </TableCell>
                   ))}

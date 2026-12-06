@@ -435,7 +435,11 @@ export function Tabbar() {
             if (initialIndex !== index) useTabsStore.getState().moveTab(initialIndex, index)
           }}
         >
-          <div ref={scrollRef} className="min-w-0 flex-1 scrollbar-none overflow-x-auto motion-safe:scroll-smooth">
+          <div
+            ref={scrollRef}
+            data-slot="app-tabbar-viewport"
+            className="no-scrollbar min-w-0 flex-1 overflow-x-auto motion-safe:scroll-smooth"
+          >
             <div ref={trackRef} className="flex h-full w-max items-stretch gap-0.5 px-1.5">
               {tabs.map((tab, index) => (
                 <Tab

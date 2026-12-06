@@ -46,7 +46,7 @@ export function RowActionsMenu({
   )
 
   if (!primary) {
-    return menu
+    return showMenu ? menu : null
   }
 
   return (

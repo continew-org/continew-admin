@@ -49,7 +49,11 @@ function Table({ className, scrollArea = false, ...props }: TableProps) {
   }
 
   return (
-    <ScrollAreaPrimitive.Root ref={containerRef} data-slot="table-container" className="relative w-full">
+    <ScrollAreaPrimitive.Root
+      ref={containerRef}
+      data-slot="table-container"
+      className="relative w-full [--table-pin-end-shadow:none] [--table-pin-shadow-color:rgb(0_0_0/0.16)] [--table-pin-start-shadow:none] data-[overflow-x-end]:[--table-pin-end-shadow:inset_-10px_0_8px_-8px_var(--table-pin-shadow-color)] data-[overflow-x-start]:[--table-pin-start-shadow:inset_10px_0_8px_-8px_var(--table-pin-shadow-color)] dark:[--table-pin-shadow-color:rgb(0_0_0/0.45)]"
+    >
       <ScrollAreaPrimitive.Viewport
         data-slot="table-viewport"
         className="size-full max-h-[inherit] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -83,7 +87,16 @@ function TableScrollbar({ orientation }: { readonly orientation: 'horizontal' | 
 }
 
 function TableHeader({ className, ...props }: React.ComponentProps<'thead'>) {
-  return <thead data-slot="table-header" className={cn('[&_tr]:border-b', className)} {...props} />
+  return (
+    <thead
+      data-slot="table-header"
+      className={cn(
+        'bg-[linear-gradient(var(--table-header-tint,var(--muted)),var(--table-header-tint,var(--muted))),linear-gradient(var(--table-surface,var(--card)),var(--table-surface,var(--card)))] [&_tr]:border-b [&_tr]:hover:bg-transparent',
+        className
+      )}
+      {...props}
+    />
+  )
 }
 
 function TableBody({ className, ...props }: React.ComponentProps<'tbody'>) {
@@ -106,6 +119,7 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
       data-slot="table-row"
       className={cn(
         'border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted',
+        '[--table-row-tint:transparent] hover:[--table-row-tint:color-mix(in_oklab,var(--muted)_50%,transparent)] has-aria-expanded:[--table-row-tint:color-mix(in_oklab,var(--muted)_50%,transparent)] data-[state=selected]:[--table-row-tint:var(--muted)]',
         className
       )}
       {...props}
@@ -113,24 +127,43 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
   )
 }
 
-function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
+function TableHead({ className, pinned, ...props }: React.ComponentProps<'th'> & { pinned?: false | 'start' | 'end' }) {
   return (
     <th
       data-slot="table-head"
+      data-pinned={pinned || undefined}
       className={cn(
         'h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0',
-        className
+        className,
+        pinned &&
+          'sticky z-20 bg-[linear-gradient(var(--table-header-tint,var(--muted)),var(--table-header-tint,var(--muted))),linear-gradient(var(--table-surface,var(--card)),var(--table-surface,var(--card)))]',
+        pinned && "after:pointer-events-none after:absolute after:top-0 after:-bottom-px after:w-3 after:content-['']",
+        pinned === 'start' &&
+          'left-0 after:left-full after:shadow-[var(--table-pin-shadow,var(--table-pin-start-shadow,none))]',
+        pinned === 'end' &&
+          'right-0 after:right-full after:shadow-[var(--table-pin-shadow,var(--table-pin-end-shadow,none))]'
       )}
       {...props}
     />
   )
 }
 
-function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
+function TableCell({ className, pinned, ...props }: React.ComponentProps<'td'> & { pinned?: false | 'start' | 'end' }) {
   return (
     <td
       data-slot="table-cell"
-      className={cn('p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0', className)}
+      data-pinned={pinned || undefined}
+      className={cn(
+        'p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0',
+        className,
+        pinned &&
+          'sticky z-1 bg-[linear-gradient(var(--table-row-tint,transparent),var(--table-row-tint,transparent)),linear-gradient(var(--table-surface,var(--card)),var(--table-surface,var(--card)))]',
+        pinned && "after:pointer-events-none after:absolute after:top-0 after:-bottom-px after:w-3 after:content-['']",
+        pinned === 'start' &&
+          'left-0 after:left-full after:shadow-[var(--table-pin-shadow,var(--table-pin-start-shadow,none))]',
+        pinned === 'end' &&
+          'right-0 after:right-full after:shadow-[var(--table-pin-shadow,var(--table-pin-end-shadow,none))]'
+      )}
       {...props}
     />
   )

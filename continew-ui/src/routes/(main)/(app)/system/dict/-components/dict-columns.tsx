@@ -7,7 +7,8 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { RowActionsMenu } from '@/components/row-actions-menu'
 import { StatusCell } from '@/components/status-cell'
 import { TextCell } from '@/components/text-cell'
-import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { Button } from '@/components/ui/button'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import type { DictItemResp } from '@/lib/api/dict'
 import type { DataTableFeatures } from '@/lib/data-table-features'
 
@@ -27,25 +28,27 @@ function RowActions({ item, options }: { item: DictItemResp; options: DictItemCo
 
   return (
     <div className="flex items-center justify-center">
-      <RowActionsMenu>
-        {canUpdate && (
-          <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => onAction('update', item)}>
+      <RowActionsMenu
+        primary={
+          canUpdate ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t('crud.edit')}
+              title={t('crud.edit')}
+              onClick={() => onAction('update', item)}
+            >
               <Pencil />
-              {t('crud.edit')}
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-        )}
+            </Button>
+          ) : undefined
+        }
+        showMenu={canDelete}
+      >
         {canDelete && (
-          <>
-            {canUpdate && <DropdownMenuSeparator />}
-            <DropdownMenuGroup>
-              <DropdownMenuItem variant="destructive" onClick={() => onAction('delete', item)}>
-                <Trash2 />
-                {t('crud.delete')}
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-          </>
+          <DropdownMenuItem variant="destructive" onClick={() => onAction('delete', item)}>
+            <Trash2 />
+            {t('crud.delete')}
+          </DropdownMenuItem>
         )}
       </RowActionsMenu>
     </div>

@@ -8,6 +8,7 @@ import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/lib/i18n'
 import type { DataTableFeatures } from '@/lib/data-table-features'
+import { getPinnedCellStyle } from '@/lib/pinned-column-style'
 
 interface DataTableProps<TRow extends RowData> {
   readonly table: ReactTable<DataTableFeatures, TRow>
@@ -88,10 +89,13 @@ export function DataTable<TRow extends RowData>({
               {headerGroup.headers.map(header => (
                 <TableHead
                   key={header.id}
+                  pinned={header.column.getIsPinned()}
+                  style={getPinnedCellStyle(header.column)}
                   className={cn(
                     // A tinted band separates the header from the rows; `bg-background` would match
                     // the card in light mode, where `--card` and `--background` are the same colour.
                     'bg-muted py-4 font-normal',
+                    header.column.id === 'actions' && 'text-center',
                     // A collapsed table paints its borders as one grid below the sticky cell, so the
                     // header draws its edges itself: the bottom one sits on the collapsed border it
                     // replaces, the top one just inside the cell where the scroll port cannot clip it.
@@ -100,9 +104,8 @@ export function DataTable<TRow extends RowData>({
                         // A sticky cell must paint an opaque fill of its own: `--muted` is translucent
                         // in the dark palette, so scrolled rows would bleed through the header. Keep
                         // the muted tint by stacking it over the opaque card colour underneath.
-                        'sticky top-0 z-10 bg-[linear-gradient(var(--muted),var(--muted)),linear-gradient(var(--card),var(--card))]',
-                        "before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-border before:content-['']",
-                        "after:absolute after:inset-x-0 after:-bottom-px after:h-px after:bg-border after:content-['']"
+                        'sticky top-0 z-10 bg-[linear-gradient(var(--muted),var(--muted)),linear-gradient(var(--table-surface,var(--card)),var(--table-surface,var(--card)))]',
+                        "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-bottom-px before:border-y before:border-border before:content-['']"
                       )
                   )}
                 >
@@ -116,9 +119,14 @@ export function DataTable<TRow extends RowData>({
         <TableBody className={cn(fillHeight && '[&_tr:last-child]:border-b')}>
           {rows.length ? (
             rows.map(row => (
-              <TableRow key={row.id} className={cn(row.getIsSelected() && 'bg-muted/30')}>
+              <TableRow key={row.id} data-state={row.getIsSelected() ? 'selected' : undefined}>
                 {row.getVisibleCells().map(cell => (
-                  <TableCell key={cell.id} className="py-3.5">
+                  <TableCell
+                    key={cell.id}
+                    pinned={cell.column.getIsPinned()}
+                    style={getPinnedCellStyle(cell.column)}
+                    className={cn('py-3.5', cell.column.id === 'actions' && 'text-center')}
+                  >
                     <table.FlexRender cell={cell} />
                   </TableCell>
                 ))}

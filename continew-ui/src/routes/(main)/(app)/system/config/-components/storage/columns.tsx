@@ -4,6 +4,7 @@ import { CircleCheck, CircleSlash, PenLine, Star, Trash2 } from 'lucide-react'
 
 import { RowActionsMenu } from '@/components/row-actions-menu'
 import { StatusCell } from '@/components/status-cell'
+import { Button } from '@/components/ui/button'
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { usePermission } from '@/hooks/use-permission'
 import { useI18n } from '@/lib/i18n'
@@ -35,10 +36,10 @@ export interface StorageColumnOptions {
 }
 
 /** Sum of the local column widths, so the fixed layout keeps them instead of squeezing. */
-export const LOCAL_TABLE_MIN_WIDTH = 'min-w-[1200px]'
+export const LOCAL_TABLE_MIN_WIDTH = 'min-w-[1232px]'
 
 /** Sum of the object-storage column widths. */
-export const OSS_TABLE_MIN_WIDTH = 'min-w-[1584px]'
+export const OSS_TABLE_MIN_WIDTH = 'min-w-[1616px]'
 
 function getNameColumn(t: Translator): StorageColumn {
   return {
@@ -84,31 +85,37 @@ function RowActions({
   const canEdit = hasPermission('system:storage:update')
   const canToggleStatus = hasPermission('system:storage:updateStatus') && !isDefault
   const canRemove = hasPermission('system:storage:delete') && !isDefault
-  const hasRowGroup = canPromote || canEdit
 
   return (
-    <div className="flex items-center justify-end">
-      <RowActionsMenu>
-        {hasRowGroup && (
+    <div className="flex items-center justify-center">
+      <RowActionsMenu
+        primary={
+          canEdit ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t('crud.edit')}
+              title={t('crud.edit')}
+              onClick={() => onAction('edit', storage)}
+            >
+              <PenLine />
+            </Button>
+          ) : undefined
+        }
+        showMenu={canPromote || canToggleStatus || canRemove}
+      >
+        {canPromote && (
           <DropdownMenuGroup>
-            {canPromote && (
-              <DropdownMenuItem disabled={!isEnabled} onClick={() => onAction('setDefault', storage)}>
-                <Star />
-                {t('crud.setDefault')}
-              </DropdownMenuItem>
-            )}
-            {canEdit && (
-              <DropdownMenuItem onClick={() => onAction('edit', storage)}>
-                <PenLine />
-                {t('crud.edit')}
-              </DropdownMenuItem>
-            )}
+            <DropdownMenuItem disabled={!isEnabled} onClick={() => onAction('setDefault', storage)}>
+              <Star />
+              {t('crud.setDefault')}
+            </DropdownMenuItem>
           </DropdownMenuGroup>
         )}
 
         {canToggleStatus && (
           <>
-            {hasRowGroup && <DropdownMenuSeparator />}
+            {canPromote && <DropdownMenuSeparator />}
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={() => onAction('toggleStatus', storage)}>
                 {isEnabled ? <CircleSlash /> : <CircleCheck />}
@@ -120,7 +127,7 @@ function RowActions({
 
         {canRemove && (
           <>
-            {(hasRowGroup || canToggleStatus) && <DropdownMenuSeparator />}
+            {(canPromote || canToggleStatus) && <DropdownMenuSeparator />}
             <DropdownMenuGroup>
               <DropdownMenuItem variant="destructive" onClick={() => onAction('delete', storage)}>
                 <Trash2 />
@@ -138,8 +145,8 @@ function actionsColumn(onAction: (action: StorageAction, storage: StorageResp) =
   return {
     id: 'actions',
     header: t('crud.actions'),
-    width: 'w-20',
-    headerClassName: 'text-right',
+    width: 'w-28',
+    headerClassName: 'text-center',
     cell: storage => <RowActions storage={storage} onAction={onAction} />
   }
 }

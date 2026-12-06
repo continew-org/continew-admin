@@ -19,6 +19,7 @@ import { useFullscreenTransition } from '@/hooks/use-fullscreen-transition'
 import { usePermission } from '@/hooks/use-permission'
 import { deptKeys, exportDept, getDeptTree, type DeptResp } from '@/lib/api/dept'
 import { dataTableFeatures } from '@/lib/data-table-features'
+import { pinActionsColumn } from '@/lib/table-pin-actions'
 import { reportError } from '@/lib/http'
 import { cn } from 'cn'
 
@@ -125,6 +126,8 @@ export function DeptList() {
     features: dataTableFeatures,
     data: filteredTree,
     columns,
+    enableColumnPinning: false,
+    initialState: { columnPinning: pinActionsColumn(columns), columnSizing: { actions: 96 } },
     getSubRows: (row: DeptResp) => row.children,
     // Real IDs, so expanding or filtering keeps row identity and does not remount every row.
     getRowId: row => String(row.id),

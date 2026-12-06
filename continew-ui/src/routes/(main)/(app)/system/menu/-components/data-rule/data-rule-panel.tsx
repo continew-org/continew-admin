@@ -14,6 +14,7 @@ import { type DataResourceResp, type DataRuleResp, listDataRules } from '@/lib/a
 import { dataTableFeatures } from '@/lib/data-table-features'
 import { useI18n } from '@/lib/i18n'
 import { dataRuleKeys } from '@/lib/query-keys'
+import { pinActionsColumn } from '@/lib/table-pin-actions'
 
 import { createDataRuleColumns, type DataRuleAction } from './data-rule-columns'
 import { DataRuleDeleteDialog } from './data-rule-delete-dialog'
@@ -55,6 +56,8 @@ export function DataRulePanel({ resource }: DataRulePanelProps) {
     features: dataTableFeatures,
     data: query.data ?? EMPTY_ROWS,
     columns,
+    enableColumnPinning: false,
+    initialState: { columnPinning: pinActionsColumn(columns), columnSizing: { actions: 96 } },
     state: { columnVisibility: COLUMN_VISIBILITY },
     manualPagination: true,
     getRowId: row => String(row.id)

@@ -56,7 +56,7 @@ type RowActionsProps = Omit<TenantColumnOptions, 'rowOffset'> & { readonly tenan
 
 function RowActions({ tenant, canGet, canUpdate, canUpdateAdminPassword, canDelete, onAction }: RowActionsProps) {
   const { t } = useI18n()
-  const hasGroup = canUpdate
+  const hasGroup = canGet && canUpdate
   const hasSecondary = canUpdateAdminPassword || canDelete
 
   return (
@@ -73,6 +73,16 @@ function RowActions({ tenant, canGet, canUpdate, canUpdateAdminPassword, canDele
               onClick={() => onAction('detail', tenant)}
             >
               <Eye />
+            </Button>
+          ) : canUpdate ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t('tenant.edit')}
+              title={t('tenant.edit')}
+              onClick={() => onAction('edit', tenant)}
+            >
+              <Pen />
             </Button>
           ) : undefined
         }
