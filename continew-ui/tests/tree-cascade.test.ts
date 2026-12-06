@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { toggleCheckedKeys } from '@/lib/tree-check'
+import { toggleCheckedKeys, withAncestorKeys } from '@/lib/tree-check'
 import { buildTreeIndex, type TreeNodeData } from '@/lib/tree-index'
 
 const chain: TreeNodeData[] = [
@@ -72,5 +72,19 @@ describe('toggleCheckedKeys', () => {
 
   it('only toggles the node itself in strict mode', () => {
     expect(toggle(chain, [], 'L', { checkStrictly: true })).toEqual(['L'])
+  })
+})
+
+describe('withAncestorKeys', () => {
+  it('adds every ancestor a partially checked branch depends on', () => {
+    expect(withAncestorKeys(buildTreeIndex(siblings), ['L1']).sort()).toEqual(['L1', 'P1', 'R'])
+  })
+
+  it('merges the ancestors shared by sibling branches once', () => {
+    expect(withAncestorKeys(buildTreeIndex(siblings), ['L1', 'L2']).sort()).toEqual(['L1', 'L2', 'P1', 'P2', 'R'])
+  })
+
+  it('leaves a complete selection as it is', () => {
+    expect(withAncestorKeys(buildTreeIndex(chain), ['L', 'P', 'R']).sort()).toEqual(['L', 'P', 'R'])
   })
 })

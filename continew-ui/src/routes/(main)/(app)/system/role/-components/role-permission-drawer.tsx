@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toast'
+import { buildTreeIndex } from '@/components/ui/tree'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
 import { useLastRecord } from '@/hooks/use-last-record'
 import { MENU_TYPE_KEYS, type MenuType } from '@/lib/api/menu'
@@ -27,6 +28,7 @@ import {
   type RoleResp,
   updateRolePermission
 } from '@/lib/api/role'
+import { withAncestorKeys } from '@/lib/tree-check'
 
 import { useRoleDetail } from './use-role-detail'
 
@@ -88,6 +90,14 @@ export function RolePermissionDrawer({ role, open, onClose }: RolePermissionDraw
   })
 
   const treeNodes = React.useMemo(() => toCheckablePermissionNodes(permTree.data ?? [], t), [permTree.data, t])
+  const treeIndex = React.useMemo(() => buildTreeIndex(treeNodes), [treeNodes])
+
+  // The switch is on in cascade mode; a half-checked branch still needs its parent menus, or the
+  // granted leaves never reach the route tree.
+  const menuIdsToSubmit = React.useMemo(
+    () => (menuCheckStrictly ? selectedMenuIds : withAncestorKeys(treeIndex, selectedMenuIds.map(String))),
+    [menuCheckStrictly, selectedMenuIds, treeIndex]
+  )
 
   const handleSave = async () => {
     if (roleId === null) return
@@ -96,7 +106,7 @@ export function RolePermissionDrawer({ role, open, onClose }: RolePermissionDraw
     try {
       await updateRolePermission(roleId, {
         roleId,
-        menuIds: selectedMenuIds,
+        menuIds: menuIdsToSubmit,
         menuCheckStrictly
       })
 
