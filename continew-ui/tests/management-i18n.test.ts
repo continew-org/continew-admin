@@ -6,29 +6,29 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PaginationArrow } from '@/components/pagination-arrow'
 import { formatLocalDateTime } from '@/lib/display-date'
 import { useI18n } from '@/lib/i18n'
-import { chooseAnonymousLocale, resetAccountLocale } from '@/lib/i18n/locale'
+import { chooseDeviceLocale, leaveAccountScope } from '@/lib/i18n/locale'
 import { translator } from '@/lib/i18n/messages'
 import { dictKeys } from '@/lib/query-keys'
 import { createDeptColumns } from '@/routes/(main)/(app)/system/dept/-components/dept-columns'
 import { createDictItemColumns } from '@/routes/(main)/(app)/system/dict/-components/dict-columns'
 import { fileTypeLabel } from '@/routes/(main)/(app)/system/file/-components/file-display'
 import { useNoticeDicts } from '@/routes/(main)/(app)/system/notice/-components/use-notice-dicts'
-import { createRoleColumns } from '@/routes/(main)/(app)/system/role/-components/role-columns'
+import { DATA_SCOPE_KEYS } from '@/lib/api/role'
 import { createUserColumns } from '@/routes/(main)/(app)/system/user/-components/user-columns'
 import { genderLabel, userLabel } from '@/routes/(main)/(app)/system/user/-components/user-display'
 
 afterEach(() => {
-  resetAccountLocale()
-  chooseAnonymousLocale('zh-CN')
+  leaveAccountScope()
+  chooseDeviceLocale('zh-CN')
 })
 
 describe('management screens', () => {
   it.each([
-    ['zh-CN', '英文标题', '英文标签', '昵称', '角色名称', '部门名称'],
-    ['en-US', 'English title', 'English label', 'Nickname', 'Role name', 'Department name']
+    ['zh-CN', '英文标题', '英文标签', '昵称', '角色名称', '部门名称', '全部数据'],
+    ['en-US', 'English title', 'English label', 'Nickname', 'Role name', 'Department name', 'All data']
   ] as const)(
     'builds table headers in %s without changing column identity',
-    (locale, englishTitle, englishLabel, nickname, role, dept) => {
+    (locale, englishTitle, englishLabel, nickname, role, dept, allDataScope) => {
       const t = translator(locale)
       const action = vi.fn()
       const opts = { canUpdate: true, canDelete: true, onAction: action }
@@ -39,9 +39,8 @@ describe('management screens', () => {
       expect(createUserColumns(action, 0, [], t)).toContainEqual(
         expect.objectContaining({ accessorKey: 'nickname', header: nickname })
       )
-      expect(createRoleColumns(action, t)).toContainEqual(
-        expect.objectContaining({ accessorKey: 'name', header: role })
-      )
+      expect(t('role.name')).toBe(role)
+      expect(t(DATA_SCOPE_KEYS[1])).toBe(allDataScope)
       expect(createDeptColumns(action, t)).toContainEqual(
         expect.objectContaining({ accessorKey: 'name', header: dept })
       )
@@ -67,18 +66,18 @@ describe('management screens', () => {
       )
     }
     const view = createElement(QueryClientProvider, { client }, createElement(Options))
-    chooseAnonymousLocale('zh-CN')
+    chooseDeviceLocale('zh-CN')
     expect(renderToStaticMarkup(view)).toContain('所有人 | 系统消息 | 女 | 文档 | 系统消息(reader)')
-    chooseAnonymousLocale('en-US')
+    chooseDeviceLocale('en-US')
     expect(renderToStaticMarkup(view)).toContain('Everyone | 系统消息 | Female | Document | 系统消息(reader)')
   })
 
   it('uses localized pagination labels without changing disabled link semantics', () => {
     const arrow = createElement(PaginationArrow, { direction: 'previous', disabled: true, onClick: vi.fn() })
-    chooseAnonymousLocale('en-US')
+    chooseDeviceLocale('en-US')
     expect(renderToStaticMarkup(arrow)).toContain('aria-label="Previous page"')
     expect(renderToStaticMarkup(arrow)).toContain('aria-disabled="true"')
-    chooseAnonymousLocale('zh-CN')
+    chooseDeviceLocale('zh-CN')
     expect(renderToStaticMarkup(arrow)).toContain('aria-label="上一页"')
   })
 

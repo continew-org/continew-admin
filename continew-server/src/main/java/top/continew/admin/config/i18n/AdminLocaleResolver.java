@@ -30,7 +30,7 @@ import java.util.Enumeration;
 import java.util.Locale;
 
 /**
- * 仅从请求协商语言，账号偏好由认证拦截器在校验会话和租户后提供。
+ * 仅从请求参数和 Accept-Language 协商语言。
  *
  * @author Charles7c
  * @since 5.0.0
@@ -38,43 +38,22 @@ import java.util.Locale;
 @Component(DispatcherServlet.LOCALE_RESOLVER_BEAN_NAME)
 public class AdminLocaleResolver implements LocaleResolver {
 
-    /**
-     * 本次请求已验证的账号偏好。
-     */
-    public static final String PREFERENCE_ATTRIBUTE = "continew.locale.preference";
     private static final String PARAMETER = "locale";
-
-    /**
-     * 是否指定了临时语言（即使不支持，也不需要读取账号偏好）。
-     *
-     * @param request 当前请求
-     * @return 是否有非空白的临时语言
-     */
-    public static boolean hasExplicitLocale(HttpServletRequest request) {
-        String value = request.getParameter(PARAMETER);
-        return value != null && !value.isBlank();
-    }
 
     @Override
     public Locale resolveLocale(HttpServletRequest request) {
         String explicit = request.getParameter(PARAMETER);
         if (explicit != null && !explicit.isBlank()) {
-            return SupportedLocales.select(explicit, null, null);
-        }
-        Locale preference = (Locale) request.getAttribute(PREFERENCE_ATTRIBUTE);
-        Locale saved =
-            preference == null ? null : SupportedLocales.normalize(preference.toLanguageTag());
-        if (saved != null) {
-            return saved;
+            return SupportedLocales.select(explicit, null);
         }
         Enumeration<String> headers = request.getHeaders(HttpHeaders.ACCEPT_LANGUAGE);
         String header = headers == null ? null : String.join(",", Collections.list(headers));
-        return SupportedLocales.select(null, null, header);
+        return SupportedLocales.select(null, header);
     }
 
     @Override
     public void setLocale(HttpServletRequest request, @Nullable HttpServletResponse response,
         @Nullable Locale locale) {
-        throw new UnsupportedOperationException("请求语言只读，账号偏好通过个人设置修改");
+        throw new UnsupportedOperationException("请求语言只读，请通过 locale 参数或 Accept-Language 指定");
     }
 }

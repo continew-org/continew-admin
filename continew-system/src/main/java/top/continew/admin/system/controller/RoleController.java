@@ -37,10 +37,13 @@ import top.continew.admin.system.model.query.RoleQuery;
 import top.continew.admin.system.model.query.RoleUserQuery;
 import top.continew.admin.system.model.req.RolePermissionUpdateReq;
 import top.continew.admin.system.model.req.RoleReq;
+import top.continew.admin.system.model.req.data.RoleDataPermissionReq;
+import top.continew.admin.system.model.resp.data.RoleDataPermissionResp;
 import top.continew.admin.system.model.resp.role.RoleDetailResp;
 import top.continew.admin.system.model.resp.role.RolePermissionResp;
 import top.continew.admin.system.model.resp.role.RoleResp;
 import top.continew.admin.system.model.resp.role.RoleUserResp;
+import top.continew.admin.system.service.DataRuleService;
 import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleService;
 import top.continew.admin.system.service.UserRoleService;
@@ -71,6 +74,24 @@ public class RoleController
 
     private final UserRoleService userRoleService;
     private final MenuService menuService;
+    private final DataRuleService dataRuleService;
+
+    @Operation(summary = "查询数据权限", description = "查询角色数据权限")
+    @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
+    @SaCheckPermission("system:role:dataPermission")
+    @GetMapping("/{id}/dataPermission")
+    public RoleDataPermissionResp getDataPermission(@PathVariable("id") Long id) {
+        return dataRuleService.getRolePermission(id);
+    }
+
+    @Operation(summary = "修改数据权限", description = "修改角色数据范围、数据规则和字段权限")
+    @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
+    @SaCheckPermission("system:role:dataPermission")
+    @PutMapping("/{id}/dataPermission")
+    public void updateDataPermission(@PathVariable("id") Long id,
+        @RequestBody @Valid RoleDataPermissionReq req) {
+        dataRuleService.updateRolePermission(id, req);
+    }
 
     @Operation(summary = "查询角色权限树列表", description = "查询角色权限树列表")
     @SaCheckPermission("system:role:updatePermission")

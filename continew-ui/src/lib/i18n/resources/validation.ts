@@ -213,5 +213,19 @@ export const validation = {
     '重试间隔必须是不小于 1 的整数',
     'Enter a whole number of at least 1 for the retry interval.'
   ],
-  'validation.jobParallelism': ['并行数必须是不小于 1 的整数', 'Enter a whole number of at least 1 for parallelism.']
+  'validation.jobParallelism': ['并行数必须是不小于 1 的整数', 'Enter a whole number of at least 1 for parallelism.'],
+  'validation.dataRuleFieldRequired': ['请选择字段', 'Choose a field'],
+  'validation.dataRuleValueLength': [
+    '条件值长度不能超过 255 个字符',
+    'Use up to 255 characters for the condition value.'
+  ],
+  'validation.dataRuleValueRequired': ['条件值不能为空', 'Enter a condition value.'],
+  'validation.dataRuleResourceRequired': ['请选择数据资源', 'Choose a data resource'],
+  'validation.dataRuleNameRequired': ['规则名称不能为空', 'Enter a rule name.'],
+  'validation.dataRuleNameLength': ['规则名称长度不能超过 64 个字符', 'Use up to 64 characters for the rule name.'],
+  'validation.dataRuleDescriptionLength': [
+    '描述长度不能超过 255 个字符',
+    'Use up to 255 characters for the description.'
+  ],
+  'validation.dataRuleConditionsRequired': ['至少添加一个条件', 'Add at least one condition.']
 } as const

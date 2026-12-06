@@ -16,18 +16,21 @@
 
 package top.continew.admin.system.mapper.user;
 
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Constants;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
-import org.apache.ibatis.annotations.Update;
+import top.continew.admin.common.annotation.DataScopeResource;
 import top.continew.admin.common.base.mapper.DataPermissionMapper;
+import top.continew.admin.common.constant.DataResourceConstants;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.resp.user.UserDetailResp;
 import top.continew.starter.encrypt.field.annotation.FieldEncrypt;
 import top.continew.starter.extension.datapermission.annotation.DataPermission;
 
+import java.io.Serializable;
 import java.util.List;
 
 /**
@@ -46,6 +49,7 @@ public interface UserMapper extends DataPermissionMapper<UserDO> {
      * @return 分页列表信息
      */
     @DataPermission(tableAlias = "t1")
+    @DataScopeResource(value = DataResourceConstants.USER, tableAlias = "t1")
     IPage<UserDetailResp> selectUserPage(@Param("page") IPage<UserDO> page,
         @Param(Constants.WRAPPER) QueryWrapper<UserDO> queryWrapper);
 
@@ -56,8 +60,25 @@ public interface UserMapper extends DataPermissionMapper<UserDO> {
      * @return 列表信息
      */
     @DataPermission(tableAlias = "t1")
+    @DataScopeResource(value = DataResourceConstants.USER, tableAlias = "t1")
     List<UserDetailResp> selectUserList(
         @Param(Constants.WRAPPER) QueryWrapper<UserDO> queryWrapper);
+
+    @DataPermission
+    @DataScopeResource(DataResourceConstants.USER)
+    @Override
+    List<UserDO> selectList(@Param(Constants.WRAPPER) Wrapper<UserDO> queryWrapper);
+
+    @DataPermission
+    @DataScopeResource(DataResourceConstants.USER)
+    @Override
+    List<UserDO> selectList(IPage<UserDO> page,
+        @Param(Constants.WRAPPER) Wrapper<UserDO> queryWrapper);
+
+    @DataPermission
+    @DataScopeResource(DataResourceConstants.USER)
+    @Override
+    int deleteById(@Param("id") Serializable id);
 
     /**
      * 根据用户名查询
@@ -94,25 +115,4 @@ public interface UserMapper extends DataPermissionMapper<UserDO> {
      */
     @Select("SELECT nickname FROM sys_user WHERE id = #{id} AND deleted = 0")
     String selectNicknameById(@Param("id") Long id);
-
-    /**
-     * 在当前租户读取未删除账号的语言偏好。
-     *
-     * @param id 用户 ID
-     * @return 语言偏好，未设置或账号不存在时为空
-     * @since 5.0.0
-     */
-    @Select("SELECT locale FROM sys_user WHERE id = #{id} AND deleted = 0")
-    String selectLocale(@Param("id") long id);
-
-    /**
-     * 仅更新当前租户中未删除账号的语言偏好。
-     *
-     * @param id 用户 ID
-     * @param locale 规范语言标记
-     * @return 更新行数
-     * @since 5.0.0
-     */
-    @Update("UPDATE sys_user SET locale = #{locale} WHERE id = #{id} AND deleted = 0")
-    int updateLocale(@Param("id") long id, @Param("locale") String locale);
 }

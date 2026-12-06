@@ -33,6 +33,7 @@ import {
   type PackageReq
 } from '@/lib/api/package'
 import { tenantKeys } from '@/lib/api/tenant'
+import { withAncestorKeys } from '@/lib/tree-check'
 
 import { toMenuTreeNodes, usePackageMenuTree } from './use-package-menu-tree'
 import { usePackageDetail } from './use-package-detail'
@@ -121,17 +122,10 @@ export function PackageFormDrawer({ packageId, open, onClose }: PackageFormDrawe
   const [menuError, setMenuError] = React.useState(false)
 
   /** The checked ids plus every ancestor they need, in the ids the backend sent. */
-  const selectedMenuIds = React.useCallback(() => {
-    const keys = new Set(checkedKeys.map(String))
-
-    for (const key of keys) {
-      for (const ancestor of treeIndex.ancestorsMap.get(key) ?? []) {
-        keys.add(String(ancestor))
-      }
-    }
-
-    return [...keys].map(key => rawMenuIds.get(key) ?? key)
-  }, [checkedKeys, treeIndex, rawMenuIds])
+  const selectedMenuIds = React.useCallback(
+    () => withAncestorKeys(treeIndex, checkedKeys.map(String)).map(key => rawMenuIds.get(key) ?? key),
+    [checkedKeys, treeIndex, rawMenuIds]
+  )
 
   const form = useForm({
     defaultValues: EMPTY_FORM,

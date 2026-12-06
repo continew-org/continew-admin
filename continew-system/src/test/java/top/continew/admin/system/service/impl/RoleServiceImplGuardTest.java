@@ -36,6 +36,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
+import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWrapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +49,8 @@ import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.mapper.RoleMapper;
+import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
+import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.req.RoleReq;
 import top.continew.admin.system.service.MenuService;
@@ -104,7 +107,8 @@ class RoleServiceImplGuardTest {
         menuService = mock(MenuService.class);
         RoleMenuService roleMenuService = mock(RoleMenuService.class);
         RoleDeptService roleDeptService = mock(RoleDeptService.class);
-        roleService = spy(new RoleServiceImpl(roleMenuService, roleDeptService));
+        roleService = spy(new RoleServiceImpl(roleMenuService, roleDeptService,
+            mock(RoleDataRuleMapper.class), mock(RoleDataFieldMapper.class)));
         ReflectionTestUtils.setField(roleService, "userRoleService", userRoleService);
         ReflectionTestUtils.setField(roleService, "menuService", menuService);
         ReflectionTestUtils.setField(roleService, "baseMapper", roleMapper);
@@ -180,6 +184,58 @@ class RoleServiceImplGuardTest {
         roleService.update(req(RoleCodeEnum.SUPER_ADMIN.getCode()), ROLE_ID);
 
         verify(roleDeptService(), never()).add(any(), eq(ROLE_ID));
+    }
+
+    @Test
+    void shouldRejectDataScopeChangeForSystemRoleOnDataPermission() {
+        doReturn(role("custom", true, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .updateDataScope(ROLE_ID, DataScopeEnum.ALL, List.of(), false));
+
+        assertEquals("[测试角色] 是系统内置角色，不允许修改角色数据权限", exception.getMessage());
+        verify(roleDeptService(), never()).add(any(), eq(ROLE_ID));
+    }
+
+    @Test
+    void shouldRejectMissingRoleOnDataScopeUpdate() {
+        doReturn(null).when(roleService).getById(ROLE_ID);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .updateDataScope(ROLE_ID, DataScopeEnum.ALL, List.of(), false));
+
+        assertEquals("角色不存在或无权限", exception.getMessage());
+    }
+
+    @Test
+    void shouldRequireDeptForCustomDataScope() {
+        doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .updateDataScope(ROLE_ID, DataScopeEnum.CUSTOM, List.of(), false));
+
+        assertEquals("自定义数据权限下必须至少选择一个部门", exception.getMessage());
+    }
+
+    @Test
+    void shouldClearDeptsWhenDataScopeIsNotCustom() {
+        RoleDO role = role("custom", false, DataScopeEnum.ALL);
+        role.setDeptCheckStrictly(false);
+        doReturn(role).when(roleService).getById(ROLE_ID);
+
+        roleService.updateDataScope(ROLE_ID, DataScopeEnum.ALL, List.of(1L, 2L), false);
+
+        verify(roleDeptService()).add(List.of(), ROLE_ID);
+    }
+
+    @Test
+    void shouldRefreshUserContextWhenDataScopeChanges() {
+        doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
+        mockRoleUpdateChain();
+
+        roleService.updateDataScope(ROLE_ID, DataScopeEnum.ALL, List.of(), false);
+
+        transactionUtilsMock.verify(() -> TransactionUtils.afterCommit(any()));
     }
 
     @Test
@@ -322,6 +378,15 @@ class RoleServiceImplGuardTest {
         doReturn(chain).when(chain).select(any(SFunction.class));
         doReturn(chain).when(chain).in(any(SFunction.class), any(Collection.class));
         when(chain.list()).thenReturn(roles);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void mockRoleUpdateChain() {
+        LambdaUpdateChainWrapper<RoleDO> chain = mock(LambdaUpdateChainWrapper.class);
+        when(chain.set(any(SFunction.class), any())).thenReturn(chain);
+        when(chain.eq(any(SFunction.class), any())).thenReturn(chain);
+        when(chain.update()).thenReturn(true);
+        when(roleMapper.lambdaUpdate()).thenReturn(chain);
     }
 
     private void stubIdQuery(java.util.Optional<RoleDO> result) {

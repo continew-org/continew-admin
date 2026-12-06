@@ -2,10 +2,9 @@ import { randomUUID } from 'node:crypto'
 
 import { expect, type Locator, type Page, type Request, type Response } from '@playwright/test'
 
-import { apiResponse, findTitleByPath, isApiPath, verifyLogout, type RouteNode } from './helpers'
+import { apiResponse, findTitleByPath, verifyLogout, type RouteNode } from './helpers'
 import { DICT, INFO, ITEM, MENU, SUCCESS, success, test, type Id, type Language, type Owner } from './i18n-fixtures'
 
-const PREFERENCE = '/api/user/profile/locale'
 const LOGIN = '/api/auth/login'
 const ROUTES = '/api/auth/user/route'
 const EN_SWITCH = 'Change language, current: English'
@@ -13,13 +12,14 @@ const ZH_SWITCH = '切换语言，当前：简体中文'
 const zh = 'zh-CN'
 const en = 'en-US'
 
-// 仅本文件使用英语浏览器；不复用 setup 的 cookies、匿名语言或账号偏好。
+// 仅本文件使用英语浏览器；不复用 setup 的 cookies 或设备语言。
 test.use({ locale: en, storageState: { cookies: [], origins: [] } })
 
-function watchPreferences(page: Page): Request[] {
+function watchProfileWrites(page: Page): Request[] {
   const writes: Request[] = []
   page.on('request', request => {
-    if (isApiPath(request.url(), PREFERENCE) && request.method() === 'PATCH') writes.push(request)
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/user/profile') && request.method() !== 'GET') writes.push(request)
   })
   return writes
 }
@@ -43,7 +43,7 @@ async function chooseAnonymousChinese(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: ZH_SWITCH, exact: true })).toBeVisible()
 }
 
-async function signIn(page: Page, owner: Owner, language: Language, saved: Language | null = null): Promise<Response> {
+async function signIn(page: Page, owner: Owner, language: Language): Promise<Response> {
   const chinese = language === zh
   await page.getByRole('textbox', { name: chinese ? '用户名' : 'Username', exact: true }).fill(owner.username)
   await page.getByLabel(chinese ? '密码' : 'Password', { exact: true }).fill(owner.password)
@@ -55,24 +55,17 @@ async function signIn(page: Page, owner: Owner, language: Language, saved: Langu
   expect(await login.request().headerValue('accept-language')).toBe(language)
   await success(login, language)
   expect(await info.request().headerValue('accept-language')).toBe(language)
-  const profile = await success<{ id: Id; username: string; nickname: string; locale: Language | null }>(
-    info,
-    saved ?? language
-  )
-  expect(profile).toMatchObject({ id: owner.id, username: owner.username, nickname: owner.nickname, locale: saved })
+  const profile = await success<{ id: Id; username: string; nickname: string }>(info, language)
+  expect(profile).toMatchObject({ id: owner.id, username: owner.username, nickname: owner.nickname })
+  expect(profile).not.toHaveProperty('locale')
   await expect(page).toHaveURL(/\/dashboard\/workplace$/)
-  await expect(page.locator('html')).toHaveAttribute('lang', saved ?? language)
+  await expect(page.locator('html')).toHaveAttribute('lang', language)
   return info
 }
 
-test('键盘选择的匿名语言与本人偏好分离，新浏览器登录恢复账号语言，退出恢复匿名语言', async ({
-  page,
-  browser,
-  baseURL,
-  records
-}) => {
+test('匿名选择的设备语言即时生效，登录、刷新与退出都不改写它', async ({ page, browser, baseURL, records }) => {
   const owner = await records.owner()
-  const writes = watchPreferences(page)
+  const writes = watchProfileWrites(page)
   await chooseAnonymousChinese(page)
   const first = await signIn(page, owner, zh)
   expect(writes).toHaveLength(0)
@@ -83,16 +76,7 @@ test('键盘选择的匿名语言与本人偏好分离，新浏览器登录恢�
   await page.getByRole('tab', { name: '个人信息', exact: true }).click()
   const personal = page.getByRole('tabpanel', { name: '个人信息', exact: true })
   await personal.getByRole('button', { name: ZH_SWITCH, exact: true }).click()
-  const [patch] = await Promise.all([
-    apiResponse(page, 'PATCH', PREFERENCE),
-    page.getByRole('menuitemradio', { name: 'English', exact: true }).click()
-  ])
-  expect(patch.request().postDataJSON()).toEqual({ locale: en })
-  expect(await patch.request().headerValue('accept-language')).toBe(zh)
-  expect(
-    (await patch.request().headerValue('authorization')) === (await first.request().headerValue('authorization'))
-  ).toBe(true)
-  await success(patch, zh)
+  await page.getByRole('menuitemradio', { name: 'English', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', en)
   const translated = page.getByRole('tabpanel', { name: 'Personal information', exact: true })
   await expect(translated.getByText('Display language', { exact: true })).toBeVisible()
@@ -101,23 +85,26 @@ test('键盘选择的匿名语言与本人偏好分离，新浏览器登录恢�
   await page.getByRole('button', { name: 'Change password', exact: true }).click()
   await expect(page.getByLabel('Current password', { exact: true })).toHaveAttribute('aria-invalid', 'true')
   await expect(page.getByText('Enter your current password', { exact: true })).toBeVisible()
-  expect(writes).toHaveLength(1)
+  expect(writes).toHaveLength(0)
+
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('lang', en)
+  await expect(page.getByRole('tab', { name: 'Personal information', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'User menu', exact: true }).click()
+  await verifyLogout(page, page.getByRole('menuitem', { name: /^Sign out\b/ }), first, owner.username, SUCCESS[en])
+  await expect(page).toHaveURL(/\/auth\/login/)
+  await expect(page.locator('html')).toHaveAttribute('lang', en)
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
 
   const other = await browser.newContext({ baseURL, locale: en, storageState: { cookies: [], origins: [] } })
   try {
     const fresh = await other.newPage()
-    const otherWrites = watchPreferences(fresh)
-    await chooseAnonymousChinese(fresh)
-    const second = await signIn(fresh, owner, zh, en)
-    expect(
-      (await second.request().headerValue('authorization')) === (await first.request().headerValue('authorization'))
-    ).toBe(false)
+    const otherWrites = watchProfileWrites(fresh)
+    await fresh.goto('/auth/login')
+    await expect(fresh.locator('html')).toHaveAttribute('lang', en)
+    await signIn(fresh, owner, en)
     await expect(fresh.getByRole('heading', { name: 'Latest notices', exact: true })).toBeVisible()
-    await fresh.getByRole('button', { name: 'User menu', exact: true }).click()
-    await verifyLogout(fresh, fresh.getByRole('menuitem', { name: /^Sign out\b/ }), second, owner.username, SUCCESS[en])
-    await expect(fresh).toHaveURL(/\/auth\/login/)
-    await expect(fresh.locator('html')).toHaveAttribute('lang', zh)
-    await expect(fresh.getByRole('button', { name: '登录', exact: true })).toBeVisible()
     expect(otherWrites).toHaveLength(0)
   } finally {
     await other.close()

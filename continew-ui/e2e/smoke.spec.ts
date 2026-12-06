@@ -19,6 +19,7 @@ import {
   tabbarViewport,
   listCardTitle,
   pinnedCells,
+  roleWorkbenchSearch,
   tableViewport,
   sidebar,
   sidebarMenuItem,
@@ -197,13 +198,6 @@ test.describe('只读流程（共享认证态）', () => {
         await expect.poll(() => viewport.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
         await expect.poll(shadow).toBe('none')
         await expectCenteredActions(page.getByRole('table'))
-        await page.route(
-          url => url.pathname === '/api/user/profile/locale',
-          route =>
-            route.request().method() === 'PATCH'
-              ? route.fulfill({ json: { success: true, data: null } })
-              : route.fallback()
-        )
         await page.getByRole('button', { name: '切换语言，当前：简体中文', exact: true }).click()
         await page.getByRole('menuitemradio', { name: 'English', exact: true }).click()
         await expect(page.getByRole('columnheader', { name: 'Actions', exact: true })).toBeVisible()
@@ -226,9 +220,11 @@ test.describe('只读流程（共享认证态）', () => {
     await expect(page.getByRole('menuitem', { name: '删除', exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
     await child.getByRole('button', { name: '用户管理', exact: true }).click()
-    await expect(page.getByRole('columnheader', { name: '按钮名称', exact: true })).toBeVisible()
-    await expectCenteredActions(page.getByRole('table'))
-    const buttonRow = tableBodyRows(page).first()
+    const buttonColumn = page.getByRole('columnheader', { name: '按钮名称', exact: true })
+    const buttonTable = page.getByRole('table').filter({ has: buttonColumn })
+    await expect(buttonColumn).toBeVisible()
+    await expectCenteredActions(buttonTable)
+    const buttonRow = tableBodyRows(buttonTable).first()
     const title = await buttonRow.getByRole('cell').first().innerText()
     await buttonRow.getByRole('button', { name: '修改', exact: true }).click()
     await expect(page.getByRole('dialog').locator('input[name="title"]')).toHaveValue(title)
@@ -525,7 +521,7 @@ test.describe('只读流程（共享认证态）', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/system/role')
-    await expect(listCardTitle(page)).toHaveText('角色管理')
+    await expect(roleWorkbenchSearch(page)).toBeVisible()
     await page.goto('/system/user')
     await expect(listCardTitle(page)).toHaveText('用户管理')
     const bar = appTabbar(page)
@@ -549,7 +545,7 @@ test.describe('只读流程（共享认证态）', () => {
     await expect.poll(() => viewport.evaluate(element => element.scrollLeft)).toBeGreaterThan(0)
     await bar.getByRole('link', { name: '角色管理', exact: true }).click()
     await expect(page).toHaveURL(/\/system\/role$/)
-    await expect(listCardTitle(page)).toHaveText('角色管理')
+    await expect(roleWorkbenchSearch(page)).toBeVisible()
     await bar.getByRole('button', { name: '关闭 用户管理', exact: true }).click()
     await expect(activeLink).toHaveCount(0)
   })

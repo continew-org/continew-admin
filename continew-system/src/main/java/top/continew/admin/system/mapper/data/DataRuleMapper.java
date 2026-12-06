@@ -14,20 +14,16 @@
  * limitations under the License.
  */
 
-package top.continew.admin.system.model.req.user;
+package top.continew.admin.system.mapper.data;
 
-import io.swagger.v3.oas.annotations.media.Schema;
-
-import jakarta.validation.constraints.NotBlank;
+import top.continew.admin.system.model.entity.data.DataRuleDO;
+import top.continew.starter.data.mapper.BaseMapper;
 
 /**
- * 本人语言偏好
+ * 数据规则 Mapper
  *
- * @param locale 支持的语言标记
  * @author Charles7c
  * @since 5.0.0
  */
-@Schema(description = "修改本人语言偏好")
-public record UserLocaleUpdateReq(@Schema(description = "界面语言",
-    example = "en-US") @NotBlank(message = "{user.locale.unsupported}") String locale) {
+public interface DataRuleMapper extends BaseMapper<DataRuleDO> {
 }

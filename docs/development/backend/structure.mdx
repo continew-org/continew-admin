@@ -73,7 +73,7 @@ continew-admin
 
 ## 前端 continew-ui 目录
 
-前端 `continew-ui/` 基于 React 19 + TypeScript + Vite + Tailwind CSS 4，组件层是 shadcn/ui（base-nova 风格）。包管理器为 pnpm。路径别名 `@` 指向 `src`（`tsconfig.json` 的 `paths` 定义，`vite.config.ts` 的 `resolve.tsconfigPaths` 生效）。界面支持简体中文和英语：资源位于 `src/lib/i18n/`，语言由后端按 `?locale` → 账号偏好 → `Accept-Language` 协商，账号偏好通过个人设置保存；站点标题从后端「网站配置」接口动态获取。
+前端 `continew-ui/` 基于 React 19 + TypeScript + Vite + Tailwind CSS 4，组件层是 shadcn/ui（base-nova 风格）。包管理器为 pnpm。路径别名 `@` 指向 `src`（`tsconfig.json` 的 `paths` 定义，`vite.config.ts` 的 `resolve.tsconfigPaths` 生效）。界面支持简体中文和英语：资源位于 `src/lib/i18n/`，界面语言保存在浏览器本地，后端按 `?locale` → `Accept-Language` → 简体中文协商请求语言；站点标题从后端「网站配置」接口动态获取。
 
 ```text
 continew-ui

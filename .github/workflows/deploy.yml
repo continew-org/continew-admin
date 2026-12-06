@@ -113,7 +113,7 @@ jobs:
       && inputs.simulate != true
       && needs.detect.outputs.deploy_backend == 'true'
     runs-on: self-hosted
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       # 1、检出源码
       - name: Checkout
@@ -145,7 +145,7 @@ jobs:
         run: |
           cd ${{ secrets.SERVER_PATH }}
           docker-compose up --force-recreate --build -d continew-server
-          docker images | grep none | awk '{print $3}' | xargs -r docker rmi
+          docker image prune -f
 
   package-ui:
     name: Build UI artifact

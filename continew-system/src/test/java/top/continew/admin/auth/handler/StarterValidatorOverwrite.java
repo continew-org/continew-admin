@@ -27,7 +27,7 @@ import java.lang.reflect.Field;
  * @author Charles7c
  * @since 5.0.0
  */
-final class StarterValidatorOverwrite {
+public final class StarterValidatorOverwrite {
 
     private StarterValidatorOverwrite() {
     }
@@ -36,14 +36,19 @@ final class StarterValidatorOverwrite {
      * 将 starter Validator 的静态实例覆写为指定校验器
      *
      * @param jakartaValidator 目标校验器
+     * @return 覆写前的实例，供测试结束后还原
      */
-    static void overwriteInstance(jakarta.validation.Validator jakartaValidator) {
+    public static jakarta.validation.Validator overwriteInstance(
+        jakarta.validation.Validator jakartaValidator) {
         try {
+            Class.forName(Validator.class.getName(), true, Validator.class.getClassLoader());
             Field field = Validator.class.getDeclaredField("VALIDATOR_INSTANCE");
             Unsafe unsafe = unsafeInstance();
             Object base = unsafe.staticFieldBase(field); // NOSONAR: 覆写静态实例的唯一途径，JDK 25 仍支持
             long offset = unsafe.staticFieldOffset(field); // NOSONAR: 同上
+            Object previous = unsafe.getObject(base, offset);
             unsafe.putObject(base, offset, jakartaValidator); // NOSONAR: 同上
+            return (jakarta.validation.Validator) previous;
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("覆写 Validator 静态实例失败", e);
         }

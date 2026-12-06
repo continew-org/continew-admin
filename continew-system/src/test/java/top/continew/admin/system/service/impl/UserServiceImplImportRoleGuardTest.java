@@ -48,6 +48,7 @@ import top.continew.admin.system.model.entity.DeptDO;
 import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.req.user.UserImportReq;
+import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
@@ -113,7 +114,8 @@ class UserServiceImplImportRoleGuardTest {
             mock(OptionService.class),
             roleService,
             mock(OnlineUserService.class),
-            mock(FileService.class));
+            mock(FileService.class),
+            mock(DataFieldPermissionService.class));
         userMapper = mock(UserMapper.class);
         ReflectionTestUtils.setField(userService, "baseMapper", userMapper);
         ReflectionTestUtils.setField(userService, "deptService", deptService);

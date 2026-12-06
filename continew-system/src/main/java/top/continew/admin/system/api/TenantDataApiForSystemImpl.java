@@ -41,6 +41,10 @@ import top.continew.admin.system.mapper.RoleDeptMapper;
 import top.continew.admin.system.mapper.RoleMapper;
 import top.continew.admin.system.mapper.RoleMenuMapper;
 import top.continew.admin.system.mapper.UserRoleMapper;
+import top.continew.admin.system.mapper.data.DataRuleConditionMapper;
+import top.continew.admin.system.mapper.data.DataRuleMapper;
+import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
+import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.mapper.user.UserPasswordHistoryMapper;
 import top.continew.admin.system.mapper.user.UserSocialMapper;
@@ -78,6 +82,10 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
     private final DeptMapper deptMapper;
     private final RoleMapper roleMapper;
     private final RoleMenuMapper roleMenuMapper;
+    private final DataRuleMapper dataRuleMapper;
+    private final DataRuleConditionMapper dataRuleConditionMapper;
+    private final RoleDataRuleMapper roleDataRuleMapper;
+    private final RoleDataFieldMapper roleDataFieldMapper;
     private final LogMapper logMapper;
     private final MessageMapper messageMapper;
     private final MessageLogMapper messageLogMapper;
@@ -136,6 +144,11 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
         roleMapper.delete(queryWrapper);
         roleDeptMapper.delete(queryWrapper);
         roleMenuMapper.delete(queryWrapper);
+        // 数据权限相关数据清除
+        roleDataRuleMapper.delete(queryWrapper);
+        roleDataFieldMapper.delete(queryWrapper);
+        dataRuleConditionMapper.delete(queryWrapper);
+        dataRuleMapper.delete(queryWrapper);
         // 用户数据清除
         userMapper.delete(queryWrapper);
         userPasswordHistoryMapper.delete(queryWrapper);

@@ -175,7 +175,7 @@ function Footer({ fixed }: { fixed: boolean }) {
 
 /** Application shell shared by every authenticated section. */
 export function BaseLayout({ defaultOpen, children }: { defaultOpen: boolean; children: React.ReactNode }) {
-  const { t, saving } = useI18n()
+  const { t } = useI18n()
   const p = usePreferencesStore(
     useShallow(state => ({
       layout: state.values.layout,
@@ -373,9 +373,6 @@ export function BaseLayout({ defaultOpen, children }: { defaultOpen: boolean; ch
           </Button>
         </div>
       )}
-      <span role="status" className="sr-only">
-        {saving ? t('locale.saving') : ''}
-      </span>
       <div
         data-slot="app-content"
         data-transition={p.transitionEnable && p.transitionName !== 'fade-shake' ? p.transitionName : undefined}

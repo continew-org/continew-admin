@@ -58,6 +58,7 @@ import org.springframework.web.multipart.MultipartFile;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.constant.DataResourceConstants;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
@@ -83,6 +84,7 @@ import top.continew.admin.system.model.resp.user.UserDetailResp;
 import top.continew.admin.system.model.resp.user.UserImportParseResp;
 import top.continew.admin.system.model.resp.user.UserImportResp;
 import top.continew.admin.system.model.resp.user.UserResp;
+import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
@@ -144,6 +146,7 @@ public class UserServiceImpl
     private final RoleService roleService;
     private final OnlineUserService onlineUserService;
     private final FileService fileService;
+    private final DataFieldPermissionService dataFieldPermissionService;
 
     @Resource
     private DeptService deptService;
@@ -156,6 +159,7 @@ public class UserServiceImpl
      * 旧密码校验失败提示
      */
     private static final String OLD_CREDENTIAL_MISMATCH_MSG = "system.user.passwordIncorrect";
+    private static final String USER_NOT_FOUND_MSG = "system.user.notFound";
 
     @Override
     public PageResp<UserResp> page(UserQuery query, PageQuery pageQuery) {
@@ -168,6 +172,7 @@ public class UserServiceImpl
         pageResp.getList().forEach(super::fill);
         // 头像批量装配：一次性解析全部头像 URL，避免分页逐行 N+1 查询
         this.fillAvatars(pageResp.getList());
+        dataFieldPermissionService.apply(DataResourceConstants.USER, pageResp.getList());
         return pageResp;
     }
 
@@ -184,6 +189,7 @@ public class UserServiceImpl
         List<UserDetailResp> list = this.list(query, sortQuery, this.getDetailClass());
         list.forEach(super::fill);
         this.fillAvatars(list);
+        dataFieldPermissionService.apply(DataResourceConstants.USER, list);
         ExcelUtils.export(list, "导出数据", this.getDetailClass(), response);
     }
 
@@ -236,6 +242,30 @@ public class UserServiceImpl
         } else if (obj instanceof UserDetailResp detailResp) {
             detailResp.setAvatar(fileService.resolveUrl(detailResp.getAvatar()));
         }
+    }
+
+    @Override
+    public UserDetailResp get(Long id) {
+        UserDO user = this.getScopedById(id);
+        if (user == null) {
+            return null;
+        }
+        UserDetailResp resp = BeanUtil.toBean(user, this.getDetailClass());
+        this.fill(resp);
+        // 详情用于编辑回填，未配置字段权限时保留原值
+        dataFieldPermissionService.apply(DataResourceConstants.USER, List.of(resp), false);
+        return resp;
+    }
+
+    @Override
+    public UserDetailResp getProfile(Long id) {
+        UserDO user = super.getById(id);
+        AdminMessages.check(user == null, USER_NOT_FOUND_MSG);
+        UserDetailResp resp = BeanUtil.toBean(user, this.getDetailClass());
+        this.fill(resp);
+        // 个人中心展示本人资料，未配置字段权限时保留原值
+        dataFieldPermissionService.apply(DataResourceConstants.USER, List.of(resp), false);
+        return resp;
     }
 
     @Override
@@ -310,10 +340,9 @@ public class UserServiceImpl
     public void delete(List<Long> userIds) {
         AdminMessages.check(CollUtil.contains(userIds, UserContextHolder.getUserId()),
             "system.user.selfDelete");
-        List<UserDO> users = baseMapper.lambdaQuery()
+        List<UserDO> users = baseMapper.selectList(Wrappers.<UserDO>lambdaQuery()
             .select(UserDO::getId, UserDO::getNickname, UserDO::getIsSystem)
-            .in(UserDO::getId, userIds)
-            .list();
+            .in(UserDO::getId, userIds));
         List<Long> existingUserIds = CollUtils.mapToList(users, UserDO::getId);
         Collection<Long> missingUserIds = CollUtil.subtract(userIds, existingUserIds);
         if (ObjectUtil.isNotEmpty(missingUserIds)) {
@@ -533,6 +562,7 @@ public class UserServiceImpl
     public void updateRole(UserRoleUpdateReq req, Long id) {
         this.getById(id);
         List<Long> roleIds = req.getRoleIds();
+        this.checkAssignRolePermission(roleIds, userRoleService.listRoleIdByUserId(id));
         // 保存用户和角色关联
         userRoleService.assignRolesToUser(roleIds, id);
         // 更新用户上下文
@@ -547,7 +577,7 @@ public class UserServiceImpl
                 .join(StringConstants.COMMA, avatarSupportSuffix));
         }
         UserDO user = super.getById(id);
-        AdminMessages.check(user == null, "system.user.notFound");
+        AdminMessages.check(user == null, USER_NOT_FOUND_MSG);
         // 上传新头像：库内存储相对存储根的路径（不含域名），存储迁移后引用仍可直接访问
         FileInfo fileInfo = fileService.upload(avatarFile, avatarPath);
         String newAvatar = StoragePathUtils.toDbPath(fileInfo.getPath());
@@ -686,6 +716,7 @@ public class UserServiceImpl
         List<UserResp> list = this.list(query, sortQuery, this.getListClass());
         list.forEach(super::fill);
         this.fillAvatars(list);
+        dataFieldPermissionService.apply(DataResourceConstants.USER, list);
         return list;
     }
 
@@ -984,9 +1015,24 @@ public class UserServiceImpl
      * @return 用户信息
      */
     private UserDO getById(Long id) {
-        UserDO user = baseMapper.lambdaQuery().eq(UserDO::getId, id).one();
-        AdminMessages.check(user == null, "system.user.notFound");
+        UserDO user = this.getScopedById(id);
+        AdminMessages.check(user == null, USER_NOT_FOUND_MSG);
         return user;
+    }
+
+    /**
+     * 按数据权限查询用户
+     *
+     * <p>身份与鉴权场景（登录、刷新令牌、个人中心）使用不带数据权限的
+     * {@code IService#getById}，避免用户尚未建立完整上下文时被行级条件过滤。</p>
+     *
+     * @param id ID
+     * @return 用户信息，不存在或超出数据范围时为 null
+     */
+    private UserDO getScopedById(Long id) {
+        List<UserDO> users = baseMapper.selectList(Wrappers.<UserDO>lambdaQuery()
+            .eq(UserDO::getId, id));
+        return users.isEmpty() ? null : users.get(0);
     }
 
     /**

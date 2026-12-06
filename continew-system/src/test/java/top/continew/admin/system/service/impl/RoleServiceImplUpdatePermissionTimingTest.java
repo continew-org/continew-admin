@@ -43,6 +43,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.system.mapper.RoleMapper;
+import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
+import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.req.RolePermissionUpdateReq;
 import top.continew.admin.system.service.RoleDeptService;
@@ -81,7 +83,8 @@ class RoleServiceImplUpdatePermissionTimingTest {
         springUtilMock.when(() -> SpringUtil.getBean(Validator.class)).thenReturn(validator);
         userRoleService = mock(UserRoleService.class);
         roleMenuService = mock(RoleMenuService.class);
-        roleService = spy(new RoleServiceImpl(roleMenuService, mock(RoleDeptService.class)));
+        roleService = spy(new RoleServiceImpl(roleMenuService, mock(RoleDeptService.class),
+            mock(RoleDataRuleMapper.class), mock(RoleDataFieldMapper.class)));
         ReflectionTestUtils.setField(roleService, "userRoleService", userRoleService);
         roleMapper = mock(RoleMapper.class);
         ReflectionTestUtils.setField(roleService, "baseMapper", roleMapper);

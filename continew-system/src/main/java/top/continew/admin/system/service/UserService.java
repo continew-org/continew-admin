@@ -95,6 +95,17 @@ public interface UserService
     String updateAvatar(MultipartFile avatar, Long id) throws IOException;
 
     /**
+     * 获取登录用户个人信息
+     *
+     * <p>个人中心属于身份读取，不叠加用户管理的数据权限。</p>
+     *
+     * @param id ID
+     * @return 用户信息
+     * @since 5.0.0
+     */
+    UserDetailResp getProfile(Long id);
+
+    /**
      * 修改基础信息
      *
      * @param req       修改信息

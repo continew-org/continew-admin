@@ -44,6 +44,7 @@ import top.continew.admin.system.enums.OptionCategoryEnum;
 import top.continew.admin.system.enums.PasswordPolicyEnum;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.entity.user.UserDO;
+import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
 import top.continew.admin.system.service.RoleService;
@@ -100,7 +101,8 @@ class UserServiceImplUpdatePasswordTest {
         userMapper = mock(UserMapper.class);
         userService = new UserServiceImpl(passwordEncoder, passwordHistoryService,
             mock(UserSocialService.class), mock(UserRoleService.class), optionService,
-            mock(RoleService.class), onlineUserService, mock(FileService.class));
+            mock(RoleService.class), onlineUserService, mock(FileService.class),
+            mock(DataFieldPermissionService.class));
         ReflectionTestUtils.setField(userService, "baseMapper", userMapper);
         // 父类 getById 经实体类缓存推导类型，mock Mapper 缺代理元数据，预置绕开
         ReflectionTestUtils.setField(userService, "entityClass", UserDO.class);

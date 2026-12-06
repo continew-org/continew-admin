@@ -36,26 +36,17 @@ class SupportedLocalesTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-        " | | | zh-CN", " | | zh-CN;q=0.2,en-US;q=0.9 | en-US",
-        " | | EN_us,zh;q=1 | en-US", " | | zh,en;q=1 | zh-CN",
-        " | | en;q=0.1,zh;q=0.9,en-US;q=0.9 | zh-CN",
-        " | | fr,zh;q=bad,en;q=0.2 | en-US", " | | en;q=0,* | zh-CN",
-        " | | *,zh-CN;q=0 | en-US", " | | *,en;q=0.2 | zh-CN",
-        " | | en;q=1,en-US;q=0,zh;q=0.5 | zh-CN",
-        " | | en-US;q=0,en;q=1,zh | zh-CN", " | | zh;q=0,zh-CN;q=1,en;q=0.5 | zh-CN",
-        " | | en-US;q=0,*;q=1,en;q=1 | zh-CN", " | | zh-CN;q=0,zh;q=1,en;q=0.1 | en-US",
-        " | | en;q=0,zh;q=0 | zh-CN", " | | fr,de | zh-CN",
-        " | | en;q=1.5,en;q=NaN | zh-CN", "en_US | zh | zh | en-US",
-        "fr | en | en | zh-CN", "' ' | zh_CN | en | zh-CN", " | invalid | en | en-US"})
-    void selectsBySourceThenByPositiveWeight(String explicit, String preference, String header,
+        " | | zh-CN", " | zh-CN;q=0.2,en-US;q=0.9 | en-US", " | EN_us,zh;q=1 | en-US",
+        " | zh,en;q=1 | zh-CN", " | en;q=0.1,zh;q=0.9,en-US;q=0.9 | zh-CN",
+        " | fr,zh;q=bad,en;q=0.2 | en-US", " | en;q=0,* | zh-CN", " | *,zh-CN;q=0 | en-US",
+        " | *,en;q=0.2 | zh-CN", " | en;q=1,en-US;q=0,zh;q=0.5 | zh-CN",
+        " | en-US;q=0,en;q=1,zh | zh-CN", " | zh;q=0,zh-CN;q=1,en;q=0.5 | zh-CN",
+        " | en-US;q=0,*;q=1,en;q=1 | zh-CN", " | zh-CN;q=0,zh;q=1,en;q=0.1 | en-US",
+        " | en;q=0,zh;q=0 | zh-CN", " | fr,de | zh-CN", " | en;q=1.5,en;q=NaN | zh-CN",
+        "en_US | zh | en-US", "fr | en | zh-CN", "' ' | en | en-US", " | invalid | zh-CN"})
+    void selectsByExplicitParameterThenByPositiveWeight(String explicit, String header,
         String expected) {
-        assertThat(SupportedLocales.select(explicit, SupportedLocales.normalize(preference), header)
-            .toLanguageTag()).isEqualTo(expected);
-    }
-
-    @Test
-    void unsupportedStoredLanguageFallsThroughToTheRequestHeader() {
-        assertThat(SupportedLocales.select(null, Locale.FRENCH, "en")).isEqualTo(Locale.US);
+        assertThat(SupportedLocales.select(explicit, header).toLanguageTag()).isEqualTo(expected);
     }
 
     @Test

@@ -25,7 +25,6 @@ import cn.crane4j.core.executor.handler.ManyToManyAssembleOperationHandler;
 import cn.crane4j.core.executor.handler.OneToManyAssembleOperationHandler;
 import cn.idev.excel.annotation.ExcelIgnoreUnannotated;
 import cn.idev.excel.annotation.ExcelProperty;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import top.continew.admin.common.base.model.resp.BaseDetailResp;
@@ -74,12 +73,6 @@ public class UserDetailResp extends BaseDetailResp {
     @Schema(description = "昵称", example = "张三")
     @ExcelProperty(value = "昵称", order = 3)
     private String nickname;
-
-    /**
-     * 语言偏好仅由本人资料接口公开。
-     */
-    @JsonIgnore
-    private String locale;
 
     /**
      * 状态

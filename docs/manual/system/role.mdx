@@ -3,7 +3,7 @@ title: 角色管理
 description: 角色的功能权限、数据权限与关联用户分配，以及内置角色的保护规则。
 ---
 
-角色是权限分配的中间层，用户通过关联角色获得菜单、按钮等「功能权限」和数据行可见范围的「数据权限」。功能入口在「系统管理 -> 角色管理」，后端接口前缀为 `/system/role`，对应 `RoleController`。角色数据存储在 `sys_role` 表，与菜单、部门的关联分别存储在 `sys_role_menu`、`sys_role_dept` 表。
+角色是权限分配的中间层，用户通过关联角色获得菜单、按钮等「功能权限」和数据行可见范围的「数据权限」。功能入口在「系统管理 -> 角色管理」，页面采用左右工作台：左侧是角色列表，右侧集中展示所选角色的概览、功能权限、数据权限与成员。后端接口前缀为 `/system/role`，对应 `RoleController`。角色数据存储在 `sys_role` 表，与菜单、部门的关联分别存储在 `sys_role_menu`、`sys_role_dept` 表。
 
 ## 功能概览
 
@@ -12,10 +12,33 @@ description: 角色的功能权限、数据权限与关联用户分配，以及�
 | 列表/详情/新增/修改/删除 | `@CrudRequestMapping("/system/role")` 自动生成 | `system:role:list` 等 |
 | 查询角色权限树 | `GET /system/role/permission/tree` | `system:role:updatePermission` |
 | 修改功能权限 | `PUT /system/role/{id}/permission` | `system:role:updatePermission` |
+| 查询数据权限 | `GET /system/role/{id}/dataPermission` | `system:role:dataPermission` |
+| 修改数据权限 | `PUT /system/role/{id}/dataPermission` | `system:role:dataPermission` |
 | 分页查询关联用户 | `GET /system/role/{id}/user` | `system:role:list` |
 | 分配用户 | `POST /system/role/{id}/user` | `system:role:assign` |
 | 取消分配用户 | `DELETE /system/role/user` | `system:role:unassign` |
 | 查询关联用户 ID | `GET /system/role/{id}/user/id` | `system:role:list` |
+
+## 工作台
+
+左侧列表按角色名称、编码、描述实时过滤，点击一行即可在右侧切换。当前角色与页签记在地址栏，刷新页面或分享链接会恢复到同一角色与页签。
+
+右侧页签按权限显示：
+
+| 页签 | 所需权限码 | 内容 |
+|:-----|:-----------|:-----|
+| 概览 | `system:role:get` | 角色基本信息、数据范围摘要与审计信息 |
+| 功能权限 | `system:role:updatePermission` | 菜单、按钮授权树 |
+| 数据权限 | `system:role:dataPermission` | 数据范围、数据规则与字段权限 |
+| 成员 | `system:role:list` | 角色下的用户列表与分配入口，内置角色不显示 |
+
+功能权限或数据权限有未保存的修改时，页签标题会出现圆点提示；此时切换角色、切换页签或新增角色会先弹出确认，确认放弃后才继续，未确认则保留当前编辑内容。页脚会显示修改项数量，也可以「放弃修改」回到最近一次保存的状态。
+
+「新增角色」打开空白抽屉，创建成功后自动选中新角色。编辑角色资料只调整名称、编码、排序与描述；数据范围与自定义部门在「数据权限」页签维护，保存资料不会覆盖这些设置。删除角色后会自动选中相邻角色。
+
+<Callout type="warn">
+初始化脚本内置超级管理员角色（`super_admin`，`is_system = 1`），系统内置角色与用户禁止变更。内置角色不显示编辑、删除与成员页签，功能权限、数据权限页签也只读，仅可查看。
+</Callout>
 
 ## 角色字段
 
@@ -26,20 +49,24 @@ description: 角色的功能权限、数据权限与关联用户分配，以及�
 | `name` | 角色名称，唯一 |
 | `code` | 角色编码，唯一，随用户信息（`GET /auth/user/info`）下发给前端 |
 | `data_scope` | 数据权限范围，默认 4（仅本人） |
-| `menu_check_strictly` | 菜单选择是否父子节点关联，默认关联 |
-| `dept_check_strictly` | 部门选择是否父子节点关联，默认关联 |
+| `menu_check_strictly` | 菜单选择是否独立勾选（不联动），默认独立 |
+| `dept_check_strictly` | 部门选择是否独立勾选（不联动），默认独立 |
 | `is_system` | 是否系统内置数据 |
 | `sort` | 排序，默认 999 |
 
 ## 功能权限
 
-功能权限通过「修改权限」接口维护，将角色与菜单树（`sys_menu`）中的目录、菜单、按钮绑定，关联写入 `sys_role_menu` 表。
+「功能权限」页签把角色与菜单树（`sys_menu`）中的目录、菜单、按钮绑定，关联写入 `sys_role_menu` 表。目录和菜单按层级展示，菜单下的按钮权限以等宽网格平铺在菜单下方，只显示按钮名称，权限标识悬停可见；每个菜单组显示已选数量，并提供组内全选与清空。
 
-勾选时 `menu_check_strictly` 控制父子节点是否联动。联动模式下勾选子节点会带上父节点；不联动时可单独勾选某个按钮而不挂整棵分支，适合精细授权。用户登录后，其全部角色的权限标识并集决定可见路由与可用按钮，后端接口由 `@SaCheckPermission` 逐项拦截。超级管理员角色的权限为通配符 `*:*:*`，自动通过所有校验。
+勾选时，树搜索栏右侧的「父子联动」开关控制父子节点是否联动。开启联动时勾选父节点会带上全部子节点；关闭联动（独立勾选）时可单独勾选某个按钮而不挂整棵分支，适合精细授权。用户登录后，其全部角色的权限标识并集决定可见路由与可用按钮，后端接口由 `@SaCheckPermission` 逐项拦截。超级管理员角色的权限为通配符 `*:*:*`，自动通过所有校验。
 
 ## 数据权限
 
-数据权限由 `data_scope` 字段定义，取值来自 `DataScopeEnum`，控制查询时可触达的数据行范围。
+「数据权限」页签把数据范围、数据规则与字段权限放在同一页配置，页脚的「保存」通过 `PUT /system/role/{id}/dataPermission` 一次性提交，后端在同一事务内更新角色数据范围、部门关联、规则绑定与字段策略，不会出现只保存了一部分的状态。
+
+### 数据范围
+
+数据范围由 `data_scope` 字段定义，取值来自 `DataScopeEnum`，控制查询时可触达的数据行范围。
 
 | 取值 | 说明 |
 |:-----|:-----|
@@ -49,19 +76,34 @@ description: 角色的功能权限、数据权限与关联用户分配，以及�
 | 4 | 仅本人数据权限 |
 | 5 | 自定义数据权限 |
 
-取值为 5 时，可见部门集合来自 `sys_role_dept` 表（`dept_check_strictly` 控制勾选联动）。实现上由 `continew-starter-extension-datapermission-mp` 在 SQL 层追加条件，当前用户的数据范围由 `DefaultDataPermissionUserDataProvider` 提供，已接入的 Mapper 有 `UserMapper`、`AppMapper`。机制细节见 [ContiNew Starter 数据权限文档](/docs/starter/modules/extension/data-permission)。
+取值为 5 时，下方出现部门树，可见部门集合写入 `sys_role_dept` 表；部门树搜索栏右侧的「父子联动」开关控制部门选择是否联动。自定义范围至少需要选择一个部门，未选择时不能保存。没有部门查看权限的账号看不见部门树，也不能把范围切到自定义。
+
+数据范围随 `UserContext` 缓存，保存后需要重新登录或刷新令牌才会对当前登录用户生效；规则与字段权限在每次查询时从数据库读取，保存后下一次请求即生效。
+
+### 数据规则
+
+数据规则按数据资源分组列出，包括已停用的规则：已停用的规则保留原有绑定关系，但不能新勾选，查询时也不参与生效。勾选后随页脚的「保存」一并提交。未绑定任何规则时，该角色继续沿用上面的数据范围设置。
+
+规则先在「系统管理 -> 菜单管理」中选中关联资源的菜单节点（当前为「用户管理」），在右侧「数据规则」区域创建；资源卡片右上角的「菜单节点」可以直接跳到对应菜单位置查看。绑定关系不改变规则本身，同一条规则可以绑定多个角色。
+
+页签顶部支持按资源、规则或字段搜索，也可以勾选「只看已修改」只显示本次改动过的字段。资源卡片可以折叠；卡片内的「数据规则」与「字段权限」在宽屏下左右并排，窄屏下上下排列。资源或规则被删除后，遗留的绑定仍会显示在「已停用」的占位分组中，便于先解除绑定。
+
+普通用户的最终条件是「角色数据范围条件 OR 已绑定的规则条件」；租户管理员对未豁免的资源只应用规则，资源未绑定规则时查询不到任何行；超级管理员不受限制。规则按资源区分，只能使用该资源注册过的字段与运算符。
+
+### 字段权限
+
+下半部分按资源列出已注册字段，每个字段可选读写、只读、脱敏、隐藏，默认读写。用户列表与导出对注册了脱敏类型的字段（如手机号、邮箱）默认脱敏，角色显式授予读写或只读后返回原值；详情保留原值供编辑，仅按显式字段配置处理；隐藏字段在响应中置空。多个角色对同一字段的配置按「隐藏优先，其次脱敏，最后只读」合并。超级管理员不受字段策略限制。
 
 ## 分配用户
 
-角色页提供「分配用户」能力，支持从角色视角批量绑定（`POST /system/role/{id}/user`）与解绑（`DELETE /system/role/user`）用户。从用户视角调整角色则使用用户管理的「分配角色」，见[用户管理](./user)。
+非内置角色的「成员」页签提供「分配用户」能力，支持从角色视角批量绑定（`POST /system/role/{id}/user`）与解绑（`DELETE /system/role/user`）用户。从用户视角调整角色则使用用户管理的「分配角色」，见[用户管理](./user)。内置角色不显示成员页签，后端也会拒绝向内置角色分配用户。
 
-<Callout type="warn">
-初始化脚本内置超级管理员角色（`super_admin`，`is_system = 1`），系统内置角色与用户禁止变更。普通角色若仍有关联用户，删除前请先解除关联。
-</Callout>
+普通角色若仍有关联用户，删除前请先解除关联。
 
 ## 相关源码
 
 - [RoleController](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/controller/RoleController.java)（/system/role 接口与权限码）
-- [RoleServiceImpl](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/service/impl/RoleServiceImpl.java)（权限修改与分配逻辑）
+- [RoleServiceImpl](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/service/impl/RoleServiceImpl.java)（权限修改与数据范围更新逻辑）
+- [DataRuleServiceImpl](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/service/impl/DataRuleServiceImpl.java)（角色数据权限的查询与原子保存）
 - [DataScopeEnum](https://github.com/continew-org/continew-admin/blob/dev/continew-common/src/main/java/top/continew/admin/common/enums/DataScopeEnum.java)（数据权限取值）
 - [前端页面 continew-ui/src/routes/(main)/(app)/system/role](https://github.com/continew-org/continew-admin/tree/dev/continew-ui/src/routes/(main)/(app)/system/role)

@@ -19,6 +19,7 @@ import type { Locator, Page } from '@playwright/test'
  * | [data-slot="app-tabbar"] | 页签栏 | 限定页签链接范围，避免命中侧栏同名链接 |
  * | [data-slot="app-tabbar-viewport"] | 页签滚动视口 | 无可访问名，按挂载点验证滚动和可用高度 |
  * | 精确按钮名「用户菜单」 | 头部头像触发器 | 与语言菜单等按钮明确区分 |
+ * | getByRole('textbox', { name: '搜索角色名称、编码' }) | 角色工作台左栏搜索框（role-list-panel.tsx） | 工作台无卡片标题，用带可访问名的输入框标识已进入角色管理 |
  * | getByRole('menuitem', { name: '登出系统' })      | 用户下拉菜单的登出项                              | 可访问名即菜单文本（子串匹配兼容快捷键提示） |
  */
 
@@ -47,8 +48,8 @@ export function listCardTitle(page: Page): Locator {
   return page.locator('[data-slot="card-title"]')
 }
 
-export function tableBody(page: Page): Locator {
-  return page.locator('[data-slot="table-body"]')
+export function tableBody(scope: Page | Locator): Locator {
+  return scope.locator('[data-slot="table-body"]')
 }
 
 export function cardAction(page: Page): Locator {
@@ -71,8 +72,13 @@ export function pinnedCells(row: Locator, side: 'start' | 'end'): Locator {
   return row.locator(`[data-pinned="${side}"]`)
 }
 
-export function tableBodyRows(page: Page): Locator {
-  return tableBody(page).getByRole('row')
+export function tableBodyRows(scope: Page | Locator): Locator {
+  return tableBody(scope).getByRole('row')
+}
+
+/** 角色工作台左栏搜索框：工作台无卡片标题，用它标识已进入角色管理。 */
+export function roleWorkbenchSearch(page: Page): Locator {
+  return page.getByRole('textbox', { name: '搜索角色名称、编码', exact: true })
 }
 
 /** 只定位头像菜单，不会匹配同在顶栏的语言菜单。 */

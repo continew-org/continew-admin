@@ -18,6 +18,7 @@ package top.continew.admin.system.service;
 
 import top.continew.admin.common.base.service.BaseService;
 import top.continew.admin.common.context.RoleContext;
+import top.continew.admin.common.enums.DataScopeEnum;
 import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.query.RoleQuery;
 import top.continew.admin.system.model.req.RolePermissionUpdateReq;
@@ -45,6 +46,18 @@ public interface RoleService
      * @param req 请求参数
      */
     void updatePermission(Long id, RolePermissionUpdateReq req);
+
+    /**
+     * 修改角色数据范围
+     *
+     * @param roleId           角色 ID
+     * @param dataScope        数据范围
+     * @param deptIds          自定义数据范围的部门 ID 列表
+     * @param deptCheckStrictly 部门选择是否父子节点关联
+     * @since 5.0.0
+     */
+    void updateDataScope(Long roleId, DataScopeEnum dataScope, List<Long> deptIds,
+        Boolean deptCheckStrictly);
 
     /**
      * 分配角色给用户

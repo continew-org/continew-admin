@@ -157,3 +157,21 @@ ALTER TABLE `sys_role_dept`
     DROP INDEX `idx_tenant_id`,
     DROP PRIMARY KEY,
     ADD PRIMARY KEY (`tenant_id`, `role_id`, `dept_id`);
+
+-- changeset charles7c:data-permission-tenant-mysql
+-- comment 数据规则相关表增加租户字段
+ALTER TABLE `sys_data_rule`
+    ADD COLUMN `tenant_id` BIGINT NOT NULL DEFAULT 0 COMMENT '租户ID',
+    ADD INDEX `idx_tenant_id` (`tenant_id`),
+    ADD UNIQUE INDEX `uk_data_rule_name` (`resource_id`, `name`, `deleted`, `tenant_id`);
+ALTER TABLE `sys_data_rule_condition`
+    ADD COLUMN `tenant_id` BIGINT NOT NULL DEFAULT 0 COMMENT '租户ID',
+    ADD INDEX `idx_tenant_id` (`tenant_id`);
+ALTER TABLE `sys_role_data_rule`
+    ADD COLUMN `tenant_id` BIGINT NOT NULL DEFAULT 0 COMMENT '租户ID',
+    ADD INDEX `idx_tenant_id` (`tenant_id`),
+    ADD UNIQUE INDEX `uk_role_data_rule` (`role_id`, `rule_id`, `deleted`, `tenant_id`);
+ALTER TABLE `sys_role_data_field`
+    ADD COLUMN `tenant_id` BIGINT NOT NULL DEFAULT 0 COMMENT '租户ID',
+    ADD INDEX `idx_tenant_id` (`tenant_id`),
+    ADD UNIQUE INDEX `uk_role_data_field` (`role_id`, `resource_field_id`, `deleted`, `tenant_id`);
