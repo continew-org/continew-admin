@@ -18,7 +18,9 @@ description: 介绍 src/components 下的业务组件封装（列表页组合、
 | `RowActionsMenu` | 行内操作：页面显式指定主操作按钮，其余操作放在下拉菜单 |
 | `StatusCell` / `TextCell` / `DataBadge`（`FlagBadge`、`TagList`） | 单元格展示 |
 
-分页、列显隐、查询状态这些重复管线由 `src/hooks/use-list-table.ts` 接管：传入 `buildQuery`（按分页构造查询键与请求）、`buildColumns`、`getRowId`，返回 `query`、`table` 实例与 `resetPage` / `resetColumns`。查询带 `keepPreviousData`，翻页时上一页数据保持展示（`isPlaceholderData`），表格以半透明过渡而不是转圈。TanStack Table v9 的特性注册表统一在 `src/lib/data-table-features.ts`，各列表页共用一份。列表页把操作列命名为 `actions`，表格会自动将它钉在右侧，横向滚动时仍可操作；操作按钮不在组件内部按宽度自动切换，主操作由页面通过 `RowActionsMenu` 的 `primary` 显式指定。
+分页、列显隐、查询状态这些重复管线由 `src/hooks/use-list-table.ts` 接管：传入 `buildQuery`（按分页构造查询键与请求）、`buildColumns`、`getRowId`，返回 `query`、`table` 实例与 `resetPage` / `resetColumns`。查询带 `keepPreviousData`，翻页时上一页数据保持展示（`isPlaceholderData`），表格以半透明过渡而不是转圈。TanStack Table v9 的特性注册表统一在 `src/lib/data-table-features.ts`，各列表页共用一份。
+
+列表页把操作列命名为 `actions`，表格会将它固定在右侧，操作列表头与按钮组整体居中，左右留白一致；序号、昵称等业务列随表格横向滚动，不固定在左侧。直接使用基础表格的页面，在操作列表头 `TableHead` 和单元格 `TableCell` 上同时设置 `pinned="end"`；`Table` 开启 `scrollArea` 后，固定区域外沿通过伪元素绘制贯穿表头和表体的渐变阴影，仅在该侧还有被遮挡的内容时显示，滚到边缘后消失。阴影不占列宽，也不拦截鼠标或触摸事件；多列固定时只在固定区域最外沿显示。固定单元格跟随行的悬停、选中状态，底色保持不透明，深色模式下单独调整阴影强度。操作按钮不在组件内部按宽度自动切换，主操作由页面通过 `RowActionsMenu` 的 `primary` 显式指定：已有详情入口的列表优先展示详情；没有详情主操作、或当前账号没有详情权限时，有修改权限就直接展示修改按钮。修改直出后不在更多菜单重复显示；添加下级、状态切换、删除等次级操作保留在菜单中。`showMenu` 按可用的次级操作计算，没有可用操作时不显示空菜单，内置记录与默认存储的保护规则保持不变。
 
 自 5.0.0 起，组件在渲染时从 `useI18n()` 取 `t`。下例假设商品 API、列工厂已经就绪，并在 `src/lib/i18n/resources/goods.ts` 定义了本页标题：
 

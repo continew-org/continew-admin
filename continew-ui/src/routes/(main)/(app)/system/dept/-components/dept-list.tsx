@@ -127,7 +127,7 @@ export function DeptList() {
     data: filteredTree,
     columns,
     enableColumnPinning: false,
-    initialState: { columnPinning: pinActionsColumn(columns) },
+    initialState: { columnPinning: pinActionsColumn(columns), columnSizing: { actions: 96 } },
     getSubRows: (row: DeptResp) => row.children,
     // Real IDs, so expanding or filtering keeps row identity and does not remount every row.
     getRowId: row => String(row.id),

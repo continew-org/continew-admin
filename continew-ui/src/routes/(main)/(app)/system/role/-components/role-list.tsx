@@ -100,7 +100,7 @@ export function RoleList() {
     data: roles,
     columns,
     enableColumnPinning: false,
-    initialState: { columnPinning: pinActionsColumn(columns) },
+    initialState: { columnPinning: pinActionsColumn(columns), columnSizing: { actions: 96 } },
     state: { columnVisibility, pagination },
     autoResetPageIndex: false,
     onColumnVisibilityChange: setColumnVisibility,

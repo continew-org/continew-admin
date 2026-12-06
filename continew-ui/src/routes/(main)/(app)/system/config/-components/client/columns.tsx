@@ -90,6 +90,7 @@ function RowActions({
   const canDetail = hasPermission('system:client:get')
   const canUpdate = hasPermission('system:client:update')
   const canDelete = hasPermission('system:client:delete')
+  const canEditInMenu = canDetail && canUpdate
 
   if (!canDetail && !canUpdate && !canDelete) {
     return null
@@ -98,7 +99,7 @@ function RowActions({
   return (
     <div className="flex items-center justify-center">
       <RowActionsMenu
-        showMenu={canUpdate || canDelete}
+        showMenu={canEditInMenu || canDelete}
         primary={
           canDetail ? (
             <Button
@@ -110,10 +111,21 @@ function RowActions({
             >
               <Eye />
             </Button>
+          ) : canUpdate ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t('client.edit')}
+              title={t('client.edit')}
+              disabled={isLocked}
+              onClick={() => onAction('edit', client)}
+            >
+              <PenLine />
+            </Button>
           ) : undefined
         }
       >
-        {canUpdate ? (
+        {canEditInMenu ? (
           <DropdownMenuGroup>
             <DropdownMenuItem disabled={isLocked} onClick={() => onAction('edit', client)}>
               <PenLine />
@@ -121,7 +133,7 @@ function RowActions({
             </DropdownMenuItem>
           </DropdownMenuGroup>
         ) : null}
-        {canUpdate && canDelete ? <DropdownMenuSeparator /> : null}
+        {canEditInMenu && canDelete ? <DropdownMenuSeparator /> : null}
         {canDelete ? (
           <DropdownMenuGroup>
             <DropdownMenuItem variant="destructive" disabled={isLocked} onClick={() => onAction('delete', client)}>

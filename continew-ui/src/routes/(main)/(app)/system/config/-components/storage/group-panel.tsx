@@ -75,63 +75,75 @@ function StorageTable({
   minWidth: string
 }) {
   return (
-    <div className="scrollbar-thin [scrollbar-color:var(--border)_transparent] overflow-x-auto **:data-[slot=table-container]:overflow-visible [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-track]:bg-transparent">
-      <Table className={cn("table-fixed **:data-[slot='table-cell']:px-5 **:data-[slot='table-head']:px-5", minWidth)}>
-        <StorageColGroup columns={columns} />
+    <Table
+      scrollArea
+      className={cn("table-fixed **:data-[slot='table-cell']:px-5 **:data-[slot='table-head']:px-5", minWidth)}
+    >
+      <StorageColGroup columns={columns} />
 
-        <TableHeader className="bg-muted/50 [&_tr]:border-y">
-          <TableRow>
+      <TableHeader className="[--table-header-tint:color-mix(in_oklab,var(--muted)_50%,transparent)] [&_tr]:border-y">
+        <TableRow>
+          {columns.map(column => (
+            <TableHead
+              key={column.id}
+              pinned={column.id === 'actions' ? 'end' : false}
+              className={cn('font-medium', column.headerClassName)}
+            >
+              {column.header}
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+
+      <TableBody className="**:data-[slot='table-row']:hover:bg-transparent **:data-[slot='table-row']:hover:[--table-row-tint:transparent]">
+        {items.map(item => (
+          <TableRow key={String(item.id)}>
             {columns.map(column => (
-              <TableHead key={column.id} className={cn('font-medium', column.headerClassName)}>
-                {column.header}
-              </TableHead>
+              <TableCell key={column.id} pinned={column.id === 'actions' ? 'end' : false}>
+                {column.cell(item)}
+              </TableCell>
             ))}
           </TableRow>
-        </TableHeader>
-
-        <TableBody className="**:data-[slot='table-row']:hover:bg-transparent">
-          {items.map(item => (
-            <TableRow key={String(item.id)}>
-              {columns.map(column => (
-                <TableCell key={column.id}>{column.cell(item)}</TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+        ))}
+      </TableBody>
+    </Table>
   )
 }
 
 function StorageTableSkeleton({ columns, minWidth }: { columns: StorageColumn[]; minWidth: string }) {
   return (
-    <div className="scrollbar-thin [scrollbar-color:var(--border)_transparent] overflow-x-auto **:data-[slot=table-container]:overflow-visible [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-track]:bg-transparent">
-      <Table className={cn("table-fixed **:data-[slot='table-cell']:px-5 **:data-[slot='table-head']:px-5", minWidth)}>
-        <StorageColGroup columns={columns} />
+    <Table
+      scrollArea
+      className={cn("table-fixed **:data-[slot='table-cell']:px-5 **:data-[slot='table-head']:px-5", minWidth)}
+    >
+      <StorageColGroup columns={columns} />
 
-        <TableHeader className="bg-muted/50 [&_tr]:border-y">
-          <TableRow>
+      <TableHeader className="[--table-header-tint:color-mix(in_oklab,var(--muted)_50%,transparent)] [&_tr]:border-y">
+        <TableRow>
+          {columns.map(column => (
+            <TableHead
+              key={column.id}
+              pinned={column.id === 'actions' ? 'end' : false}
+              className={cn('font-medium', column.headerClassName)}
+            >
+              {column.header}
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+
+      <TableBody className="**:data-[slot='table-row']:hover:bg-transparent **:data-[slot='table-row']:hover:[--table-row-tint:transparent]">
+        {Array.from({ length: 2 }).map((_, rowIndex) => (
+          <TableRow key={rowIndex}>
             {columns.map(column => (
-              <TableHead key={column.id} className={cn('font-medium', column.headerClassName)}>
-                {column.header}
-              </TableHead>
+              <TableCell key={column.id} pinned={column.id === 'actions' ? 'end' : false}>
+                <Skeleton className={cn('h-4', column.id === 'actions' ? 'mx-auto w-8' : 'w-24')} />
+              </TableCell>
             ))}
           </TableRow>
-        </TableHeader>
-
-        <TableBody className="**:data-[slot='table-row']:hover:bg-transparent">
-          {Array.from({ length: 2 }).map((_, rowIndex) => (
-            <TableRow key={rowIndex}>
-              {columns.map(column => (
-                <TableCell key={column.id}>
-                  <Skeleton className={cn('h-4', column.id === 'actions' ? 'ml-auto w-8' : 'w-24')} />
-                </TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+        ))}
+      </TableBody>
+    </Table>
   )
 }
 

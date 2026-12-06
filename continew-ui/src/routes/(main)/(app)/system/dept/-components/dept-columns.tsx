@@ -8,6 +8,7 @@ import { Building2, ChevronRight, PenLine, Plus, Trash2 } from 'lucide-react'
 import { FlagBadge } from '@/components/data-badge'
 import { RowActionsMenu } from '@/components/row-actions-menu'
 import { StatusCell } from '@/components/status-cell'
+import { Button } from '@/components/ui/button'
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { usePermission } from '@/hooks/use-permission'
 import type { DeptResp } from '@/lib/api/dept'
@@ -35,27 +36,39 @@ function textColumn(key: TextColumnKey, header: string): ColumnDef<DataTableFeat
 function RowActions({ dept, onAction }: { dept: DeptResp; onAction: (action: DeptAction, dept: DeptResp) => void }) {
   const { t } = useI18n()
   const { hasPermission } = usePermission()
+  const canUpdate = hasPermission('system:dept:update')
+  const canCreate = hasPermission('system:dept:create')
+  const canDelete = hasPermission('system:dept:delete')
 
   return (
     <div className="flex items-center justify-center">
-      <RowActionsMenu>
-        <DropdownMenuGroup>
-          {hasPermission('system:dept:update') && (
-            <DropdownMenuItem onClick={() => onAction('edit', dept)}>
+      <RowActionsMenu
+        primary={
+          canUpdate ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t('dept.edit')}
+              title={t('dept.edit')}
+              onClick={() => onAction('edit', dept)}
+            >
               <PenLine />
-              {t('dept.edit')}
-            </DropdownMenuItem>
-          )}
-          {hasPermission('system:dept:create') && (
+            </Button>
+          ) : undefined
+        }
+        showMenu={canCreate || canDelete}
+      >
+        {canCreate && (
+          <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => onAction('add-child', dept)}>
               <Plus />
               {t('crud.addChild')}
             </DropdownMenuItem>
-          )}
-        </DropdownMenuGroup>
-        {hasPermission('system:dept:delete') && (
+          </DropdownMenuGroup>
+        )}
+        {canDelete && (
           <>
-            <DropdownMenuSeparator />
+            {canCreate && <DropdownMenuSeparator />}
             <DropdownMenuGroup>
               <DropdownMenuItem variant="destructive" disabled={dept.isSystem} onClick={() => onAction('delete', dept)}>
                 <Trash2 />

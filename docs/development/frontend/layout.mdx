@@ -40,6 +40,8 @@ description: 讲解 BaseLayout 布局、外观偏好（preferences）体系、�
 
 头部组件在 `src/layouts/header/`（菜单、搜索、通知、主题切换、用户菜单、帮助入口），侧栏在 `src/layouts/sidebar/`，页签栏在 `src/layouts/tabbar/`。
 
+页签超出可用宽度时可横向滚动，也可用左右箭头切换可见区域。滚动容器使用 shadcn 的 `no-scrollbar` 工具类，同时隐藏标准滚动条和 WebKit 原生滚动条；移动端横向溢出不占用页签高度，`tabbar_height` 偏好仍决定栏高。
+
 ## 主题与暗色模式
 
 主题机制建立在 Tailwind CSS 4 的 CSS 变量上（`src/styles/globals.css`）。

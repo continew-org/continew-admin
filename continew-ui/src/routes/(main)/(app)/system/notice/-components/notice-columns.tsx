@@ -62,7 +62,8 @@ function RowActions({
   const canPreview = hasPermission('system:notice:view')
   const canEdit = hasPermission('system:notice:update')
   const canDelete = hasPermission('system:notice:delete')
-  const hasGroup = canPreview || canEdit
+  const canEditInMenu = canDetail && canEdit
+  const hasGroup = canPreview || canEditInMenu
 
   return (
     <div className="flex items-center justify-center">
@@ -79,6 +80,16 @@ function RowActions({
             >
               <Eye />
             </Button>
+          ) : canEdit ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t('notice.edit')}
+              title={t('notice.edit')}
+              onClick={() => onAction('edit', notice)}
+            >
+              <Pen />
+            </Button>
           ) : undefined
         }
       >
@@ -90,7 +101,7 @@ function RowActions({
                 {t('notice.preview')}
               </DropdownMenuItem>
             )}
-            {canEdit && (
+            {canEditInMenu && (
               <DropdownMenuItem onClick={() => onAction('edit', notice)}>
                 <Pen />
                 {t('notice.edit')}

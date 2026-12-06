@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table'
-import { Star, Trash2 } from 'lucide-react'
+import { PenLine, Star, Trash2 } from 'lucide-react'
 
 import { CopyableText } from '@/components/copyable-text'
 import { RowActionsMenu } from '@/components/row-actions-menu'
@@ -25,36 +25,42 @@ function RowActions({
 }) {
   const { t } = useI18n()
   const { hasPermission } = usePermission()
-  const canSetDefault = hasPermission('system:smsConfig:setDefault')
+  const canUpdate = hasPermission('system:smsConfig:update')
+  const canSetDefault = hasPermission('system:smsConfig:setDefault') && !record.isDefault
   const canDelete = hasPermission('system:smsConfig:delete')
 
   return (
-    <div className="flex items-center justify-end gap-1">
-      {hasPermission('system:smsConfig:update') && (
-        <Button size="sm" variant="ghost" onClick={() => onAction('edit', record)}>
-          {t('crud.edit')}
-        </Button>
-      )}
-
-      {(canSetDefault || canDelete) && (
-        <RowActionsMenu>
-          <DropdownMenuGroup>
-            {canSetDefault && !record.isDefault && (
-              <DropdownMenuItem onClick={() => onAction('setDefault', record)}>
-                <Star className="size-4" />
-                {t('crud.setDefault')}
-              </DropdownMenuItem>
-            )}
-            {canDelete && (
-              <DropdownMenuItem variant="destructive" onClick={() => onAction('delete', record)}>
-                <Trash2 className="size-4" />
-                {t('crud.delete')}
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuGroup>
-        </RowActionsMenu>
-      )}
-    </div>
+    <RowActionsMenu
+      primary={
+        canUpdate ? (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t('crud.edit')}
+            title={t('crud.edit')}
+            onClick={() => onAction('edit', record)}
+          >
+            <PenLine />
+          </Button>
+        ) : undefined
+      }
+      showMenu={canSetDefault || canDelete}
+    >
+      <DropdownMenuGroup>
+        {canSetDefault && (
+          <DropdownMenuItem onClick={() => onAction('setDefault', record)}>
+            <Star className="size-4" />
+            {t('crud.setDefault')}
+          </DropdownMenuItem>
+        )}
+        {canDelete && (
+          <DropdownMenuItem variant="destructive" onClick={() => onAction('delete', record)}>
+            <Trash2 className="size-4" />
+            {t('crud.delete')}
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuGroup>
+    </RowActionsMenu>
   )
 }
 
@@ -148,7 +154,7 @@ export function createSmsColumns(
     },
     {
       id: 'actions',
-      header: () => <div className="text-right">{t('crud.actions')}</div>,
+      header: t('crud.actions'),
       enableHiding: false,
       cell: ({ row }) => <RowActions record={row.original} onAction={onAction} />
     }

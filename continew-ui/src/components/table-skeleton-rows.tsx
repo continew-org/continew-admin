@@ -33,10 +33,17 @@ export function TableSkeletonRows<TRow extends RowData>({
   return (
     <>
       {Array.from({ length: rowCount }).map((_, rowIndex) => (
-        <TableRow key={rowIndex} className="hover:bg-transparent">
+        <TableRow key={rowIndex} className="hover:bg-transparent hover:[--table-row-tint:transparent]">
           {columns.map((column, colIndex) => (
-            <TableCell key={column.id} style={getPinnedCellStyle(column)} className="py-3.5 align-middle">
-              <Skeleton className={cn('h-4', widths[colIndex] ?? fallbackWidth)} />
+            <TableCell
+              key={column.id}
+              pinned={column.getIsPinned()}
+              style={getPinnedCellStyle(column)}
+              className="py-3.5 align-middle"
+            >
+              <Skeleton
+                className={cn('h-4', column.id === 'actions' ? 'mx-auto w-8' : (widths[colIndex] ?? fallbackWidth))}
+              />
             </TableCell>
           ))}
         </TableRow>

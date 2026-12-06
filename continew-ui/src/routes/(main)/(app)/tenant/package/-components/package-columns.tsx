@@ -63,7 +63,7 @@ function RowActions({
   onAction: (action: PackageAction, pkg: PackageResp) => void
 }) {
   const { t } = useI18n()
-  const hasGroup = canUpdate
+  const hasGroup = canGet && canUpdate
 
   return (
     <div className="flex items-center justify-center">
@@ -79,6 +79,16 @@ function RowActions({
               onClick={() => onAction('detail', pkg)}
             >
               <Eye />
+            </Button>
+          ) : canUpdate ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t('tenant.editPackage')}
+              title={t('tenant.editPackage')}
+              onClick={() => onAction('edit', pkg)}
+            >
+              <Pen />
             </Button>
           ) : undefined
         }

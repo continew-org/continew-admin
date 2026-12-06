@@ -76,7 +76,7 @@ export function useListTable<TRow extends RowData, TData extends PageData<TRow>>
     data: query.data?.list ?? emptyRows,
     columns,
     enableColumnPinning: false,
-    initialState: { columnPinning: pinActionsColumn(columns) },
+    initialState: { columnPinning: pinActionsColumn(columns), columnSizing: { actions: 96 } },
     state: { columnVisibility, pagination },
     manualPagination: true,
     rowCount,

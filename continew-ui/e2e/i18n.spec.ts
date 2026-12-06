@@ -130,6 +130,7 @@ interface EditTranslation {
   previous: string
   next: string
   action: string
+  inlineAction?: boolean
   drawer: string
   defaultField: RegExp
   englishField: string
@@ -147,8 +148,12 @@ function rowWithCell(page: Page, value: string): Locator {
 async function editTranslation(page: Page, edit: EditTranslation): Promise<Request> {
   const row = await edit.showRow()
   await expect(row.getByText(edit.primary, { exact: true })).toBeVisible()
-  await row.getByRole('button', { name: 'More actions', exact: true }).click()
-  await page.getByRole('menuitem', { name: edit.action, exact: true }).click()
+  if (edit.inlineAction) {
+    await row.getByRole('button', { name: edit.action, exact: true }).click()
+  } else {
+    await row.getByRole('button', { name: 'More actions', exact: true }).click()
+    await page.getByRole('menuitem', { name: edit.action, exact: true }).click()
+  }
   const drawer = page.getByRole('dialog', { name: edit.drawer, exact: true })
   await expect(drawer.getByRole('textbox', { name: edit.defaultField })).toHaveValue(edit.primary)
   if (edit.itemValue !== undefined) await expect(drawer.locator('input[name="value"]')).toHaveValue(edit.itemValue)
@@ -212,6 +217,7 @@ test('英文菜单抽屉只编辑译名，清空后路由回退到原主标题',
       previous,
       next,
       action: 'Edit',
+      inlineAction: true,
       drawer: 'Edit menu',
       defaultField: /^Default title\s*\*$/,
       englishField: 'English title',
@@ -256,6 +262,7 @@ test('英文字典项抽屉保持主标签和字符串值，清空后选项回�
       previous,
       next,
       action: 'Edit',
+      inlineAction: true,
       drawer: 'Edit dictionary item',
       defaultField: /^Default label\s*\*$/,
       englishField: 'English label',

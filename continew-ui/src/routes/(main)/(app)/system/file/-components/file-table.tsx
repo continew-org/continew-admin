@@ -18,14 +18,14 @@ interface FileTableProps {
 export function FileTable({ files, canDownload, canUpdate, canDelete, handlers }: FileTableProps) {
   const { t } = useI18n()
   return (
-    <Table className="**:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
+    <Table scrollArea className="**:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
       <TableHeader className="[&_tr]:border-t">
         <TableRow>
           <TableHead className="py-3 font-normal">{t('crud.name')}</TableHead>
           <TableHead className="hidden py-3 font-normal md:table-cell">{t('crud.type')}</TableHead>
           <TableHead className="hidden py-3 font-normal sm:table-cell">{t('file.size')}</TableHead>
           <TableHead className="hidden py-3 font-normal lg:table-cell">{t('crud.updatedAt')}</TableHead>
-          <TableHead className="w-20 py-3 font-normal">
+          <TableHead pinned="end" className="w-20 py-3 text-center font-normal">
             <span className="sr-only">{t('crud.actions')}</span>
           </TableHead>
         </TableRow>
@@ -54,7 +54,7 @@ export function FileTable({ files, canDownload, canUpdate, canDelete, handlers }
             <TableCell className="hidden py-3 text-sm text-muted-foreground lg:table-cell">
               {formatLocalDateTime(file.updateTime) || '—'}
             </TableCell>
-            <TableCell className="py-3">
+            <TableCell pinned="end" className="py-3 text-center">
               <FileActions
                 file={file}
                 canDownload={canDownload}
