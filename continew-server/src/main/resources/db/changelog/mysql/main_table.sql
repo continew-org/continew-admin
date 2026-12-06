@@ -450,3 +450,151 @@ CREATE INDEX `idx_file_path` ON `sys_file` (`path`);
 -- preconditions onFail:MARK_RAN
 -- precondition-sql-check expectedResult:0 SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'sys_file' AND index_name = 'idx_storage_thumbnail'
 CREATE INDEX `idx_storage_thumbnail` ON `sys_file` (`storage_id`, `thumbnail_name`);
+
+-- changeset charles7c:data-permission-resource-mysql
+-- comment 数据权限资源与规则表
+CREATE TABLE IF NOT EXISTS `sys_data_resource` (
+    `id`            bigint       AUTO_INCREMENT              COMMENT 'ID',
+    `resource_key`  varchar(64)  NOT NULL                    COMMENT '资源标识',
+    `name`          varchar(64)  NOT NULL                    COMMENT '资源名称',
+    `menu_id`       bigint       DEFAULT NULL                COMMENT '关联菜单ID',
+    `table_name`    varchar(64)  NOT NULL                    COMMENT '表名',
+    `id_column`     varchar(64)  NOT NULL DEFAULT 'id'       COMMENT 'ID 列',
+    `dept_column`   varchar(64)  DEFAULT NULL                COMMENT '部门列',
+    `owner_column`  varchar(64)  DEFAULT NULL                COMMENT '数据归属人列',
+    `admin_exempt`  bit(1)       NOT NULL DEFAULT b'1'       COMMENT '租户管理员是否豁免数据规则',
+    `description`   varchar(255) DEFAULT NULL                COMMENT '描述',
+    `status`        tinyint      UNSIGNED NOT NULL DEFAULT 1 COMMENT '状态（1：启用；2：禁用）',
+    `sort`          int          NOT NULL DEFAULT 1          COMMENT '排序',
+    `create_user`   bigint       NOT NULL                    COMMENT '创建人',
+    `create_time`   datetime     NOT NULL                    COMMENT '创建时间',
+    `update_user`   bigint       DEFAULT NULL                COMMENT '修改人',
+    `update_time`   datetime     DEFAULT NULL                COMMENT '修改时间',
+    `deleted`       bigint       NOT NULL DEFAULT 0          COMMENT '是否已删除（0：否；id：是）',
+    PRIMARY KEY (`id`),
+    UNIQUE INDEX `uk_resource_key`(`resource_key`, `deleted`),
+    INDEX `idx_create_user`(`create_user`),
+    INDEX `idx_update_user`(`update_user`),
+    INDEX `idx_deleted`(`deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='数据资源表';
+
+CREATE TABLE IF NOT EXISTS `sys_data_resource_field` (
+    `id`           bigint       AUTO_INCREMENT              COMMENT 'ID',
+    `resource_id`  bigint       NOT NULL                    COMMENT '资源ID',
+    `field_key`    varchar(64)  NOT NULL                    COMMENT '字段标识',
+    `field_name`   varchar(64)  NOT NULL                    COMMENT '字段名称',
+    `column_name`  varchar(64)  NOT NULL                    COMMENT '列名',
+    `value_type`   varchar(16)  NOT NULL DEFAULT 'STRING'   COMMENT '值类型（STRING：字符串；NUMBER：数值；DATE：日期时间）',
+    `operators`    varchar(255) DEFAULT NULL                COMMENT '支持的运算符（逗号分隔）',
+    `mask_type`    varchar(16)  NOT NULL DEFAULT 'DEFAULT'  COMMENT '脱敏类型',
+    `status`       tinyint      UNSIGNED NOT NULL DEFAULT 1 COMMENT '状态（1：启用；2：禁用）',
+    `sort`         int          NOT NULL DEFAULT 1          COMMENT '排序',
+    `create_user`  bigint       NOT NULL                    COMMENT '创建人',
+    `create_time`  datetime     NOT NULL                    COMMENT '创建时间',
+    `update_user`  bigint       DEFAULT NULL                COMMENT '修改人',
+    `update_time`  datetime     DEFAULT NULL                COMMENT '修改时间',
+    `deleted`      bigint       NOT NULL DEFAULT 0          COMMENT '是否已删除（0：否；id：是）',
+    PRIMARY KEY (`id`),
+    UNIQUE INDEX `uk_resource_field`(`resource_id`, `field_key`, `deleted`),
+    INDEX `idx_resource_id`(`resource_id`),
+    INDEX `idx_create_user`(`create_user`),
+    INDEX `idx_update_user`(`update_user`),
+    INDEX `idx_deleted`(`deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='数据资源字段表';
+
+CREATE TABLE IF NOT EXISTS `sys_data_rule` (
+    `id`           bigint       AUTO_INCREMENT              COMMENT 'ID',
+    `resource_id`  bigint       NOT NULL                    COMMENT '资源ID',
+    `name`         varchar(64)  NOT NULL                    COMMENT '规则名称',
+    `description`  varchar(255) DEFAULT NULL                COMMENT '描述',
+    `status`       tinyint      UNSIGNED NOT NULL DEFAULT 1 COMMENT '状态（1：启用；2：禁用）',
+    `sort`         int          NOT NULL DEFAULT 1          COMMENT '排序',
+    `create_user`  bigint       NOT NULL                    COMMENT '创建人',
+    `create_time`  datetime     NOT NULL                    COMMENT '创建时间',
+    `update_user`  bigint       DEFAULT NULL                COMMENT '修改人',
+    `update_time`  datetime     DEFAULT NULL                COMMENT '修改时间',
+    `deleted`      bigint       NOT NULL DEFAULT 0          COMMENT '是否已删除（0：否；id：是）',
+    PRIMARY KEY (`id`),
+    INDEX `idx_resource_id`(`resource_id`),
+    INDEX `idx_create_user`(`create_user`),
+    INDEX `idx_update_user`(`update_user`),
+    INDEX `idx_deleted`(`deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='数据规则表';
+
+CREATE TABLE IF NOT EXISTS `sys_data_rule_condition` (
+    `id`           bigint       AUTO_INCREMENT              COMMENT 'ID',
+    `rule_id`      bigint       NOT NULL                    COMMENT '规则ID',
+    `field_key`    varchar(64)  NOT NULL                    COMMENT '字段标识',
+    `operator`     varchar(32)  NOT NULL                    COMMENT '运算符',
+    `value_type`   varchar(16)  NOT NULL DEFAULT 'STRING'   COMMENT '值类型',
+    `value_source` varchar(16)  NOT NULL DEFAULT 'FIXED'    COMMENT '值来源',
+    `value`        varchar(255) DEFAULT NULL                COMMENT '条件值',
+    `logic`        varchar(8)   NOT NULL DEFAULT 'AND'      COMMENT '与上一个条件的逻辑关系',
+    `sort`         int          NOT NULL DEFAULT 1          COMMENT '排序',
+    `create_user`  bigint       NOT NULL                    COMMENT '创建人',
+    `create_time`  datetime     NOT NULL                    COMMENT '创建时间',
+    `update_user`  bigint       DEFAULT NULL                COMMENT '修改人',
+    `update_time`  datetime     DEFAULT NULL                COMMENT '修改时间',
+    `deleted`      bigint       NOT NULL DEFAULT 0          COMMENT '是否已删除（0：否；id：是）',
+    PRIMARY KEY (`id`),
+    INDEX `idx_rule_id`(`rule_id`),
+    INDEX `idx_create_user`(`create_user`),
+    INDEX `idx_update_user`(`update_user`),
+    INDEX `idx_deleted`(`deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='数据规则条件表';
+
+CREATE TABLE IF NOT EXISTS `sys_role_data_rule` (
+    `id`           bigint   AUTO_INCREMENT COMMENT 'ID',
+    `role_id`      bigint   NOT NULL       COMMENT '角色ID',
+    `rule_id`      bigint   NOT NULL       COMMENT '规则ID',
+    `create_user`  bigint   NOT NULL       COMMENT '创建人',
+    `create_time`  datetime NOT NULL       COMMENT '创建时间',
+    `update_user`  bigint   DEFAULT NULL   COMMENT '修改人',
+    `update_time`  datetime DEFAULT NULL   COMMENT '修改时间',
+    `deleted`      bigint   NOT NULL DEFAULT 0 COMMENT '是否已删除（0：否；id：是）',
+    PRIMARY KEY (`id`),
+    INDEX `idx_role_id`(`role_id`),
+    INDEX `idx_rule_id`(`rule_id`),
+    INDEX `idx_create_user`(`create_user`),
+    INDEX `idx_update_user`(`update_user`),
+    INDEX `idx_deleted`(`deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色和数据规则关联表';
+
+CREATE TABLE IF NOT EXISTS `sys_role_data_field` (
+    `id`                bigint      AUTO_INCREMENT              COMMENT 'ID',
+    `role_id`           bigint      NOT NULL                    COMMENT '角色ID',
+    `resource_field_id` bigint      NOT NULL                    COMMENT '资源字段ID',
+    `access`            tinyint     UNSIGNED NOT NULL DEFAULT 1 COMMENT '访问权限（1：读写；2：只读；3：脱敏；4：隐藏）',
+    `create_user`       bigint      NOT NULL                    COMMENT '创建人',
+    `create_time`       datetime    NOT NULL                    COMMENT '创建时间',
+    `update_user`       bigint      DEFAULT NULL                COMMENT '修改人',
+    `update_time`       datetime    DEFAULT NULL                COMMENT '修改时间',
+    `deleted`           bigint      NOT NULL DEFAULT 0          COMMENT '是否已删除（0：否；id：是）',
+    PRIMARY KEY (`id`),
+    INDEX `idx_role_id`(`role_id`),
+    INDEX `idx_resource_field_id`(`resource_field_id`),
+    INDEX `idx_create_user`(`create_user`),
+    INDEX `idx_update_user`(`update_user`),
+    INDEX `idx_deleted`(`deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色和数据字段访问权限关联表';
+
+-- changeset charles7c:data-permission-resource-data-mysql
+-- comment 初始化用户数据资源
+INSERT INTO `sys_data_resource`
+(`id`, `resource_key`, `name`, `menu_id`, `table_name`, `id_column`, `dept_column`, `owner_column`, `admin_exempt`, `description`, `status`, `sort`, `create_user`, `create_time`)
+VALUES
+(1, 'system.user', '用户管理', 1010, 'sys_user', 'id', 'dept_id', 'create_user', b'1', '用户数据行权限和敏感字段权限', 1, 1, 1, NOW());
+
+INSERT INTO `sys_data_resource_field`
+(`id`, `resource_id`, `field_key`, `field_name`, `column_name`, `value_type`, `operators`, `mask_type`, `status`, `sort`, `create_user`, `create_time`)
+VALUES
+(1, 1, 'username', '用户名', 'username', 'STRING', 'EQ,NE,LIKE,IN', 'DEFAULT', 1, 1, 1, NOW()),
+(2, 1, 'nickname', '昵称', 'nickname', 'STRING', 'EQ,NE,LIKE,IN', 'DEFAULT', 1, 2, 1, NOW()),
+(3, 1, 'phone', '手机号码', 'phone', 'STRING', 'EQ,NE,LIKE,IN', 'MOBILE_PHONE', 1, 3, 1, NOW()),
+(4, 1, 'email', '邮箱', 'email', 'STRING', 'EQ,NE,LIKE,IN', 'EMAIL', 1, 4, 1, NOW()),
+(5, 1, 'description', '描述', 'description', 'STRING', 'EQ,NE,LIKE', 'DEFAULT', 1, 5, 1, NOW()),
+(6, 1, 'status', '状态', 'status', 'NUMBER', 'EQ,NE,IN', 'DEFAULT', 1, 6, 1, NOW()),
+(7, 1, 'deptId', '部门', 'dept_id', 'NUMBER', 'EQ,NE,IN', 'DEFAULT', 1, 7, 1, NOW()),
+(8, 1, 'createUser', '创建人', 'create_user', 'NUMBER', 'EQ,NE,IN', 'DEFAULT', 1, 8, 1, NOW()),
+(9, 1, 'createTime', '创建时间', 'create_time', 'DATE', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 9, 1, NOW()),
+(10, 1, 'updateTime', '更新时间', 'update_time', 'DATE', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 10, 1, NOW());

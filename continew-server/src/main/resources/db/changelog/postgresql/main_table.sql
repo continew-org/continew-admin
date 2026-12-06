@@ -730,3 +730,157 @@ CREATE INDEX "idx_file_path" ON "sys_file" ("path");
 -- preconditions onFail:MARK_RAN
 -- precondition-sql-check expectedResult:0 SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'sys_file' AND indexname = 'idx_storage_thumbnail'
 CREATE INDEX "idx_storage_thumbnail" ON "sys_file" ("storage_id", "thumbnail_name");
+
+-- changeset charles7c:data-permission-resource-postgresql
+-- comment 数据权限资源与规则表
+CREATE TABLE IF NOT EXISTS "sys_data_resource" (
+    "id"            int8         NOT NULL,
+    "resource_key"  varchar(64)  NOT NULL,
+    "name"          varchar(64)  NOT NULL,
+    "menu_id"       int8         DEFAULT NULL,
+    "table_name"    varchar(64)  NOT NULL,
+    "id_column"     varchar(64)  NOT NULL DEFAULT 'id',
+    "dept_column"   varchar(64)  DEFAULT NULL,
+    "owner_column"  varchar(64)  DEFAULT NULL,
+    "admin_exempt"  bool         NOT NULL DEFAULT true,
+    "description"   varchar(255) DEFAULT NULL,
+    "status"        int2         NOT NULL DEFAULT 1,
+    "sort"          int4         NOT NULL DEFAULT 1,
+    "create_user"   int8         NOT NULL,
+    "create_time"   timestamp    NOT NULL,
+    "update_user"   int8         DEFAULT NULL,
+    "update_time"   timestamp    DEFAULT NULL,
+    "deleted"       int8         NOT NULL DEFAULT 0,
+    PRIMARY KEY ("id")
+);
+CREATE UNIQUE INDEX "uk_resource_key" ON "sys_data_resource" ("resource_key", "deleted");
+CREATE INDEX "idx_data_resource_create_user" ON "sys_data_resource" ("create_user");
+CREATE INDEX "idx_data_resource_update_user" ON "sys_data_resource" ("update_user");
+CREATE INDEX "idx_data_resource_deleted" ON "sys_data_resource" ("deleted");
+COMMENT ON TABLE "sys_data_resource" IS '数据资源表';
+
+CREATE TABLE IF NOT EXISTS "sys_data_resource_field" (
+    "id"           int8         NOT NULL,
+    "resource_id"  int8         NOT NULL,
+    "field_key"    varchar(64)  NOT NULL,
+    "field_name"   varchar(64)  NOT NULL,
+    "column_name"  varchar(64)  NOT NULL,
+    "value_type"   varchar(16)  NOT NULL DEFAULT 'STRING',
+    "operators"    varchar(255) DEFAULT NULL,
+    "mask_type"    varchar(16)  NOT NULL DEFAULT 'DEFAULT',
+    "status"       int2         NOT NULL DEFAULT 1,
+    "sort"         int4         NOT NULL DEFAULT 1,
+    "create_user"  int8         NOT NULL,
+    "create_time"  timestamp    NOT NULL,
+    "update_user"  int8         DEFAULT NULL,
+    "update_time"  timestamp    DEFAULT NULL,
+    "deleted"      int8         NOT NULL DEFAULT 0,
+    PRIMARY KEY ("id")
+);
+CREATE UNIQUE INDEX "uk_resource_field" ON "sys_data_resource_field" ("resource_id", "field_key", "deleted");
+CREATE INDEX "idx_data_field_resource_id" ON "sys_data_resource_field" ("resource_id");
+CREATE INDEX "idx_data_field_create_user" ON "sys_data_resource_field" ("create_user");
+CREATE INDEX "idx_data_field_update_user" ON "sys_data_resource_field" ("update_user");
+CREATE INDEX "idx_data_field_deleted" ON "sys_data_resource_field" ("deleted");
+COMMENT ON TABLE "sys_data_resource_field" IS '数据资源字段表';
+
+CREATE TABLE IF NOT EXISTS "sys_data_rule" (
+    "id"           int8         NOT NULL,
+    "resource_id"  int8         NOT NULL,
+    "name"         varchar(64)  NOT NULL,
+    "description"  varchar(255) DEFAULT NULL,
+    "status"       int2         NOT NULL DEFAULT 1,
+    "sort"         int4         NOT NULL DEFAULT 1,
+    "create_user"  int8         NOT NULL,
+    "create_time"  timestamp    NOT NULL,
+    "update_user"  int8         DEFAULT NULL,
+    "update_time"  timestamp    DEFAULT NULL,
+    "deleted"      int8         NOT NULL DEFAULT 0,
+    PRIMARY KEY ("id")
+);
+CREATE INDEX "idx_data_rule_resource_id" ON "sys_data_rule" ("resource_id");
+CREATE INDEX "idx_data_rule_create_user" ON "sys_data_rule" ("create_user");
+CREATE INDEX "idx_data_rule_update_user" ON "sys_data_rule" ("update_user");
+CREATE INDEX "idx_data_rule_deleted" ON "sys_data_rule" ("deleted");
+COMMENT ON TABLE "sys_data_rule" IS '数据规则表';
+
+CREATE TABLE IF NOT EXISTS "sys_data_rule_condition" (
+    "id"           int8         NOT NULL,
+    "rule_id"      int8         NOT NULL,
+    "field_key"    varchar(64)  NOT NULL,
+    "operator"     varchar(32)  NOT NULL,
+    "value_type"   varchar(16)  NOT NULL DEFAULT 'STRING',
+    "value_source" varchar(16)  NOT NULL DEFAULT 'FIXED',
+    "value"        varchar(255) DEFAULT NULL,
+    "logic"        varchar(8)   NOT NULL DEFAULT 'AND',
+    "sort"         int4         NOT NULL DEFAULT 1,
+    "create_user"  int8         NOT NULL,
+    "create_time"  timestamp    NOT NULL,
+    "update_user"  int8         DEFAULT NULL,
+    "update_time"  timestamp    DEFAULT NULL,
+    "deleted"      int8         NOT NULL DEFAULT 0,
+    PRIMARY KEY ("id")
+);
+CREATE INDEX "idx_data_condition_rule_id" ON "sys_data_rule_condition" ("rule_id");
+CREATE INDEX "idx_data_condition_create_user" ON "sys_data_rule_condition" ("create_user");
+CREATE INDEX "idx_data_condition_update_user" ON "sys_data_rule_condition" ("update_user");
+CREATE INDEX "idx_data_condition_deleted" ON "sys_data_rule_condition" ("deleted");
+COMMENT ON TABLE "sys_data_rule_condition" IS '数据规则条件表';
+
+CREATE TABLE IF NOT EXISTS "sys_role_data_rule" (
+    "id"          int8      NOT NULL,
+    "role_id"     int8      NOT NULL,
+    "rule_id"     int8      NOT NULL,
+    "create_user" int8      NOT NULL,
+    "create_time" timestamp NOT NULL,
+    "update_user" int8      DEFAULT NULL,
+    "update_time" timestamp DEFAULT NULL,
+    "deleted"     int8      NOT NULL DEFAULT 0,
+    PRIMARY KEY ("id")
+);
+CREATE INDEX "idx_role_data_rule_role_id" ON "sys_role_data_rule" ("role_id");
+CREATE INDEX "idx_role_data_rule_rule_id" ON "sys_role_data_rule" ("rule_id");
+CREATE INDEX "idx_role_data_rule_create_user" ON "sys_role_data_rule" ("create_user");
+CREATE INDEX "idx_role_data_rule_update_user" ON "sys_role_data_rule" ("update_user");
+CREATE INDEX "idx_role_data_rule_deleted" ON "sys_role_data_rule" ("deleted");
+COMMENT ON TABLE "sys_role_data_rule" IS '角色和数据规则关联表';
+
+CREATE TABLE IF NOT EXISTS "sys_role_data_field" (
+    "id"                int8      NOT NULL,
+    "role_id"           int8      NOT NULL,
+    "resource_field_id" int8      NOT NULL,
+    "access"            int2      NOT NULL DEFAULT 1,
+    "create_user"       int8      NOT NULL,
+    "create_time"       timestamp NOT NULL,
+    "update_user"       int8      DEFAULT NULL,
+    "update_time"       timestamp DEFAULT NULL,
+    "deleted"           int8      NOT NULL DEFAULT 0,
+    PRIMARY KEY ("id")
+);
+CREATE INDEX "idx_role_data_field_role_id" ON "sys_role_data_field" ("role_id");
+CREATE INDEX "idx_role_data_field_field_id" ON "sys_role_data_field" ("resource_field_id");
+CREATE INDEX "idx_role_data_field_create_user" ON "sys_role_data_field" ("create_user");
+CREATE INDEX "idx_role_data_field_update_user" ON "sys_role_data_field" ("update_user");
+CREATE INDEX "idx_role_data_field_deleted" ON "sys_role_data_field" ("deleted");
+COMMENT ON TABLE "sys_role_data_field" IS '角色和数据字段访问权限关联表';
+
+-- changeset charles7c:data-permission-resource-data-postgresql
+-- comment 初始化用户数据资源
+INSERT INTO "sys_data_resource"
+("id", "resource_key", "name", "menu_id", "table_name", "id_column", "dept_column", "owner_column", "admin_exempt", "description", "status", "sort", "create_user", "create_time")
+VALUES
+(1, 'system.user', '用户管理', 1010, 'sys_user', 'id', 'dept_id', 'create_user', true, '用户数据行权限和敏感字段权限', 1, 1, 1, NOW());
+
+INSERT INTO "sys_data_resource_field"
+("id", "resource_id", "field_key", "field_name", "column_name", "value_type", "operators", "mask_type", "status", "sort", "create_user", "create_time")
+VALUES
+(1, 1, 'username', '用户名', 'username', 'STRING', 'EQ,NE,LIKE,IN', 'DEFAULT', 1, 1, 1, NOW()),
+(2, 1, 'nickname', '昵称', 'nickname', 'STRING', 'EQ,NE,LIKE,IN', 'DEFAULT', 1, 2, 1, NOW()),
+(3, 1, 'phone', '手机号码', 'phone', 'STRING', 'EQ,NE,LIKE,IN', 'MOBILE_PHONE', 1, 3, 1, NOW()),
+(4, 1, 'email', '邮箱', 'email', 'STRING', 'EQ,NE,LIKE,IN', 'EMAIL', 1, 4, 1, NOW()),
+(5, 1, 'description', '描述', 'description', 'STRING', 'EQ,NE,LIKE', 'DEFAULT', 1, 5, 1, NOW()),
+(6, 1, 'status', '状态', 'status', 'NUMBER', 'EQ,NE,IN', 'DEFAULT', 1, 6, 1, NOW()),
+(7, 1, 'deptId', '部门', 'dept_id', 'NUMBER', 'EQ,NE,IN', 'DEFAULT', 1, 7, 1, NOW()),
+(8, 1, 'createUser', '创建人', 'create_user', 'NUMBER', 'EQ,NE,IN', 'DEFAULT', 1, 8, 1, NOW()),
+(9, 1, 'createTime', '创建时间', 'create_time', 'DATE', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 9, 1, NOW()),
+(10, 1, 'updateTime', '更新时间', 'update_time', 'DATE', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 10, 1, NOW());

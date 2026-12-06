@@ -51,16 +51,27 @@ export const roleKeys = {
   all: ['system', 'role'] as const,
   lists: () => [...roleKeys.all, 'list'] as const,
   list: (query?: RolePageQuery) => [...roleKeys.lists(), query] as const,
+  fullList: () => [...roleKeys.lists(), 'full'] as const,
   dicts: () => [...roleKeys.all, 'dict'] as const,
   details: () => [...roleKeys.all, 'detail'] as const,
   detail: (id: string | number | null) => [...roleKeys.details(), id] as const,
   permissions: () => [...roleKeys.all, 'permission-tree'] as const,
+  dataPermission: (id: string | number | null) => [...roleKeys.all, 'data-permission', id] as const,
   // Prefix key for one role's member list. Invalidation must use this key rather than `users(id)`:
   // `users(id)` appends `undefined` as the query slot, and TanStack Query's `partialMatchKey`
   // rejects a key whose trailing element has a different `typeof` than the cached one.
   usersRoot: (id: string | number | null) => [...roleKeys.all, 'users', id] as const,
   users: (id: string | number | null, query?: RoleUserPageQuery) => [...roleKeys.usersRoot(id), query] as const,
   userIds: (id: string | number | null) => [...roleKeys.all, 'user-ids', id] as const
+}
+
+export const dataRuleKeys = {
+  all: ['system', 'data-rule'] as const,
+  resources: () => [...dataRuleKeys.all, 'resource'] as const,
+  lists: () => [...dataRuleKeys.all, 'list'] as const,
+  list: (resourceId?: number) => [...dataRuleKeys.lists(), resourceId ?? 'all'] as const,
+  details: () => [...dataRuleKeys.all, 'detail'] as const,
+  detail: (id: string | number | null) => [...dataRuleKeys.details(), id] as const
 }
 
 export const appKeys = {

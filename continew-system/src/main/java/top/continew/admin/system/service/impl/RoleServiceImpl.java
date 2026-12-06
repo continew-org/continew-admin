@@ -34,7 +34,11 @@ import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.mapper.RoleMapper;
+import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
+import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.model.entity.RoleDO;
+import top.continew.admin.system.model.entity.data.RoleDataFieldDO;
+import top.continew.admin.system.model.entity.data.RoleDataRuleDO;
 import top.continew.admin.system.model.query.RoleQuery;
 import top.continew.admin.system.model.req.RolePermissionUpdateReq;
 import top.continew.admin.system.model.req.RoleReq;
@@ -74,6 +78,8 @@ public class RoleServiceImpl
     private UserRoleService userRoleService;
     private final RoleMenuService roleMenuService;
     private final RoleDeptService roleDeptService;
+    private final RoleDataRuleMapper roleDataRuleMapper;
+    private final RoleDataFieldMapper roleDataFieldMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -117,6 +123,39 @@ public class RoleServiceImpl
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateDataScope(Long roleId,
+        DataScopeEnum dataScope,
+        List<Long> deptIds,
+        Boolean deptCheckStrictly) {
+        AdminMessages.check(dataScope == null, "system.role.dataScopeRequired");
+        RoleDO role = this.getById(roleId);
+        AdminMessages.check(role == null, "system.role.unavailable");
+        AdminMessages.check(Boolean.TRUE.equals(role.getIsSystem()), "system.role.builtInDataScope",
+            role.getName());
+        List<Long> normalizedDeptIds = dataScope == DataScopeEnum.CUSTOM
+            ? CollUtil.emptyIfNull(deptIds).stream().filter(ObjectUtil::isNotNull).distinct()
+                .toList()
+            : Collections.emptyList();
+        AdminMessages.check(dataScope == DataScopeEnum.CUSTOM && CollUtil
+            .isEmpty(normalizedDeptIds), "system.role.customScopeDeptRequired");
+        boolean strict = Boolean.TRUE.equals(deptCheckStrictly);
+        boolean dataScopeChanged = ObjectUtil.notEqual(dataScope, role.getDataScope());
+        boolean deptCheckStrictlyChanged = ObjectUtil.notEqual(strict, role.getDeptCheckStrictly());
+        if (dataScopeChanged || deptCheckStrictlyChanged) {
+            baseMapper.lambdaUpdate()
+                .set(RoleDO::getDataScope, dataScope)
+                .set(RoleDO::getDeptCheckStrictly, strict)
+                .eq(RoleDO::getId, roleId)
+                .update();
+        }
+        boolean deptChanged = roleDeptService.add(normalizedDeptIds, roleId);
+        if (dataScopeChanged || deptChanged) {
+            TransactionUtils.afterCommit(() -> this.updateUserContext(roleId));
+        }
+    }
+
+    @Override
     public void beforeDelete(List<Long> ids) {
         List<RoleDO> roles = baseMapper.lambdaQuery()
             .select(RoleDO::getName, RoleDO::getIsSystem)
@@ -131,6 +170,9 @@ public class RoleServiceImpl
         roleMenuService.deleteByRoleIds(ids);
         // 删除角色和部门关联
         roleDeptService.deleteByRoleIds(ids);
+        // 删除角色数据权限关联
+        roleDataRuleMapper.lambdaUpdate().in(RoleDataRuleDO::getRoleId, ids).remove();
+        roleDataFieldMapper.lambdaUpdate().in(RoleDataFieldDO::getRoleId, ids).remove();
     }
 
     @Override

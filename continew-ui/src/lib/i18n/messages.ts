@@ -6,6 +6,7 @@ import { client } from './resources/client'
 import { common } from './resources/common'
 import { config } from './resources/config'
 import { crud } from './resources/crud'
+import { dataRule } from './resources/data-rule'
 import { date } from './resources/date'
 import { dept } from './resources/dept'
 import { dict } from './resources/dict'
@@ -36,6 +37,7 @@ export const messages = {
   ...common,
   ...config,
   ...crud,
+  ...dataRule,
   ...date,
   ...dept,
   ...dict,

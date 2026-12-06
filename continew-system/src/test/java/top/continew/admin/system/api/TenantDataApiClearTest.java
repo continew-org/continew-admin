@@ -36,6 +36,10 @@ import top.continew.admin.system.mapper.RoleDeptMapper;
 import top.continew.admin.system.mapper.RoleMapper;
 import top.continew.admin.system.mapper.RoleMenuMapper;
 import top.continew.admin.system.mapper.UserRoleMapper;
+import top.continew.admin.system.mapper.data.DataRuleConditionMapper;
+import top.continew.admin.system.mapper.data.DataRuleMapper;
+import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
+import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.mapper.user.UserPasswordHistoryMapper;
 import top.continew.admin.system.mapper.user.UserSocialMapper;
@@ -63,6 +67,10 @@ class TenantDataApiClearTest {
     void shouldDeleteMessageAndMessageLogOnce() {
         MessageMapper messageMapper = mock(MessageMapper.class);
         MessageLogMapper messageLogMapper = mock(MessageLogMapper.class);
+        DataRuleMapper dataRuleMapper = mock(DataRuleMapper.class);
+        DataRuleConditionMapper dataRuleConditionMapper = mock(DataRuleConditionMapper.class);
+        RoleDataRuleMapper roleDataRuleMapper = mock(RoleDataRuleMapper.class);
+        RoleDataFieldMapper roleDataFieldMapper = mock(RoleDataFieldMapper.class);
         // 文件列表为空时 clear() 不会调用 fileService.delete，避免进入真实文件删除逻辑
         FileService fileService = mock(FileService.class);
         when(fileService.list()).thenReturn(List.of());
@@ -70,11 +78,12 @@ class TenantDataApiClearTest {
         TenantDataApiForSystemImpl api = new TenantDataApiForSystemImpl(
             mock(PackageMenuApi.class), mock(TenantApi.class), mock(UserRoleService.class),
             fileService, mock(RoleMenuService.class), mock(DeptMapper.class),
-            mock(RoleMapper.class), mock(RoleMenuMapper.class), mock(LogMapper.class),
-            messageMapper, messageLogMapper, mock(NoticeMapper.class), mock(RoleDeptMapper.class),
-            mock(UserMapper.class), mock(UserPasswordHistoryMapper.class),
-            mock(UserRoleMapper.class), mock(UserSocialMapper.class),
-            mock(SessionInvalidationService.class));
+            mock(RoleMapper.class), mock(RoleMenuMapper.class), dataRuleMapper,
+            dataRuleConditionMapper, roleDataRuleMapper, roleDataFieldMapper,
+            mock(LogMapper.class), messageMapper, messageLogMapper, mock(NoticeMapper.class),
+            mock(RoleDeptMapper.class), mock(UserMapper.class),
+            mock(UserPasswordHistoryMapper.class), mock(UserRoleMapper.class),
+            mock(UserSocialMapper.class), mock(SessionInvalidationService.class));
 
         // TenantContextHolder 是静态租户上下文，L1 单测不启动 Spring，需替换其取值
         try (MockedStatic<TenantContextHolder> tenantContextHolder =
@@ -86,5 +95,9 @@ class TenantDataApiClearTest {
 
         verify(messageMapper, times(1)).delete(any());
         verify(messageLogMapper, times(1)).delete(any());
+        verify(roleDataRuleMapper, times(1)).delete(any());
+        verify(roleDataFieldMapper, times(1)).delete(any());
+        verify(dataRuleConditionMapper, times(1)).delete(any());
+        verify(dataRuleMapper, times(1)).delete(any());
     }
 }

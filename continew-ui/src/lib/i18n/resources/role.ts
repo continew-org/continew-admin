@@ -62,5 +62,77 @@ export const role = {
   'role.descendantData': ['本部门及以下', 'Department and descendants'],
   'role.departmentData': ['本部门', 'Department only'],
   'role.selfData': ['仅本人', 'Own records'],
-  'role.customData': ['自定义部门', 'Custom departments']
+  'role.customData': ['自定义部门', 'Custom departments'],
+  'role.workbenchHint': [
+    '管理角色、功能权限、数据权限及成员',
+    'Manage roles, menu permissions, data access and members'
+  ],
+  'role.refresh': ['刷新角色列表', 'Refresh roles'],
+  'role.noFilteredRoles': ['未找到匹配的角色', 'No roles match the current search'],
+  'role.noRoles': ['暂无角色', 'No roles yet'],
+  'role.discardTitle': ['放弃未保存的修改？', 'Discard unsaved changes?'],
+  'role.discardDescription': [
+    '当前角色还有未保存的权限修改，离开后将丢失。',
+    'This role has unsaved permission changes. Leaving will discard them.'
+  ],
+  'role.discardContinue': ['放弃修改', 'Discard changes'],
+  'role.overview': ['概览', 'Overview'],
+  'role.membersTab': ['成员', 'Members'],
+  'role.selectPrompt': ['请选择左侧角色查看配置', 'Select a role on the left to view its settings'],
+  'role.noConfigAccess': ['当前账号无角色配置访问权限', 'You do not have access to role settings'],
+  'role.unsavedDot': ['有未保存的修改', 'Unsaved changes'],
+  'role.searchWorkbench': ['搜索名称、编码、描述', 'Search names, codes or descriptions'],
+  'role.basicInfo': ['基本信息', 'Basic information'],
+  'role.roleType': ['角色', 'Role'],
+  'role.configSummary': ['配置摘要', 'Configuration summary'],
+  'role.menuNodeCount': ['{count} 个菜单 / 按钮节点', 'Menu and action nodes: {count}'],
+  'role.customDepts': ['自定义部门', 'Custom departments'],
+  'role.itemCount': ['{count} 个', '{count}'],
+  'role.listSeparator': ['、', ', '],
+  'role.notApplicable': ['不适用', 'Not applicable'],
+  'role.auditInfo': ['审计信息', 'Audit information'],
+  'role.dataScopeSection': ['数据范围', 'Data scope'],
+  'role.selectedDeptCount': ['已选 {count} 个部门', 'Departments selected: {count}'],
+  'role.scopeHint': [
+    '数据范围决定角色能看到哪些数据行；自定义范围可指定部门。功能权限与字段权限相互独立，在本页一并保存。',
+    'Data scope decides which rows a role can see; a custom scope can target specific departments. Menu and field permissions are configured independently and saved together here.'
+  ],
+  'role.noDeptAccess': [
+    '无部门查看权限，无法调整自定义部门',
+    'You cannot view departments, so custom departments cannot be changed'
+  ],
+  'role.customScopeMissingDept': [
+    '自定义数据范围下至少需要选择一个部门',
+    'Choose at least one department for a custom data scope'
+  ],
+  'role.rulesAndFields': ['规则与字段', 'Rules and fields'],
+  'role.searchRulesFields': ['搜索资源、规则或字段', 'Search resources, rules or fields'],
+  'role.onlyModified': ['只看已修改', 'Only changed'],
+  'role.noMatchingRules': ['没有匹配的数据规则或字段', 'No data rules or fields match the current filters'],
+  'role.noRules': ['暂无可配置的数据规则或字段', 'No data rules or fields are available'],
+  'role.clearFilters': ['清除筛选', 'Clear filters'],
+  'role.goToMenu': ['前往菜单管理配置', 'Configure in menu management'],
+  'role.disabledResource': ['已停用', 'Disabled'],
+  'role.changedCount': ['已修改 {count}', 'Changed: {count}'],
+  'role.resourceSummary': ['{rules} 条规则 · {fields} 个字段', 'Rules: {rules} · Fields: {fields}'],
+  'role.menuNode': ['菜单节点', 'Menu node'],
+  'role.dataRules': ['数据规则', 'Data rules'],
+  'role.fieldPermissions': ['字段权限', 'Field permissions'],
+  'role.readOnlyDataBuiltIn': ['系统内置角色不可修改数据权限', 'Data access of a built-in role cannot be changed'],
+  'role.readOnlyData': ['当前账号无修改数据权限', 'You cannot change data access'],
+  'role.dataDirtyCount': ['已修改 {count} 项', 'Changed items: {count}'],
+  'role.allSaved': ['所有修改已保存', 'All changes saved'],
+  'role.readOnlyPermissionBuiltIn': [
+    '系统内置角色不可修改功能权限',
+    'Menu permissions of a built-in role cannot be changed'
+  ],
+  'role.readOnlyPermission': ['当前账号无修改功能权限', 'You cannot change menu permissions'],
+  'role.permissionDirty': ['功能权限有未保存的修改', 'Menu permissions have unsaved changes'],
+  'role.discardChanges': ['放弃修改', 'Discard changes'],
+  'role.dataSaved': ['数据权限已保存', 'Data access saved'],
+  'role.permissionSavedToast': ['功能权限已保存', 'Menu permissions saved'],
+  'role.buttonGroupAria': ['{name} 按钮权限', '{name} action permissions'],
+  'role.selectedButtons': ['已选 {selected}/{total}', 'Selected: {selected}/{total}'],
+  'role.linkageHintOn': ['勾选上级时自动勾选全部下级', 'Selecting a parent also selects all its children'],
+  'role.linkageHintOff': ['独立选择，勾选上级时不会联动下级', 'Parent and child selections are independent']
 } as const

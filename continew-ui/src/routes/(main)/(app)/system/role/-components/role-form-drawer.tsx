@@ -1,6 +1,6 @@
 import { LocalFieldError } from '@/components/local-field-error'
-import { t as translateNow } from '@/lib/i18n/messages'
 import { useI18n } from '@/lib/i18n'
+import { t as translateNow } from '@/lib/i18n/messages'
 import * as React from 'react'
 
 import { revalidateLogic, useForm, useSelector } from '@tanstack/react-form'
@@ -25,7 +25,15 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toast'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
 import { deptKeys, getDeptTree, type DeptResp } from '@/lib/api/dept'
-import { createRole, DATA_SCOPE_OPTIONS, type DataScope, roleKeys, type RoleReq, updateRole } from '@/lib/api/role'
+import {
+  createRole,
+  DATA_SCOPE_OPTIONS,
+  type DataScope,
+  getRole,
+  roleKeys,
+  type RoleReq,
+  updateRole
+} from '@/lib/api/role'
 
 import { useRoleDetail } from './use-role-detail'
 
@@ -77,9 +85,11 @@ interface RoleFormDrawerProps {
   readonly roleId: string | number | null
   readonly open: boolean
   readonly onClose: () => void
+  /** Hands the new role id back so the workbench can select it right away. */
+  readonly onCreated?: (roleId: string | number) => void
 }
 
-export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
+export function RoleFormDrawer({ roleId, open, onClose, onCreated }: RoleFormDrawerProps) {
   const { t } = useI18n()
   const queryClient = useQueryClient()
   const isCreate = roleId === null
@@ -90,7 +100,7 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
   const depts = useQuery({
     queryKey: deptKeys.trees(),
     queryFn: ({ signal }) => getDeptTree(undefined, signal),
-    enabled: open
+    enabled: open && isCreate
   })
 
   const dataScopeItems = DATA_SCOPE_OPTIONS.map(opt => ({ value: String(opt.value), label: t(opt.labelKey) }))
@@ -101,31 +111,43 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
     validationLogic: revalidateLogic(),
     validators: { onDynamic: formSchema },
     onSubmit: async ({ value }) => {
-      const payload: RoleReq = {
-        name: value.name.trim(),
-        code: value.code.trim(),
-        sort: value.sort,
-        dataScope: value.dataScope,
-        deptIds: value.dataScope === 5 ? value.deptIds : [],
-        deptCheckStrictly: value.dataScope === 5 ? value.deptCheckStrictly : false,
-        description: value.description ? value.description.trim() : null
-      }
-
       try {
         if (roleId === null) {
-          await createRole(payload)
+          const created = await createRole({
+            name: value.name.trim(),
+            code: value.code.trim(),
+            sort: value.sort,
+            dataScope: value.dataScope,
+            deptIds: value.dataScope === 5 ? value.deptIds : [],
+            deptCheckStrictly: value.dataScope === 5 ? value.deptCheckStrictly : false,
+            description: value.description ? value.description.trim() : null
+          })
           toast.add({ title: translateNow('role.created'), type: 'success' })
-        } else {
-          await updateRole(roleId, payload)
-          toast.add({ title: translateNow('role.updated'), type: 'success' })
+          onClose()
+          void queryClient.invalidateQueries({ queryKey: roleKeys.all })
+          onCreated?.(created.id)
+          return
         }
+
+        // The data-permission tab owns scope and departments; re-read them so saving the profile
+        // never reverts a more recent change made there.
+        const latest = await getRole(roleId)
+        const payload: RoleReq = {
+          name: value.name.trim(),
+          code: value.code.trim(),
+          sort: value.sort,
+          dataScope: latest.dataScope,
+          deptIds: latest.deptIds,
+          deptCheckStrictly: latest.deptCheckStrictly,
+          description: value.description ? value.description.trim() : null
+        }
+        await updateRole(roleId, payload)
+        toast.add({ title: translateNow('role.updated'), type: 'success' })
+        onClose()
+        void queryClient.invalidateQueries({ queryKey: roleKeys.all })
       } catch {
         // The HTTP layer already reported the failure.
-        return
       }
-
-      onClose()
-      void queryClient.invalidateQueries({ queryKey: roleKeys.all })
     }
   })
 
@@ -268,91 +290,95 @@ export function RoleFormDrawer({ roleId, open, onClose }: RoleFormDrawerProps) {
                 }}
               </form.Field>
 
-              <form.Field name="dataScope" validators={{ onDynamic: formSchema.shape.dataScope }}>
-                {field => {
-                  const invalid = field.state.meta.errors.length > 0
-
-                  return (
-                    <Field data-invalid={invalid}>
-                      <FieldLabel>{t('role.scope')}</FieldLabel>
-                      <Select
-                        items={dataScopeItems}
-                        value={String(field.state.value)}
-                        onValueChange={val => field.handleChange(Number(val) as DataScope)}
-                      >
-                        <SelectTrigger aria-invalid={invalid} disabled={isSubmitting}>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent align="start" alignItemWithTrigger={false}>
-                          <SelectGroup>
-                            {dataScopeItems.map(item => (
-                              <SelectItem key={item.value} value={item.value}>
-                                {item.label}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                      <LocalFieldError errors={field.state.meta.errors} />
-                    </Field>
-                  )
-                }}
-              </form.Field>
-
-              {/* Conditional Department Tree for Custom Data Scope */}
-              {dataScope === 5 && (
-                <div className="flex flex-col gap-3 rounded-lg border bg-muted/20 p-3">
-                  <form.Field name="deptCheckStrictly">
-                    {field => (
-                      <Field orientation="horizontal" className="items-center justify-between">
-                        <FieldContent>
-                          <FieldLabel>{t('role.cascade')}</FieldLabel>
-                          <FieldDescription>
-                            {field.state.value ? t('role.independentHint') : t('role.deptCascadeHint')}
-                          </FieldDescription>
-                        </FieldContent>
-                        <Switch
-                          checked={!field.state.value}
-                          onCheckedChange={checked => field.handleChange(!checked)}
-                          disabled={isSubmitting}
-                        />
-                      </Field>
-                    )}
-                  </form.Field>
-
-                  <form.Field name="deptIds" validators={{ onDynamic: formSchema.shape.deptIds }}>
+              {isCreate ? (
+                <>
+                  <form.Field name="dataScope" validators={{ onDynamic: formSchema.shape.dataScope }}>
                     {field => {
                       const invalid = field.state.meta.errors.length > 0
 
                       return (
                         <Field data-invalid={invalid}>
-                          <FieldLabel>
-                            {t('role.selectDepts')}
-                            <RequiredMark />
-                          </FieldLabel>
-                          {/* The tree has no `disabled` prop of its own, so `inert` blocks both the
-                                pointer and the keyboard while a save is in flight. */}
-                          <div
-                            inert={isSubmitting}
-                            className={isSubmitting ? 'pointer-events-none opacity-50' : undefined}
+                          <FieldLabel>{t('role.scope')}</FieldLabel>
+                          <Select
+                            items={dataScopeItems}
+                            value={String(field.state.value)}
+                            onValueChange={val => field.handleChange(Number(val) as DataScope)}
                           >
-                            <CheckableTree
-                              data={deptTreeData}
-                              checkedKeys={field.state.value}
-                              onCheckedChange={field.handleChange}
-                              checkStrictly={deptCheckStrictly}
-                              loading={depts.isPending}
-                              searchPlaceholder={t('crud.searchDepts')}
-                              emptyText={t('crud.noMatchingDepts')}
-                            />
-                          </div>
+                            <SelectTrigger aria-invalid={invalid} disabled={isSubmitting}>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent align="start" alignItemWithTrigger={false}>
+                              <SelectGroup>
+                                {dataScopeItems.map(item => (
+                                  <SelectItem key={item.value} value={item.value}>
+                                    {item.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
                           <LocalFieldError errors={field.state.meta.errors} />
                         </Field>
                       )
                     }}
                   </form.Field>
-                </div>
-              )}
+
+                  {/* Conditional Department Tree for Custom Data Scope */}
+                  {dataScope === 5 && (
+                    <div className="flex flex-col gap-3 rounded-lg border bg-muted/20 p-3">
+                      <form.Field name="deptCheckStrictly">
+                        {field => (
+                          <Field orientation="horizontal" className="items-center justify-between">
+                            <FieldContent>
+                              <FieldLabel>{t('role.cascade')}</FieldLabel>
+                              <FieldDescription>
+                                {field.state.value ? t('role.independentHint') : t('role.deptCascadeHint')}
+                              </FieldDescription>
+                            </FieldContent>
+                            <Switch
+                              checked={!field.state.value}
+                              onCheckedChange={checked => field.handleChange(!checked)}
+                              disabled={isSubmitting}
+                            />
+                          </Field>
+                        )}
+                      </form.Field>
+
+                      <form.Field name="deptIds" validators={{ onDynamic: formSchema.shape.deptIds }}>
+                        {field => {
+                          const invalid = field.state.meta.errors.length > 0
+
+                          return (
+                            <Field data-invalid={invalid}>
+                              <FieldLabel>
+                                {t('role.selectDepts')}
+                                <RequiredMark />
+                              </FieldLabel>
+                              {/* The tree has no `disabled` prop of its own, so `inert` blocks both the
+                                    pointer and the keyboard while a save is in flight. */}
+                              <div
+                                inert={isSubmitting}
+                                className={isSubmitting ? 'pointer-events-none opacity-50' : undefined}
+                              >
+                                <CheckableTree
+                                  data={deptTreeData}
+                                  checkedKeys={field.state.value}
+                                  onCheckedChange={field.handleChange}
+                                  checkStrictly={deptCheckStrictly}
+                                  loading={depts.isPending}
+                                  searchPlaceholder={t('crud.searchDepts')}
+                                  emptyText={t('crud.noMatchingDepts')}
+                                />
+                              </div>
+                              <LocalFieldError errors={field.state.meta.errors} />
+                            </Field>
+                          )
+                        }}
+                      </form.Field>
+                    </div>
+                  )}
+                </>
+              ) : null}
 
               <form.Field name="description" validators={{ onDynamic: formSchema.shape.description }}>
                 {field => {

@@ -1,13 +1,15 @@
 import { http, type Query } from '@/lib/http'
+import type { DataResourceResp, DataRuleResp } from '@/lib/api/data-rule'
 import type { PageResp } from '@/lib/api/types'
+import type { LabelKey } from '@/lib/i18n/messages'
 
 /**
  * `DataScopeEnum`:
- * 1: 全部数据权限 (ALL)
- * 2: 本部门及以下数据权限 (DEPT_AND_CHILD)
- * 3: 本部门数据权限 (DEPT)
- * 4: 仅本人数据权限 (SELF)
- * 5: 自定义数据权限 (CUSTOM)
+ * 1: all data (ALL)
+ * 2: this department and its descendants (DEPT_AND_CHILD)
+ * 3: this department (DEPT)
+ * 4: own records (SELF)
+ * 5: selected departments (CUSTOM)
  */
 export type DataScope = 1 | 2 | 3 | 4 | 5
 
@@ -187,6 +189,58 @@ export function assignRoleToUsers(id: string | number, userIds: Array<string | n
 /** Unassigns users from this role in bulk by user_role relation IDs. */
 export function unassignRoleFromUsers(userRoleIds: Array<string | number>) {
   return http.del<void>('/system/role/user', { body: userRoleIds })
+}
+
+/** Field access: 1 read-write, 2 read-only, 3 masked, 4 hidden. */
+export type DataFieldAccess = 1 | 2 | 3 | 4
+
+export const DATA_FIELD_ACCESS_OPTIONS: ReadonlyArray<{
+  readonly value: DataFieldAccess
+  readonly labelKey: LabelKey
+}> = [
+  { value: 1, labelKey: 'dataRule.fieldAccessReadWrite' },
+  { value: 2, labelKey: 'dataRule.fieldAccessReadOnly' },
+  { value: 3, labelKey: 'dataRule.fieldAccessMask' },
+  { value: 4, labelKey: 'dataRule.fieldAccessHidden' }
+]
+
+/** One field policy already bound to the role. */
+export interface RoleDataFieldResp {
+  resourceFieldId: number
+  fieldKey: string
+  fieldName: string
+  maskType: string
+  access: DataFieldAccess
+}
+
+/** Everything the role data-permission panel renders. */
+export interface RoleDataPermissionResp {
+  dataScope: DataScope
+  deptIds: Array<string | number>
+  deptCheckStrictly: boolean
+  resources: DataResourceResp[]
+  rules: DataRuleResp[]
+  ruleIds: number[]
+  fields: RoleDataFieldResp[]
+}
+
+/** Payload for `PUT /system/role/{id}/dataPermission`; one request saves scope, rules and fields. */
+export interface RoleDataPermissionUpdateReq {
+  dataScope: DataScope
+  deptIds?: Array<string | number>
+  deptCheckStrictly?: boolean
+  ruleIds: number[]
+  fields: Array<{ resourceFieldId: number; access: DataFieldAccess }>
+}
+
+/** Fetches rows, rules and field policies bound to one role. */
+export function getRoleDataPermission(id: string | number, signal?: AbortSignal) {
+  return http.get<RoleDataPermissionResp>(`/system/role/${id}/dataPermission`, { signal })
+}
+
+/** Replaces the role's data rules and field policies. */
+export function updateRoleDataPermission(id: string | number, body: RoleDataPermissionUpdateReq) {
+  return http.put<void>(`/system/role/${id}/dataPermission`, body)
 }
 
 export { roleKeys } from '@/lib/query-keys'

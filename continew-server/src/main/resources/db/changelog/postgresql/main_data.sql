@@ -296,3 +296,20 @@ VALUES
 -- changeset luoqiz:2
 -- comment 清理已重编号下线的旧菜单（2020-2023）残留的角色菜单关联
 DELETE FROM "sys_role_menu" WHERE "menu_id" IN (2020, 2021, 2022, 2023);
+
+-- changeset charles7c:data-permission-menu-postgresql
+-- comment 角色管理新增数据权限按钮
+INSERT INTO "sys_menu"
+("id", "title", "parent_id", "type", "path", "name", "component", "redirect", "icon", "is_external", "is_cache", "is_hidden", "permission", "sort", "status", "create_user", "create_time")
+VALUES
+(1039, '数据权限', 1030, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:role:dataPermission', 9, 1, 1, NOW());
+
+-- changeset charles7c:data-rule-permission-postgresql
+-- comment 菜单管理新增数据规则管理按钮
+INSERT INTO "sys_menu"
+("id", "title", "parent_id", "type", "path", "name", "component", "redirect", "icon", "is_external", "is_cache", "is_hidden", "permission", "sort", "status", "create_user", "create_time")
+VALUES
+(1057, '数据规则列表', 1050, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:dataRule:list', 7, 1, 1, NOW()),
+(1058, '新增数据规则', 1050, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:dataRule:create', 8, 1, 1, NOW()),
+(1059, '修改数据规则', 1050, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:dataRule:update', 9, 1, 1, NOW()),
+(1060, '删除数据规则', 1050, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:dataRule:delete', 10, 1, 1, NOW());

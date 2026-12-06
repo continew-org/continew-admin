@@ -74,7 +74,7 @@ interface RoleUserAddDrawerProps {
 }
 
 /**
- * The "添加成员" nested drawer opened from the role member drawer. A transfer-style picker:
+ * The "Add members" nested drawer opened from the role member drawer. A transfer-style picker:
  * search and a department tree filter on top, the paged user table on the left and the chosen
  * users on the right. Selection is kept in a map keyed by user id, so it survives paging,
  * searching and department changes. On mobile the two panels stack vertically.

@@ -218,6 +218,8 @@ continew-starter.tenant:
     - sys_sms_log # 短信日志表
     - sys_client # 客户端表
     - sys_app # 应用表
+    - sys_data_resource # 数据资源表（平台全局）
+    - sys_data_resource_field # 数据资源字段表（平台全局）
   # 忽略菜单 ID（租户不能使用的菜单）
   ignore-menus:
     - 1050 # 菜单管理

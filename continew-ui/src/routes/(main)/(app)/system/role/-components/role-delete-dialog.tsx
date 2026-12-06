@@ -8,9 +8,11 @@ interface RoleDeleteDialogProps {
   readonly role: RoleResp | null
   readonly open: boolean
   readonly onClose: () => void
+  /** Lets the workbench hand the selection to a neighboring role. */
+  readonly onDeleted?: (role: RoleResp) => void
 }
 
-export function RoleDeleteDialog({ role, open, onClose }: RoleDeleteDialogProps) {
+export function RoleDeleteDialog({ role, open, onClose, onDeleted }: RoleDeleteDialogProps) {
   const { t } = useI18n()
   const shownRole = useLastRecord(role)
 
@@ -26,6 +28,9 @@ export function RoleDeleteDialog({ role, open, onClose }: RoleDeleteDialogProps)
       }}
       invalidateKeys={[roleKeys.all]}
       successMessage={t('role.deleted')}
+      onSuccess={() => {
+        if (role) onDeleted?.(role)
+      }}
     />
   )
 }
