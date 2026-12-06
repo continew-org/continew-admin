@@ -252,7 +252,8 @@ public class UserServiceImpl
         }
         UserDetailResp resp = BeanUtil.toBean(user, this.getDetailClass());
         this.fill(resp);
-        dataFieldPermissionService.apply(DataResourceConstants.USER, List.of(resp));
+        // 详情用于编辑回填，未配置字段权限时保留原值
+        dataFieldPermissionService.apply(DataResourceConstants.USER, List.of(resp), false);
         return resp;
     }
 
@@ -262,7 +263,8 @@ public class UserServiceImpl
         AdminMessages.check(user == null, USER_NOT_FOUND_MSG);
         UserDetailResp resp = BeanUtil.toBean(user, this.getDetailClass());
         this.fill(resp);
-        dataFieldPermissionService.apply(DataResourceConstants.USER, List.of(resp));
+        // 个人中心展示本人资料，未配置字段权限时保留原值
+        dataFieldPermissionService.apply(DataResourceConstants.USER, List.of(resp), false);
         return resp;
     }
 

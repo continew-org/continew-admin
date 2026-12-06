@@ -40,12 +40,23 @@ public interface DataFieldPermissionService {
     Map<String, DataFieldAccessEnum> getAccessMap(Long resourceId, Collection<Long> roleIds);
 
     /**
-     * 按字段权限处理响应数据
+     * 按字段权限处理响应数据，未配置访问权限的字段按脱敏类型脱敏
      *
      * @param resourceKey 资源标识
      * @param list        响应数据
      */
-    void apply(String resourceKey, Collection<?> list);
+    default void apply(String resourceKey, Collection<?> list) {
+        this.apply(resourceKey, list, true);
+    }
+
+    /**
+     * 按字段权限处理响应数据
+     *
+     * @param resourceKey   资源标识
+     * @param list          响应数据
+     * @param maskByDefault 未配置访问权限时是否按字段脱敏类型脱敏
+     */
+    void apply(String resourceKey, Collection<?> list, boolean maskByDefault);
 
     /**
      * 按字段权限处理文本值

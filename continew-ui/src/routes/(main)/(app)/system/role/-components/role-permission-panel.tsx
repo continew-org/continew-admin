@@ -115,6 +115,8 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
   const seededRoleRef = React.useRef<string | null>(null)
   const baselineRef = React.useRef(baseline)
   baselineRef.current = baseline
+  // 角色切换会带着累计的放弃版本重新挂载，只响应挂载之后的新版本，避免初始空基线覆盖已播种的数据
+  const mountDiscardVersionRef = React.useRef(discardVersion)
 
   React.useEffect(() => {
     if (!detail.data) return
@@ -132,7 +134,7 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
   }, [detail.data, role.id])
 
   React.useEffect(() => {
-    if (discardVersion === 0) return
+    if (discardVersion === mountDiscardVersionRef.current) return
     setSelectedMenuIds(baselineRef.current.menuIds)
     setMenuCheckStrictly(baselineRef.current.menuCheckStrictly)
   }, [discardVersion])

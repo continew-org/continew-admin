@@ -114,7 +114,7 @@ IPage<GoodsDetailResp> selectGoodsPage(@Param("page") IPage<GoodsDO> page,
 </Step>
 <Step>
 
-在响应出口应用字段策略。查询结果完成填充后、序列化或导出前调用 `DataFieldPermissionService.apply(resourceKey, list)`。
+在响应出口应用字段策略。查询结果完成填充后、序列化或导出前调用 `DataFieldPermissionService.apply(resourceKey, list)`；该重载在角色未配置字段权限时按 `mask_type` 默认脱敏，适用于列表与导出等批量出口。
 
 ```java
 List<GoodsDetailResp> list = this.list(query, sortQuery, this.getDetailClass());
@@ -122,7 +122,7 @@ list.forEach(super::fill);
 dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 ```
 
-列表、详情、导出等每个出口都要调用，漏掉的出口不会受字段策略保护。
+详情等需要保留原值回填的出口调用 `apply(resourceKey, list, false)`，只应用角色显式配置的字段策略。列表、详情、导出等每个出口都要调用，漏掉的出口不会受字段策略保护。
 
 </Step>
 <Step>
@@ -141,7 +141,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 - 无隐藏、脱敏但存在只读时结果为只读。
 - 全部为读写时结果为读写。
 
-应用结果时，隐藏字段在响应对象中置空；脱敏按字段注册的 `mask_type` 调用 `DesensitizedUtil` 处理；读写与只读保留原值。列表出口（`UserResp`）对注册了非默认 `mask_type` 的字段默认脱敏，角色显式授予读写或只读后才返回原值；详情与导出按字段策略处理。未登录与超级管理员直接跳过。
+应用结果时，隐藏字段在响应对象中置空；脱敏按字段注册的 `mask_type` 调用 `DesensitizedUtil` 处理；读写与只读保留原值。列表与导出出口对注册了非默认 `mask_type` 的字段默认脱敏，角色显式授予读写或只读后才返回原值；详情出口保留原值供编辑，仅按显式字段策略处理。未登录与超级管理员直接跳过。
 
 ## 使用现状
 

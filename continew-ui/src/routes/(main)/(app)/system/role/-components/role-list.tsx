@@ -40,6 +40,7 @@ const EMPTY_DIRTY: Record<RoleTab, boolean> = {
 type PendingIntent =
   | { readonly kind: 'role'; readonly role: RoleResp }
   | { readonly kind: 'tab'; readonly tab: RoleTab }
+  | { readonly kind: 'create' }
 
 interface RoleListProps {
   /** The selected role id, kept in the URL by the route so a refresh or a shared link restores it. */
@@ -135,6 +136,14 @@ export function RoleList({ selectedId, onSelectedIdChange, activeTab, onTabChang
     onTabChange(tab)
   }
 
+  const requestCreate = () => {
+    if (hasDirty) {
+      setPendingIntent({ kind: 'create' })
+      return
+    }
+    setFormTarget(null)
+  }
+
   const confirmDiscard = () => {
     setDiscardVersion(current => current + 1)
     resetDirtyTabs()
@@ -143,14 +152,20 @@ export function RoleList({ selectedId, onSelectedIdChange, activeTab, onTabChang
       onSelectedIdChange(String(pendingIntent.role.id))
     } else if (pendingIntent?.kind === 'tab') {
       onTabChange(pendingIntent.tab)
+    } else if (pendingIntent?.kind === 'create') {
+      setFormTarget(null)
     }
 
     setPendingIntent(null)
   }
 
-  const handleCreated = (roleId: string | number) => {
+  // 列表刷新完成前选中新 id 会被 URL 规范化 effect 改回旧角色，因此等新角色进入列表后再切换
+  const handleCreated = async (roleId: string | number) => {
+    const result = await query.refetch()
     resetDirtyTabs()
-    onSelectedIdChange(String(roleId))
+    if (result.data?.some(role => String(role.id) === String(roleId))) {
+      onSelectedIdChange(String(roleId))
+    }
   }
 
   const handleDeleted = (deleted: RoleResp) => {
@@ -179,7 +194,7 @@ export function RoleList({ selectedId, onSelectedIdChange, activeTab, onTabChang
 
           <div className="flex items-center gap-2">
             {canCreate && (
-              <Button type="button" size="sm" onClick={() => setFormTarget(null)}>
+              <Button type="button" size="sm" onClick={requestCreate}>
                 <Plus />
                 {t('role.create')}
               </Button>
@@ -228,7 +243,7 @@ export function RoleList({ selectedId, onSelectedIdChange, activeTab, onTabChang
             onRetry={() => void query.refetch()}
             onSelect={handleSelectRole}
             canCreate={canCreate}
-            onCreate={() => setFormTarget(null)}
+            onCreate={requestCreate}
           />
 
           <RoleDetailWorkspace

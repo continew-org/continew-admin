@@ -31,7 +31,6 @@ import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
 import top.continew.admin.system.model.entity.data.DataResourceDO;
 import top.continew.admin.system.model.entity.data.DataResourceFieldDO;
 import top.continew.admin.system.model.entity.data.RoleDataFieldDO;
-import top.continew.admin.system.model.resp.user.UserResp;
 import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.DataResourceService;
 
@@ -84,7 +83,7 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
     }
 
     @Override
-    public void apply(String resourceKey, Collection<?> list) {
+    public void apply(String resourceKey, Collection<?> list, boolean maskByDefault) {
         if (CollUtil.isEmpty(list) || !StpUtil.isLogin() || UserContextHolder.isSuperAdmin()) {
             return;
         }
@@ -105,7 +104,7 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
             return;
         }
         Map<String, DataFieldAccessEnum> accessMap = this.getAccessMap(resource.getId(), roleIds);
-        list.forEach(item -> this.applyItem(item, accessMap, fieldMap));
+        list.forEach(item -> this.applyItem(item, accessMap, fieldMap, maskByDefault));
     }
 
     @Override
@@ -141,9 +140,8 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
 
     private void applyItem(Object item,
         Map<String, DataFieldAccessEnum> accessMap,
-        Map<String, DataResourceFieldDO> fieldMap) {
-        // 列表默认按字段脱敏类型展示，角色显式授予读写权限后才显示原值
-        boolean maskByDefault = item instanceof UserResp;
+        Map<String, DataResourceFieldDO> fieldMap,
+        boolean maskByDefault) {
         fieldMap.forEach((fieldKey, field) -> {
             if (BeanUtil.getPropertyDescriptor(item.getClass(), fieldKey) == null) {
                 return;
