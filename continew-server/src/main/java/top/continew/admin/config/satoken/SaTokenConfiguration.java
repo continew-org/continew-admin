@@ -44,7 +44,6 @@ import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.exception.PasswordExpiredException;
 import top.continew.admin.open.sign.OpenApiSignTemplate;
-import top.continew.admin.system.service.UserLocalePreferenceService;
 import top.continew.starter.auth.refresh.token.api.AccessSessionValidator;
 import top.continew.starter.auth.satoken.autoconfigure.SaTokenExtensionProperties;
 import top.continew.starter.core.constant.StringConstants;
@@ -89,13 +88,11 @@ public class SaTokenConfiguration {
     /**
      * SaToken 拦截器配置
      *
-     * @param localePreferences 账号语言偏好
      * @param messages 短路响应消息源
      * @return 认证拦截器
      */
     @Bean
-    public SaInterceptor saInterceptor(UserLocalePreferenceService localePreferences,
-        MessageSource messages) {
+    public SaInterceptor saInterceptor(MessageSource messages) {
         SaSignManager.setSaSignTemplate(signTemplate);
         return new SaExtensionInterceptor(handle -> SaRouter.match(StringConstants.PATH_PATTERN)
             .notMatch(properties.getSecurity().getExcludes())
@@ -121,7 +118,7 @@ public class SaTokenConfiguration {
                     rejectExpiredPassword();
                 }
             }), accessSessionValidator, sessionActivityService, clientPolicyCache,
-            loginPasswordProperties, localePreferences, messages);
+            loginPasswordProperties, messages);
     }
 
     /**

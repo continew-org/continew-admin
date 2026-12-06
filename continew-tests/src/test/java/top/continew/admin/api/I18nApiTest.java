@@ -31,7 +31,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 请求语言与多客户端本人偏好的 HTTP 契约；只写入本用例创建的账号。
+ * 请求语言的 HTTP 契约；语言只属于单次请求，不写入账号。
  *
  * @author Charles7c
  * @since 5.0.0
@@ -39,14 +39,13 @@ import java.util.UUID;
 @Tag("api")
 class I18nApiTest extends L3FixtureSupport {
 
-    private static final String LOCALE_PATH = "/user/profile/locale";
     private static final String SITE_PATH = "/system/common/dict/option/site";
     private static final String LANGUAGE = "Accept-Language";
     private static final String ZH_SUCCESS = "操作成功";
     private static final String EN_SUCCESS = "Operation successful";
 
     @Test
-    void anonymousRequestsNegotiateWithoutGrantingWriteAccess() {
+    void anonymousRequestsNegotiateByParameterThenHeader() {
         Response baseline = given().get(SITE_PATH);
         assertBizOk(baseline);
         assertThat(baseline.jsonPath().getString("msg")).isEqualTo(ZH_SUCCESS);
@@ -55,13 +54,14 @@ class I18nApiTest extends L3FixtureSupport {
         assertThat(english.jsonPath().getString("msg")).isEqualTo(EN_SUCCESS);
         assertThat(english.jsonPath().getList("data"))
             .isEqualTo(baseline.jsonPath().getList("data"));
+        Response explicit =
+            given().queryParam("locale", "en_US").header(LANGUAGE, "zh").get(SITE_PATH);
+        assertBizOk(explicit);
+        assertThat(explicit.jsonPath().getString("msg")).isEqualTo(EN_SUCCESS);
         Response unsupported =
             given().queryParam("locale", "fr").header(LANGUAGE, "en").get(SITE_PATH);
         assertBizOk(unsupported);
         assertThat(unsupported.jsonPath().getString("msg")).isEqualTo(ZH_SUCCESS);
-        Response denied = save(given(), "en");
-        assertThat(denied.statusCode()).isEqualTo(401);
-        assertThat(denied.jsonPath().getString("code")).isEqualTo("401");
     }
 
     @Test
@@ -72,55 +72,27 @@ class I18nApiTest extends L3FixtureSupport {
     }
 
     @Test
-    void explicitPreferencesFollowOnlyTheOwnerAcrossClientsAndLogin() {
+    void requestLanguageDoesNotOutlastTheRequestAndTranslationWritesStayGuarded() {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String owner = "qa_i18n_" + suffix;
-        String peer = "qa_peer_" + suffix;
         String password = "Qa9" + UUID.randomUUID().toString().substring(0, 16);
         String adminToken = loginAsDefaultAdmin();
         List<Long> users = new ArrayList<>();
         Long role = null;
-        Long client = null;
         try {
             role = createRole(owner, owner);
             users.add(createUser(owner, owner, password, List.of(role)));
-            users.add(createUser(peer, peer, password, List.of(role)));
-            client = createClient(owner, 0);
-            String clientId = readClientId(client);
-            assertLoginErrors(Map.of("clientId", clientId, "authType", "EMAIL", "email",
-                "i18n@example.invalid", "captcha", "000000"), "该客户端暂未授权 [邮箱] 认证",
-                "This client is not authorized to use [Email] authentication.",
-                "auth.client.typeNotAuthorized");
-            String first = login(owner, password);
-            Map<String, String> cookies = getLoginCookies();
-            String second = login(owner, password, clientId);
-            assertInfo(asToken(first).header(LANGUAGE, "en"), owner, null, EN_SUCCESS);
-            assertCannotEditTranslations(first);
-            assertBizOk(save(asToken(first).queryParam("userId", users.get(1)), "zh_CN"));
-            assertBizOk(save(asToken(first), "zh"));
-            assertInfo(asToken(second).header(LANGUAGE, "en"), owner, "zh-CN", ZH_SUCCESS);
-            assertInfo(asToken(second).queryParam("locale", "en"), owner, "zh-CN", EN_SUCCESS);
-            assertInfo(asToken(second), owner, "zh-CN", ZH_SUCCESS);
-            assertBizOk(save(asToken(second), "en_US"));
-            Response invalid = save(asToken(first), "fr");
-            assertThat(invalid.jsonPath().getString("code")).isNotEqualTo("0");
-            assertThat(invalid.jsonPath().getString("msg"))
-                .isEqualTo("Choose Simplified Chinese or English.");
-            assertInfo(asToken(first).header(LANGUAGE, "zh"), owner, "en-US", EN_SUCCESS);
-            assertBizOk(asToken(first).cookies(cookies).header("Origin", BASE_ORIGIN)
-                .contentType(ContentType.JSON).body("{}").post("/auth/logout"));
-            assertThat(save(asToken(first), "zh").statusCode()).isEqualTo(401);
-            assertInfo(asToken(login(peer, password)), peer, null, ZH_SUCCESS);
-            assertInfo(asToken(login(owner, password)), owner, "en-US", EN_SUCCESS);
+            String token = login(owner, password);
+            assertInfo(asToken(token).header(LANGUAGE, "en"), owner, EN_SUCCESS);
+            assertInfo(asToken(token).queryParam("locale", "zh-CN"), owner, ZH_SUCCESS);
+            assertInfo(asToken(token), owner, ZH_SUCCESS);
+            assertCannotEditTranslations(token);
         } finally {
             if (!users.isEmpty()) {
                 removeFixtures(adminToken, USER_PATH, users);
             }
             if (role != null) {
                 removeFixtures(adminToken, ROLE_PATH, List.of(role));
-            }
-            if (client != null) {
-                removeFixtures(adminToken, CLIENT_PATH, List.of(client));
             }
         }
     }
@@ -144,34 +116,23 @@ class I18nApiTest extends L3FixtureSupport {
     }
 
     private void assertLoginErrors(Map<String, String> body, String chinese, String english) {
-        assertLoginErrors(body, chinese, english, "400");
-    }
-
-    private void assertLoginErrors(Map<String, String> body, String chinese, String english,
-        String code) {
         for (Map.Entry<String, String> expectation : Map.of("zh-CN", chinese, "en-US", english)
             .entrySet()) {
             Response response = given().header(LANGUAGE, expectation.getKey())
                 .contentType(ContentType.JSON).body(body).post("/auth/login");
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.jsonPath().getBoolean("success")).isFalse();
-            assertThat(response.jsonPath().getString("code")).isEqualTo(code);
+            assertThat(response.jsonPath().getString("code")).isEqualTo("400");
             assertThat(response.jsonPath().getString("msg")).isEqualTo(expectation.getValue());
             assertThat(response.jsonPath().<Object>get("data")).isNull();
         }
     }
 
-    private Response save(RequestSpecification request, String locale) {
-        return request.contentType(ContentType.JSON).body(Map.of("locale", locale))
-            .patch(LOCALE_PATH);
-    }
-
-    private void assertInfo(RequestSpecification request, String username, String saved,
-        String message) {
+    private void assertInfo(RequestSpecification request, String username, String message) {
         Response info = request.get(USER_INFO_PATH);
         assertBizOk(info);
         assertThat(info.jsonPath().getString("data.username")).isEqualTo(username);
-        assertThat(info.jsonPath().getString("data.locale")).isEqualTo(saved);
+        assertThat(info.jsonPath().getMap("data")).doesNotContainKey("locale");
         assertThat(info.jsonPath().getString("msg")).isEqualTo(message);
     }
 

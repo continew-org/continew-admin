@@ -1,5 +1,3 @@
-import type { Locale } from '@/lib/i18n/locale'
-
 /**
  * Response and payload types for the continew-admin API.
  *
@@ -64,8 +62,6 @@ export interface CaptchaResp {
 }
 
 export interface UserInfoResp {
-  /** Saved preference; missing or null inherits the browser choice. */
-  locale?: Locale | null
   id: string | number
   username: string
   nickname: string

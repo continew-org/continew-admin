@@ -35,12 +35,11 @@ import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import top.continew.admin.common.config.TenantExtensionProperties;
+import top.continew.admin.common.context.VerifiedAccount;
 import top.continew.admin.system.mapper.DictItemMapper;
 import top.continew.admin.system.mapper.MenuMapper;
 import top.continew.admin.system.model.req.DictItemReq;
 import top.continew.admin.system.model.req.MenuReq;
-import top.continew.admin.system.service.UserLocalePreferenceService;
-import top.continew.admin.system.service.UserLocalePreferenceService.Account;
 import top.continew.starter.core.autoconfigure.application.ApplicationProperties;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
@@ -79,8 +78,9 @@ class SharedTranslationGuardTest {
             MockedStatic<StpUtil> permissions = mockStatic(StpUtil.class)) {
             mode.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
             RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
-            for (Account identity : new Account[] {null, new Account(8, 7L)}) {
-                request.setAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE, identity);
+            for (VerifiedAccount identity : new VerifiedAccount[] {null,
+                new VerifiedAccount(8L, 7L)}) {
+                request.setAttribute(VerifiedAccount.ATTRIBUTE, identity);
                 assertThatThrownBy(() -> menus.create(menu))
                     .isInstanceOf(NotPermissionException.class);
                 assertThatThrownBy(() -> menus.update(menu, 1L))
@@ -103,13 +103,11 @@ class SharedTranslationGuardTest {
         try (MockedStatic<TenantContextHolder> mode = mockStatic(TenantContextHolder.class);
             MockedStatic<StpUtil> permissions = mockStatic(StpUtil.class)) {
             mode.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
-            request.setAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE,
-                new Account(8, 42L));
+            request.setAttribute(VerifiedAccount.ATTRIBUTE, new VerifiedAccount(8L, 42L));
             SharedTranslationGuard.check("English", permission, tenants);
             permissions.verify(() -> StpUtil.checkPermission(permission));
             mode.when(TenantContextHolder::isTenantEnabled).thenReturn(false);
-            request.setAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE,
-                new Account(8, null));
+            request.setAttribute(VerifiedAccount.ATTRIBUTE, new VerifiedAccount(8L, null));
             SharedTranslationGuard.check("", "system:menu:create", tenants);
             permissions.verify(() -> StpUtil.checkPermission("system:menu:create"));
             permissions.when(() -> StpUtil.checkPermission(permission))

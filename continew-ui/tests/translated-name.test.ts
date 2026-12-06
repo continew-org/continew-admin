@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { EnglishNameField } from '@/components/english-name-field'
-import { chooseAnonymousLocale, resetAccountLocale } from '@/lib/i18n/locale'
+import { chooseDeviceLocale, leaveAccountScope } from '@/lib/i18n/locale'
 import { dictNameFields, dictNamePatch, englishNameSchema, menuNameFields, menuNamePatch } from '@/lib/translated-name'
 
 const records = {
@@ -16,14 +16,14 @@ const records = {
 }
 
 afterEach(() => {
-  resetAccountLocale()
-  chooseAnonymousLocale('zh-CN')
+  leaveAccountScope()
+  chooseDeviceLocale('zh-CN')
 })
 
 it.each(['titleEn', 'labelEn'] as const)(
   'omits untouched %s; submits trimmed changes and explicit clears',
   async name => {
-    chooseAnonymousLocale('en-US')
+    chooseDeviceLocale('en-US')
     const submit = vi.fn()
     let original: typeof records | undefined = records
     const defaults = { ...menuNameFields(), ...dictNameFields(), value: '' }
@@ -108,9 +108,9 @@ it('validates the trimmed translation and associates the localized error with th
     onChange: vi.fn(),
     onBlur: vi.fn()
   })
-  chooseAnonymousLocale('zh-CN')
+  chooseDeviceLocale('zh-CN')
   expect(renderToStaticMarkup(field)).toContain('英文译名不能超过 100 个字符')
-  chooseAnonymousLocale('en-US')
+  chooseDeviceLocale('en-US')
   const markup = renderToStaticMarkup(field)
   expect(markup).toContain('English label')
   expect(markup).toContain('Use up to 100 characters for the English name.')

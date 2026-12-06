@@ -31,10 +31,8 @@ import top.continew.admin.auth.service.SessionActivityService;
 import top.continew.admin.auth.support.ClientPolicyCache;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
-import top.continew.admin.config.i18n.AdminLocaleResolver;
+import top.continew.admin.common.context.VerifiedAccount;
 import top.continew.admin.open.util.OpenApiUtils;
-import top.continew.admin.system.service.UserLocalePreferenceService;
-import top.continew.admin.system.service.UserLocalePreferenceService.Account;
 import top.continew.starter.auth.refresh.token.api.AccessSessionValidator;
 import top.continew.starter.auth.refresh.token.enums.LogoutReasonEnum;
 import top.continew.starter.auth.refresh.token.support.AccessTokenClaimsReader;
@@ -65,7 +63,6 @@ public class SaExtensionInterceptor extends SaInterceptor {
     private final SessionActivityService sessionActivityService;
     private final ClientPolicyCache clientPolicyCache;
     private final LoginPasswordProperties loginPasswordProperties;
-    private final UserLocalePreferenceService localePreferences;
     private final MessageSource messages;
 
     public SaExtensionInterceptor(SaParamFunction<Object> auth,
@@ -73,14 +70,12 @@ public class SaExtensionInterceptor extends SaInterceptor {
         SessionActivityService sessionActivityService,
         ClientPolicyCache clientPolicyCache,
         LoginPasswordProperties loginPasswordProperties,
-        UserLocalePreferenceService localePreferences,
         MessageSource messages) {
         super(auth);
         this.accessSessionValidator = accessSessionValidator;
         this.sessionActivityService = sessionActivityService;
         this.clientPolicyCache = clientPolicyCache;
         this.loginPasswordProperties = loginPasswordProperties;
-        this.localePreferences = localePreferences;
         this.messages = messages;
     }
 
@@ -186,12 +181,7 @@ public class SaExtensionInterceptor extends SaInterceptor {
         if (userId == null) {
             return;
         }
-        Account account = new Account(userId, tenantId);
-        request.setAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE, account);
-        if (!AdminLocaleResolver.hasExplicitLocale(request)) {
-            request.setAttribute(AdminLocaleResolver.PREFERENCE_ATTRIBUTE,
-                localePreferences.find(account));
-        }
+        request.setAttribute(VerifiedAccount.ATTRIBUTE, new VerifiedAccount(userId, tenantId));
     }
 
     private String localizeInvalidReason(String original) {

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PaginationArrow } from '@/components/pagination-arrow'
 import { formatLocalDateTime } from '@/lib/display-date'
 import { useI18n } from '@/lib/i18n'
-import { chooseAnonymousLocale, resetAccountLocale } from '@/lib/i18n/locale'
+import { chooseDeviceLocale, leaveAccountScope } from '@/lib/i18n/locale'
 import { translator } from '@/lib/i18n/messages'
 import { dictKeys } from '@/lib/query-keys'
 import { createDeptColumns } from '@/routes/(main)/(app)/system/dept/-components/dept-columns'
@@ -18,8 +18,8 @@ import { createUserColumns } from '@/routes/(main)/(app)/system/user/-components
 import { genderLabel, userLabel } from '@/routes/(main)/(app)/system/user/-components/user-display'
 
 afterEach(() => {
-  resetAccountLocale()
-  chooseAnonymousLocale('zh-CN')
+  leaveAccountScope()
+  chooseDeviceLocale('zh-CN')
 })
 
 describe('management screens', () => {
@@ -67,18 +67,18 @@ describe('management screens', () => {
       )
     }
     const view = createElement(QueryClientProvider, { client }, createElement(Options))
-    chooseAnonymousLocale('zh-CN')
+    chooseDeviceLocale('zh-CN')
     expect(renderToStaticMarkup(view)).toContain('所有人 | 系统消息 | 女 | 文档 | 系统消息(reader)')
-    chooseAnonymousLocale('en-US')
+    chooseDeviceLocale('en-US')
     expect(renderToStaticMarkup(view)).toContain('Everyone | 系统消息 | Female | Document | 系统消息(reader)')
   })
 
   it('uses localized pagination labels without changing disabled link semantics', () => {
     const arrow = createElement(PaginationArrow, { direction: 'previous', disabled: true, onClick: vi.fn() })
-    chooseAnonymousLocale('en-US')
+    chooseDeviceLocale('en-US')
     expect(renderToStaticMarkup(arrow)).toContain('aria-label="Previous page"')
     expect(renderToStaticMarkup(arrow)).toContain('aria-disabled="true"')
-    chooseAnonymousLocale('zh-CN')
+    chooseDeviceLocale('zh-CN')
     expect(renderToStaticMarkup(arrow)).toContain('aria-label="上一页"')
   })
 

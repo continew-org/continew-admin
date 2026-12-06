@@ -176,7 +176,7 @@ MySQL 与 Redis 配了健康检查，后端会等两者就绪后启动。首次�
 
 从旧版本升级时，旧的 `DICT::<字典编码>` 字符串键不再使用，可以一并清理。
 
-先只读核对键的归属和类型，确认属于本应用后再按完整实键删除。`DICT:fill-lock` 存在时，等锁释放后再操作。不要清空整个 Redis，也不要动会话、验证码、个人偏好等其他键。
+先只读核对键的归属和类型，确认属于本应用后再按完整实键删除。`DICT:fill-lock` 存在时，等锁释放后再操作。不要清空整个 Redis，也不要动会话、验证码等其他键。
 
 ```bash
 redis-cli --scan --pattern 'ROLE_MENU:::*'
@@ -185,7 +185,7 @@ redis-cli TYPE 'DICT:'
 redis-cli EXISTS 'DICT:fill-lock'
 ```
 
-启动目标版本后，用有权限的账号检查 `/auth/user/route` 和 `/system/common/dict/{code}`：英语下已有译文的菜单和字典项显示英文，路径和字典值不变。回滚时保留新增的可空列、已存译文和个人偏好，不回退表结构，也不删除 Liquibase 记录。
+启动目标版本后，用有权限的账号检查 `/auth/user/route` 和 `/system/common/dict/{code}`：英语下已有译文的菜单和字典项显示英文，路径和字典值不变。回滚时保留新增的可空列和已存译文，不回退表结构，也不删除 Liquibase 记录。
 
 ## Nginx 配置
 

@@ -23,8 +23,7 @@ import lombok.NoArgsConstructor;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import top.continew.admin.common.config.TenantExtensionProperties;
-import top.continew.admin.system.service.UserLocalePreferenceService;
-import top.continew.admin.system.service.UserLocalePreferenceService.Account;
+import top.continew.admin.common.context.VerifiedAccount;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 /**
@@ -41,16 +40,18 @@ final class SharedTranslationGuard {
             return;
         }
         RequestAttributes request = RequestContextHolder.getRequestAttributes();
-        Object identity = request == null ? null : request.getAttribute(
-            UserLocalePreferenceService.ACCOUNT_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
+        Object identity = request == null ? null : request.getAttribute(VerifiedAccount.ATTRIBUTE,
+            RequestAttributes.SCOPE_REQUEST);
         // 只使用拦截器验过的令牌身份；签名请求没有此属性，租户请求头也不能代替它。
-        if (!(identity instanceof Account account) || !isPlatformAccount(account, tenants)) {
+        if (!(identity instanceof VerifiedAccount account) || !isPlatformAccount(account,
+            tenants)) {
             throw new NotPermissionException(permission, StpUtil.TYPE);
         }
         StpUtil.checkPermission(permission);
     }
 
-    private static boolean isPlatformAccount(Account account, TenantExtensionProperties tenants) {
+    private static boolean isPlatformAccount(VerifiedAccount account,
+        TenantExtensionProperties tenants) {
         if (!TenantContextHolder.isTenantEnabled()) {
             return account.tenantId() == null;
         }

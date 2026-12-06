@@ -9,7 +9,7 @@ import { getJobTriggerTypeOptions } from '@/lib/api/job'
 import { messageKeys } from '@/lib/api/message'
 import { formatLocalDate, formatLocalDateTime, formatLocalMinute } from '@/lib/display-date'
 import { displayOption } from '@/routes/(main)/(app)/system/config/-components/use-option-form'
-import { chooseAnonymousLocale } from '@/lib/i18n/locale'
+import { chooseDeviceLocale } from '@/lib/i18n/locale'
 import { translator } from '@/lib/i18n/messages'
 import { Route as AnalysisRoute } from '@/routes/(main)/(app)/dashboard/analysis/route'
 import { AccessKeyCell } from '@/routes/(main)/(app)/open/app/-components/app-display'
@@ -18,16 +18,16 @@ import { OperationReasonCell } from '@/routes/(main)/(app)/schedule/log/-compone
 import { NoticeList } from '@/routes/(main)/(app)/user/message/-components/notice-list'
 
 afterEach(() => {
-  chooseAnonymousLocale('zh-CN')
+  chooseDeviceLocale('zh-CN')
 })
 
 it('changes the copy action, not the application-provided value next to it', () => {
   const cell = createElement(AccessKeyCell, { accessKey: '复制 Access Key' })
-  chooseAnonymousLocale('en-US')
+  chooseDeviceLocale('en-US')
   const english = renderToStaticMarkup(cell)
   expect(english).toContain('aria-label="Copy access key"')
   expect(english).toContain('>复制 Access Key</span>')
-  chooseAnonymousLocale('zh-CN')
+  chooseDeviceLocale('zh-CN')
   expect(renderToStaticMarkup(cell)).toContain('aria-label="复制 Access Key"')
 })
 
@@ -37,14 +37,14 @@ it('renders translated analysis metrics without relabeling the source series or 
   client.setQueryData(dashboardKeys.os(), [{ name: '终端分布', value: 4 }])
   client.setQueryData(dashboardKeys.accessTrend(7), [])
   const view = createElement(QueryClientProvider, { client }, createElement(AnalysisRoute.options.component!))
-  chooseAnonymousLocale('en-US')
+  chooseDeviceLocale('en-US')
   const english = renderToStaticMarkup(view)
   expect(english).toContain('>Total page views<')
   expect(english).toContain('>10,205<')
   expect(english).toContain('>No traffic data<')
   expect(english).toContain('>Operating systems</h2>')
   expect(english).toContain('>终端分布</span>')
-  chooseAnonymousLocale('zh-CN')
+  chooseDeviceLocale('zh-CN')
   expect(renderToStaticMarkup(view)).toContain('>终端分布</h2>')
 })
 
@@ -84,7 +84,7 @@ it('translates the configuration preview heading but preserves the configured si
     })
     return createElement(SitePreview<typeof form.state>, { store: form.store })
   }
-  chooseAnonymousLocale('en-US')
+  chooseDeviceLocale('en-US')
   const markup = renderToStaticMarkup(createElement(Preview))
   expect(markup).toContain('>Preview</h2>')
   expect(markup).toContain('>效果预览</h3>')
@@ -106,7 +106,7 @@ it('distinguishes notice titles and publisher names from the message center’s 
     ],
     total: 1
   })
-  chooseAnonymousLocale('en-US')
+  chooseDeviceLocale('en-US')
   const markup = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(NoticeList)))
   expect(markup).toContain('>My notices<')
   expect(markup).toContain('>Unread</span>')
@@ -133,9 +133,9 @@ it('retains scheduler values and shows unknown execution reasons verbatim', () =
     { value: '2', label: 'Fixed interval' },
     { value: '3', label: 'CRON' }
   ])
-  chooseAnonymousLocale('en-US')
+  chooseDeviceLocale('en-US')
   expect(renderToStaticMarkup(createElement(OperationReasonCell, { reason: 1 }))).toContain('>Job timed out</span>')
   expect(renderToStaticMarkup(createElement(OperationReasonCell, { reason: 87 }))).toContain('>87</span>')
-  chooseAnonymousLocale('zh-CN')
+  chooseDeviceLocale('zh-CN')
   expect(renderToStaticMarkup(createElement(OperationReasonCell, { reason: 1 }))).toContain('>任务执行超时</span>')
 })

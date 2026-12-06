@@ -33,8 +33,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
-import top.continew.admin.system.service.UserLocalePreferenceService;
-import top.continew.admin.system.service.UserLocalePreferenceService.Account;
+import top.continew.admin.common.context.VerifiedAccount;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
@@ -66,8 +65,8 @@ final class PlatformTranslationFixture {
                 Long tokenTenant = Convert.toLong(StpUtil.getExtra("tenantId"));
                 assertThat(tokenTenant).isEqualTo(TenantContextHolder.getTenantId());
                 MockHttpServletRequest request = new MockHttpServletRequest();
-                request.setAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE,
-                    new Account(editor.getId(), tokenTenant));
+                request.setAttribute(VerifiedAccount.ATTRIBUTE,
+                    new VerifiedAccount(editor.getId(), tokenTenant));
                 RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
                 work.run();
             });

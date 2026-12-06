@@ -1,4 +1,4 @@
-import { getLocaleState, resetAccountLocale } from './i18n/locale'
+import { getLocaleState, leaveAccountScope } from './i18n/locale'
 import { clearCachedMenu } from './menu-cache'
 import { queryClient } from './query-client'
 
@@ -174,7 +174,7 @@ function discardSessionQueries() {
   // clear() destroys active queries (including their retryers) before a new identity can subscribe.
   queryClient.clear()
   authGeneration += 1
-  resetAccountLocale()
+  leaveAccountScope()
 }
 
 export function setSession(next: { accessToken: string; tenantId?: string | number | null; persist?: boolean }) {

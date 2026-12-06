@@ -6,16 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocalFieldError } from '@/components/local-field-error'
 import type { RouteResp, UserInfoResp } from '@/lib/api/types'
 import {
-  ANONYMOUS_LOCALE_KEY,
-  acceptProfileLocale,
-  anonymousLocale,
-  chooseAnonymousLocale,
+  DEVICE_LOCALE_KEY,
+  chooseDeviceLocale,
+  enterAccountScope,
   getLocale,
   getLocaleState,
+  initialLocale,
   initializeLocale,
-  localeRevision,
-  resetAccountLocale,
-  saveAccountLocale,
+  leaveAccountScope,
   subscribeLocale,
   type LocaleScope
 } from '@/lib/i18n/locale'
@@ -24,7 +22,7 @@ import { clearCachedMenu, getCachedMenu, menuQueryKey, setCachedMenu } from '@/l
 import { dictKeys } from '@/lib/query-keys'
 import { toMenuGroups } from '@/navigation/menu'
 import { toProfileRecord } from '@/routes/(main)/(app)/dashboard/profile/-components/profile-record'
-import { browserStorage, deferred } from './i18n-support'
+import { browserStorage } from './i18n-support'
 
 beforeEach(() => {
   browserStorage()
@@ -92,78 +90,48 @@ describe('product resources', () => {
       errors: [{ message: 'validation.passwordMismatch' }]
     })
     expect(renderToStaticMarkup(field)).toContain('两次输入的新密码不一致')
-    chooseAnonymousLocale('en-US')
+    chooseDeviceLocale('en-US')
     expect(renderToStaticMarkup(field)).toContain('The new passwords don’t match')
   })
 })
 
-describe('locale selection and races', () => {
+describe('device locale', () => {
   it('prefers supported stored choice, then supported browser languages, then Chinese', () => {
-    expect(anonymousLocale('ZH_cn', ['en-GB'])).toBe('zh-CN')
-    expect(anonymousLocale('fr', ['fr-CA', 'en-GB', 'zh-CN'])).toBe('en-US')
-    expect(anonymousLocale(null, ['de'])).toBe('zh-CN')
+    expect(initialLocale('ZH_cn', ['en-GB'])).toBe('zh-CN')
+    expect(initialLocale('fr', ['fr-CA', 'en-GB', 'zh-CN'])).toBe('en-US')
+    expect(initialLocale(null, ['de'])).toBe('zh-CN')
   })
-  it('keeps anonymous and account choices separate, including reload and the next tenant', async () => {
+  it('persists the device choice across reloads, account scope and sign-out', () => {
     const storage = browserStorage(['en-GB'])
     initializeLocale()
     expect(document.documentElement.lang).toBe('en-US')
-    chooseAnonymousLocale('zh-CN')
+    chooseDeviceLocale('zh-CN')
     initializeLocale()
-    acceptProfileLocale(localeRevision(), '12', '0', null)
-    expect(getLocale()).toBe('zh-CN')
+    enterAccountScope('12', '0')
+    expect(getLocaleState()).toEqual({
+      scope: { owner: '12', tenant: '0', locale: 'zh-CN' },
+      locale: 'zh-CN'
+    })
     const notify = vi.fn()
     const off = subscribeLocale(notify)
-    await saveAccountLocale('en-US', () => Promise.resolve())
+    chooseDeviceLocale('en-US')
     expect(document.documentElement.lang).toBe('en-US')
+    expect(getLocaleState().scope).toEqual({ owner: '12', tenant: '0', locale: 'en-US' })
     expect(t('nav.home')).toBe('Home')
-    expect(notify).toHaveBeenCalledTimes(2)
+    expect(notify).toHaveBeenCalledTimes(1)
     off()
-    resetAccountLocale()
-    expect(storage.getItem(ANONYMOUS_LOCALE_KEY)).toBe('zh-CN')
-    expect(getLocaleState()).toEqual({ scope: null, locale: 'zh-CN', saving: false })
-    acceptProfileLocale(localeRevision(), '12', '91')
-    expect(getLocale()).toBe('zh-CN')
+    leaveAccountScope()
+    expect(getLocaleState()).toEqual({ scope: null, locale: 'en-US' })
+    expect(storage.getItem(DEVICE_LOCALE_KEY)).toBe('en-US')
   })
   it('keeps the choice for this visit when storage is unavailable', () => {
     vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
       throw new Error('blocked')
     })
-    expect(chooseAnonymousLocale('en-US')).toBe(false)
+    expect(chooseDeviceLocale('en-US')).toBe(false)
     expect(document.documentElement.lang).toBe('en-US')
-    resetAccountLocale()
+    leaveAccountScope()
     expect(getLocale()).toBe('en-US')
-  })
-  it('commits only after confirmation and ignores both duplicate clicks and stale profile reads', async () => {
-    acceptProfileLocale(localeRevision(), '12', '0', null)
-    const oldRead = localeRevision(),
-      gate = deferred<void>(),
-      save = vi.fn(() => gate.promise)
-    const write = saveAccountLocale('en-US', save)
-    expect(getLocaleState()).toMatchObject({ saving: true, locale: 'zh-CN' })
-    const concurrentRead = localeRevision()
-    await expect(saveAccountLocale('en-US', save)).resolves.toBe(false)
-    expect(save).toHaveBeenCalledTimes(1)
-    expect(acceptProfileLocale(oldRead, '12', '0', null)).toBe(false)
-    expect(acceptProfileLocale(concurrentRead, '12', '0', null)).toBe(false)
-    gate.resolve()
-    await expect(write).resolves.toBe(true)
-    expect(acceptProfileLocale(concurrentRead, '12', '0', null)).toBe(false)
-    expect(getLocale()).toBe('en-US')
-  })
-  it('retains the old choice on rejection; late confirmation and rejection cannot affect a replacement account', async () => {
-    acceptProfileLocale(localeRevision(), '12', '0', 'zh-CN')
-    await expect(saveAccountLocale('en-US', () => Promise.reject(Error('denied')))).rejects.toThrow('denied')
-    expect(getLocaleState()).toMatchObject({ saving: false, locale: 'zh-CN' })
-    for (const failed of [false, true]) {
-      const gate = deferred<void>()
-      const write = saveAccountLocale('en-US', () => gate.promise)
-      resetAccountLocale()
-      acceptProfileLocale(localeRevision(), '13', '1', 'zh-CN')
-      if (failed) gate.reject(Error('stale'))
-      else gate.resolve()
-      await expect(write).resolves.toBe(false)
-      expect(getLocaleState().scope).toEqual({ owner: '13', tenant: '1', locale: 'zh-CN' })
-    }
   })
 })
 

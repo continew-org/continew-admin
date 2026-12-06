@@ -181,3 +181,7 @@ JOIN sys_dict d ON d.id = s.dict_id AND CAST(d.code AS BINARY) = CAST(s.code AS 
 SET i.label_en = s.label_en
 WHERE i.deleted = 0 AND d.deleted = 0 AND i.label_en IS NULL
   AND CAST(i.label AS BINARY) = CAST(s.label AS BINARY) AND CAST(i.value AS BINARY) = CAST(s.item_value AS BINARY);
+
+-- changeset charles7c:3
+-- comment 移除账号语言偏好
+ALTER TABLE sys_user DROP COLUMN locale;

@@ -61,10 +61,9 @@ import top.continew.admin.auth.service.SessionActivityService;
 import top.continew.admin.auth.support.ClientPolicyCache;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.context.VerifiedAccount;
 import top.continew.admin.common.exception.PasswordExpiredException;
 import top.continew.admin.config.i18n.AdminLocaleResolver;
-import top.continew.admin.system.service.UserLocalePreferenceService;
-import top.continew.admin.system.service.UserLocalePreferenceService.Account;
 import top.continew.starter.auth.refresh.token.api.AccessSessionValidator;
 import top.continew.starter.auth.refresh.token.enums.LogoutReasonEnum;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
@@ -90,7 +89,6 @@ class SaExtensionInterceptorTest {
     private SessionActivityService sessionActivityService;
     private ClientPolicyCache clientPolicyCache;
     private SaExtensionInterceptor interceptor;
-    private final UserLocalePreferenceService preferences = mock(UserLocalePreferenceService.class);
     private final ResourceBundleMessageSource messages = new ResourceBundleMessageSource();
     private MockedStatic<StpUtil> stpUtil;
     private MockedStatic<SaRouter> saRouter;
@@ -111,7 +109,7 @@ class SaExtensionInterceptorTest {
         passwordProperties.setExcludes(new String[] {"/user/profile/password", "/auth/user/info"});
         interceptor = new SaExtensionInterceptor(handle -> {
         }, accessSessionValidator, sessionActivityService, clientPolicyCache, passwordProperties,
-            preferences, messages);
+            messages);
         // 路由匹配策略由 sa-token 的 Spring 集成注入，纯单元测试需要自己给出结果
         saRouter = mockStatic(SaRouter.class);
         saRouter.when(() -> SaRouter.isMatchCurrURI(any(String[].class))).thenReturn(false);
@@ -148,7 +146,6 @@ class SaExtensionInterceptorTest {
 
                 assertFalse(flag);
                 assertEquals(401, response.getStatus());
-                verifyNoInteractions(preferences);
                 assertTrue(response.getContentAsString().contains("已强制下线"));
                 // preHandle 内已写入过一次上下文（getContext），短路后必须清除；若残留，
                 // 第二次读取会命中线程本地（getSession 仅 1 次），清除后为 2 次。
@@ -174,7 +171,6 @@ class SaExtensionInterceptorTest {
             assertEquals(401, response.getStatus());
             assertEquals("An administrator signed you out. Please sign in again.",
                 new JsonMapper().readTree(response.getContentAsString()).get("msg").asString());
-            verifyNoInteractions(preferences);
         } finally {
             LocaleContextHolder.setLocaleContext(previous);
         }
@@ -198,7 +194,6 @@ class SaExtensionInterceptorTest {
 
                 assertFalse(flag);
                 assertEquals(403, response.getStatus());
-                verifyNoInteractions(preferences);
                 UserContextHolder.getContext();
                 stpUtil.verify(StpUtil::getSession, times(2));
             }
@@ -215,7 +210,7 @@ class SaExtensionInterceptorTest {
             UserContextHolder.setContext(residualContext, false);
             throw new NotLoginException("sys", "未提供有效 token", NotLoginException.NOT_TOKEN);
         }, accessSessionValidator, sessionActivityService, clientPolicyCache, passwordProperties,
-            preferences, messages);
+            messages);
         MockHttpServletRequest request = this.request("/system/user");
         MockHttpServletResponse response = new MockHttpServletResponse();
         // assertThrows 的 lambda 内只保留可能抛异常的被测调用，参数对象提前构造
@@ -350,22 +345,18 @@ class SaExtensionInterceptorTest {
         cachedContext.setTenantId(19L);
         stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn("8");
         stpUtil.when(() -> StpUtil.getExtra("access-token", "tenantId")).thenReturn(7L);
-        Account account = new Account(8L, 7L);
-        when(preferences.find(account)).thenReturn(Locale.US);
         try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class)) {
             tenant.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
             tenant.when(TenantContextHolder::getTenantId).thenReturn(7L);
             MockHttpServletRequest request = request("/auth/user/info");
             assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), new Object()));
-            assertEquals(account,
-                request.getAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE));
-            assertEquals(Locale.US, new AdminLocaleResolver().resolveLocale(request));
-            verify(preferences).find(account);
+            assertEquals(new VerifiedAccount(8L, 7L),
+                request.getAttribute(VerifiedAccount.ATTRIBUTE));
         }
     }
 
     @Test
-    void tenantModeRequiresAnIdentifiedTenantBeforeBindingPreferences() throws Exception {
+    void tenantModeRequiresAnIdentifiedTenantBeforeBindingTheAccount() throws Exception {
         try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class);
             MockedStatic<SpringUtil> spring = mockStatic(SpringUtil.class)) {
             tenant.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
@@ -374,41 +365,40 @@ class SaExtensionInterceptorTest {
             MockHttpServletResponse response = new MockHttpServletResponse();
             assertFalse(interceptor.preHandle(request, response, new Object()));
             assertEquals(403, response.getStatus());
-            assertNull(request.getAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE));
-            verifyNoInteractions(preferences);
+            assertNull(request.getAttribute(VerifiedAccount.ATTRIBUTE));
         }
     }
 
     @Test
-    void explicitOverridesSkipPreferenceReadsButKeepTheVerifiedWriter() throws Exception {
+    void explicitLocaleStillBindsTheVerifiedAccount() throws Exception {
         stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(8L);
         try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class)) {
             tenant.when(TenantContextHolder::isTenantEnabled).thenReturn(false);
-            MockHttpServletRequest request = request("/user/profile/locale");
+            MockHttpServletRequest request = request("/auth/user/info");
             request.setParameter("locale", "fr");
             assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), new Object()));
-            assertEquals(new Account(8L, null),
-                request.getAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE));
-            verifyNoInteractions(preferences);
+            assertEquals(new VerifiedAccount(8L, null),
+                request.getAttribute(VerifiedAccount.ATTRIBUTE));
         }
     }
 
     @Test
-    void anonymousSignedAndSessionManagementRequestsDoNotAcquireALocaleIdentity() throws Exception {
+    void anonymousSignedAndSessionManagementRequestsDoNotAcquireAnAccountIdentity()
+        throws Exception {
         for (String uri : new String[] {"/auth/login", "/auth/refresh", "/auth/logout"}) {
             MockHttpServletRequest request = request(uri);
             assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), new Object()));
-            assertNull(request.getAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE));
+            assertNull(request.getAttribute(VerifiedAccount.ATTRIBUTE));
         }
-        MockHttpServletRequest signed = request("/user/profile/locale");
+        MockHttpServletRequest signed = request("/system/user");
         signed.setParameter("sign", "signature");
         assertTrue(interceptor.preHandle(signed, new MockHttpServletResponse(), new Object()));
-        assertNull(signed.getAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE));
+        assertNull(signed.getAttribute(VerifiedAccount.ATTRIBUTE));
         stpUtil.when(StpUtil::isLogin).thenReturn(false);
         MockHttpServletRequest anonymous = request("/system/common/dict/option/site");
         assertTrue(interceptor.preHandle(anonymous, new MockHttpServletResponse(), new Object()));
-        assertNull(anonymous.getAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE));
-        verifyNoInteractions(preferences, accessSessionValidator);
+        assertNull(anonymous.getAttribute(VerifiedAccount.ATTRIBUTE));
+        verifyNoInteractions(accessSessionValidator);
     }
 
     @Test
@@ -420,19 +410,17 @@ class SaExtensionInterceptorTest {
             SaExtensionInterceptor denied = new SaExtensionInterceptor(handle -> {
                 throw reason;
             }, accessSessionValidator, sessionActivityService, clientPolicyCache,
-                new LoginPasswordProperties(), preferences, messages);
-            MockHttpServletRequest request = request("/user/profile/locale");
+                new LoginPasswordProperties(), messages);
+            MockHttpServletRequest request = request("/system/user");
             request.addHeader("Accept-Language", "en-US");
             MockHttpServletResponse response = new MockHttpServletResponse();
             Object handler = new Object();
             assertSame(reason, assertThrows(reason.getClass(),
                 () -> denied.preHandle(request, response, handler)));
-            assertNull(request.getAttribute(AdminLocaleResolver.PREFERENCE_ATTRIBUTE));
-            assertNull(request.getAttribute(UserLocalePreferenceService.ACCOUNT_ATTRIBUTE));
+            assertNull(request.getAttribute(VerifiedAccount.ATTRIBUTE));
             assertEquals(Locale.US, new AdminLocaleResolver().resolveLocale(request));
         }
-        verifyNoInteractions(preferences, sessionActivityService, clientPolicyCache,
-            accessSessionValidator);
+        verifyNoInteractions(sessionActivityService, clientPolicyCache, accessSessionValidator);
     }
 
     private MockHttpServletRequest request(String uri) {
