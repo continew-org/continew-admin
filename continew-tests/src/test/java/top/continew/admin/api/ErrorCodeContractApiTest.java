@@ -205,7 +205,7 @@ class ErrorCodeContractApiTest extends ApiTestSupport {
     }
 
     /**
-     * 固定中文响应，避免管理员账号已保存其他语言偏好时影响 msg 断言。
+     * 固定中文响应，避免请求语言影响 msg 断言。
      *
      * @return 中文请求
      */

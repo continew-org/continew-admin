@@ -36,7 +36,7 @@ vi.mock('@/components/ui/toast', () => ({ toast: { add: notify } }))
 
 const transport = vi.fn<typeof fetch>()
 const envelope = (data: unknown, msg = '') => Response.json({ success: true, code: '0', msg, data })
-const profile = (id: string, _locale?: string | null) => envelope({ id, permissions: [], roles: [] })
+const profile = (id: string) => envelope({ id, permissions: [], roles: [] })
 const requestHeaders = (index: number) => new Headers(transport.mock.calls[index][1]?.headers)
 const pathname = (input: RequestInfo | URL) => new URL(String(input), 'https://admin.example').pathname
 const paths = () => transport.mock.calls.map(([url]) => pathname(url).replace(/^\/api/, ''))
@@ -97,15 +97,15 @@ function fillQuota(storage: Storage) {
 function session(owner: string, tenant = '0') {
   setSession({ accessToken: token(owner), tenantId: tenant })
 }
-async function restore(owner: string, locale: 'zh-CN' | 'en-US' | null = null, tenant = '0') {
-  if (locale) chooseDeviceLocale(locale)
+async function restore(owner: string, device: 'zh-CN' | 'en-US' | null = null, tenant = '0') {
+  if (device) chooseDeviceLocale(device)
   session(owner, tenant)
   transport.mockResolvedValueOnce(profile(owner))
   await getAuthStore().getState().loadUser()
 }
 
 describe('admin requests and device locale', () => {
-  it('never asks the server to save a language while setting the captcha/login headers and sending no private headers to the Hub', async () => {
+  it('keeps the language choice local while setting the captcha/login headers and sending no private headers to the Hub', async () => {
     chooseLanguage('en-US')
     expect(transport).not.toHaveBeenCalled()
     transport
@@ -172,7 +172,7 @@ describe('admin requests and device locale', () => {
     const staleRead = getAuthStore().getState().loadUser()
     getAuthStore().getState().clearLocalSession()
     await restore('b', 'zh-CN', '9')
-    read.resolve(profile('a', 'en-US'))
+    read.resolve(profile('a'))
     await expect(staleRead).rejects.toMatchObject({ code: 'SESSION_CHANGED' })
     expect(getAuthStore().getState().user?.id).toBe('b')
     expect(getLocaleState().scope).toEqual({ owner: 'b', tenant: '9', locale: 'zh-CN' })
@@ -183,7 +183,7 @@ describe('admin requests and device locale', () => {
     queryClient.setQueryData(menuQueryKey(getLocaleState().scope), [{ id: 4, title: 'Only A' }])
     const result = withCurrentMenu(routes => routes.map(route => route.title))
     session('b', '9')
-    transport.mockResolvedValueOnce(profile('b', 'en-US')).mockResolvedValueOnce(envelope([{ id: 8, title: 'Only B' }]))
+    transport.mockResolvedValueOnce(profile('b')).mockResolvedValueOnce(envelope([{ id: 8, title: 'Only B' }]))
     await expect(result).resolves.toEqual(['Only B'])
   })
   it('retries navigation in the current language instead of consuming a superseded empty result', async () => {
@@ -220,7 +220,7 @@ describe('admin requests and device locale', () => {
       if (reason === 'offline') reading.reject(new TypeError('offline'))
       else if (reason === 'replaced') {
         session('b', '9')
-        reading.resolve(profile('a', 'en-US'))
+        reading.resolve(profile('a'))
       } else reading.resolve(new Response(null, { status: reason === 'expired' ? 401 : 403 }))
       await refresh
       if (reason === 'offline') {
@@ -343,7 +343,7 @@ describe('admin requests and device locale', () => {
       peer.hydrateSession()
       expect(peer.getAccessToken()).toBe(token('same'))
       const peerStore = (await import('@/stores/auth/auth-store')).getAuthStore()
-      transport.mockResolvedValueOnce(profile('same', 'en-US'))
+      transport.mockResolvedValueOnce(profile('same'))
       await peerStore.getState().loadUser()
       const peerExpired = vi.fn(() => peerStore.getState().clearLocalSession())
       const stopPeer = peer.watchSessionOwner(peerExpired)
@@ -454,7 +454,7 @@ describe('admin requests and device locale', () => {
     await vi.waitFor(() => expect(paths().at(-1)).toBe('/auth/user/info'))
     expect(queryClient.getQueryData(messages.queryKey)).toBeUndefined()
     expect(transport.mock.calls[1][1]?.signal?.aborted).toBe(true)
-    info.resolve(profile(owner, 'zh-CN'))
+    info.resolve(profile(owner))
     await login
     const current = { list: [{ title: 'current' }], total: 1 }
     transport.mockResolvedValueOnce(envelope(current)).mockResolvedValueOnce(envelope(current))
@@ -633,7 +633,7 @@ describe('admin requests and device locale', () => {
         if (path.endsWith('/auth/user/info')) {
           const id =
             new Headers(init?.headers).get('Authorization') === `Bearer ${token('second', 2)}` ? 'second' : 'first'
-          return profile(id, 'en-US')
+          return profile(id)
         }
         const current = ++count
         const id = current === 1 ? 'first' : 'second'
@@ -673,7 +673,7 @@ describe('admin requests and device locale', () => {
     async phase => {
       const shared = window.localStorage
       session('first', '9')
-      transport.mockResolvedValueOnce(profile('same-account', 'en-US'))
+      transport.mockResolvedValueOnce(profile('same-account'))
       await getAuthStore().getState().loadUser()
       transport.mockClear()
       const start = deferred<void>()
@@ -719,7 +719,7 @@ describe('admin requests and device locale', () => {
       browserLock()
       transport
         .mockResolvedValueOnce(envelope({ accessToken: token('next'), tenantId: '9' }))
-        .mockResolvedValueOnce(profile('same-account', 'en-US'))
+        .mockResolvedValueOnce(profile('same-account'))
       await store.getState().socialLogin({ source: 'test' })
       expect(store.getState().user?.id).toBe('same-account')
       peer.hydrateSession()
@@ -831,7 +831,7 @@ describe('admin requests and device locale', () => {
       })
       transport
         .mockResolvedValueOnce(envelope({ accessToken: token('stale'), tenantId: '0' }))
-        .mockResolvedValueOnce(profile('stale', 'zh-CN'))
+        .mockResolvedValueOnce(profile('stale'))
       const pending = store.socialLogin({ source: 'first' })
       if (action === 'clear') store.clearLocalSession()
       else session('next', '9')
@@ -845,7 +845,7 @@ describe('admin requests and device locale', () => {
     queuedBrowserLock()
     transport
       .mockResolvedValueOnce(envelope({ accessToken: token('first'), tenantId: '0' }))
-      .mockResolvedValueOnce(profile('first', 'en-US'))
+      .mockResolvedValueOnce(profile('first'))
     const store = getAuthStore().getState()
     const first = store.socialLogin({ source: 'first' })
     const second = store.socialLogin({ source: 'second' })
