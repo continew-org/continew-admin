@@ -159,6 +159,7 @@ public class UserServiceImpl
      * 旧密码校验失败提示
      */
     private static final String OLD_CREDENTIAL_MISMATCH_MSG = "system.user.passwordIncorrect";
+    private static final String USER_NOT_FOUND_MSG = "system.user.notFound";
 
     @Override
     public PageResp<UserResp> page(UserQuery query, PageQuery pageQuery) {
@@ -258,7 +259,7 @@ public class UserServiceImpl
     @Override
     public UserDetailResp getProfile(Long id) {
         UserDO user = super.getById(id);
-        AdminMessages.check(user == null, "system.user.notFound");
+        AdminMessages.check(user == null, USER_NOT_FOUND_MSG);
         UserDetailResp resp = BeanUtil.toBean(user, this.getDetailClass());
         this.fill(resp);
         dataFieldPermissionService.apply(DataResourceConstants.USER, List.of(resp));
@@ -574,7 +575,7 @@ public class UserServiceImpl
                 .join(StringConstants.COMMA, avatarSupportSuffix));
         }
         UserDO user = super.getById(id);
-        AdminMessages.check(user == null, "system.user.notFound");
+        AdminMessages.check(user == null, USER_NOT_FOUND_MSG);
         // 上传新头像：库内存储相对存储根的路径（不含域名），存储迁移后引用仍可直接访问
         FileInfo fileInfo = fileService.upload(avatarFile, avatarPath);
         String newAvatar = StoragePathUtils.toDbPath(fileInfo.getPath());
@@ -1013,7 +1014,7 @@ public class UserServiceImpl
      */
     private UserDO getById(Long id) {
         UserDO user = this.getScopedById(id);
-        AdminMessages.check(user == null, "system.user.notFound");
+        AdminMessages.check(user == null, USER_NOT_FOUND_MSG);
         return user;
     }
 

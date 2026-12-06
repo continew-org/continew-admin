@@ -51,7 +51,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class DataRuleSqlBuilder {
 
-    private static final Pattern IDENTIFIER_PATTERN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+    private static final Pattern IDENTIFIER_PATTERN = Pattern.compile("[A-Za-z_]\\w*");
     private static final Pattern NUMBER_PATTERN = Pattern.compile("-?\\d+(\\.\\d+)?");
     private static final Pattern DATE_PATTERN =
         Pattern.compile("\\d{4}-\\d{2}-\\d{2}( \\d{2}:\\d{2}:\\d{2})?");
@@ -91,19 +91,22 @@ public class DataRuleSqlBuilder {
                 AdminMessages.text("system.dataRule.missingConditions", rule
                     .getId()));
         }
-        String sql = null;
+        StringBuilder sql = new StringBuilder();
         for (DataRuleConditionDO condition : conditions) {
             String conditionSql = "(" + this.buildCondition(condition, fieldMap, tableAlias) + ")";
-            if (sql == null) {
-                sql = conditionSql;
+            if (sql.isEmpty()) {
+                sql.append(conditionSql);
                 continue;
             }
             DataRuleLogicEnum logic = condition.getLogic() == null
                 ? DataRuleLogicEnum.AND
                 : condition.getLogic();
-            sql = "(" + sql + " " + logic.getValue() + " " + conditionSql + ")";
+            sql =
+                new StringBuilder("(").append(sql).append(' ').append(logic.getValue()).append(' ')
+                    .append(conditionSql)
+                    .append(')');
         }
-        return sql;
+        return sql.toString();
     }
 
     private String buildCondition(DataRuleConditionDO condition,

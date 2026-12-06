@@ -44,12 +44,9 @@ function WorkspaceSkeleton() {
   return (
     <Card className="flex min-h-0 flex-col gap-4 p-5 lg:h-full">
       <div className="flex items-center justify-between border-b pb-4">
-        <div className="flex items-center gap-3">
-          <Skeleton className="size-10 rounded-lg" />
-          <div className="flex flex-col gap-2">
-            <Skeleton className="h-5 w-36" />
-            <Skeleton className="h-3 w-24" />
-          </div>
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-5 w-36" />
+          <Skeleton className="h-3 w-24" />
         </div>
         <Skeleton className="h-8 w-24" />
       </div>
@@ -141,19 +138,14 @@ export function RoleDetailWorkspace({
   return (
     <Card className="flex min-h-0 flex-col gap-0 overflow-hidden py-0 lg:h-full">
       <div className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b px-5 py-4">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-muted/40 text-foreground">
-            <UserRound className="size-5" />
-          </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-base font-semibold tracking-tight">{role.name}</h2>
-              {role.isSystem && <BuiltInBadge />}
-              <DataScopeBadge scope={role.dataScope} />
-            </div>
-            <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{role.code}</p>
-            {role.description && <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">{role.description}</p>}
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="truncate text-base font-semibold tracking-tight">{role.name}</h2>
+            {role.isSystem && <BuiltInBadge />}
+            <DataScopeBadge scope={role.dataScope} />
           </div>
+          <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{role.code}</p>
+          {role.description && <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">{role.description}</p>}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -184,9 +176,9 @@ export function RoleDetailWorkspace({
         className="min-h-0 flex-1 gap-0"
       >
         <div className="shrink-0 overflow-x-auto border-b px-5">
-          <TabsList variant="line" className="h-10 w-max gap-4 *:data-[slot=tabs-trigger]:flex-none">
+          <TabsList variant="line" className="h-10 w-max gap-2 *:data-[slot=tabs-trigger]:flex-none sm:gap-4">
             {tabItems.map(item => (
-              <TabsTrigger key={item.value} value={item.value} className="gap-2 after:hidden">
+              <TabsTrigger key={item.value} value={item.value} className="gap-2 after:hidden max-sm:[&_svg]:hidden">
                 {item.icon}
                 {item.label}
                 {dirtyTabs[item.value] && (

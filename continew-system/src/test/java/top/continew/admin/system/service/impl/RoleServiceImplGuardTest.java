@@ -225,7 +225,7 @@ class RoleServiceImplGuardTest {
 
         roleService.updateDataScope(ROLE_ID, DataScopeEnum.ALL, List.of(1L, 2L), false);
 
-        verify(roleDeptService()).add(eq(List.of()), eq(ROLE_ID));
+        verify(roleDeptService()).add(List.of(), ROLE_ID);
     }
 
     @Test

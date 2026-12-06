@@ -90,8 +90,6 @@ export function RoleDataPermissionPanel({
   const [keyword, setKeyword] = React.useState('')
   const [onlyModified, setOnlyModified] = React.useState(false)
   const [collapsedGroups, setCollapsedGroups] = React.useState<ReadonlySet<number>>(() => new Set())
-  const [collapsedRules, setCollapsedRules] = React.useState<ReadonlySet<number>>(() => new Set())
-  const [openFieldGroups, setOpenFieldGroups] = React.useState<ReadonlySet<number>>(() => new Set())
   const [isSaving, setIsSaving] = React.useState(false)
 
   const seededRoleRef = React.useRef<string | null>(null)
@@ -214,8 +212,8 @@ export function RoleDataPermissionPanel({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col gap-4 p-4 md:p-5">
-          <section className="overflow-hidden rounded-lg border">
-            <header className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-4 py-3">
+          <section className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-medium">{t('role.dataScopeSection')}</h3>
                 <DataScopeBadge scope={values.dataScope} />
@@ -225,9 +223,9 @@ export function RoleDataPermissionPanel({
                   {t('role.selectedDeptCount', { count: values.deptIds.length })}
                 </span>
               )}
-            </header>
+            </div>
 
-            <div className="grid gap-3 p-4 sm:grid-cols-[minmax(0,260px)_minmax(0,1fr)] sm:items-start">
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,260px)_minmax(0,1fr)] sm:items-center">
               <Select
                 items={scopeItems}
                 value={String(values.dataScope)}
@@ -252,11 +250,11 @@ export function RoleDataPermissionPanel({
                 </SelectContent>
               </Select>
 
-              <p className="text-xs leading-relaxed text-muted-foreground sm:pt-2">{t('role.scopeHint')}</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">{t('role.scopeHint')}</p>
             </div>
 
             {values.dataScope === 5 && (
-              <div className="flex flex-col gap-3 border-t p-4">
+              <div className="flex flex-col gap-3 pt-1">
                 {canReadDepts ? (
                   <CheckableTree
                     data={deptTreeData}
@@ -290,7 +288,7 @@ export function RoleDataPermissionPanel({
             )}
           </section>
 
-          <section className="flex flex-col gap-3">
+          <section className="flex flex-col gap-3 border-t pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-medium">{t('role.rulesAndFields')}</h3>
@@ -367,8 +365,8 @@ export function RoleDataPermissionPanel({
             ) : (
               groups.map(group => {
                 const collapsed = !filtering && collapsedGroups.has(group.id)
-                const rulesOpen = filtering || !collapsedRules.has(group.id)
-                const fieldsOpen = filtering || openFieldGroups.has(group.id)
+                const hasRules = group.rules.length > 0
+                const hasFields = group.fields.length > 0
                 const changedCount =
                   group.rules.filter(rule => values.ruleIds.includes(rule.id) !== baseline.ruleIds.includes(rule.id))
                     .length +
@@ -427,118 +425,93 @@ export function RoleDataPermissionPanel({
                     </header>
 
                     {!collapsed && (
-                      <>
-                        {group.rules.length > 0 && (
-                          <div className="border-b">
-                            <button
-                              type="button"
-                              aria-expanded={rulesOpen}
-                              aria-disabled={filtering || undefined}
-                              onClick={() => {
-                                if (!filtering) {
-                                  setCollapsedRules(current => toggleId(current, group.id))
-                                }
-                              }}
-                              className="flex w-full items-center gap-1.5 px-4 pt-2.5 pb-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-                            >
-                              {rulesOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                      <div
+                        className={cn(
+                          'grid divide-y lg:divide-y-0',
+                          hasRules && hasFields && 'lg:grid-cols-2 lg:divide-x'
+                        )}
+                      >
+                        {hasRules && (
+                          <div className="flex flex-col gap-1 p-3 lg:p-4">
+                            <div className="flex items-center gap-1.5 pb-1 text-xs font-medium text-muted-foreground">
                               {t('role.dataRules')}
                               <Badge variant="secondary" className="tabular-nums">
                                 {group.rules.length}
                               </Badge>
-                            </button>
-                            {rulesOpen &&
-                              group.rules.map(rule => {
-                                const checked = values.ruleIds.includes(rule.id)
-                                const ruleDisabled = readOnly || isSaving || (rule.status !== 1 && !checked)
+                            </div>
+                            {group.rules.map(rule => {
+                              const checked = values.ruleIds.includes(rule.id)
+                              const ruleDisabled = readOnly || isSaving || (rule.status !== 1 && !checked)
 
-                                return (
-                                  <div
-                                    key={rule.id}
-                                    className="flex items-start gap-3 border-t px-4 py-2.5 first:border-t-0"
-                                  >
-                                    <Checkbox
-                                      checked={checked}
-                                      disabled={ruleDisabled}
-                                      aria-label={rule.name}
-                                      onCheckedChange={value => toggleRule(rule.id, Boolean(value))}
-                                      className="mt-0.5"
-                                    />
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <span className="text-sm font-medium">{rule.name}</span>
-                                        {rule.status !== 1 && (
-                                          <Badge variant="outline">{t('role.disabledResource')}</Badge>
-                                        )}
-                                      </div>
-                                      <p className="mt-0.5 text-xs text-muted-foreground">
-                                        {describeDataRule(rule, t)}
-                                      </p>
+                              return (
+                                <div
+                                  key={rule.id}
+                                  className="flex items-start gap-3 border-t py-2.5 first:border-t-0 first:pt-1"
+                                >
+                                  <Checkbox
+                                    checked={checked}
+                                    disabled={ruleDisabled}
+                                    aria-label={rule.name}
+                                    onCheckedChange={value => toggleRule(rule.id, Boolean(value))}
+                                    className="mt-0.5"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-sm font-medium">{rule.name}</span>
+                                      {rule.status !== 1 && (
+                                        <Badge variant="outline">{t('role.disabledResource')}</Badge>
+                                      )}
                                     </div>
+                                    <p className="mt-0.5 text-xs text-muted-foreground">{describeDataRule(rule, t)}</p>
                                   </div>
-                                )
-                              })}
+                                </div>
+                              )
+                            })}
                           </div>
                         )}
 
-                        {group.fields.length > 0 && (
-                          <div>
-                            <button
-                              type="button"
-                              aria-expanded={fieldsOpen}
-                              aria-disabled={filtering || undefined}
-                              onClick={() => {
-                                if (!filtering) {
-                                  setOpenFieldGroups(current => toggleId(current, group.id))
-                                }
-                              }}
-                              className="flex w-full items-center gap-1.5 px-4 pt-2.5 pb-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-                            >
-                              {fieldsOpen ? (
-                                <ChevronDown className="size-3.5" />
-                              ) : (
-                                <ChevronRight className="size-3.5" />
-                              )}
+                        {hasFields && (
+                          <div className="flex flex-col gap-1 p-3 lg:p-4">
+                            <div className="flex items-center gap-1.5 pb-1 text-xs font-medium text-muted-foreground">
                               {t('role.fieldPermissions')}
                               <Badge variant="secondary" className="tabular-nums">
                                 {group.fields.length}
                               </Badge>
-                            </button>
-                            {fieldsOpen &&
-                              group.fields.map(field => (
-                                <div
-                                  key={field.id}
-                                  className="flex items-center justify-between gap-3 border-t px-4 py-2 first:border-t-0"
-                                >
-                                  <div className="min-w-0">
-                                    <div className="truncate text-sm">{field.fieldName}</div>
-                                    <div className="truncate font-mono text-xs text-muted-foreground">
-                                      {field.fieldKey}
-                                    </div>
+                            </div>
+                            {group.fields.map(field => (
+                              <div
+                                key={field.id}
+                                className="flex items-center justify-between gap-3 border-t py-2 first:border-t-0 first:pt-1"
+                              >
+                                <div className="min-w-0">
+                                  <div className="truncate text-sm">{field.fieldName}</div>
+                                  <div className="truncate font-mono text-xs text-muted-foreground">
+                                    {field.fieldKey}
                                   </div>
-                                  <Select
-                                    items={fieldAccessItems}
-                                    value={String(values.fieldAccess[field.id] ?? 1)}
-                                    onValueChange={value => setFieldAccess(field.id, Number(value) as DataFieldAccess)}
-                                  >
-                                    <SelectTrigger size="sm" className="w-20 shrink-0" disabled={readOnly || isSaving}>
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent align="end" alignItemWithTrigger={false}>
-                                      <SelectGroup>
-                                        {fieldAccessItems.map(option => (
-                                          <SelectItem key={option.value} value={option.value}>
-                                            {option.label}
-                                          </SelectItem>
-                                        ))}
-                                      </SelectGroup>
-                                    </SelectContent>
-                                  </Select>
                                 </div>
-                              ))}
+                                <Select
+                                  items={fieldAccessItems}
+                                  value={String(values.fieldAccess[field.id] ?? 1)}
+                                  onValueChange={value => setFieldAccess(field.id, Number(value) as DataFieldAccess)}
+                                >
+                                  <SelectTrigger size="sm" className="w-20 shrink-0" disabled={readOnly || isSaving}>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent align="end" alignItemWithTrigger={false}>
+                                    <SelectGroup>
+                                      {fieldAccessItems.map(option => (
+                                        <SelectItem key={option.value} value={option.value}>
+                                          {option.label}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectGroup>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            ))}
                           </div>
                         )}
-                      </>
+                      </div>
                     )}
                   </article>
                 )

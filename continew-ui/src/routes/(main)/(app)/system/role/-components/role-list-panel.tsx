@@ -70,7 +70,7 @@ export function RoleListPanel({
         </InputGroup>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-2 max-lg:max-h-[320px]">
+      <div className="min-h-0 flex-1 overflow-y-auto p-2 max-lg:max-h-[340px]">
         {isLoading ? (
           <div className="flex flex-col gap-1.5 p-1">
             {Array.from({ length: 8 }, (_, index) => (

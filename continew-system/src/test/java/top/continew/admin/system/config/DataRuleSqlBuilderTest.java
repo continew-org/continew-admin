@@ -142,9 +142,11 @@ class DataRuleSqlBuilderTest {
         when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of());
         DataRuleDO rule = new DataRuleDO();
         rule.setId(9L);
+        List<DataRuleDO> rules = List.of(rule);
+        Map<Long, List<DataRuleConditionDO>> conditionMap = Map.of();
 
-        assertThrows(DataPermissionException.class, () -> builder.build(RESOURCE_ID, "t1", List.of(
-            rule), Map.of()));
+        assertThrows(DataPermissionException.class, () -> builder.build(RESOURCE_ID, "t1", rules,
+            conditionMap));
     }
 
     @Test
@@ -177,9 +179,11 @@ class DataRuleSqlBuilderTest {
 
         List<DataRuleConditionDO> conditions = List.of(condition("unknown", DataRuleOperatorEnum.EQ,
             DataValueSourceEnum.CURRENT_USER, null, null, null));
+        List<DataRuleDO> rules = List.of(rule);
+        Map<Long, List<DataRuleConditionDO>> conditionMap = Map.of(1L, conditions);
 
-        assertThrows(DataPermissionException.class, () -> builder.build(RESOURCE_ID, "t1", List.of(
-            rule), Map.of(1L, conditions)));
+        assertThrows(DataPermissionException.class, () -> builder.build(RESOURCE_ID, "t1", rules,
+            conditionMap));
     }
 
     @Test
@@ -190,9 +194,12 @@ class DataRuleSqlBuilderTest {
         rule.setId(1L);
         List<DataRuleConditionDO> conditions = List.of(condition("deptId",
             DataRuleOperatorEnum.EQ, DataValueSourceEnum.CURRENT_DEPT, null, null, null));
+        List<DataRuleDO> rules = List.of(rule);
+        Map<Long, List<DataRuleConditionDO>> conditionMap = Map.of(1L, conditions);
 
-        assertThrows(DataPermissionException.class, () -> builder.build(RESOURCE_ID, "t1;drop",
-            List.of(rule), Map.of(1L, conditions)));
+        assertThrows(DataPermissionException.class,
+            () -> builder.build(RESOURCE_ID, "t1;drop", rules,
+                conditionMap));
     }
 
     @Test
