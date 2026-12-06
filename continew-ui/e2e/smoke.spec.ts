@@ -539,10 +539,18 @@ test.describe('只读流程（共享认证态）', () => {
       .toBe('none')
     expect(await viewport.evaluate(element => element.getBoundingClientRect().height - element.clientHeight)).toBe(0)
     await expect.poll(async () => (await activeLink.boundingBox())?.height).toBe(expectedHeight - 2)
-    await bar.getByRole('button', { name: '向左滚动页签', exact: true }).click()
-    await expect.poll(() => viewport.evaluate(element => element.scrollLeft)).toBe(0)
-    await bar.getByRole('button', { name: '向右滚动页签', exact: true }).click()
+    // 激活页签的自动滚动是异步的，先把视口钉回起点，箭头的禁用态与滚动才不依赖时机
+    await viewport.evaluate(element => {
+      element.scrollLeft = 0
+    })
+    const scrollLeftButton = bar.getByRole('button', { name: '向左滚动页签', exact: true })
+    const scrollRightButton = bar.getByRole('button', { name: '向右滚动页签', exact: true })
+    await expect(scrollLeftButton).toBeDisabled()
+    await scrollRightButton.click()
     await expect.poll(() => viewport.evaluate(element => element.scrollLeft)).toBeGreaterThan(0)
+    await expect(scrollLeftButton).toBeEnabled()
+    await scrollLeftButton.click()
+    await expect.poll(() => viewport.evaluate(element => element.scrollLeft)).toBe(0)
     await bar.getByRole('link', { name: '角色管理', exact: true }).click()
     await expect(page).toHaveURL(/\/system\/role$/)
     await expect(roleWorkbenchSearch(page)).toBeVisible()
