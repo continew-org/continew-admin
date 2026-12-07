@@ -101,9 +101,11 @@ Refresh Token 是 4.2 引入的双令牌机制（`continew-starter-auth-refresh-
 2. 路径规则：命中 `deny_path` 返回 403；`access_path` 非空且未命中也返回 403；
 3. 来源 IP：`ip_whitelist` 非空且来源 IP 未命中，返回 403。
 
+通过接口修改客户端时，请求中未携带的访问边界字段保持原值：清除路径规则或白名单需提交空列表，清除 `client_key` 需提交空字符串。
+
 ### 路径规则
 
-路径使用 Ant 风格，每项以 `/` 开头且不含空白字符，例如 `/system/**`。同一列表去重后最多 50 项。匹配前会先规范化请求路径：去掉路径参数（`;jsessionid=x`）、做百分号解码、折叠重复斜杠并解析 `.` 与 `..`，所以 `/system/../system/user`、`//system/user`、`/system/user/`、`/%73ystem/user` 与 `/system/user` 的判定结果一致。百分号编码非法的路径在配置了路径规则时直接拒绝。
+路径使用 Ant 风格，每项以 `/` 开头且不含空白字符，例如 `/system/**`。同一列表去重后最多 50 项。匹配前会先规范化请求路径：去掉路径参数（`;jsessionid=x`）、做百分号解码、折叠重复斜杠并解析 `.` 与 `..`，所以 `/system/../system/user`、`//system/user`、`/system/user/`、`/%73ystem/user` 与 `/system/user` 的判定结果一致。百分号编码非法或含编码分号（`%3B`）的路径在配置了路径规则时直接拒绝。
 
 ### IP 白名单
 

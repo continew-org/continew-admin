@@ -43,7 +43,9 @@ import top.continew.starter.core.constant.StringConstants;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 客户端业务实现
@@ -70,6 +72,7 @@ public class ClientServiceImpl
             .replace(StringConstants.PLUS, StringConstants.EMPTY)));
         this.checkIdleTimeout(req);
         this.normalizeBoundary(req);
+        req.setClientKey(StrUtil.emptyToNull(req.getClientKey()));
         this.checkClientKeyRepeat(req.getClientKey(), null);
     }
 
@@ -83,34 +86,29 @@ public class ClientServiceImpl
     /**
      * 规范化并校验访问边界字段
      *
-     * <p>列表去除首尾空白并去重，未提交（null）按空列表处理：更新是整体覆盖，空列表表示清除规则。
-     * 空白的客户端标识视为未设置。</p>
+     * <p>与其他字段一致，修改时未提交（null）的字段保持原值：列表提交空列表表示清除规则，客户端标识
+     * 提交空串表示清除。列表去除首尾空白并去重。</p>
      *
      * @param req 客户端请求参数
      */
     private void normalizeBoundary(ClientReq req) {
-        req.setClientKey(StrUtil.emptyToNull(StrUtil.trim(req.getClientKey())));
-        req.setStrictClientBinding(Boolean.TRUE.equals(req.getStrictClientBinding()));
-        List<String> accessPath = this.distinctTrimmed(req.getAccessPath());
-        accessPath.forEach(this::checkPath);
-        req.setAccessPath(accessPath);
-        List<String> denyPath = this.distinctTrimmed(req.getDenyPath());
-        denyPath.forEach(this::checkPath);
-        req.setDenyPath(denyPath);
-        List<String> ipWhitelist = this.distinctTrimmed(req.getIpWhitelist());
-        ipWhitelist.forEach(ip -> AdminMessages.check(IpRange.parse(ip) == null,
-            "auth.client.ipInvalid", ip));
-        req.setIpWhitelist(ipWhitelist);
+        req.setClientKey(StrUtil.trim(req.getClientKey()));
+        req.setAccessPath(this.normalizeList(req.getAccessPath(), this::checkPath));
+        req.setDenyPath(this.normalizeList(req.getDenyPath(), this::checkPath));
+        req.setIpWhitelist(this.normalizeList(req.getIpWhitelist(), ip -> AdminMessages
+            .check(IpRange.parse(ip) == null, "auth.client.ipInvalid", ip)));
     }
 
-    private List<String> distinctTrimmed(List<String> values) {
+    private List<String> normalizeList(List<String> values, Consumer<String> validator) {
         if (values == null) {
-            return new ArrayList<>();
+            return null;
         }
-        return new ArrayList<>(values.stream()
+        List<String> normalized = values.stream()
             .map(value -> value == null ? StringConstants.EMPTY : value.trim())
             .distinct()
-            .toList());
+            .collect(Collectors.toCollection(ArrayList::new));
+        normalized.forEach(validator);
+        return normalized;
     }
 
     private void checkPath(String path) {
@@ -119,7 +117,7 @@ public class ClientServiceImpl
     }
 
     private void checkClientKeyRepeat(String clientKey, Long id) {
-        if (clientKey == null) {
+        if (StrUtil.isEmpty(clientKey)) {
             return;
         }
         AdminMessages.check(baseMapper.lambdaQuery()
@@ -176,6 +174,13 @@ public class ClientServiceImpl
 
     @Override
     public void afterUpdate(ClientReq req, ClientDO entity) {
+        if (StringConstants.EMPTY.equals(req.getClientKey())) {
+            // updateById 按 NOT_EMPTY 跳过空串，清除标识在这里写入 NULL
+            baseMapper.lambdaUpdate()
+                .set(ClientDO::getClientKey, null)
+                .eq(ClientDO::getId, entity.getId())
+                .update();
+        }
         // 客户端配置全部属于认证策略。传输模式、有效期、并发规则或状态发生修改后，
         // 旧 Session 不能继续按历史策略运行，统一要求重新登录。
         sessionInvalidationService.invalidateClient(entity.getClientId());

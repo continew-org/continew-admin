@@ -55,9 +55,11 @@ public class ClientDO extends BaseDO {
     private String name;
 
     /**
-     * 客户端语义标识（如 admin-pc），为空表示未设置；清空时需要写入 NULL，唯一索引才不会被空串占用
+     * 客户端语义标识（如 admin-pc），为空表示未设置
+     *
+     * <p>唯一索引含该列，库中只能存 NULL 而不能存空串：修改时空串表示清除，由 Service 写入 NULL。</p>
      */
-    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    @TableField(updateStrategy = FieldStrategy.NOT_EMPTY)
     private String clientKey;
 
     /**

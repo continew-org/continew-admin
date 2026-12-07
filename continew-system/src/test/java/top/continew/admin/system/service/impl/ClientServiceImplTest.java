@@ -17,7 +17,6 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -186,16 +185,29 @@ class ClientServiceImplTest {
         ClientReq req = req(null);
         req.setClientKey("  ");
         req.setAccessPath(Arrays.asList(" /system/** ", "/system/**", "/auth/**"));
-        req.setDenyPath(null);
         req.setIpWhitelist(List.of(" 203.0.113.0/24 ", "203.0.113.0/24", "2001:db8::1"));
 
         clientService.beforeCreate(req);
 
         assertNull(req.getClientKey());
         assertEquals(List.of("/system/**", "/auth/**"), req.getAccessPath());
-        assertEquals(List.of(), req.getDenyPath());
         assertEquals(List.of("203.0.113.0/24", "2001:db8::1"), req.getIpWhitelist());
-        assertFalse(req.getStrictClientBinding());
+    }
+
+    @Test
+    void shouldKeepOmittedBoundaryFieldsAndBlankClientKeyOnUpdate() {
+        ClientReq req = req(null);
+        req.setClientKey("  ");
+
+        clientService.beforeUpdate(req, CLIENT_ID);
+
+        // null 交给 CRUD 的忽略空值复制保留原值；空串由 afterUpdate 写入 NULL
+        assertEquals("", req.getClientKey());
+        assertNull(req.getAccessPath());
+        assertNull(req.getDenyPath());
+        assertNull(req.getIpWhitelist());
+        assertNull(req.getStrictClientBinding());
+        verify(clientMapper, never()).lambdaQuery();
     }
 
     @Test

@@ -196,7 +196,8 @@ export function ClientFormDrawer({
       const payload: ClientReq = {
         clientType: value.clientType,
         name: value.name.trim(),
-        clientKey: value.clientKey.trim() || undefined,
+        // An empty key clears it on update; omitting the field would keep the stored value
+        clientKey: value.clientKey.trim(),
         accessPath: toLines(value.accessPath),
         denyPath: toLines(value.denyPath),
         ipWhitelist: toLines(value.ipWhitelist),
