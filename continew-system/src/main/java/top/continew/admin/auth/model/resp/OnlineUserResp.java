@@ -27,6 +27,7 @@ import java.time.LocalDateTime;
  * 在线用户响应参数
  *
  * @author Charles7c
+ * @author KAI
  * @since 1.0.0
  */
 @Data
@@ -41,6 +42,12 @@ public class OnlineUserResp implements Serializable {
      */
     @Schema(description = "ID", example = "1")
     private Long id;
+
+    /**
+     * 账号类型
+     */
+    @Schema(description = "账号类型", example = "SYS_USER")
+    private String accountType;
 
     /**
      * 登录会话 ID

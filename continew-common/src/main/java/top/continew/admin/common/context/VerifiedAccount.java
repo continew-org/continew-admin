@@ -16,15 +16,28 @@
 
 package top.continew.admin.common.context;
 
+import top.continew.admin.common.api.auth.AccountTypes;
+
 /**
  * 已通过登录会话与令牌租户校验的账号身份。
  *
- * @param userId 用户 ID
+ * @param accountType 账号类型，系统用户为 {@code SYS_USER}
+ * @param userId 账号 ID，在同一账号类型内唯一
  * @param tenantId 令牌所属租户，单租户模式为空
  * @author Charles7c
+ * @author KAI
  * @since 5.0.0
  */
-public record VerifiedAccount(Long userId, Long tenantId) {
+public record VerifiedAccount(String accountType, Long userId, Long tenantId) {
+
+    /**
+     * 是否为系统用户
+     *
+     * @return true：系统用户；false：其他账号体系
+     */
+    public boolean isSysUser() {
+        return AccountTypes.isSysUser(accountType);
+    }
 
     /**
      * 请求属性名。

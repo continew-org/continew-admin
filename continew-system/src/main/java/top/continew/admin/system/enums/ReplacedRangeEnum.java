@@ -38,7 +38,12 @@ public enum ReplacedRangeEnum implements BaseEnum<String> {
     /**
      * 所有客户端类型
      */
-    ALL_DEVICE_TYPE("ALL_DEVICE_TYPE", "所有客户端类型");
+    ALL_DEVICE_TYPE("ALL_DEVICE_TYPE", "所有客户端类型"),
+
+    /**
+     * 当前客户端
+     */
+    CURR_CLIENT_ID("CURR_CLIENT_ID", "当前客户端");
 
     private final String value;
     private final String description;

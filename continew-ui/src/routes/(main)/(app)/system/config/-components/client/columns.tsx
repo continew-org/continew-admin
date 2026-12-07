@@ -40,9 +40,15 @@ export function getRefreshTokenModeMap(t: Translator) {
 
 export function getReplacedRangePresets(t: Translator) {
   return [
+    { label: t('client.range.client'), value: 'CURR_CLIENT_ID' },
     { label: t('client.range.current'), value: 'CURR_DEVICE_TYPE' },
     { label: t('client.range.all'), value: 'ALL_DEVICE_TYPE' }
   ]
+}
+
+/** The built-in account type, kept selectable when the registered account types fail to load. */
+export function getAccountTypePresets(t: Translator) {
+  return [{ label: t('client.accountType.sysUser'), value: 'SYS_USER' }]
 }
 
 export function getLogoutModePresets(t: Translator) {
@@ -171,6 +177,16 @@ export function createClientColumns(
       cell: ({ row }) => <div>{rowOffset + row.index + 1}</div>
     },
     {
+      accessorKey: 'name',
+      header: t('client.name'),
+      cell: ({ row }) => <TextCell value={row.original.name} className="font-medium" />
+    },
+    {
+      accessorKey: 'clientKey',
+      header: t('client.key'),
+      cell: ({ row }) => <TextCell value={row.original.clientKey} />
+    },
+    {
       accessorKey: 'clientId',
       header: t('client.id'),
       enableHiding: false,
@@ -192,6 +208,17 @@ export function createClientColumns(
       cell: ({ row }) => (
         <TagList items={(row.original.authType ?? []).map(authType => authTypeMap[authType] || authType)} max={1} />
       )
+    },
+    {
+      id: 'accessBoundary',
+      header: t('client.boundary'),
+      cell: ({ row }) => {
+        const { accessPath, denyPath, ipWhitelist } = row.original
+        const items: string[] = []
+        if ((accessPath?.length ?? 0) > 0 || (denyPath?.length ?? 0) > 0) items.push(t('client.boundaryPath'))
+        if ((ipWhitelist?.length ?? 0) > 0) items.push(t('client.boundaryIp'))
+        return <TagList items={items} />
+      }
     },
     {
       accessorKey: 'status',

@@ -35,6 +35,7 @@ import java.util.Set;
  * 用户上下文
  *
  * @author Charles7c
+ * @author KAI
  * @since 3.4.0
  */
 @Data
@@ -100,14 +101,12 @@ public class UserContext implements Serializable {
     private Set<RoleContext> roles;
 
     /**
-     * 客户端类型
+     * 账号类型，为空按系统用户处理
+     *
+     * <p>同一个账号不会变，与 ID 共同确定登录标识。客户端类型和客户端 ID 属于单次登录，
+     * 只放在令牌声明里（见 {@link SessionContext}），不进入账号级的 Session。</p>
      */
-    private String clientType;
-
-    /**
-     * 客户端 ID
-     */
-    private String clientId;
+    private String accountType;
 
     /**
      * 租户 ID

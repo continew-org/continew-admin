@@ -17,8 +17,8 @@
 package top.continew.admin.auth.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -28,21 +28,19 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import top.continew.admin.auth.api.SysUserAccount;
+import top.continew.admin.auth.support.AccountProviderRegistry;
+import top.continew.admin.common.api.auth.AccountProvider;
+import top.continew.admin.common.api.auth.AuthAccount;
 import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
-import top.continew.admin.system.model.entity.DeptDO;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.resp.ClientResp;
 import top.continew.admin.system.service.ClientService;
-import top.continew.admin.system.service.DeptService;
-import top.continew.admin.system.service.OptionService;
-import top.continew.admin.system.service.RoleService;
-import top.continew.admin.system.service.UserService;
 import top.continew.starter.auth.refresh.token.exception.RefreshTokenException;
 import top.continew.starter.auth.refresh.token.service.RefreshTokenService;
 import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.exception.BusinessException;
-import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -50,40 +48,33 @@ import java.util.List;
 /**
  * 认证令牌签发服务单元测试。
  *
- * <p>覆盖登录状态重载（客户端缺失/禁用/策略变更/凭证变更/通过）、用户与部门状态
- * 校验的刷新与登录两种失败出口、Access Token 有效期收敛规则与剩余秒数换算。
- * 签发主链路依赖 Sa-Token 会话写入，本类聚焦其外围判定逻辑。</p>
+ * <p>覆盖登录状态重载（客户端缺失/禁用/策略变更/账号类型变更、账号缺失、凭证变更、通过）、
+ * Access Token 有效期收敛规则与剩余秒数换算。账号状态校验由各账号体系的 provider 负责，
+ * 系统用户的校验见 {@code SysUserAccountProviderTest}。签发主链路依赖 Sa-Token 会话写入，
+ * 本类聚焦其外围判定逻辑。</p>
  *
  * @author Charles7c
+ * @author KAI
  * @since 5.0.0
  */
 class AuthTokenServiceImplTest {
 
-    private RoleService roleService;
-    private OptionService optionService;
-    private DeptService deptService;
-    private UserService userService;
     private ClientService clientService;
-    private RefreshTokenService refreshTokenService;
-    private TenantApi tenantApi;
+    private AccountProvider accountProvider;
     private AuthTokenServiceImpl authTokenService;
     private MockedStatic<SpringUtil> springUtilMock;
     private MockedStatic<RedisUtils> redisUtilsMock;
 
     @BeforeEach
     void setUp() {
-        roleService = mock(RoleService.class);
-        optionService = mock(OptionService.class);
-        deptService = mock(DeptService.class);
-        userService = mock(UserService.class);
         clientService = mock(ClientService.class);
-        refreshTokenService = mock(RefreshTokenService.class);
-        tenantApi = mock(TenantApi.class);
+        accountProvider = mock(AccountProvider.class);
+        when(accountProvider.getAccountType()).thenReturn("SYS_USER");
         // RedisUtils 静态块经 SpringUtil 取 RedissonClient，先桩 SpringUtil 再模拟 RedisUtils
         springUtilMock = mockStatic(SpringUtil.class);
         redisUtilsMock = mockStatic(RedisUtils.class);
-        authTokenService = new AuthTokenServiceImpl(roleService, optionService, deptService,
-            userService, clientService, refreshTokenService, tenantApi, null);
+        authTokenService = new AuthTokenServiceImpl(clientService, mock(RefreshTokenService.class),
+            mock(TenantApi.class), new AccountProviderRegistry(List.of(accountProvider)));
     }
 
     @AfterEach
@@ -97,19 +88,15 @@ class AuthTokenServiceImplTest {
         ClientResp expected = client("pc", DisEnableStatusEnum.ENABLE, 1800L, 86400L, 60L);
         ClientResp current = client("pc", DisEnableStatusEnum.ENABLE, 1800L, 86400L, 60L);
         when(clientService.getByClientId("pc")).thenReturn(current);
-        UserDO oldUser = user(1L, 100L);
-        UserDO newUser = user(1L, 100L);
-        when(userService.getById(1L)).thenReturn(newUser);
-        stubStatusChecks(100L);
-        LoginStateHolder state;
-        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
-            tenantUtils.when(() -> TenantUtils.execute(any(), any(Runnable.class)))
-                .thenAnswer(passThrough());
-            // reloadLoginState 为私有方法，经同包反射驱动
-            state = Reflections.invokeReloadLoginState(authTokenService, oldUser, expected, 0L);
-        }
-        assertEquals(newUser, state.user);
-        assertEquals(current, state.client);
+        AuthAccount oldAccount = account(1L, LocalDateTime.of(2026, 1, 1, 0, 0));
+        AuthAccount newAccount = account(1L, LocalDateTime.of(2026, 1, 1, 0, 0));
+        when(accountProvider.reload(1L, 0L)).thenReturn(newAccount);
+
+        LoginStateHolder state = Reflections.invokeReloadLoginState(authTokenService,
+            accountProvider, oldAccount, expected, 0L);
+
+        assertSame(newAccount, state.account);
+        assertSame(current, state.client);
     }
 
     @Test
@@ -133,48 +120,41 @@ class AuthTokenServiceImplTest {
     }
 
     @Test
-    void shouldRejectWhenPasswordResetTimeChangedOnReload() {
+    void shouldRejectWhenClientAccountTypeChangedOnReload() {
+        ClientResp changed = client("pc", DisEnableStatusEnum.ENABLE, 1800L, 86400L, 60L);
+        changed.setAccountType("MEMBER");
+        when(clientService.getByClientId("pc")).thenReturn(changed);
+        assertReloadThrows("客户端认证配置已变更，请重新登录");
+    }
+
+    @Test
+    void shouldRejectWhenAccountMissingOnReload() {
+        when(clientService.getByClientId("pc")).thenReturn(client("pc",
+            DisEnableStatusEnum.ENABLE, 1800L, 86400L, 60L));
+        when(accountProvider.reload(1L, 0L)).thenReturn(null);
+        assertReloadThrows("用户不存在");
+    }
+
+    @Test
+    void shouldPropagateAccountStateRejectionOnReload() {
+        when(clientService.getByClientId("pc")).thenReturn(client("pc",
+            DisEnableStatusEnum.ENABLE, 1800L, 86400L, 60L));
+        when(accountProvider.reload(1L, 0L)).thenThrow(new BusinessException("此账号已被禁用"));
+        assertReloadThrows("此账号已被禁用");
+    }
+
+    @Test
+    void shouldRejectWhenCredentialVersionChangedOnReload() {
         ClientResp expected = client("pc", DisEnableStatusEnum.ENABLE, 1800L, 86400L, 60L);
         when(clientService.getByClientId("pc")).thenReturn(client("pc",
             DisEnableStatusEnum.ENABLE, 1800L, 86400L, 60L));
-        UserDO oldUser = user(1L, 100L);
-        oldUser.setPwdResetTime(LocalDateTime.of(2026, 1, 2, 0, 0));
-        UserDO newUser = user(1L, 100L);
-        newUser.setPwdResetTime(LocalDateTime.of(2026, 1, 1, 0, 0));
-        when(userService.getById(1L)).thenReturn(newUser);
-        stubStatusChecks(100L);
-        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
-            tenantUtils.when(() -> TenantUtils.execute(any(), any(Runnable.class)))
-                .thenAnswer(passThrough());
-            BusinessException exception = assertThrows(BusinessException.class, () -> Reflections
-                .invokeReloadLoginState(authTokenService, oldUser, expected, 0L));
-            assertEquals("账号凭证已变更，请重新登录", exception.getMessage());
-        }
-    }
-
-    @Test
-    void shouldRejectDisabledUserForLoginRequest() {
-        UserDO user = user(1L, 100L);
-        user.setStatus(DisEnableStatusEnum.DISABLE);
-        DeptDO dept = new DeptDO();
-        dept.setId(100L);
-        dept.setStatus(DisEnableStatusEnum.ENABLE);
-        when(deptService.getById(100L)).thenReturn(dept);
+        AuthAccount oldAccount = account(1L, LocalDateTime.of(2026, 1, 2, 0, 0));
+        when(accountProvider.reload(1L, 0L)).thenReturn(account(1L, LocalDateTime.of(2026, 1, 1, 0,
+            0)));
 
         BusinessException exception = assertThrows(BusinessException.class, () -> Reflections
-            .invokeCheckUserStatus(authTokenService, user, false));
-        assertEquals("此账号已被禁用，如有疑问，请联系管理员", exception.getMessage());
-    }
-
-    @Test
-    void shouldRejectMissingDeptForRefreshRequest() {
-        UserDO user = user(1L, 100L);
-        when(deptService.getById(100L)).thenReturn(null);
-
-        RefreshTokenException exception =
-            assertThrows(RefreshTokenException.class, () -> Reflections
-                .invokeCheckUserStatus(authTokenService, user, true));
-        assertEquals("此账号所属部门不存在", exception.getMessage());
+            .invokeReloadLoginState(authTokenService, accountProvider, oldAccount, expected, 0L));
+        assertEquals("账号凭证已变更，请重新登录", exception.getMessage());
     }
 
     @Test
@@ -188,35 +168,18 @@ class AuthTokenServiceImplTest {
     }
 
     private void assertReloadThrows(String expectedMessage) {
-        UserDO oldUser = user(1L, 100L);
+        AuthAccount oldAccount = account(1L, LocalDateTime.of(2026, 1, 1, 0, 0));
         ClientResp client = client("pc", DisEnableStatusEnum.ENABLE, 1800L, 86400L, 60L);
-        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
-            tenantUtils.when(() -> TenantUtils.execute(any(), any(Runnable.class)))
-                .thenAnswer(passThrough());
-            BusinessException exception = assertThrows(BusinessException.class, () -> Reflections
-                .invokeReloadLoginState(authTokenService, oldUser, client, 0L));
-            assertEquals(expectedMessage, exception.getMessage());
-        }
-    }
-
-    private void stubStatusChecks(Long deptId) {
-        DeptDO dept = new DeptDO();
-        dept.setId(deptId);
-        dept.setStatus(DisEnableStatusEnum.ENABLE);
-        when(deptService.getById(deptId)).thenReturn(dept);
-    }
-
-    private org.mockito.stubbing.Answer<Void> passThrough() {
-        return invocation -> {
-            ((Runnable) invocation.getArgument(1)).run();
-            return null;
-        };
+        BusinessException exception = assertThrows(BusinessException.class, () -> Reflections
+            .invokeReloadLoginState(authTokenService, accountProvider, oldAccount, client, 0L));
+        assertEquals(expectedMessage, exception.getMessage());
     }
 
     private ClientResp client(String clientId, DisEnableStatusEnum status, Long activeTimeout,
         Long timeout, Long refreshTokenTimeout) {
         ClientResp client = new ClientResp();
         client.setClientId(clientId);
+        client.setAccountType("SYS_USER");
         client.setClientType("PC");
         client.setAuthType(List.of("ACCOUNT"));
         client.setStatus(status);
@@ -230,57 +193,39 @@ class AuthTokenServiceImplTest {
         return client;
     }
 
-    private UserDO user(Long id, Long deptId) {
+    private AuthAccount account(Long id, LocalDateTime pwdResetTime) {
         UserDO user = new UserDO();
         user.setId(id);
-        user.setDeptId(deptId);
-        user.setStatus(DisEnableStatusEnum.ENABLE);
-        user.setPwdResetTime(LocalDateTime.of(2026, 1, 1, 0, 0));
-        return user;
+        user.setPwdResetTime(pwdResetTime);
+        return new SysUserAccount(user);
     }
 
     static class LoginStateHolder {
 
-        UserDO user;
+        AuthAccount account;
         ClientResp client;
     }
 
     static class Reflections {
 
-        static LoginStateHolder invokeReloadLoginState(Object service, UserDO user,
-            ClientResp client, Long tenantId) {
+        static LoginStateHolder invokeReloadLoginState(Object service, AccountProvider provider,
+            AuthAccount account, ClientResp client, Long tenantId) {
             try {
                 java.lang.reflect.Method m =
                     service.getClass().getDeclaredMethod("reloadLoginState",
-                        UserDO.class, ClientResp.class, Long.class);
+                        AccountProvider.class, AuthAccount.class, ClientResp.class, Long.class);
                 m.setAccessible(true);
-                Object result = m.invoke(service, user, client, tenantId);
-                java.lang.reflect.Method userAccessor = result.getClass().getDeclaredMethod("user");
+                Object result = m.invoke(service, provider, account, client, tenantId);
+                java.lang.reflect.Method accountAccessor = result.getClass()
+                    .getDeclaredMethod("account");
                 java.lang.reflect.Method clientAccessor = result.getClass()
                     .getDeclaredMethod("client");
-                userAccessor.setAccessible(true);
+                accountAccessor.setAccessible(true);
                 clientAccessor.setAccessible(true);
                 LoginStateHolder holder = new LoginStateHolder();
-                holder.user = (UserDO) userAccessor.invoke(result);
+                holder.account = (AuthAccount) accountAccessor.invoke(result);
                 holder.client = (ClientResp) clientAccessor.invoke(result);
                 return holder;
-            } catch (java.lang.reflect.InvocationTargetException e) {
-                Throwable cause = e.getCause();
-                if (cause instanceof RuntimeException runtime) {
-                    throw runtime;
-                }
-                throw new IllegalStateException(cause);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException(e);
-            }
-        }
-
-        static void invokeCheckUserStatus(Object service, UserDO user, boolean refreshRequest) {
-            try {
-                java.lang.reflect.Method m = service.getClass()
-                    .getDeclaredMethod("checkUserStatus", UserDO.class, boolean.class);
-                m.setAccessible(true);
-                m.invoke(service, user, refreshRequest);
             } catch (java.lang.reflect.InvocationTargetException e) {
                 Throwable cause = e.getCause();
                 if (cause instanceof RuntimeException runtime) {

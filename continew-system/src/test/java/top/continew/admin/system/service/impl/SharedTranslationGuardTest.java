@@ -78,8 +78,10 @@ class SharedTranslationGuardTest {
             MockedStatic<StpUtil> permissions = mockStatic(StpUtil.class)) {
             mode.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
             RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+            // 非系统用户账号体系即使主键与租户都对得上平台账号，也不是平台账号
             for (VerifiedAccount identity : new VerifiedAccount[] {null,
-                new VerifiedAccount(8L, 7L)}) {
+                new VerifiedAccount("SYS_USER", 8L, 7L),
+                new VerifiedAccount("MEMBER", 8L, tenants.getDefaultTenantId())}) {
                 request.setAttribute(VerifiedAccount.ATTRIBUTE, identity);
                 assertThatThrownBy(() -> menus.create(menu))
                     .isInstanceOf(NotPermissionException.class);
@@ -103,11 +105,13 @@ class SharedTranslationGuardTest {
         try (MockedStatic<TenantContextHolder> mode = mockStatic(TenantContextHolder.class);
             MockedStatic<StpUtil> permissions = mockStatic(StpUtil.class)) {
             mode.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
-            request.setAttribute(VerifiedAccount.ATTRIBUTE, new VerifiedAccount(8L, 42L));
+            request.setAttribute(VerifiedAccount.ATTRIBUTE,
+                new VerifiedAccount("SYS_USER", 8L, 42L));
             SharedTranslationGuard.check("English", permission, tenants);
             permissions.verify(() -> StpUtil.checkPermission(permission));
             mode.when(TenantContextHolder::isTenantEnabled).thenReturn(false);
-            request.setAttribute(VerifiedAccount.ATTRIBUTE, new VerifiedAccount(8L, null));
+            request.setAttribute(VerifiedAccount.ATTRIBUTE,
+                new VerifiedAccount("SYS_USER", 8L, null));
             SharedTranslationGuard.check("", "system:menu:create", tenants);
             permissions.verify(() -> StpUtil.checkPermission("system:menu:create"));
             permissions.when(() -> StpUtil.checkPermission(permission))

@@ -351,23 +351,39 @@ public abstract class L3FixtureSupport extends ApiTestSupport {
      * 创建测试客户端（APP 型、ACCOUNT 认证、BODY 传输 Refresh Token、允许并发登录）。
      *
      * @param name
-     *            客户端备注名（记录在 clientType 之外的可辨识字段缺省，用 code 语义由时间戳保证）
+     *            客户端名称（由时间戳保证唯一，便于在客户端列表中辨认）
      * @param idleTimeoutSeconds
      *            Refresh Token 闲置失效秒数（必须为 0 或不小于 60，见 checkIdleTimeout）
      * @return 客户端行 ID（data.id，非 client_id）
      */
     protected Long createClient(String name, long idleTimeoutSeconds) {
+        return createClient(name, Map.of("refreshTokenIdleTimeout", idleTimeoutSeconds));
+    }
+
+    /**
+     * 创建测试客户端：在默认配置（APP 型、ACCOUNT 认证、BODY 传输 Refresh Token、允许并发登录、
+     * 闲置不限制）上覆盖指定字段，用于顶人范围、访问边界等客户端策略用例。
+     *
+     * @param name
+     *            客户端名称（由时间戳保证唯一，便于在客户端列表中辨认）
+     * @param overrides
+     *            覆盖默认配置的字段（键为 ClientReq 字段名）
+     * @return 客户端行 ID（data.id，非 client_id）
+     */
+    protected Long createClient(String name, Map<String, Object> overrides) {
         Map<String, Object> body = new HashMap<>();
+        body.put("name", name);
         body.put("clientType", "APP");
         body.put("authType", List.of("ACCOUNT"));
         body.put("activeTimeout", 1800L);
         body.put("timeout", 86400L);
         body.put("refreshTokenTimeout", 2592000L);
         body.put("refreshTokenMode", "BODY");
-        body.put("refreshTokenIdleTimeout", idleTimeoutSeconds);
+        body.put("refreshTokenIdleTimeout", 0L);
         body.put("isConcurrent", true);
         body.put("maxLoginCount", -1);
         body.put("status", 1);
+        body.putAll(overrides);
         Response response = givenAuth().contentType(ContentType.JSON)
             .body(body)
             .post(CLIENT_PATH);

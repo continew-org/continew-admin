@@ -21,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -39,6 +41,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.auth.model.query.OnlineUserQuery;
 import top.continew.admin.auth.model.resp.OnlineUserResp;
 import top.continew.admin.auth.service.OnlineUserService;
+import top.continew.admin.auth.support.AccountProviderRegistry;
+import top.continew.admin.common.api.auth.AccountProvider;
 import top.continew.admin.system.mapper.ClientMapper;
 import top.continew.admin.system.model.entity.ClientDO;
 import top.continew.admin.system.model.req.ClientReq;
@@ -47,6 +51,7 @@ import top.continew.starter.auth.refresh.token.service.SessionInvalidationServic
 import top.continew.starter.core.exception.BusinessException;
 
 import jakarta.validation.Validator;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -57,6 +62,7 @@ import java.util.Optional;
  * 更新后撤销会话，以及按 clientId 查询的命中与未命中。</p>
  *
  * @author Charles7c
+ * @author KAI
  * @since 5.0.0
  */
 class ClientServiceImplTest {
@@ -78,7 +84,12 @@ class ClientServiceImplTest {
         clientMapper = mock(ClientMapper.class);
         onlineUserService = mock(OnlineUserService.class);
         sessionInvalidationService = mock(SessionInvalidationService.class);
-        clientService = new ClientServiceImpl(onlineUserService, sessionInvalidationService);
+        AccountProvider sysUserProvider = mock(AccountProvider.class);
+        when(sysUserProvider.getAccountType()).thenReturn("SYS_USER");
+        AccountProvider memberProvider = mock(AccountProvider.class);
+        when(memberProvider.getAccountType()).thenReturn("MEMBER");
+        clientService = new ClientServiceImpl(onlineUserService, sessionInvalidationService,
+            new AccountProviderRegistry(List.of(sysUserProvider, memberProvider)));
         ReflectionTestUtils.setField(clientService, "baseMapper", clientMapper);
         // 父类 getById 经实体类缓存推导类型，mock Mapper 缺代理元数据，预置绕开
         ReflectionTestUtils.setField(clientService, "entityClass", ClientDO.class);
@@ -97,6 +108,49 @@ class ClientServiceImplTest {
 
         assertNotNull(req.getClientId());
         assertEquals(32, req.getClientId().length());
+    }
+
+    @Test
+    void shouldDefaultAccountTypeToSysUserOnCreate() {
+        ClientReq req = req(null);
+
+        clientService.beforeCreate(req);
+
+        assertEquals("SYS_USER", req.getAccountType());
+    }
+
+    @Test
+    void shouldAcceptRegisteredAccountTypeOnCreate() {
+        ClientReq req = req(null);
+        req.setAccountType("MEMBER");
+
+        clientService.beforeCreate(req);
+
+        assertEquals("MEMBER", req.getAccountType());
+    }
+
+    @Test
+    void shouldRejectUnregisteredAccountTypeOnCreateAndUpdate() {
+        ClientReq req = req(null);
+        req.setAccountType("GHOST");
+
+        BusinessException onCreate = assertThrows(BusinessException.class,
+            () -> clientService.beforeCreate(req));
+        BusinessException onUpdate = assertThrows(BusinessException.class,
+            () -> clientService.beforeUpdate(req, CLIENT_ID));
+
+        assertEquals("账号类型 [GHOST] 未注册", onCreate.getMessage());
+        assertEquals("账号类型 [GHOST] 未注册", onUpdate.getMessage());
+    }
+
+    @Test
+    void shouldKeepAccountTypeUnchangedWhenOmittedOnUpdate() {
+        ClientReq req = req(null);
+        req.setAccountType(" ");
+
+        clientService.beforeUpdate(req, CLIENT_ID);
+
+        assertNull(req.getAccountType());
     }
 
     @Test
@@ -174,6 +228,103 @@ class ClientServiceImplTest {
         when(chain.oneOpt()).thenReturn(Optional.empty());
 
         assertNull(clientService.getByClientId("not-exist"));
+    }
+
+    @Test
+    void shouldTrimDeduplicateAndNormalizeBoundaryFields() {
+        ClientReq req = req(null);
+        req.setClientKey("  ");
+        req.setAccessPath(Arrays.asList(" /system/** ", "/system/**", "/auth/**"));
+        req.setIpWhitelist(List.of(" 203.0.113.0/24 ", "203.0.113.0/24", "2001:db8::1"));
+
+        clientService.beforeCreate(req);
+
+        assertNull(req.getClientKey());
+        assertEquals(List.of("/system/**", "/auth/**"), req.getAccessPath());
+        assertEquals(List.of("203.0.113.0/24", "2001:db8::1"), req.getIpWhitelist());
+    }
+
+    @Test
+    void shouldKeepOmittedBoundaryFieldsAndBlankClientKeyOnUpdate() {
+        ClientReq req = req(null);
+        req.setClientKey("  ");
+
+        clientService.beforeUpdate(req, CLIENT_ID);
+
+        // null 交给 CRUD 的忽略空值复制保留原值；空串由 afterUpdate 写入 NULL
+        assertEquals("", req.getClientKey());
+        assertNull(req.getAccessPath());
+        assertNull(req.getDenyPath());
+        assertNull(req.getIpWhitelist());
+        assertNull(req.getStrictClientBinding());
+        verify(clientMapper, never()).lambdaQuery();
+    }
+
+    @Test
+    void shouldRejectPathWithoutLeadingSlashAndNameTheValue() {
+        ClientReq req = req(null);
+        req.setDenyPath(List.of("system/**"));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> clientService.beforeCreate(req));
+
+        assertEquals("接口路径 [system/**] 必须以 / 开头，且不能包含空白字符", exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectBlankAndWhitespacePathItems() {
+        ClientReq blank = req(null);
+        blank.setAccessPath(List.of(" "));
+        ClientReq inner = req(null);
+        inner.setAccessPath(List.of("/system /user"));
+
+        assertThrows(BusinessException.class, () -> clientService.beforeCreate(blank));
+        assertThrows(BusinessException.class, () -> clientService.beforeCreate(inner));
+    }
+
+    @Test
+    void shouldRejectInvalidIpEntryAndNameTheValue() {
+        ClientReq req = req(null);
+        req.setIpWhitelist(List.of("203.0.113.0/24", "203.0.113.0/33"));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> clientService.beforeUpdate(req, CLIENT_ID));
+
+        assertEquals("IP 白名单条目 [203.0.113.0/33] 不是合法的 IPv4、IPv6 地址或 CIDR",
+            exception.getMessage());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldRejectDuplicateClientKey() {
+        LambdaQueryChainWrapper<ClientDO> chain = mock(LambdaQueryChainWrapper.class);
+        when(clientMapper.lambdaQuery()).thenReturn(chain);
+        lenient().when(chain.eq(any(SFunction.class), any())).thenReturn(chain);
+        lenient().when(chain.ne(anyBoolean(), any(SFunction.class), any())).thenReturn(chain);
+        when(chain.exists()).thenReturn(true);
+        ClientReq req = req(null);
+        req.setClientKey("admin-pc");
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> clientService.beforeCreate(req));
+
+        assertEquals("客户端标识 [admin-pc] 已存在", exception.getMessage());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldExcludeSelfWhenCheckingClientKeyOnUpdate() {
+        LambdaQueryChainWrapper<ClientDO> chain = mock(LambdaQueryChainWrapper.class);
+        when(clientMapper.lambdaQuery()).thenReturn(chain);
+        lenient().when(chain.eq(any(SFunction.class), any())).thenReturn(chain);
+        when(chain.ne(anyBoolean(), any(SFunction.class), any())).thenReturn(chain);
+        when(chain.exists()).thenReturn(false);
+        ClientReq req = req(null);
+        req.setClientKey("admin-pc");
+
+        clientService.beforeUpdate(req, CLIENT_ID);
+
+        verify(chain).ne(eq(true), any(SFunction.class), eq(CLIENT_ID));
     }
 
     private ClientReq req(Long idleTimeout) {

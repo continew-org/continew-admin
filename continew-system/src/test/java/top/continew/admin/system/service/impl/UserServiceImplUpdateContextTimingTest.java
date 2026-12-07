@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cn.dev33.satoken.session.SaSession;
@@ -73,6 +74,7 @@ class UserServiceImplUpdateContextTimingTest {
     private UserMapper userMapper;
     private UserServiceImpl userService;
     private UserContext targetContext;
+    private SaSession targetSession;
     private MockedStatic<SpringUtil> springUtilMock;
 
     @BeforeEach
@@ -129,11 +131,11 @@ class UserServiceImplUpdateContextTimingTest {
         SaSession currentSession = mock(SaSession.class);
         when(currentSession.getModel(SaSession.USER, UserContext.class))
             .thenReturn(context(CURRENT_USER_ID));
-        SaSession targetSession = mock(SaSession.class);
+        targetSession = mock(SaSession.class);
         when(targetSession.getModel(SaSession.USER, UserContext.class)).thenReturn(targetContext);
         stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(CURRENT_USER_ID);
         stpUtil.when(StpUtil::getSession).thenReturn(currentSession);
-        stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
+        stpUtil.when(() -> StpUtil.getSessionByLoginId(String.valueOf(TARGET_USER_ID), false))
             .thenReturn(targetSession);
         return stpUtil;
     }
@@ -159,7 +161,8 @@ class UserServiceImplUpdateContextTimingTest {
             userService.update(req, TARGET_USER_ID);
 
             // 事务未提交时不写会话快照
-            stpUtil.verify(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false), never());
+            stpUtil.verify(() -> StpUtil.getSessionByLoginId(String.valueOf(TARGET_USER_ID), false),
+                never());
         }
     }
 
@@ -186,9 +189,11 @@ class UserServiceImplUpdateContextTimingTest {
             TransactionSynchronizationManager.getSynchronizations()
                 .forEach(TransactionSynchronization::afterCommit);
 
-            // 提交后写入快照，目标在线用户的角色与权限随会话刷新
+            // 提交后写入快照，目标在线用户的角色与权限随会话刷新；须写回会话，
+            // Redis 存储的会话不会因为原地修改读出的对象而持久化
             assertEquals(Set.of(), targetContext.getRoles());
             assertEquals(Set.of(), targetContext.getPermissions());
+            verify(targetSession).set(SaSession.USER, targetContext);
         }
     }
 }

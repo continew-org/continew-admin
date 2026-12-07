@@ -2,11 +2,13 @@
 AUTH-01	账号登录与社交登录发起	AuthController#login;AuthController#authorize	默认	-	匿名	仅建立或发起当前登录身份	不涉及	登录前无身份；社交来源由枚举限制	EntryClassificationMatrixTest；现有认证测试
 AUTH-02	读取当前登录用户信息与路由	AuthController#getUserInfo;AuthController#listRoute	默认	-	已认证用户本人	身份读取专用路径，不套管理数据范围	不涉及	不按 system.user 行规则过滤	DataPermissionEncryptedRuleIntegrationTest#identityReadsRemainAvailable
 SESSION-01	刷新令牌与退出登录	SessionController#refresh;SessionController#logout	默认	-	合法刷新令牌或登录态	仅当前会话身份	不涉及	未登录退出为幂等操作	EntryClassificationMatrixTest；现有会话测试
+SESSION-02	查询与下线当前用户的登录设备	MySessionController#list;MySessionController#revoke;MySessionController#revokeOthers	默认	-	已认证用户本人	仅限本人会话，下线前按会话归属复查	不涉及	当前会话不可自助下线；他人会话返回不存在	EntryClassificationMatrixTest；MySessionsApiTest
 CAPTCHA-01	图形、短信、邮件与行为验证码	CaptchaController#getImageCaptcha;CaptchaController#getSmsCaptcha;CaptchaController#getMailCaptcha;CaptchaController#getBehaviorCaptcha;CaptchaController#checkBehaviorCaptcha	默认	-	匿名	仅验证码会话	不涉及	@SaIgnore 且 @TenantIgnore	EntryClassificationMatrixTest
 ROOT-01	应用首页探活	ContiNewAdminApplication#index	默认	-	匿名	无业务对象	不涉及	-	EntryClassificationMatrixTest
 DASH-01	仪表盘公告、访问趋势与访客分析	DashboardController#listNotice;DashboardController#listAccessTrend;DashboardController#getOverviewPv;DashboardController#getOverviewIp;DashboardController#getAnalysisGeo;DashboardController#getAnalysisTimeslot;DashboardController#getAnalysisModule;DashboardController#getAnalysisOs;DashboardController#getAnalysisBrowser	默认	-	已认证用户	当前租户统计口径	不涉及	-	EntryClassificationMatrixTest
 COMMON-01	通用文件上传	CommonController#upload	默认	-	已认证用户	当前租户文件目录	不涉及	-	EntryClassificationMatrixTest；文件服务测试
 COMMON-02	公共字典与站点/租户选项	CommonController#listDict;CommonController#listSiteOptionDict;CommonController#tenantEnabled	默认	-	字典读取无需功能权限码	仅返回字典或公开配置项	不涉及	BaseController 对 DICT/TREE_DICT 跳过权限码；站点/租户选项 @SaIgnore	BaseControllerPreHandleTest；EntryClassificationMatrixTest
+COMMON-03	读取已注册账号类型选项	CommonController#listAccountType	默认	-	账号类型读取无需功能权限码	仅返回账号类型标签与编码	不涉及	-	EntryClassificationMatrixTest
 TENANT-COMMON-01	按域名解析租户 ID	CommonController#getTenantIdByDomain	默认	-	匿名	仅域名到租户映射	不涉及	@SaIgnore 且 @TenantIgnore	EntryClassificationMatrixTest
 OPTION-01	读取系统配置参数	OptionController#list	默认	-	system:siteConfig:get / securityConfig:get / loginConfig:get / mailConfig:get（OR）	当前租户配置项	不涉及	-	EntryClassificationMatrixTest
 OPTION-02	修改与重置系统配置参数	OptionController#update;OptionController#resetValue	默认	-	system:siteConfig:update / securityConfig:update / loginConfig:update / mailConfig:update（OR）	当前租户配置项	不涉及	按配置分类校验权限	EntryClassificationMatrixTest

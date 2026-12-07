@@ -16,6 +16,7 @@
 
 package top.continew.admin.system.model.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
@@ -34,6 +35,7 @@ import java.util.List;
  *
  * @author KAI
  * @author Charles7c
+ * @author KAI
  * @since 3.5.0
  */
 @Data
@@ -49,9 +51,27 @@ public class ClientDO extends BaseDO {
     private String clientId;
 
     /**
+     * 客户端名称
+     */
+    private String name;
+
+    /**
+     * 客户端语义标识（如 admin-pc），为空表示未设置
+     *
+     * <p>唯一索引含该列，库中只能存 NULL 而不能存空串：修改时空串表示清除，由 Service 写入 NULL。</p>
+     */
+    @TableField(updateStrategy = FieldStrategy.NOT_EMPTY)
+    private String clientKey;
+
+    /**
      * 客户端类型
      */
     private String clientType;
+
+    /**
+     * 账号类型，决定客户端登录的用户表与认证方式
+     */
+    private String accountType;
 
     /**
      * 登录类型
@@ -103,6 +123,29 @@ public class ClientDO extends BaseDO {
      * 溢出人数的下线方式
      */
     private LogoutModeEnum overflowLogoutMode;
+
+    /**
+     * 允许访问的接口路径（Ant 风格，空：不限制）
+     */
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private List<String> accessPath;
+
+    /**
+     * 拒绝访问的接口路径（Ant 风格，优先于允许路径）
+     */
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private List<String> denyPath;
+
+    /**
+     * 允许的来源 IP（单个 IPv4 / IPv6 或 CIDR，空：不限制）
+     */
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private List<String> ipWhitelist;
+
+    /**
+     * 是否要求请求头 X-Client-Id 与令牌中的客户端 ID 一致
+     */
+    private Boolean strictClientBinding;
 
     /**
      * 状态

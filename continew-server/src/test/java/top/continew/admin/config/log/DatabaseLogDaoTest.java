@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -44,6 +45,8 @@ import top.continew.admin.system.enums.LogStatusEnum;
 import top.continew.admin.system.mapper.LogMapper;
 import top.continew.admin.system.model.entity.LogDO;
 import top.continew.admin.system.model.entity.user.UserDO;
+import top.continew.admin.system.model.resp.ClientResp;
+import top.continew.admin.system.service.ClientService;
 import top.continew.admin.system.service.UserService;
 import top.continew.starter.extension.tenant.autoconfigure.TenantProperties;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
@@ -75,6 +78,7 @@ class DatabaseLogDaoTest {
     private static final String LOGOUT_URI = "/auth/logout";
 
     private UserService userService;
+    private ClientService clientService;
     private LogMapper logMapper;
     private DatabaseLogDao logDao;
     private TraceProperties traceProperties;
@@ -88,7 +92,8 @@ class DatabaseLogDaoTest {
         when(logMapper.insert(any(LogDO.class))).thenReturn(1);
         traceProperties = new TraceProperties();
         traceProperties.setTraceIdName("X-Trace-Id");
-        logDao = new DatabaseLogDao(userService, logMapper, traceProperties);
+        clientService = mock(ClientService.class);
+        logDao = new DatabaseLogDao(userService, clientService, logMapper, traceProperties);
         // add() 入口即经 SpringUtil 判定租户开关，两个静态桩为全部用例的公共前置
         TenantProperties tenantProperties = new TenantProperties();
         tenantProperties.setEnabled(false);
@@ -187,6 +192,14 @@ class DatabaseLogDaoTest {
     }
 
     @Test
+    void shouldNotResolveCreateUserFromCompositeLoginIdInLogoutResponse() {
+        logDao.add(buildRecord(LOGOUT_URI, null, 200, logoutBody("MEMBER-234"), Map
+            .of("Authorization", "Bearer token-x")));
+
+        assertNull(capturedEntity().getCreateUser());
+    }
+
+    @Test
     void shouldSkipLogoutParseWhenResponseBodyBlank() {
         logDao.add(buildRecord(LOGOUT_URI, null, 200, null, Map
             .of("Authorization", "Bearer raw-token")));
@@ -200,6 +213,8 @@ class DatabaseLogDaoTest {
         AccountLoginReq req = new AccountLoginReq();
         req.setAuthType(AuthTypeEnum.ACCOUNT);
         req.setUsername("admin");
+        req.setClientId("pc");
+        when(clientService.getByClientId("pc")).thenReturn(client("SYS_USER"));
         when(userService.getByUsername("admin")).thenReturn(user(1L));
 
         logDao.add(buildRecord(LOGIN_URI, JSONUtil.toJsonStr(req), 200, okBody()));
@@ -207,6 +222,37 @@ class DatabaseLogDaoTest {
         LogDO entity = capturedEntity();
         assertEquals(1L, entity.getCreateUser());
         assertEquals("账号登录", entity.getDescription());
+    }
+
+    @Test
+    void shouldNotResolveCreateUserFromSysUserTableForNonSysUserClient() {
+        AccountLoginReq req = new AccountLoginReq();
+        req.setAuthType(AuthTypeEnum.ACCOUNT);
+        req.setUsername("admin");
+        req.setClientId("member-app");
+        when(clientService.getByClientId("member-app")).thenReturn(client("MEMBER"));
+        // 会员用户名与系统用户重名时，不能把操作人记成系统用户
+        when(userService.getByUsername("admin")).thenReturn(user(1L));
+
+        logDao.add(buildRecord(LOGIN_URI, JSONUtil.toJsonStr(req), 200, okBody()));
+
+        LogDO entity = capturedEntity();
+        assertNull(entity.getCreateUser());
+        assertEquals("账号登录", entity.getDescription());
+        verify(userService, never()).getByUsername(any());
+    }
+
+    @Test
+    void shouldNotResolveCreateUserWhenLoginClientUnknown() {
+        AccountLoginReq req = new AccountLoginReq();
+        req.setAuthType(AuthTypeEnum.ACCOUNT);
+        req.setUsername("admin");
+        req.setClientId("ghost");
+        when(clientService.getByClientId("ghost")).thenReturn(null);
+
+        logDao.add(buildRecord(LOGIN_URI, JSONUtil.toJsonStr(req), 200, okBody()));
+
+        assertNull(capturedEntity().getCreateUser());
     }
 
     @Test
@@ -248,6 +294,22 @@ class DatabaseLogDaoTest {
         }
 
         assertEquals(66L, capturedEntity().getCreateUser());
+    }
+
+    @Test
+    void shouldNotResolveCreateUserFromTokenOfNonSysUserAccount() {
+        SaTokenConfig config = new SaTokenConfig();
+        config.setTokenPrefix("Bearer");
+
+        try (MockedStatic<SaManager> saManager = mockStatic(SaManager.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            saManager.when(SaManager::getConfig).thenReturn(config);
+            stpUtil.when(() -> StpUtil.getLoginIdByToken("member-token")).thenReturn("MEMBER-66");
+            logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
+                .of("Authorization", "Bearer member-token")));
+        }
+
+        assertNull(capturedEntity().getCreateUser());
     }
 
     @Test
@@ -401,11 +463,17 @@ class DatabaseLogDaoTest {
         return json.toString();
     }
 
-    private String logoutBody(Long userId) {
+    private String logoutBody(Object userId) {
         JSONObject json = new JSONObject();
         json.set("code", "0");
         json.set("data", userId);
         return json.toString();
+    }
+
+    private ClientResp client(String accountType) {
+        ClientResp client = new ClientResp();
+        client.setAccountType(accountType);
+        return client;
     }
 
     private UserDO user(Long id) {

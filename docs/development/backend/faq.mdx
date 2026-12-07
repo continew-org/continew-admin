@@ -68,7 +68,7 @@ org.springframework.web.servlet.NoHandlerFoundException: No endpoint GET /xxx
 
 用户上下文（权限、角色、数据范围）在登录时写入 SaSession，运行期改角色授权不影响已签发的会话。
 
-让用户重新登录，或调 `POST /auth/refresh` 刷新令牌。`AuthTokenServiceImpl.buildUserContext` 在刷新时重新加载权限与角色，刷新后即生效。
+让用户重新登录，或调 `POST /auth/refresh` 刷新令牌。刷新时 `SysUserAccountProvider#buildContext` 重新加载权限与角色，刷新后即生效。
 
 ### 刷新令牌报「登录状态已失效」
 

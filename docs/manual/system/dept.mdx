@@ -28,7 +28,7 @@ description: 树形组织架构的维护，支撑用户归属、数据权限与�
 部门支持任意层级嵌套。`ancestors` 字段在新增、调整层级时由后端重算，数据权限取值为「本部门及以下」（`DataScopeEnum.DEPT_AND_CHILD`）时依赖该字段做前缀匹配，避免逐层递归查询。
 
 <Callout type="warn">
-删除部门前需要确认两件事：部门下没有子部门，且没有用户挂在该部门（`sys_user.dept_id`）。禁用部门会立即强退其直属用户的在线会话（`DeptServiceImpl`），且登录、令牌刷新时都会校验部门状态（`AuthTokenServiceImpl#checkUserStatus`），所属部门被禁用的账号无法登录。该部门也会在部门下拉树中不再可选。
+删除部门前需要确认两件事：部门下没有子部门，且没有用户挂在该部门（`sys_user.dept_id`）。禁用部门会立即强退其直属用户的在线会话（`DeptServiceImpl`），且登录、令牌刷新时都会校验部门状态（`SysUserAccountProvider#reload`），所属部门被禁用的账号无法登录。该部门也会在部门下拉树中不再可选。
 </Callout>
 
 ## 与数据权限的关系

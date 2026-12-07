@@ -606,3 +606,32 @@ ALTER TABLE `sys_data_resource_field`
 UPDATE `sys_data_resource_field`
 SET `encrypted` = 1, `operators` = 'EQ,NE,IN,NOT_IN'
 WHERE `resource_id` = 1 AND `field_key` IN ('phone', 'email');
+
+-- changeset kai:client-boundary-fields-mysql
+-- comment 客户端访问边界字段（名称、语义标识、接口路径、来源 IP、请求头绑定）
+-- preconditions onFail:MARK_RAN
+-- precondition-sql-check expectedResult:0 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'sys_client' AND column_name = 'name'
+ALTER TABLE `sys_client`
+    ADD COLUMN `name`                  varchar(50) NOT NULL DEFAULT ''   COMMENT '客户端名称' AFTER `client_id`,
+    ADD COLUMN `client_key`            varchar(50) DEFAULT NULL          COMMENT '客户端语义标识（可空，非空时唯一）' AFTER `name`,
+    ADD COLUMN `access_path`           json        DEFAULT NULL          COMMENT '允许访问的接口路径（Ant 风格，空：不限制）',
+    ADD COLUMN `deny_path`             json        DEFAULT NULL          COMMENT '拒绝访问的接口路径（Ant 风格，优先于允许路径）',
+    ADD COLUMN `ip_whitelist`          json        DEFAULT NULL          COMMENT '允许的来源 IP（单个 IPv4/IPv6 或 CIDR，空：不限制）',
+    ADD COLUMN `strict_client_binding` bit(1)      NOT NULL DEFAULT b'0' COMMENT '是否要求请求头 X-Client-Id 与令牌中的客户端 ID 一致',
+    ADD UNIQUE INDEX `uk_client_key`(`client_key`, `deleted`);
+
+-- changeset kai:client-replaced-range-comment-mysql
+-- comment 顶人下线范围新增 CURR_CLIENT_ID（仅顶掉同一客户端 ID 的会话）
+-- preconditions onFail:MARK_RAN
+-- precondition-sql-check expectedResult:1 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'sys_client' AND column_name = 'replaced_range'
+ALTER TABLE `sys_client`
+    MODIFY COLUMN `replaced_range` varchar(20) DEFAULT NULL
+        COMMENT '顶人下线的范围（CURR_DEVICE_TYPE：当前客户端类型；ALL_DEVICE_TYPE：所有客户端类型；CURR_CLIENT_ID：当前客户端）';
+
+-- changeset kai:client-account-type-mysql
+-- comment 客户端账号类型字段（决定登录使用的用户表，存量客户端回填为 SYS_USER）
+-- preconditions onFail:MARK_RAN
+-- precondition-sql-check expectedResult:0 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'sys_client' AND column_name = 'account_type'
+ALTER TABLE `sys_client`
+    ADD COLUMN `account_type` varchar(32) NOT NULL DEFAULT 'SYS_USER'
+        COMMENT '账号类型（SYS_USER：系统用户；其余取值为已注册的账号体系）' AFTER `client_type`;

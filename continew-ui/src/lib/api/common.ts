@@ -19,6 +19,11 @@ export function listDict(code: string, locale: Locale, signal?: AbortSignal) {
   return http.get<LabelValueResp[]>(`/system/common/dict/${code}`, { signal, query: { locale } })
 }
 
+/** Fetches the registered account types a client can serve: `GET /system/common/account-type` */
+export function listAccountType(signal?: AbortSignal) {
+  return http.get<LabelValueResp<string>[]>('/system/common/account-type', { signal })
+}
+
 /** Uploads a file: `POST /system/common/file` */
 export function uploadFile(file: File, parentPath = '/') {
   const formData = new FormData()

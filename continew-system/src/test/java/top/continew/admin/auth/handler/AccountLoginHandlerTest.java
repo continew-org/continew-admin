@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -38,9 +39,11 @@ import org.mockito.MockedStatic;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import top.continew.admin.auth.api.SysUserAccount;
 import top.continew.admin.auth.model.req.AccountLoginReq;
 import top.continew.admin.auth.model.resp.LoginResp;
 import top.continew.admin.auth.service.AuthTokenService;
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.util.SecureUtils;
 import top.continew.admin.system.model.entity.user.UserDO;
@@ -274,7 +277,7 @@ class AccountLoginHandlerTest {
                 () -> handler.login(req, client, request, response));
 
             assertEquals("密码解密失败", exception.getMessage());
-            verify(authTokenService, never()).issue(any(), any(), any(), any(), any());
+            verify(authTokenService, never()).issue(any(), any(), any(), any(), any(), any());
         }
     }
 
@@ -291,7 +294,7 @@ class AccountLoginHandlerTest {
                 () -> handler.login(req, client, request, response));
 
             assertEquals("用户名或密码不正确", exception.getMessage());
-            verify(authTokenService, never()).issue(any(), any(), any(), any(), any());
+            verify(authTokenService, never()).issue(any(), any(), any(), any(), any(), any());
         }
     }
 
@@ -309,7 +312,7 @@ class AccountLoginHandlerTest {
                 () -> handler.login(req, client, request, response));
 
             assertEquals("用户名或密码不正确", exception.getMessage());
-            verify(authTokenService, never()).issue(any(), any(), any(), any(), any());
+            verify(authTokenService, never()).issue(any(), any(), any(), any(), any(), any());
         }
     }
 
@@ -366,7 +369,9 @@ class AccountLoginHandlerTest {
         when(passwordEncoder.matches(PLAIN_PASSWORD, HASHED_PASSWORD)).thenReturn(true);
         when(optionService.getValueByCode2Int("PASSWORD_ERROR_LOCK_COUNT")).thenReturn(5);
         LoginResp loginResp = mock(LoginResp.class);
-        when(authTokenService.issue(any(), any(), any(), any(), any())).thenReturn(loginResp);
+        // 内置处理器必须按系统用户签发：账号类型或账号快照不对时桩不命中，返回 null
+        when(authTokenService.issue(eq(AccountTypes.SYS_USER), any(SysUserAccount.class), any(),
+            any(), any(), any())).thenReturn(loginResp);
         try (MockedStatic<SecureUtils> secureUtils = mockStatic(SecureUtils.class);
             MockedStatic<RedisUtils> redisUtils = mockStatic(RedisUtils.class)) {
             stubDecryptSuccess(secureUtils);
@@ -387,7 +392,8 @@ class AccountLoginHandlerTest {
         when(passwordEncoder.matches(PLAIN_PASSWORD, HASHED_PASSWORD)).thenReturn(true);
         when(optionService.getValueByCode2Int("PASSWORD_ERROR_LOCK_COUNT")).thenReturn(0);
         LoginResp loginResp = mock(LoginResp.class);
-        when(authTokenService.issue(any(), any(), any(), any(), any())).thenReturn(loginResp);
+        when(authTokenService.issue(eq(AccountTypes.SYS_USER), any(SysUserAccount.class), any(),
+            any(), any(), any())).thenReturn(loginResp);
         try (MockedStatic<SecureUtils> secureUtils = mockStatic(SecureUtils.class)) {
             stubDecryptSuccess(secureUtils);
 

@@ -19,6 +19,7 @@ package top.continew.admin.auth;
 import top.continew.admin.auth.enums.AuthTypeEnum;
 import top.continew.admin.auth.model.req.LoginReq;
 import top.continew.admin.auth.model.resp.LoginResp;
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.system.model.resp.ClientResp;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,6 +31,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * @param <T> 登录请求参数类型
  * @author KAI
  * @author Charles7c
+ * @author KAI
  * @since 3.5.0
  */
 public interface LoginHandler<T extends LoginReq> {
@@ -70,4 +72,16 @@ public interface LoginHandler<T extends LoginReq> {
      * @return 认证类型
      */
     AuthTypeEnum getAuthType();
+
+    /**
+     * 获取账号类型
+     *
+     * <p>处理器只服务账号类型相同的客户端，账号类型与认证类型共同确定处理器。</p>
+     *
+     * @return 账号类型，默认为系统用户
+     * @since 5.0.0
+     */
+    default String getAccountType() {
+        return AccountTypes.SYS_USER;
+    }
 }

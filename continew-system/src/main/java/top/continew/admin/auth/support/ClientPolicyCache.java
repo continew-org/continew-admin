@@ -28,6 +28,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -40,7 +41,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>直接使用 Mapper 而不是 ClientService：ClientService 依赖在线用户服务，在线用户服务又需要
  * 本缓存的策略，走 Service 会形成循环依赖。sys_client 属于全局表，不需要携带租户上下文。</p>
  *
+ * <p>客户端访问边界（接口路径、来源 IP、请求头绑定）与认证策略同表同快照加载，
+ * 每个请求的边界判定不增加额外查询。</p>
+ *
  * @author luoqiz
+ * @author KAI
  * @since 5.0.0
  */
 @Slf4j
@@ -56,10 +61,11 @@ public class ClientPolicyCache {
     private final ClientMapper clientMapper;
 
     /**
-     * 当前策略快照（策略映射 + 过期时刻），整体原子替换，读侧无锁
+     * 当前策略快照（策略映射 + 过期时刻），整体原子替换，读侧无锁；初始为尚未加载的空快照
      */
     private final AtomicReference<Snapshot> snapshotRef =
-        new AtomicReference<>(new Snapshot(Collections.emptyMap(), 0L));
+        new AtomicReference<>(new Snapshot(Collections.emptyMap(), Collections.emptyMap(), 0L,
+            false));
 
     /**
      * 查询客户端认证策略
@@ -71,7 +77,20 @@ public class ClientPolicyCache {
         if (clientId == null) {
             return ClientPolicy.DEFAULT;
         }
-        return this.snapshot().getOrDefault(clientId, ClientPolicy.DEFAULT);
+        return this.snapshot().policies().getOrDefault(clientId, ClientPolicy.DEFAULT);
+    }
+
+    /**
+     * 查询客户端访问边界
+     *
+     * @param clientId 客户端 ID
+     * @return 访问边界，客户端不存在时返回不限制路径与 IP、不强制绑定的默认边界
+     */
+    public ClientBoundary getBoundary(String clientId) {
+        if (clientId == null) {
+            return ClientBoundary.DEFAULT;
+        }
+        return this.snapshot().boundaries().getOrDefault(clientId, ClientBoundary.DEFAULT);
     }
 
     /**
@@ -80,48 +99,83 @@ public class ClientPolicyCache {
      * @return 客户端 ID 与认证策略的映射
      */
     public Map<String, ClientPolicy> all() {
-        return this.snapshot();
+        return this.snapshot().policies();
     }
 
-    private Map<String, ClientPolicy> snapshot() {
+    private Snapshot snapshot() {
         long now = System.currentTimeMillis();
         Snapshot current = this.snapshotRef.get();
         if (now < current.expireAt()) {
-            return current.policies();
+            return current;
         }
         synchronized (this) {
             current = this.snapshotRef.get();
             if (now < current.expireAt()) {
-                return current.policies();
+                return current;
             }
-            Map<String, ClientPolicy> policyByClientId = current.policies();
+            Snapshot loaded;
             try {
-                policyByClientId = this.load();
-            } catch (Exception e) {
+                loaded = this.load(now + EXPIRE_MILLIS);
+            } catch (RuntimeException e) {
+                if (!current.loaded()) {
+                    // 从未加载成功时没有可沿用的规则，空快照会让受限客户端按默认边界放行，宁可失败
+                    throw e;
+                }
                 // 数据库抖动时沿用上一次快照，宁可短暂使用旧策略，也不要让认证链路整体失败。
                 log.warn("加载客户端认证策略失败，沿用上一次缓存：{}", e.getMessage());
-            } finally {
                 // 失败也要退避一个周期：否则数据库异常期间每个请求都会重试查询一次。
-                this.snapshotRef.set(new Snapshot(policyByClientId, now + EXPIRE_MILLIS));
+                loaded = new Snapshot(current.policies(), current.boundaries(), now
+                    + EXPIRE_MILLIS, true);
             }
-            return policyByClientId;
+            this.snapshotRef.set(loaded);
+            return loaded;
         }
     }
 
-    private Map<String, ClientPolicy> load() {
+    private Snapshot load(long expireAt) {
         List<ClientDO> clients = clientMapper.selectList(new LambdaQueryWrapper<ClientDO>()
             .select(ClientDO::getClientId,
                 ClientDO::getRefreshTokenIdleTimeout,
-                ClientDO::getRefreshTokenTimeout));
+                ClientDO::getRefreshTokenTimeout,
+                ClientDO::getAccessPath,
+                ClientDO::getDenyPath,
+                ClientDO::getIpWhitelist,
+                ClientDO::getStrictClientBinding));
         Map<String, ClientPolicy> policyByClientId = new HashMap<>(clients.size());
+        Map<String, ClientBoundary> boundaryByClientId = new HashMap<>(clients.size());
         for (ClientDO client : clients) {
             policyByClientId.put(client.getClientId(), new ClientPolicy(ObjectUtil
                 .defaultIfNull(client.getRefreshTokenIdleTimeout(), 0L),
                 ObjectUtil
                     .defaultIfNull(client.getRefreshTokenTimeout(),
                         ClientPolicy.DEFAULT_REFRESH_TIMEOUT)));
+            boundaryByClientId.put(client.getClientId(), this.toBoundary(client));
         }
-        return Collections.unmodifiableMap(policyByClientId);
+        return new Snapshot(Collections.unmodifiableMap(policyByClientId), Collections
+            .unmodifiableMap(boundaryByClientId), expireAt, true);
+    }
+
+    private ClientBoundary toBoundary(ClientDO client) {
+        List<IpRange> ipWhitelist = null;
+        if (client.getIpWhitelist() != null && !client.getIpWhitelist().isEmpty()) {
+            // 白名单已配置却解析不出任何有效条目时保持「已限制」（空列表），整体拒绝，而不是放开。
+            ipWhitelist = client.getIpWhitelist().stream().map(entry -> {
+                IpRange range = IpRange.parse(entry);
+                if (range == null) {
+                    log.warn("忽略客户端 [{}] 的非法 IP 白名单条目 [{}]", client.getClientId(), entry);
+                }
+                return range;
+            }).filter(Objects::nonNull).toList();
+        }
+        return new ClientBoundary(nonBlank(client.getAccessPath()), nonBlank(client.getDenyPath()),
+            ipWhitelist, Boolean.TRUE.equals(client.getStrictClientBinding()));
+    }
+
+    private static List<String> nonBlank(List<String> values) {
+        if (values == null) {
+            return List.of();
+        }
+        return values.stream().filter(value -> value != null && !value.isBlank()).toList();
     }
 
     /**
@@ -144,11 +198,66 @@ public class ClientPolicyCache {
     }
 
     /**
+     * 客户端访问边界
+     *
+     * @param accessPaths         允许访问的接口路径（Ant 风格，空：不限制）
+     * @param denyPaths           拒绝访问的接口路径（Ant 风格，优先于允许路径）
+     * @param ipWhitelist         允许的来源 IP 范围（{@code null}：不限制；空列表：已限制但没有有效条目，
+     *                            拒绝所有来源）
+     * @param strictClientBinding 是否要求请求头客户端 ID 与令牌声明一致
+     */
+    public record ClientBoundary(List<String> accessPaths, List<String> denyPaths,
+        List<IpRange> ipWhitelist, boolean strictClientBinding) {
+
+        /**
+         * 默认边界：不限制路径与来源 IP，不强制绑定请求头
+         */
+        public static final ClientBoundary DEFAULT = new ClientBoundary(List.of(), List.of(),
+            null, false);
+
+        /**
+         * 是否配置了路径规则
+         *
+         * @return 允许或拒绝路径任一非空时为 {@code true}
+         */
+        public boolean hasPathRules() {
+            return !accessPaths.isEmpty() || !denyPaths.isEmpty();
+        }
+
+        /**
+         * 是否配置了来源 IP 白名单
+         *
+         * @return 已配置白名单时为 {@code true}
+         */
+        public boolean restrictsIp() {
+            return ipWhitelist != null;
+        }
+
+        /**
+         * 来源 IP 是否被允许
+         *
+         * @param ip 可信来源 IP 文本
+         * @return 未配置白名单，或命中白名单任一范围时为 {@code true}
+         */
+        public boolean allowsIp(String ip) {
+            if (ipWhitelist == null) {
+                return true;
+            }
+            byte[] address = IpRange.parseAddress(ip);
+            return address != null && ipWhitelist.stream().anyMatch(range -> range
+                .contains(address));
+        }
+    }
+
+    /**
      * 策略快照
      *
-     * @param policies 客户端 ID 与认证策略的映射（不可变）
-     * @param expireAt 快照过期时刻（epoch 毫秒）
+     * @param policies   客户端 ID 与认证策略的映射（不可变）
+     * @param boundaries 客户端 ID 与访问边界的映射（不可变）
+     * @param expireAt   快照过期时刻（epoch 毫秒）
+     * @param loaded     是否来自一次成功的加载
      */
-    private record Snapshot(Map<String, ClientPolicy> policies, long expireAt) {
+    private record Snapshot(Map<String, ClientPolicy> policies,
+        Map<String, ClientBoundary> boundaries, long expireAt, boolean loaded) {
     }
 }

@@ -3,9 +3,11 @@ import type { PageResp } from '@/lib/api/types'
 
 export interface ClientResp {
   id: string | number
+  name?: string
   clientId: string
   clientKey?: string
   clientType: string
+  accountType?: string
   authType: string[]
   activeTimeout: number
   timeout: number
@@ -15,6 +17,10 @@ export interface ClientResp {
   replacedRange?: string
   maxLoginCount?: number
   overflowLogoutMode?: string
+  accessPath?: string[]
+  denyPath?: string[]
+  ipWhitelist?: string[]
+  strictClientBinding?: boolean
   status: 1 | 2
   createUserString?: string
   createTime?: string
@@ -34,7 +40,9 @@ export interface ClientQuery {
 export interface ClientReq {
   clientId?: string
   clientKey?: string
+  name?: string
   clientType: string
+  accountType?: string
   authType: string[]
   activeTimeout: number
   timeout: number
@@ -45,6 +53,10 @@ export interface ClientReq {
   maxLoginCount?: number
   overflowLogoutMode?: string
   status?: 1 | 2
+  accessPath?: string[]
+  denyPath?: string[]
+  ipWhitelist?: string[]
+  strictClientBinding?: boolean
 }
 
 /** Queries clients page: `GET /system/client` */

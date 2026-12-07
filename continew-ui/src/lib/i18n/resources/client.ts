@@ -7,6 +7,7 @@ export const client = {
   'client.auth.social': ['三方授权', 'Third-party authorization'],
   'client.mode.body': ['响应体（App / 小程序）', 'Response body (app / mini program)'],
   'client.range.current': ['当前客户端类型', 'Current client type'],
+  'client.range.client': ['当前客户端', 'Current client'],
   'client.range.all': ['所有客户端类型', 'All client types'],
   'client.logout': ['注销下线', 'Sign out'],
   'client.kick': ['踢人下线', 'Force sign-out'],
@@ -16,7 +17,11 @@ export const client = {
   'client.details': ['客户端详情', 'Client details'],
   'client.edit': ['修改客户端', 'Edit client'],
   'client.id': ['客户端 ID', 'Client ID'],
+  'client.name': ['客户端名称', 'Client name'],
+  'client.key': ['客户端 Key', 'Client key'],
   'client.type': ['客户端类型', 'Client type'],
+  'client.accountType': ['账号类型', 'Account type'],
+  'client.accountType.sysUser': ['系统用户', 'System user'],
   'client.authTypes': ['认证类型', 'Authentication methods'],
   'client.activeTimeout': ['Token 最低活跃频率', 'Token inactivity timeout'],
   'client.timeout': ['Token 有效期', 'Token lifetime'],
@@ -37,6 +42,29 @@ export const client = {
   'client.description': [
     '管理客户端凭据、令牌策略与登录限制',
     'Manage client credentials, token policies and sign-in limits'
+  ],
+  'client.boundary': ['访问边界', 'Access boundary'],
+  'client.boundaryPath': ['已限制路径', 'Path restricted'],
+  'client.boundaryIp': ['已限制 IP', 'IP restricted'],
+  'client.accessPath': ['允许访问的接口路径', 'Allowed API paths'],
+  'client.accessPathHint': [
+    'Ant 风格路径（如 /system/**），每行一条，留空表示不限制',
+    'Ant-style paths (e.g. /system/**), one per line; leave empty for no restriction'
+  ],
+  'client.denyPath': ['拒绝访问的接口路径', 'Denied API paths'],
+  'client.denyPathHint': [
+    '格式同上，优先于允许访问的接口路径',
+    'Same format as above; takes precedence over allowed API paths'
+  ],
+  'client.ipWhitelist': ['IP 白名单', 'IP whitelist'],
+  'client.ipWhitelistHint': [
+    'IPv4/IPv6 地址或 CIDR（如 10.0.0.0/8），每行一条，留空表示不限制',
+    'IPv4/IPv6 address or CIDR (e.g. 10.0.0.0/8), one per line; leave empty for no restriction'
+  ],
+  'client.strictBinding': ['校验客户端绑定', 'Verify client binding'],
+  'client.strictBindingHint': [
+    '校验请求头 X-Client-Id 与令牌绑定客户端一致；这是一致性校验，不是安全边界',
+    'Checks that the X-Client-Id header matches the client bound to the token; a consistency check, not a security boundary'
   ],
   'client.confirmDelete': ['确认删除客户端配置', 'Delete client settings?'],
   'client.deleteNamed': [

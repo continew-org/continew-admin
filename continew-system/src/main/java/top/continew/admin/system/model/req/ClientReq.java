@@ -31,6 +31,8 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import java.io.Serial;
 import java.io.Serializable;
 import java.util.List;
@@ -40,6 +42,7 @@ import java.util.List;
  *
  * @author KAI
  * @author Charles7c
+ * @author KAI
  * @since 3.5.0
  */
 @Data
@@ -51,12 +54,34 @@ public class ClientReq implements Serializable {
     private static final long serialVersionUID = 1L;
 
     /**
+     * 客户端名称
+     */
+    @Schema(description = "客户端名称", example = "管理后台")
+    @NotBlank(message = "{validation.client.name.required}")
+    @Length(max = 50, message = "{validation.client.name.maxLength}")
+    private String name;
+
+    /**
+     * 客户端语义标识
+     */
+    @Schema(description = "客户端语义标识（小写字母、数字、短横线，以字母或数字开头）", example = "admin-pc")
+    @Pattern(regexp = "^([a-z0-9][a-z0-9-]{0,49})?$", message = "{validation.client.key.pattern}")
+    private String clientKey;
+
+    /**
      * 客户端类型
      */
     @Schema(description = "客户端类型", example = "PC")
     @NotBlank(message = "{validation.client.type.required}")
     @Length(max = 32, message = "{validation.client.type.maxLength}")
     private String clientType;
+
+    /**
+     * 账号类型
+     */
+    @Schema(description = "账号类型（取值于已注册的账号体系，新增时缺省为 SYS_USER，修改时缺省表示不变）",
+        example = "SYS_USER")
+    private String accountType;
 
     /**
      * 认证类型
@@ -133,6 +158,34 @@ public class ClientReq implements Serializable {
     @SpelNotNull(condition = "#this.maxLoginCount != -1",
         message = "{validation.client.overflowMode.invalid}")
     private LogoutModeEnum overflowLogoutMode;
+
+    /**
+     * 允许访问的接口路径
+     */
+    @Schema(description = "允许访问的接口路径（Ant 风格，空：不限制）", example = "[\"/system/**\"]")
+    @Size(max = 50, message = "{validation.client.list.maxSize}")
+    private List<String> accessPath;
+
+    /**
+     * 拒绝访问的接口路径
+     */
+    @Schema(description = "拒绝访问的接口路径（Ant 风格，优先于允许路径）", example = "[\"/system/user/**\"]")
+    @Size(max = 50, message = "{validation.client.list.maxSize}")
+    private List<String> denyPath;
+
+    /**
+     * 允许的来源 IP
+     */
+    @Schema(description = "允许的来源 IP（单个 IPv4 / IPv6 或 CIDR，空：不限制）",
+        example = "[\"203.0.113.0/24\"]")
+    @Size(max = 50, message = "{validation.client.list.maxSize}")
+    private List<String> ipWhitelist;
+
+    /**
+     * 是否要求请求头客户端 ID 与令牌一致
+     */
+    @Schema(description = "是否要求请求头 X-Client-Id 与令牌中的客户端 ID 一致", example = "false")
+    private Boolean strictClientBinding;
 
     /**
      * 状态

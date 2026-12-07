@@ -20,8 +20,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import top.continew.admin.auth.enums.AuthTypeEnum;
 import top.continew.admin.auth.model.req.LoginReq;
+import top.continew.admin.common.api.auth.AccountTypes;
 
-import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -35,23 +36,32 @@ import java.util.Map;
 @Component
 public class LoginHandlerFactory {
 
-    private final Map<AuthTypeEnum, LoginHandler<? extends LoginReq>> handlerMap =
-        new EnumMap<>(AuthTypeEnum.class);
+    private final Map<HandlerKey, LoginHandler<? extends LoginReq>> handlerMap = new HashMap<>();
 
     @Autowired
     public LoginHandlerFactory(List<LoginHandler<? extends LoginReq>> handlers) {
         for (LoginHandler<? extends LoginReq> handler : handlers) {
-            handlerMap.put(handler.getAuthType(), handler);
+            HandlerKey key = new HandlerKey(AccountTypes.normalize(handler.getAccountType()),
+                handler.getAuthType());
+            if (handlerMap.putIfAbsent(key, handler) != null) {
+                throw new IllegalStateException("账号类型 [" + key.accountType() + "] 的认证类型 ["
+                    + key.authType() + "] 存在多个登录处理器");
+            }
         }
     }
 
     /**
-     * 根据认证类型获取
+     * 根据账号类型和认证类型获取
      *
-     * @param authType 认证类型
-     * @return 认证处理器
+     * @param accountType 账号类型，空白按系统用户处理
+     * @param authType    认证类型
+     * @return 认证处理器，该账号类型没有对应认证方式时返回 {@code null}
      */
-    public LoginHandler<LoginReq> getHandler(AuthTypeEnum authType) {
-        return (LoginHandler<LoginReq>) handlerMap.get(authType);
+    public LoginHandler<LoginReq> getHandler(String accountType, AuthTypeEnum authType) {
+        return (LoginHandler<LoginReq>) handlerMap.get(new HandlerKey(AccountTypes.normalize(
+            accountType), authType));
+    }
+
+    private record HandlerKey(String accountType, AuthTypeEnum authType) {
     }
 }

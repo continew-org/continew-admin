@@ -56,12 +56,33 @@ public class ClientResp extends BaseDetailResp {
     private String clientId;
 
     /**
+     * 客户端名称
+     */
+    @Schema(description = "客户端名称", example = "管理后台")
+    @ExcelProperty(value = "客户端名称", order = 3)
+    private String name;
+
+    /**
+     * 客户端语义标识
+     */
+    @Schema(description = "客户端语义标识", example = "admin-pc")
+    @ExcelProperty(value = "客户端语义标识", order = 20)
+    private String clientKey;
+
+    /**
      * 客户端类型（取值于字典 client_type）
      */
     @Schema(description = "客户端类型（取值于字典 client_type）", example = "PC")
     @ExcelProperty(value = "客户端类型", converter = ExcelDictConverter.class, order = 5)
     @DictExcelProperty("client_type")
     private String clientType;
+
+    /**
+     * 账号类型
+     */
+    @Schema(description = "账号类型", example = "SYS_USER")
+    @ExcelProperty(value = "账号类型", order = 21)
+    private String accountType;
 
     /**
      * 认证类型
@@ -133,6 +154,35 @@ public class ClientResp extends BaseDetailResp {
     @Schema(description = "溢出人数的下线方式", example = "KICKOUT")
     @ExcelProperty(value = "溢出人数的下线方式", converter = ExcelBaseEnumConverter.class, order = 14)
     private LogoutModeEnum overflowLogoutMode;
+
+    /**
+     * 允许访问的接口路径
+     */
+    @Schema(description = "允许访问的接口路径（Ant 风格，空：不限制）", example = "[\"/system/**\"]")
+    @ExcelProperty(value = "允许访问的接口路径", converter = ExcelListConverter.class, order = 16)
+    private List<String> accessPath;
+
+    /**
+     * 拒绝访问的接口路径
+     */
+    @Schema(description = "拒绝访问的接口路径（Ant 风格，优先于允许路径）", example = "[\"/system/user/**\"]")
+    @ExcelProperty(value = "拒绝访问的接口路径", converter = ExcelListConverter.class, order = 17)
+    private List<String> denyPath;
+
+    /**
+     * 允许的来源 IP
+     */
+    @Schema(description = "允许的来源 IP（单个 IPv4 / IPv6 或 CIDR，空：不限制）",
+        example = "[\"203.0.113.0/24\"]")
+    @ExcelProperty(value = "允许的来源 IP", converter = ExcelListConverter.class, order = 18)
+    private List<String> ipWhitelist;
+
+    /**
+     * 是否要求请求头客户端 ID 与令牌一致
+     */
+    @Schema(description = "是否要求请求头 X-Client-Id 与令牌中的客户端 ID 一致", example = "false")
+    @ExcelProperty(value = "是否强制客户端绑定", order = 19)
+    private Boolean strictClientBinding;
 
     /**
      * 状态

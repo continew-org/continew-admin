@@ -1,5 +1,6 @@
 import * as React from 'react'
 
+import { useQuery } from '@tanstack/react-query'
 import { type ColumnVisibilityState, type PaginationState } from '@tanstack/react-table'
 
 import { Plus } from 'lucide-react'
@@ -15,11 +16,13 @@ import { usePermission } from '@/hooks/use-permission'
 import { useI18n } from '@/lib/i18n'
 import type { Translator } from '@/lib/i18n/messages'
 import { listClient, type ClientResp } from '@/lib/api/client'
+import { listAccountType } from '@/lib/api/common'
 import type { PageResp } from '@/lib/api/types'
 import { clientKeys } from '@/lib/query-keys'
 
 import { type DictOption, toLabelMap, useDictOptions } from '../use-dict-options'
 import {
+  getAccountTypePresets,
   getAuthTypeOptions,
   createClientColumns,
   getLogoutModePresets,
@@ -50,6 +53,21 @@ const HIDDEN_BY_DEFAULT: ColumnVisibilityState = {
   updateTime: false
 }
 
+/** One skeleton width per column id, so hidden columns cannot shift the placeholder shapes. */
+const SKELETON_WIDTHS: Record<string, string> = {
+  index: 'mx-auto w-6',
+  name: 'w-24',
+  clientKey: 'w-24',
+  clientId: 'w-28',
+  clientType: 'w-20',
+  authType: 'w-24',
+  accessBoundary: 'w-28',
+  status: 'mx-auto w-12 rounded-full',
+  isConcurrent: 'mx-auto w-12 rounded-full',
+  createTime: 'w-32',
+  updateTime: 'w-32'
+}
+
 function getStatusOptions(t: Translator) {
   return [
     { value: 'all', label: t('crud.all') },
@@ -74,10 +92,20 @@ export function ConfigClient() {
 
   const clientTypeOptions = useDictOptions('client_type', getClientTypePresets)
   const authTypeOptions = useDictOptions('auth_type_enum', getAuthTypeOptions)
+  // 账号类型来自后端已注册的账号体系，不是字典；接口失败或为空时保留内置的系统用户
+  const { data: accountTypeData } = useQuery({
+    queryKey: clientKeys.accountTypes(),
+    queryFn: ({ signal }) => listAccountType(signal)
+  })
+  const accountTypeOptions = React.useMemo(
+    () => (accountTypeData?.length ? accountTypeData : getAccountTypePresets(t)),
+    [accountTypeData, t]
+  )
   const replacedRangeOptions = useDictOptions('replaced_range_enum', getReplacedRangePresets)
   const logoutModeOptions = useDictOptions('logout_mode_enum', getLogoutModePresets)
 
   const clientTypeMap = React.useMemo(() => toLabelMap(clientTypeOptions), [clientTypeOptions])
+  const accountTypeMap = React.useMemo(() => toLabelMap(accountTypeOptions), [accountTypeOptions])
   const authTypeMap = React.useMemo(() => toLabelMap(authTypeOptions), [authTypeOptions])
   const replacedRangeMap = React.useMemo(() => toLabelMap(replacedRangeOptions), [replacedRangeOptions])
   const logoutModeMap = React.useMemo(() => toLabelMap(logoutModeOptions), [logoutModeOptions])
@@ -180,17 +208,7 @@ export function ConfigClient() {
           isError={query.isError}
           isShowingPreviousRows={query.isPlaceholderData}
           onRetry={() => void query.refetch()}
-          skeletonWidths={[
-            'mx-auto w-6',
-            'w-24',
-            'w-20',
-            'w-24',
-            'mx-auto w-12 rounded-full',
-            'w-24',
-            'w-24',
-            'w-24',
-            'mx-auto w-10'
-          ]}
+          skeletonWidths={table.getVisibleLeafColumns().map(column => SKELETON_WIDTHS[column.id] ?? 'w-24')}
         />
       </ListPageCard>
 
@@ -198,6 +216,7 @@ export function ConfigClient() {
         clientId={formTarget?.clientId ?? null}
         open={formTarget !== null}
         clientTypeOptions={clientTypeOptions}
+        accountTypeOptions={accountTypeOptions}
         authTypeOptions={authTypeOptions}
         replacedRangeOptions={replacedRangeOptions}
         logoutModeOptions={logoutModeOptions}
@@ -207,6 +226,7 @@ export function ConfigClient() {
         client={detailTarget}
         open={detailTarget !== null}
         clientTypeMap={clientTypeMap}
+        accountTypeMap={accountTypeMap}
         authTypeMap={authTypeMap}
         replacedRangeMap={replacedRangeMap}
         logoutModeMap={logoutModeMap}

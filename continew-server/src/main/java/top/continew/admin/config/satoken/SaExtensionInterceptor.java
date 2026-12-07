@@ -28,12 +28,17 @@ import org.springframework.http.HttpStatus;
 import org.springframework.lang.Nullable;
 import top.continew.admin.auth.constant.AuthConstants;
 import top.continew.admin.auth.service.SessionActivityService;
+import top.continew.admin.auth.support.ClientIpResolver;
 import top.continew.admin.auth.support.ClientPolicyCache;
+import top.continew.admin.auth.support.ClientPolicyCache.ClientBoundary;
+import top.continew.admin.auth.support.RequestPaths;
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.context.VerifiedAccount;
 import top.continew.admin.open.util.OpenApiUtils;
 import top.continew.starter.auth.refresh.token.api.AccessSessionValidator;
+import top.continew.starter.auth.refresh.token.api.AuthAccountId;
 import top.continew.starter.auth.refresh.token.enums.LogoutReasonEnum;
 import top.continew.starter.auth.refresh.token.support.AccessTokenClaimsReader;
 import top.continew.starter.core.util.ServletUtils;
@@ -49,6 +54,7 @@ import java.nio.charset.StandardCharsets;
  * Sa-Token 扩展拦截器
  *
  * @author Charles7c
+ * @author KAI
  * @since 3.4.0
  */
 @Slf4j
@@ -59,9 +65,15 @@ public class SaExtensionInterceptor extends SaInterceptor {
      */
     private static final String CLIENT_ID_CLAIM = "clientId";
 
+    /**
+     * 请求头中的客户端 ID，仅用于与令牌声明做一致性校验
+     */
+    private static final String CLIENT_ID_HEADER = "X-Client-Id";
+
     private final AccessSessionValidator accessSessionValidator;
     private final SessionActivityService sessionActivityService;
     private final ClientPolicyCache clientPolicyCache;
+    private final ClientIpResolver clientIpResolver;
     private final LoginPasswordProperties loginPasswordProperties;
     private final MessageSource messages;
 
@@ -69,12 +81,14 @@ public class SaExtensionInterceptor extends SaInterceptor {
         AccessSessionValidator accessSessionValidator,
         SessionActivityService sessionActivityService,
         ClientPolicyCache clientPolicyCache,
+        ClientIpResolver clientIpResolver,
         LoginPasswordProperties loginPasswordProperties,
         MessageSource messages) {
         super(auth);
         this.accessSessionValidator = accessSessionValidator;
         this.sessionActivityService = sessionActivityService;
         this.clientPolicyCache = clientPolicyCache;
+        this.clientIpResolver = clientIpResolver;
         this.loginPasswordProperties = loginPasswordProperties;
         this.messages = messages;
     }
@@ -125,7 +139,14 @@ public class SaExtensionInterceptor extends SaInterceptor {
             }
             // 先判定、后记录活跃，顺序反了会把最后活跃时间刷成本次请求时间，闲置永远判不出来。
             String sessionId = AccessTokenClaimsReader.resolveSessionIdQuietly(tokenValue);
-            String clientId = this.resolveClientId(tokenValue, userContext);
+            // 客户端信息只来自令牌声明：账号级 Session 里的 UserContext 不含客户端字段。
+            String clientId = this.resolveClientId(tokenValue);
+            if (clientId == null) {
+                this.reject(response, HttpStatus.UNAUTHORIZED,
+                    message("auth.session.expired", "您的登录状态已过期，请重新登录"));
+                log.warn("令牌缺少客户端声明，拒绝访问：sessionId={}", sessionId);
+                return false;
+            }
             long idleTimeoutSeconds = clientPolicyCache.get(clientId).idleTimeoutSeconds();
             // 自助通道（改密、拉路由、取用户信息）不参与闲置判定，但仍记录活跃；阈值 0 直接短路。
             // 路径清单与密码过期放行共用（auth.password.excludes），维护时两者天然同步。
@@ -144,6 +165,10 @@ public class SaExtensionInterceptor extends SaInterceptor {
                 log.debug("会话已闲置超时，拒绝访问：sessionId={}，闲置阈值={}秒", sessionId, idleTimeoutSeconds);
                 return false;
             }
+            ClientBoundary boundary = clientPolicyCache.getBoundary(clientId);
+            if (this.violatesBoundary(request, response, boundary, clientId)) {
+                return false;
+            }
             sessionActivityService.touch(sessionId, clientId);
         }
         if (authRequest) {
@@ -153,7 +178,7 @@ public class SaExtensionInterceptor extends SaInterceptor {
         Long userTenantId = null;
         if (TenantContextHolder.isTenantEnabled()) {
             // UserContext 保存在用户级 SaSession，同一用户多租户并发登录时会被后一次
-            // 登录覆盖；租户边界必须使用当前 Access Token 自身的额外上下文。
+            // 登录覆盖；租户边界必须使用当前 Access Token 自身的会话上下文。
             userTenantId = currentTokenTenant();
             Long tenantId = TenantContextHolder.getTenantId();
             if (userTenantId == null || !userTenantId.equals(tenantId)) {
@@ -177,11 +202,12 @@ public class SaExtensionInterceptor extends SaInterceptor {
     }
 
     private void bindAccount(HttpServletRequest request, Long tenantId) {
-        Long userId = Convert.toLong(StpUtil.getLoginIdDefaultNull());
-        if (userId == null) {
+        AuthAccountId account = AccountTypes.parseLoginId(StpUtil.getLoginIdDefaultNull());
+        if (account == null) {
             return;
         }
-        request.setAttribute(VerifiedAccount.ATTRIBUTE, new VerifiedAccount(userId, tenantId));
+        request.setAttribute(VerifiedAccount.ATTRIBUTE, new VerifiedAccount(AccountTypes
+            .normalize(account.accountType()), account.userId(), tenantId));
     }
 
     private String localizeInvalidReason(String original) {
@@ -225,25 +251,97 @@ public class SaExtensionInterceptor extends SaInterceptor {
     /**
      * 解析当前令牌对应的客户端 ID
      *
-     * <p>必须优先取令牌自身的声明：{@link UserContext} 存在用户级 SaSession 里，同一账号多端并发
-     * 登录时会被后一次登录覆盖（与上方租户校验同理），用它会让 A 端会话按 B 端的闲置策略判定，
-     * 轻则该闲置的不闲置，重则正常的会话被误踢。</p>
+     * <p>只取令牌自身的声明：客户端信息属于单次登录，{@link UserContext} 存在账号级的 SaSession 里，
+     * 同一账号多端并发登录共享它，不携带客户端字段。</p>
      *
-     * @param tokenValue  当前 Access Token
-     * @param userContext 用户上下文，令牌缺少客户端声明时回落使用
-     * @return 客户端 ID，无法确定时返回 {@code null}
+     * @param tokenValue 当前 Access Token
+     * @return 客户端 ID，令牌没有该声明时返回 {@code null}
      */
-    private String resolveClientId(String tokenValue, UserContext userContext) {
+    private String resolveClientId(String tokenValue) {
         try {
             Object claim = StpUtil.getExtra(tokenValue, CLIENT_ID_CLAIM);
             if (claim != null && !claim.toString().isBlank()) {
                 return claim.toString();
             }
         } catch (Exception e) {
-            // 非 JWT 令牌（如开放接口签名请求）读不到声明，回落到用户上下文。
-            log.debug("读取令牌中的客户端声明失败，回落到用户上下文：{}", e.getMessage());
+            log.debug("读取令牌中的客户端声明失败：{}", e.getMessage());
         }
-        return userContext == null ? null : userContext.getClientId();
+        return null;
+    }
+
+    /**
+     * 按客户端访问边界校验当前请求，违反时写出短路响应
+     *
+     * @param request  当前请求
+     * @param response 当前响应
+     * @param boundary 令牌所属客户端的访问边界
+     * @param clientId 令牌声明的客户端 ID
+     * @return {@code true}：已写出 401/403 响应，请求应被拦截
+     */
+    private boolean violatesBoundary(HttpServletRequest request,
+        HttpServletResponse response,
+        ClientBoundary boundary,
+        String clientId) {
+        // 请求头只做一致性校验：客户端自己填写，不构成安全边界，真正的边界是令牌声明。
+        if (boundary.strictClientBinding() && !clientId.equals(request
+            .getHeader(CLIENT_ID_HEADER))) {
+            this.reject(response, HttpStatus.UNAUTHORIZED,
+                message("auth.client.bindingMismatch", "请求头中的客户端标识与登录凭证不一致，请重新登录"));
+            return true;
+        }
+        if (boundary.hasPathRules() && !this.isPathAllowed(request, boundary)) {
+            this.reject(response, HttpStatus.FORBIDDEN,
+                message("auth.client.pathForbidden", "该客户端无权访问此接口"));
+            return true;
+        }
+        if (boundary.restrictsIp() && !boundary.allowsIp(clientIpResolver.resolve(request))) {
+            this.reject(response, HttpStatus.FORBIDDEN,
+                message("auth.client.ipForbidden", "当前来源 IP 不在该客户端允许的范围内"));
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * 判定请求路径是否被客户端的路径规则放行
+     *
+     * <p>拒绝规则优先。匹配对象是规范化后的路径（去路径参数、解码、折叠斜杠、解析点段），
+     * 与 Web 容器最终路由的路径一致；拒绝规则同时匹配原始路径，规范化出现偏差时也只会多拒绝。
+     * 路径无法规范化（百分号编码非法、含编码分号）一律视为不允许。</p>
+     *
+     * @param request  当前请求
+     * @param boundary 客户端访问边界
+     * @return 是否放行
+     */
+    private boolean isPathAllowed(HttpServletRequest request, ClientBoundary boundary) {
+        String rawPath = request.getRequestURI().substring(request.getContextPath().length());
+        String path = RequestPaths.normalize(rawPath);
+        if (path == null) {
+            return false;
+        }
+        if (SaRouter.isMatch(boundary.denyPaths(), path) || SaRouter.isMatch(boundary
+            .denyPaths(), rawPath)) {
+            return false;
+        }
+        return boundary.accessPaths().isEmpty() || SaRouter.isMatch(boundary.accessPaths(),
+            path);
+    }
+
+    /**
+     * 写出 401/403 短路响应
+     *
+     * <p>preHandle 返回 false 时 afterCompletion 不再回调，必须先清除线程本地上下文，见上方
+     * 会话失效分支的说明。</p>
+     *
+     * @param response 当前响应
+     * @param status   HTTP 状态
+     * @param message  已本地化的提示文案
+     */
+    private void reject(HttpServletResponse response, HttpStatus status, String message) {
+        UserContextHolder.clearContext();
+        response.setStatus(status.value());
+        this.writeShortCircuitResponse(response, R.fail(String.valueOf(status.value()),
+            message));
     }
 
     @Override

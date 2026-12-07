@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
@@ -24,6 +25,7 @@ import { LocalFieldError } from '@/components/local-field-error'
 import { useI18n } from '@/lib/i18n'
 import { t as translateNow } from '@/lib/i18n/messages'
 import { createClient, getClient, updateClient, type ClientReq } from '@/lib/api/client'
+import { isBoundaryPath, isIpOrCidr } from '@/lib/client-boundary'
 import { clientKeys } from '@/lib/query-keys'
 
 import { ClientAuthTypeSelect } from './auth-type-select'
@@ -38,12 +40,40 @@ const INTEGER_TEXT_PATTERN = /^-?\d+$/
  */
 const integerText = z.string().trim().regex(INTEGER_TEXT_PATTERN, 'validation.integer')
 
+const toLines = (text: string) =>
+  text
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+
+const CLIENT_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,49}$/
+
+const pathListText = z
+  .string()
+  .refine(text => toLines(text).length <= 50, 'validation.pathMax')
+  .refine(text => toLines(text).every(isBoundaryPath), 'validation.pathFormat')
+
+const ipListText = z
+  .string()
+  .refine(text => toLines(text).length <= 50, 'validation.ipMax')
+  .refine(text => toLines(text).every(isIpOrCidr), 'validation.ipFormat')
+
 /** `null` when the text is not an integer yet; `-1` stays a real, valid value. */
 const toNumber = (text: string) => (INTEGER_TEXT_PATTERN.test(text.trim()) ? Number(text) : null)
 
 const clientFormSchema = z
   .object({
+    name: z.string().trim().min(1, 'validation.clientName').max(50, 'validation.clientNameLength'),
+    clientKey: z
+      .string()
+      .trim()
+      .refine(value => value === '' || CLIENT_KEY_PATTERN.test(value), 'validation.clientKey'),
+    accessPath: pathListText,
+    denyPath: pathListText,
+    ipWhitelist: ipListText,
+    strictClientBinding: z.boolean(),
     clientType: z.string().min(1, 'validation.clientType'),
+    accountType: z.string().min(1, 'validation.clientAccountType'),
     authType: z.array(z.string()).min(1, 'validation.clientAuth'),
     activeTimeout: integerText,
     timeout: integerText,
@@ -87,6 +117,13 @@ type ClientFormValues = z.infer<typeof clientFormSchema>
 
 const DEFAULT_FORM_VALUES: ClientFormValues = {
   clientType: 'PC',
+  accountType: 'SYS_USER',
+  name: '',
+  clientKey: '',
+  accessPath: '',
+  denyPath: '',
+  ipWhitelist: '',
+  strictClientBinding: false,
   authType: ['ACCOUNT'],
   activeTimeout: '1800',
   timeout: '86400',
@@ -132,6 +169,7 @@ interface ClientFormDrawerProps {
   readonly clientId: string | number | null
   readonly open: boolean
   readonly clientTypeOptions: { label: string; value: string }[]
+  readonly accountTypeOptions: { label: string; value: string }[]
   readonly authTypeOptions: { label: string; value: string }[]
   readonly replacedRangeOptions: { label: string; value: string }[]
   readonly logoutModeOptions: { label: string; value: string }[]
@@ -142,6 +180,7 @@ export function ClientFormDrawer({
   clientId,
   open,
   clientTypeOptions,
+  accountTypeOptions,
   authTypeOptions,
   replacedRangeOptions,
   logoutModeOptions,
@@ -160,6 +199,14 @@ export function ClientFormDrawer({
     onSubmit: async ({ value }) => {
       const payload: ClientReq = {
         clientType: value.clientType,
+        accountType: value.accountType,
+        name: value.name.trim(),
+        // An empty key clears it on update; omitting the field would keep the stored value
+        clientKey: value.clientKey.trim(),
+        accessPath: toLines(value.accessPath),
+        denyPath: toLines(value.denyPath),
+        ipWhitelist: toLines(value.ipWhitelist),
+        strictClientBinding: value.strictClientBinding,
         authType: value.authType,
         activeTimeout: Number(value.activeTimeout),
         timeout: Number(value.timeout),
@@ -219,6 +266,13 @@ export function ClientFormDrawer({
       editing && record
         ? {
             clientType: record.clientType,
+            accountType: record.accountType || 'SYS_USER',
+            name: record.name ?? '',
+            clientKey: record.clientKey ?? '',
+            accessPath: (record.accessPath ?? []).join('\n'),
+            denyPath: (record.denyPath ?? []).join('\n'),
+            ipWhitelist: (record.ipWhitelist ?? []).join('\n'),
+            strictClientBinding: record.strictClientBinding ?? false,
             authType: record.authType || ['ACCOUNT'],
             activeTimeout: String(record.activeTimeout ?? 1800),
             timeout: String(record.timeout ?? 86400),
@@ -295,6 +349,53 @@ export function ClientFormDrawer({
         >
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
             <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* 客户端名称 */}
+              <form.Field name="name" validators={{ onDynamic: clientFormSchema.shape.name }}>
+                {field => {
+                  const invalid = field.state.meta.errors.length > 0
+
+                  return (
+                    <Field className="gap-1.5" data-invalid={invalid}>
+                      <FieldLabel>
+                        {t('client.name')}
+                        <RequiredMark />
+                      </FieldLabel>
+                      <Input
+                        name="name"
+                        value={field.state.value}
+                        onChange={event => field.handleChange(event.target.value)}
+                        onBlur={field.handleBlur}
+                        disabled={isSubmitting}
+                        aria-invalid={invalid}
+                      />
+                      <LocalFieldError errors={field.state.meta.errors} />
+                    </Field>
+                  )
+                }}
+              </form.Field>
+
+              {/* 客户端 Key */}
+              <form.Field name="clientKey" validators={{ onDynamic: clientFormSchema.shape.clientKey }}>
+                {field => {
+                  const invalid = field.state.meta.errors.length > 0
+
+                  return (
+                    <Field className="gap-1.5" data-invalid={invalid}>
+                      <FieldLabel>{t('client.key')}</FieldLabel>
+                      <Input
+                        name="clientKey"
+                        value={field.state.value}
+                        onChange={event => field.handleChange(event.target.value)}
+                        onBlur={field.handleBlur}
+                        disabled={isSubmitting}
+                        aria-invalid={invalid}
+                      />
+                      <LocalFieldError errors={field.state.meta.errors} />
+                    </Field>
+                  )
+                }}
+              </form.Field>
+
               {/* 客户端类型 */}
               <form.Field name="clientType" validators={{ onDynamic: clientFormSchema.shape.clientType }}>
                 {field => {
@@ -321,6 +422,45 @@ export function ClientFormDrawer({
                         <SelectContent align="start" alignItemWithTrigger={false}>
                           <SelectGroup>
                             {clientTypeOptions.map(c => (
+                              <SelectItem key={c.value} value={c.value}>
+                                {c.label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                      <LocalFieldError errors={field.state.meta.errors} />
+                    </Field>
+                  )
+                }}
+              </form.Field>
+
+              {/* 账号类型 */}
+              <form.Field name="accountType" validators={{ onDynamic: clientFormSchema.shape.accountType }}>
+                {field => {
+                  const invalid = field.state.meta.errors.length > 0
+
+                  return (
+                    <Field className="gap-1.5" data-invalid={invalid}>
+                      <FieldLabel>
+                        {t('client.accountType')}
+                        <RequiredMark />
+                      </FieldLabel>
+                      <Select
+                        items={accountTypeOptions}
+                        value={field.state.value}
+                        disabled={isSubmitting}
+                        onValueChange={val => {
+                          if (!val) return
+                          field.handleChange(val)
+                        }}
+                      >
+                        <SelectTrigger className="w-full" aria-invalid={invalid}>
+                          <SelectValue placeholder={t('validation.clientAccountType')} />
+                        </SelectTrigger>
+                        <SelectContent align="start" alignItemWithTrigger={false}>
+                          <SelectGroup>
+                            {accountTypeOptions.map(c => (
                               <SelectItem key={c.value} value={c.value}>
                                 {c.label}
                               </SelectItem>
@@ -652,6 +792,103 @@ export function ClientFormDrawer({
                     </Field>
                   )
                 }}
+              </form.Field>
+
+              {/* 允许访问的接口路径（Ant 风格，每行一条，留空不限制） */}
+              <form.Field name="accessPath" validators={{ onDynamic: clientFormSchema.shape.accessPath }}>
+                {field => {
+                  const invalid = field.state.meta.errors.length > 0
+
+                  return (
+                    <Field className="gap-1.5 sm:col-span-2" data-invalid={invalid}>
+                      <FieldLabel>{t('client.accessPath')}</FieldLabel>
+                      <Textarea
+                        name="accessPath"
+                        value={field.state.value}
+                        onChange={event => field.handleChange(event.target.value)}
+                        onBlur={field.handleBlur}
+                        disabled={isSubmitting}
+                        rows={3}
+                        className="resize-none"
+                        aria-invalid={invalid}
+                      />
+                      <FieldDescription>{t('client.accessPathHint')}</FieldDescription>
+                      <LocalFieldError errors={field.state.meta.errors} />
+                    </Field>
+                  )
+                }}
+              </form.Field>
+
+              {/* 拒绝访问的接口路径（优先于允许列表） */}
+              <form.Field name="denyPath" validators={{ onDynamic: clientFormSchema.shape.denyPath }}>
+                {field => {
+                  const invalid = field.state.meta.errors.length > 0
+
+                  return (
+                    <Field className="gap-1.5 sm:col-span-2" data-invalid={invalid}>
+                      <FieldLabel>{t('client.denyPath')}</FieldLabel>
+                      <Textarea
+                        name="denyPath"
+                        value={field.state.value}
+                        onChange={event => field.handleChange(event.target.value)}
+                        onBlur={field.handleBlur}
+                        disabled={isSubmitting}
+                        rows={3}
+                        className="resize-none"
+                        aria-invalid={invalid}
+                      />
+                      <FieldDescription>{t('client.denyPathHint')}</FieldDescription>
+                      <LocalFieldError errors={field.state.meta.errors} />
+                    </Field>
+                  )
+                }}
+              </form.Field>
+
+              {/* IP 白名单（每行一条，留空不限制） */}
+              <form.Field name="ipWhitelist" validators={{ onDynamic: clientFormSchema.shape.ipWhitelist }}>
+                {field => {
+                  const invalid = field.state.meta.errors.length > 0
+
+                  return (
+                    <Field className="gap-1.5 sm:col-span-2" data-invalid={invalid}>
+                      <FieldLabel>{t('client.ipWhitelist')}</FieldLabel>
+                      <Textarea
+                        name="ipWhitelist"
+                        value={field.state.value}
+                        onChange={event => field.handleChange(event.target.value)}
+                        onBlur={field.handleBlur}
+                        disabled={isSubmitting}
+                        rows={3}
+                        className="resize-none"
+                        aria-invalid={invalid}
+                      />
+                      <FieldDescription>{t('client.ipWhitelistHint')}</FieldDescription>
+                      <LocalFieldError errors={field.state.meta.errors} />
+                    </Field>
+                  )
+                }}
+              </form.Field>
+
+              {/* 是否校验 X-Client-Id 与令牌绑定客户端一致 */}
+              <form.Field name="strictClientBinding">
+                {field => (
+                  <Field
+                    orientation="horizontal"
+                    className="items-center justify-between py-1 sm:col-span-2"
+                    data-invalid={field.state.meta.errors.length > 0}
+                  >
+                    <FieldContent>
+                      <FieldLabel>{t('client.strictBinding')}</FieldLabel>
+                      <FieldDescription>{t('client.strictBindingHint')}</FieldDescription>
+                    </FieldContent>
+                    <Switch
+                      checked={field.state.value}
+                      onCheckedChange={field.handleChange}
+                      disabled={isSubmitting}
+                      aria-invalid={field.state.meta.errors.length > 0}
+                    />
+                  </Field>
+                )}
               </form.Field>
 
               {/* 状态 */}

@@ -119,6 +119,12 @@ export const profileKeys = {
   social: () => [...profileKeys.all, 'social'] as const
 }
 
+export const mySessionKeys = {
+  all: ['auth', 'sessions'] as const,
+  lists: () => [...mySessionKeys.all, 'list'] as const,
+  list: () => [...mySessionKeys.lists()] as const
+}
+
 export const smsKeys = {
   all: ['system', 'sms'] as const,
   lists: () => [...smsKeys.all, 'list'] as const,
@@ -146,7 +152,8 @@ export const clientKeys = {
   lists: () => [...clientKeys.all, 'list'] as const,
   list: (query?: ClientQuery) => [...clientKeys.lists(), query] as const,
   details: () => [...clientKeys.all, 'detail'] as const,
-  detail: (id: string | number | null) => [...clientKeys.details(), id] as const
+  detail: (id: string | number | null) => [...clientKeys.details(), id] as const,
+  accountTypes: () => [...clientKeys.all, 'account-types'] as const
 }
 
 export const dictKeys = {

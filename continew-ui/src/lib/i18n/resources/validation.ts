@@ -75,7 +75,24 @@ export const validation = {
   ],
   'validation.integer': ['请输入有效整数', 'Enter a valid integer.'],
   'validation.clientType': ['请选择客户端类型', 'Choose a client type'],
+  'validation.clientAccountType': ['请选择账号类型', 'Choose an account type'],
   'validation.clientAuth': ['请至少选择一种认证类型', 'Choose at least one authentication method.'],
+  'validation.clientName': ['请输入客户端名称', 'Enter the client name.'],
+  'validation.clientNameLength': ['客户端名称长度不能超过 50 个字符', 'Use up to 50 characters for the client name.'],
+  'validation.clientKey': [
+    '客户端 Key 需以字母或数字开头，只含小写字母、数字和中划线，最多 50 个字符',
+    'Use up to 50 lowercase letters, digits and hyphens for the client key, starting with a letter or digit.'
+  ],
+  'validation.pathFormat': [
+    '接口路径必须以 / 开头且不能包含空白字符',
+    'Each API path must start with / and contain no whitespace.'
+  ],
+  'validation.pathMax': ['接口路径最多配置 50 条', 'Configure up to 50 API paths.'],
+  'validation.ipFormat': [
+    '请使用 IPv4/IPv6 地址或 CIDR 格式（如 10.0.0.0/8），IPv4 网段请用 IPv4 写法',
+    'Use IPv4/IPv6 addresses or CIDR notation (e.g. 10.0.0.0/8); write IPv4 ranges in IPv4 form.'
+  ],
+  'validation.ipMax': ['IP 白名单最多配置 50 条', 'Configure up to 50 whitelist entries.'],
   'validation.refreshMin': [
     'Refresh Token 有效期不能少于 60 秒',
     'The refresh token lifetime must be at least 60 seconds.'

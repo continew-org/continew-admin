@@ -31,14 +31,19 @@ import java.io.Serializable;
 import java.time.LocalDateTime;
 
 /**
- * 用户额外上下文
+ * 会话上下文
+ *
+ * <p>单次登录（一个 Access Token）的属性，签发时写入令牌声明，读取时从当前令牌还原。与之相对，
+ * {@link UserContext} 是账号级上下文，存在按登录标识共享的 SaSession 里，同一账号多端并发登录
+ * 共用一份，因此客户端、登录来源等随登录变化的字段只能放在这里。</p>
  *
  * @author Charles7c
- * @since 3.4.0
+ * @author KAI
+ * @since 5.0.0
  */
 @Data
 @NoArgsConstructor
-public class UserExtraContext implements Serializable {
+public class SessionContext implements Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;
@@ -79,12 +84,17 @@ public class UserExtraContext implements Serializable {
     /**
      * 登录时使用的客户端 ID。
      *
-     * <p>客户端 ID 是令牌级属性，不能使用用户级 SaSession 中最后一次登录的值，
-     * 否则同一用户多客户端登录时在线用户查询会串数据。</p>
+     * <p>客户端 ID 是令牌级属性，只从令牌声明读取：同一账号多端并发登录时，账号级 Session
+     * 里只能保存最后一次登录的值。</p>
      */
     private String clientId;
 
-    public UserExtraContext(HttpServletRequest request, Long tenantId) {
+    /**
+     * 登录时使用的客户端类型，与客户端 ID 同为令牌级属性。
+     */
+    private String clientType;
+
+    public SessionContext(HttpServletRequest request, Long tenantId) {
         this.ip = JakartaServletUtil.getClientIP(request);
         this.address = ExceptionUtils.exToNull(() -> IpUtils.getIpv4Address(this.ip));
         this.setBrowser(ServletUtils.getBrowser(request));

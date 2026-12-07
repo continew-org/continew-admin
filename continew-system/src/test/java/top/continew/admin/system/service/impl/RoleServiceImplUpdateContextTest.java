@@ -95,9 +95,9 @@ class RoleServiceImplUpdateContextTest {
         SaSession targetSession = sessionOf(targetContext);
         SaSession currentSession = sessionOf(currentContext);
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
-            stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(String.valueOf(TARGET_USER_ID), false))
                 .thenReturn(targetSession);
-            stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID))
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(String.valueOf(TARGET_USER_ID)))
                 .thenReturn(targetSession);
             stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(CURRENT_USER_ID);
             stpUtil.when(StpUtil::getSession).thenReturn(currentSession);
@@ -116,14 +116,16 @@ class RoleServiceImplUpdateContextTest {
     @Test
     void shouldSkipOfflineTargetUser() {
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
-            stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false)).thenReturn(null);
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(String.valueOf(TARGET_USER_ID), false))
+                .thenReturn(null);
             stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(CURRENT_USER_ID);
             when(userRoleService.listUserIdByRoleId(ROLE_ID)).thenReturn(List.of(TARGET_USER_ID));
 
             roleService.updateUserContext(ROLE_ID);
 
             // 目标用户不在线（无会话）时不写任何数据，也不影响当前线程
-            stpUtil.verify(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID), never());
+            stpUtil.verify(() -> StpUtil.getSessionByLoginId(String.valueOf(TARGET_USER_ID)),
+                never());
             assertSame(currentContext, UserContextHolder.getContext());
         }
     }

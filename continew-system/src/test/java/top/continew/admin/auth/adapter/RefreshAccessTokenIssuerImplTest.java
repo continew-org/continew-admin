@@ -21,31 +21,33 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockedStatic;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import top.continew.admin.auth.api.SysUserAccount;
 import top.continew.admin.auth.model.resp.LoginResp;
 import top.continew.admin.auth.service.AuthTokenService;
 import top.continew.admin.auth.service.SessionActivityService;
+import top.continew.admin.auth.support.AccountProviderRegistry;
+import top.continew.admin.common.api.auth.AccountProvider;
+import top.continew.admin.common.api.auth.AuthAccount;
 import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.resp.ClientResp;
 import top.continew.admin.system.service.ClientService;
-import top.continew.admin.system.service.UserService;
 import top.continew.starter.auth.refresh.token.exception.RefreshTokenException;
 import top.continew.starter.auth.refresh.token.model.IssuedAccessToken;
 import top.continew.starter.auth.refresh.token.model.RefreshSession;
 import top.continew.starter.core.exception.BusinessException;
-import top.continew.starter.extension.tenant.util.TenantUtils;
+
+import java.util.List;
 
 /**
  * 刷新前的会话状态校验测试：闲置判定三条分支（超阈值撤销、未超阈值放行、无记录按 createdAt
@@ -66,7 +68,8 @@ class RefreshAccessTokenIssuerImplTest {
     private ClientService clientService;
     private AuthTokenService authTokenService;
     private TenantApi tenantApi;
-    private UserService userService;
+    private AccountProvider sysUserProvider;
+    private AccountProvider memberProvider;
     private SessionActivityService sessionActivityService;
     private RefreshAccessTokenIssuerImpl issuer;
     private MockHttpServletRequest request;
@@ -77,10 +80,13 @@ class RefreshAccessTokenIssuerImplTest {
         clientService = mock(ClientService.class);
         authTokenService = mock(AuthTokenService.class);
         tenantApi = mock(TenantApi.class);
-        userService = mock(UserService.class);
+        sysUserProvider = mock(AccountProvider.class);
+        when(sysUserProvider.getAccountType()).thenReturn("SYS_USER");
+        memberProvider = mock(AccountProvider.class);
+        when(memberProvider.getAccountType()).thenReturn("MEMBER");
         sessionActivityService = mock(SessionActivityService.class);
         issuer = new RefreshAccessTokenIssuerImpl(authTokenService, clientService, tenantApi,
-            userService,
+            new AccountProviderRegistry(List.of(sysUserProvider, memberProvider)),
             sessionActivityService);
         request = new MockHttpServletRequest();
         response = new MockHttpServletResponse();
@@ -126,7 +132,7 @@ class RefreshAccessTokenIssuerImplTest {
         assertEquals(IDLE_MESSAGE, exception.getMessage());
         // 必须在签发新令牌之前抛出，否则会先续命再撤销
         verify(authTokenService, never()).issueAccessToken(any(), any(), any(), any(), any(),
-            any());
+            any(), any());
     }
 
     @Test
@@ -137,15 +143,12 @@ class RefreshAccessTokenIssuerImplTest {
             .thenReturn(System.currentTimeMillis() - 10_000L);
         this.stubUserAndToken();
 
-        try (MockedStatic<TenantUtils> tenantUtils = this.tenantUtils()) {
-            IssuedAccessToken issued =
-                issuer.issue(this.session(System.currentTimeMillis()), request,
-                    response);
+        IssuedAccessToken issued =
+            issuer.issue(this.session(System.currentTimeMillis()), request, response);
 
-            assertEquals("new-token", issued.accessToken());
-            assertEquals(1800L, issued.expiresIn());
-            assertEquals(TENANT_ID, issued.tenantId().longValue());
-        }
+        assertEquals("new-token", issued.accessToken());
+        assertEquals(1800L, issued.expiresIn());
+        assertEquals(TENANT_ID, issued.tenantId().longValue());
     }
 
     @Test
@@ -171,13 +174,10 @@ class RefreshAccessTokenIssuerImplTest {
         when(sessionActivityService.getLastActiveTime(SESSION_ID)).thenReturn(null);
         this.stubUserAndToken();
 
-        try (MockedStatic<TenantUtils> tenantUtils = this.tenantUtils()) {
-            IssuedAccessToken issued =
-                issuer.issue(this.session(System.currentTimeMillis() - 1_000L),
-                    request, response);
+        IssuedAccessToken issued =
+            issuer.issue(this.session(System.currentTimeMillis() - 1_000L), request, response);
 
-            assertEquals("new-token", issued.accessToken());
-        }
+        assertEquals("new-token", issued.accessToken());
     }
 
     @Test
@@ -186,15 +186,12 @@ class RefreshAccessTokenIssuerImplTest {
             .thenReturn(this.client(0L, DisEnableStatusEnum.ENABLE));
         this.stubUserAndToken();
 
-        try (MockedStatic<TenantUtils> tenantUtils = this.tenantUtils()) {
-            IssuedAccessToken issued =
-                issuer.issue(this.session(System.currentTimeMillis()), request,
-                    response);
+        IssuedAccessToken issued =
+            issuer.issue(this.session(System.currentTimeMillis()), request, response);
 
-            assertEquals("new-token", issued.accessToken());
-            // 未配置闲置失效时不应读取活跃时间
-            verify(sessionActivityService, never()).getLastActiveTime(any());
-        }
+        assertEquals("new-token", issued.accessToken());
+        // 未配置闲置失效时不应读取活跃时间
+        verify(sessionActivityService, never()).getLastActiveTime(any());
     }
 
     @Test
@@ -215,16 +212,93 @@ class RefreshAccessTokenIssuerImplTest {
     void shouldRejectWhenUserMissing() {
         when(clientService.getByClientId(CLIENT_ID))
             .thenReturn(this.client(0L, DisEnableStatusEnum.ENABLE));
-        when(userService.getById(USER_ID)).thenReturn(null);
+        when(sysUserProvider.reload(USER_ID, TENANT_ID)).thenReturn(null);
 
-        try (MockedStatic<TenantUtils> tenantUtils = this.tenantUtils()) {
-            RefreshSession session = this.session(System.currentTimeMillis());
-            RefreshTokenException exception = assertThrows(RefreshTokenException.class,
-                () -> issuer.issue(session, request, response));
+        RefreshSession session = this.session(System.currentTimeMillis());
+        RefreshTokenException exception = assertThrows(RefreshTokenException.class,
+            () -> issuer.issue(session, request, response));
 
-            assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
-            assertEquals(INVALID_MESSAGE, exception.getMessage());
-        }
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
+        assertEquals(INVALID_MESSAGE, exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectWhenUsernameBlank() {
+        when(clientService.getByClientId(CLIENT_ID))
+            .thenReturn(this.client(0L, DisEnableStatusEnum.ENABLE));
+        when(sysUserProvider.reload(USER_ID, TENANT_ID)).thenReturn(this.account(" "));
+
+        RefreshSession session = this.session(System.currentTimeMillis());
+        RefreshTokenException exception = assertThrows(RefreshTokenException.class,
+            () -> issuer.issue(session, request, response));
+
+        assertEquals(INVALID_MESSAGE, exception.getMessage());
+        verify(authTokenService, never()).issueAccessToken(any(), any(), any(), any(), any(),
+            any(), any());
+    }
+
+    @Test
+    void shouldRevokeAsUnauthorizedWhenProviderRejectsAccountState() {
+        when(clientService.getByClientId(CLIENT_ID))
+            .thenReturn(this.client(0L, DisEnableStatusEnum.ENABLE));
+        when(sysUserProvider.reload(USER_ID, TENANT_ID))
+            .thenThrow(new BusinessException("此账号已被禁用，如有疑问，请联系管理员"));
+
+        RefreshSession session = this.session(System.currentTimeMillis());
+        RefreshTokenException exception = assertThrows(RefreshTokenException.class,
+            () -> issuer.issue(session, request, response));
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatus());
+        assertEquals("此账号已被禁用，如有疑问，请联系管理员", exception.getMessage());
+    }
+
+    @Test
+    void shouldReloadAndIssueThroughTheProviderOfTheSessionAccountType() {
+        ClientResp client = this.client(0L, DisEnableStatusEnum.ENABLE);
+        client.setAccountType("MEMBER");
+        when(clientService.getByClientId(CLIENT_ID)).thenReturn(client);
+        AuthAccount member = this.account("member-1");
+        when(memberProvider.reload(USER_ID, TENANT_ID)).thenReturn(member);
+        when(authTokenService.issueAccessToken(any(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(LoginResp.builder().accessToken("member-token").expiresIn(1800L)
+                .tenantId(TENANT_ID).build());
+        RefreshSession session = this.session(System.currentTimeMillis());
+        session.setAccountType("MEMBER");
+
+        IssuedAccessToken issued = issuer.issue(session, request, response);
+
+        assertEquals("member-token", issued.accessToken());
+        verify(authTokenService).issueAccessToken("MEMBER", member, client, TENANT_ID, session,
+            request, response);
+        verify(sysUserProvider, never()).reload(any(), any());
+    }
+
+    @Test
+    void shouldRejectWhenSessionAccountTypeDiffersFromClient() {
+        when(clientService.getByClientId(CLIENT_ID))
+            .thenReturn(this.client(0L, DisEnableStatusEnum.ENABLE));
+        RefreshSession session = this.session(System.currentTimeMillis());
+        session.setAccountType("MEMBER");
+
+        RefreshTokenException exception = assertThrows(RefreshTokenException.class,
+            () -> issuer.issue(session, request, response));
+
+        assertEquals(INVALID_MESSAGE, exception.getMessage());
+        verify(memberProvider, never()).reload(any(), any());
+    }
+
+    @Test
+    void shouldRejectWhenAccountTypeHasNoProvider() {
+        ClientResp client = this.client(0L, DisEnableStatusEnum.ENABLE);
+        client.setAccountType("GHOST");
+        when(clientService.getByClientId(CLIENT_ID)).thenReturn(client);
+        RefreshSession session = this.session(System.currentTimeMillis());
+        session.setAccountType("GHOST");
+
+        RefreshTokenException exception = assertThrows(RefreshTokenException.class,
+            () -> issuer.issue(session, request, response));
+
+        assertEquals(INVALID_MESSAGE, exception.getMessage());
     }
 
     private RefreshSession session(long createdAt) {
@@ -245,23 +319,18 @@ class RefreshAccessTokenIssuerImplTest {
         return client;
     }
 
-    private void stubUserAndToken() {
+    private AuthAccount account(String username) {
         UserDO user = new UserDO();
-        user.setUsername("admin");
-        when(userService.getById(USER_ID)).thenReturn(user);
-        when(authTokenService.issueAccessToken(any(), any(), any(), any(), any(), any()))
+        user.setId(USER_ID);
+        user.setUsername(username);
+        return new SysUserAccount(user);
+    }
+
+    private void stubUserAndToken() {
+        when(sysUserProvider.reload(USER_ID, TENANT_ID)).thenReturn(this.account("admin"));
+        when(authTokenService.issueAccessToken(any(), any(), any(), any(), any(), any(), any()))
             .thenReturn(
                 LoginResp.builder().accessToken("new-token").expiresIn(1800L).tenantId(TENANT_ID)
                     .build());
-    }
-
-    private MockedStatic<TenantUtils> tenantUtils() {
-        MockedStatic<TenantUtils> mocked = mockStatic(TenantUtils.class);
-        mocked.when(() -> TenantUtils.execute(any(), any(Runnable.class)))
-            .thenAnswer(invocation -> {
-                invocation.getArgument(1, Runnable.class).run();
-                return null;
-            });
-        return mocked;
     }
 }

@@ -217,6 +217,46 @@ class AuthServiceImplTest {
     }
 
     @Test
+    void shouldNotFallBackToSysUserHandlerForClientOfAnotherAccountType() {
+        // 只注册了系统用户的 ACCOUNT 处理器，会员客户端不能借用它认证
+        ClientResp memberClient = client(DisEnableStatusEnum.ENABLE);
+        memberClient.setAccountType("MEMBER");
+        when(clientService.getByClientId("member-app")).thenReturn(memberClient);
+        LoginReq req = loginReq();
+        req.setClientId("member-app");
+
+        BadRequestException exception = assertThrows(BadRequestException.class, () -> authService
+            .login(req, mock(HttpServletRequest.class), mock(HttpServletResponse.class)));
+
+        assertEquals("不支持的认证类型 [账号]", exception.getMessage());
+        verify(loginHandler, never()).login(any(), any(), any(), any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldRouteToTheHandlerOfTheClientAccountType() {
+        LoginHandler<LoginReq> memberHandler = mock(LoginHandler.class);
+        doReturn(AuthTypeEnum.ACCOUNT).when(memberHandler).getAuthType();
+        doReturn("MEMBER").when(memberHandler).getAccountType();
+        AuthServiceImpl service = new AuthServiceImpl(new LoginHandlerFactory(java.util.List.of(
+            loginHandler, memberHandler)), clientService, mock(RoleService.class),
+            mock(MenuService.class), mock(CrudProperties.class));
+        ClientResp memberClient = client(DisEnableStatusEnum.ENABLE);
+        memberClient.setAccountType("MEMBER");
+        when(clientService.getByClientId("member-app")).thenReturn(memberClient);
+        LoginReq req = loginReq();
+        req.setClientId("member-app");
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        HttpServletResponse response = mock(HttpServletResponse.class);
+        LoginResp expected = LoginResp.builder().accessToken("member-token").build();
+        doReturn(expected).when(memberHandler).login(same(req), same(memberClient),
+            same(request), same(response));
+
+        assertEquals(expected, service.login(req, request, response));
+        verify(loginHandler, never()).login(any(), any(), any(), any());
+    }
+
+    @Test
     void shouldRunPreLoginLoginPostLoginInOrder() {
         when(clientService.getByClientId("client-1"))
             .thenReturn(client(DisEnableStatusEnum.ENABLE));

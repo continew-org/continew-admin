@@ -66,7 +66,7 @@ final class PlatformTranslationFixture {
                 assertThat(tokenTenant).isEqualTo(TenantContextHolder.getTenantId());
                 MockHttpServletRequest request = new MockHttpServletRequest();
                 request.setAttribute(VerifiedAccount.ATTRIBUTE,
-                    new VerifiedAccount(editor.getId(), tokenTenant));
+                    new VerifiedAccount("SYS_USER", editor.getId(), tokenTenant));
                 RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
                 work.run();
             });
