@@ -29,29 +29,32 @@ import java.util.List;
 public interface MySessionService {
 
     /**
-     * 查询当前用户的有效登录会话
+     * 查询当前账号的有效登录会话
      *
-     * @param userId           用户 ID
+     * @param accountType      账号类型
+     * @param userId           账号 ID
      * @param currentSessionId 当前登录会话 ID
      * @return 登录会话列表，按登录时间倒序
      */
-    List<MySessionResp> list(Long userId, String currentSessionId);
+    List<MySessionResp> list(String accountType, Long userId, String currentSessionId);
 
     /**
-     * 下线当前用户的指定会话
+     * 下线当前账号的指定会话
      *
-     * @param userId           用户 ID
+     * @param accountType      账号类型
+     * @param userId           账号 ID
      * @param sessionId        待下线的登录会话 ID
      * @param currentSessionId 当前登录会话 ID
      */
-    void revoke(Long userId, String sessionId, String currentSessionId);
+    void revoke(String accountType, Long userId, String sessionId, String currentSessionId);
 
     /**
-     * 下线当前用户除当前会话外的全部会话
+     * 下线当前账号除当前会话外的全部会话
      *
-     * @param userId           用户 ID
+     * @param accountType      账号类型
+     * @param userId           账号 ID
      * @param currentSessionId 当前登录会话 ID
      * @return 下线的会话数量
      */
-    int revokeOthers(Long userId, String currentSessionId);
+    int revokeOthers(String accountType, Long userId, String currentSessionId);
 }

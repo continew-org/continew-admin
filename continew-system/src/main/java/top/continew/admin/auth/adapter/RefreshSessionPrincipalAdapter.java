@@ -16,6 +16,7 @@
 
 package top.continew.admin.auth.adapter;
 
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserExtraContext;
 import top.continew.starter.auth.refresh.token.model.RefreshSessionPrincipal;
@@ -29,10 +30,16 @@ import top.continew.starter.auth.refresh.token.model.RefreshSessionPrincipal;
  * @param userContext  用户上下文
  * @param extraContext 用户额外上下文（含租户 ID、IP 等请求信息）
  * @author Charles7c
+ * @author KAI
  * @since 4.2.0
  */
 public record RefreshSessionPrincipalAdapter(UserContext userContext,
     UserExtraContext extraContext) implements RefreshSessionPrincipal {
+
+    @Override
+    public String getAccountType() {
+        return AccountTypes.toStarterType(this.userContext.getAccountType());
+    }
 
     @Override
     public Long getUserId() {

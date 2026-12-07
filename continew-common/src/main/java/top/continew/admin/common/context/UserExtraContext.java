@@ -34,6 +34,7 @@ import java.time.LocalDateTime;
  * 用户额外上下文
  *
  * @author Charles7c
+ * @author KAI
  * @since 3.4.0
  */
 @Data
@@ -79,10 +80,15 @@ public class UserExtraContext implements Serializable {
     /**
      * 登录时使用的客户端 ID。
      *
-     * <p>客户端 ID 是令牌级属性，不能使用用户级 SaSession 中最后一次登录的值，
-     * 否则同一用户多客户端登录时在线用户查询会串数据。</p>
+     * <p>客户端 ID 是令牌级属性，只从令牌声明读取：同一账号多端并发登录时，账号级 Session
+     * 里只能保存最后一次登录的值。</p>
      */
     private String clientId;
+
+    /**
+     * 登录时使用的客户端类型，与客户端 ID 同为令牌级属性。
+     */
+    private String clientType;
 
     public UserExtraContext(HttpServletRequest request, Long tenantId) {
         this.ip = JakartaServletUtil.getClientIP(request);

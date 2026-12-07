@@ -71,6 +71,12 @@ class UserContextHolderTest {
         return context;
     }
 
+    private static UserContext memberContext(Long id) {
+        UserContext context = context(id);
+        context.setAccountType("MEMBER");
+        return context;
+    }
+
     private static SaSession sessionOf(UserContext context) {
         SaSession session = mock(SaSession.class);
         when(session.getModel(SaSession.USER, UserContext.class)).thenReturn(context);
@@ -176,7 +182,7 @@ class UserContextHolderTest {
     void shouldUpdateSessionWithoutTouchingThreadLocal() {
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
             SaSession session = mock(SaSession.class);
-            stpUtil.when(() -> StpUtil.getSessionByLoginId(3L, false)).thenReturn(session);
+            stpUtil.when(() -> StpUtil.getSessionByLoginId("3", false)).thenReturn(session);
             stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(2L);
             UserContextHolder.setContext(residualContext, false);
 
@@ -192,11 +198,77 @@ class UserContextHolderTest {
     void shouldNotCreateSessionWhenTargetUserAlreadyLoggedOut() {
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
             // 目标会话不存在时不新建会话
-            stpUtil.when(() -> StpUtil.getSessionByLoginId(3L, false)).thenReturn(null);
+            stpUtil.when(() -> StpUtil.getSessionByLoginId("3", false)).thenReturn(null);
 
             UserContextHolder.updateSessionContext(sessionContext);
 
-            stpUtil.verify(() -> StpUtil.getSessionByLoginId(3L), never());
+            stpUtil.verify(() -> StpUtil.getSessionByLoginId("3"), never());
+        }
+    }
+
+    @Test
+    void shouldNotTreatSysUserContextAsOwnedByMemberLoginWithTheSameId() {
+        UserContext sysUser = context(1L);
+        UserContext member = memberContext(1L);
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            SaSession memberSession = sessionOf(member);
+            stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn("MEMBER-1");
+            stpUtil.when(StpUtil::getSession).thenReturn(memberSession);
+            // 线程残留的是系统用户 1 的上下文，当前登录的是会员 1
+            UserContextHolder.setContext(sysUser, false);
+
+            assertSame(member, UserContextHolder.getContext());
+        }
+    }
+
+    @Test
+    void shouldNotTreatMemberContextAsOwnedBySysUserLoginWithTheSameId() {
+        UserContext sysUser = context(1L);
+        UserContext member = memberContext(1L);
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            SaSession sysUserSession = sessionOf(sysUser);
+            stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(1L);
+            stpUtil.when(StpUtil::getSession).thenReturn(sysUserSession);
+            UserContextHolder.setContext(member, false);
+
+            assertSame(sysUser, UserContextHolder.getContext());
+        }
+    }
+
+    @Test
+    void shouldKeepMemberContextForMemberLogin() {
+        UserContext member = memberContext(1L);
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn("MEMBER-1");
+            UserContextHolder.setContext(member, false);
+
+            assertSame(member, UserContextHolder.getContext());
+
+            stpUtil.verify(StpUtil::getSession, never());
+        }
+    }
+
+    @Test
+    void shouldUpdateMemberSessionByCompositeLoginId() {
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            SaSession session = mock(SaSession.class);
+            stpUtil.when(() -> StpUtil.getSessionByLoginId("MEMBER-1", false)).thenReturn(session);
+            UserContext member = memberContext(1L);
+
+            UserContextHolder.updateSessionContext(member);
+
+            verify(session).set(SaSession.USER, member);
+            stpUtil.verify(() -> StpUtil.getSessionByLoginId("1", false), never());
+        }
+    }
+
+    @Test
+    void shouldReadSysUserSessionByPlainLoginIdWhenQueriedByUserId() {
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            SaSession session = sessionOf(sessionContext);
+            stpUtil.when(() -> StpUtil.getSessionByLoginId("3", false)).thenReturn(session);
+
+            assertSame(sessionContext, UserContextHolder.getContext(3L));
         }
     }
 }

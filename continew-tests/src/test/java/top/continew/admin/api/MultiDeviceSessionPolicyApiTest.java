@@ -33,9 +33,9 @@ import java.util.Map;
  * <p>
  * 同一用户 B 分别在默认 PC 客户端（refresh_token_idle_timeout=0，闲置不限制）与自建短闲置
  * APP 客户端（阈值取 API 最小合法值 60 秒，理由同 C-104：1-59 秒被 checkIdleTimeout 拒绝）
- * 登录。后一次登录会覆盖用户级 SaSession 的 UserContext.clientId，闲置判定必须取令牌自身
- * clientId 声明（SaExtensionInterceptor#resolveClientId），否则 PC 端会话会被 APP 端策略
- * 误踢。PC 客户端初始数据 is_concurrent 默认 b'1'（允许并发），无需降级为顺序登录。
+ * 登录。客户端信息只来自令牌声明：用户级 SaSession 的 UserContext 不含客户端字段，闲置判定
+ * 取令牌自身的 clientId 声明（SaExtensionInterceptor#resolveClientId），PC 端会话不会被
+ * APP 端策略误踢。PC 客户端初始数据 is_concurrent 默认 b'1'（允许并发），无需降级为顺序登录。
  * </p>
  *
  * @author Charles7c
@@ -76,7 +76,7 @@ class MultiDeviceSessionPolicyApiTest extends L3FixtureSupport {
             Response pcInfo = asToken(pcToken).get(USER_INFO_PATH);
             assertOwner(pcInfo, userId, username, "C-106 步骤 2：PC 端自读");
 
-            // 步骤 3：短闲置端登录（后一次登录覆盖会话 UserContext.clientId，即风险来源）
+            // 步骤 3：短闲置端登录（同账号再次登录，两端的闲置策略各按自己令牌的客户端声明判定）
             appToken = login(username, password, clientId);
             appCookies = getLoginCookies();
             Response appInfo = asToken(appToken).get(USER_INFO_PATH);

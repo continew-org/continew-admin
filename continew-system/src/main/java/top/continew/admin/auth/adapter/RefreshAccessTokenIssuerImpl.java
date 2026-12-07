@@ -24,28 +24,29 @@ import org.springframework.stereotype.Component;
 import top.continew.admin.auth.model.resp.LoginResp;
 import top.continew.admin.auth.service.AuthTokenService;
 import top.continew.admin.auth.service.SessionActivityService;
+import top.continew.admin.auth.support.AccountProviderRegistry;
+import top.continew.admin.common.api.auth.AccountProvider;
+import top.continew.admin.common.api.auth.AccountTypes;
+import top.continew.admin.common.api.auth.AuthAccount;
 import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.i18n.AdminMessages;
-import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.resp.ClientResp;
 import top.continew.admin.system.service.ClientService;
-import top.continew.admin.system.service.UserService;
 import top.continew.starter.auth.refresh.token.exception.RefreshTokenException;
 import top.continew.starter.auth.refresh.token.model.IssuedAccessToken;
 import top.continew.starter.auth.refresh.token.model.RefreshSession;
 import top.continew.starter.auth.refresh.token.service.RefreshAccessTokenIssuer;
 import top.continew.starter.core.exception.BusinessException;
-import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * system 对刷新主体状态和 Access Token 签发的适配实现
  *
  * @author luoqiz
+ * @author KAI
  * @since 4.2.0
  */
 @Slf4j
@@ -56,7 +57,7 @@ public class RefreshAccessTokenIssuerImpl implements RefreshAccessTokenIssuer {
     private final AuthTokenService authTokenService;
     private final ClientService clientService;
     private final TenantApi tenantApi;
-    private final UserService userService;
+    private final AccountProviderRegistry accountProviderRegistry;
     private final SessionActivityService sessionActivityService;
 
     @Override
@@ -73,17 +74,40 @@ public class RefreshAccessTokenIssuerImpl implements RefreshAccessTokenIssuer {
         } catch (BusinessException e) {
             throw AdminMessages.wrap(RefreshTokenException::unauthorized, e);
         }
-        AtomicReference<UserDO> userReference = new AtomicReference<>();
-        TenantUtils.execute(session.getTenantId(),
-            () -> userReference.set(userService.getById(session.getUserId())));
-        if (userReference.get() == null || StrUtil.isBlank(userReference.get().getUsername())) {
+        String accountType = AccountTypes.normalize(session.getAccountType());
+        // 会话只能由其账号类型对应的客户端刷新；账号类型已被改配时旧会话本应已被撤销，这里兜底
+        AccountProvider provider = AccountTypes.normalize(client.getAccountType())
+            .equals(accountType) ? accountProviderRegistry.get(accountType) : null;
+        if (provider == null) {
+            log.warn("会话账号类型与客户端不符或没有对应的 AccountProvider，撤销登录：sessionId={}，accountType={}",
+                session.getSessionId(), accountType);
             throw AdminMessages.wrap(RefreshTokenException::unauthorized,
                 AdminMessages.business("auth.session.LOGOUT"));
         }
-        LoginResp resp = authTokenService.issueAccessToken(userReference.get(), client,
-            session.getTenantId(), session, request, response);
+        AuthAccount account = this.reloadAccount(provider, session);
+        if (account == null || StrUtil.isBlank(account.getUsername())) {
+            throw AdminMessages.wrap(RefreshTokenException::unauthorized,
+                AdminMessages.business("auth.session.LOGOUT"));
+        }
+        LoginResp resp = authTokenService.issueAccessToken(accountType, account, client, session
+            .getTenantId(), session, request, response);
         return new IssuedAccessToken(resp.getAccessToken(), resp.getExpiresIn(),
             resp.getTenantId());
+    }
+
+    /**
+     * 重新加载会话所属账号并复查状态，账号不可用时抛 401 撤销会话
+     *
+     * @param provider 账号体系
+     * @param session  登录会话
+     * @return 账号快照，账号不存在时为 {@code null}
+     */
+    private AuthAccount reloadAccount(AccountProvider provider, RefreshSession session) {
+        try {
+            return provider.reload(session.getUserId(), session.getTenantId());
+        } catch (BusinessException e) {
+            throw AdminMessages.wrap(RefreshTokenException::unauthorized, e);
+        }
     }
 
     /**

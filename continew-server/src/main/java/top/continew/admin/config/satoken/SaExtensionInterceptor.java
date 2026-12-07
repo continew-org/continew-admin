@@ -32,11 +32,13 @@ import top.continew.admin.auth.support.ClientIpResolver;
 import top.continew.admin.auth.support.ClientPolicyCache;
 import top.continew.admin.auth.support.ClientPolicyCache.ClientBoundary;
 import top.continew.admin.auth.support.RequestPaths;
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.context.VerifiedAccount;
 import top.continew.admin.open.util.OpenApiUtils;
 import top.continew.starter.auth.refresh.token.api.AccessSessionValidator;
+import top.continew.starter.auth.refresh.token.api.AuthAccountId;
 import top.continew.starter.auth.refresh.token.enums.LogoutReasonEnum;
 import top.continew.starter.auth.refresh.token.support.AccessTokenClaimsReader;
 import top.continew.starter.core.util.ServletUtils;
@@ -137,7 +139,7 @@ public class SaExtensionInterceptor extends SaInterceptor {
             }
             // 先判定、后记录活跃，顺序反了会把最后活跃时间刷成本次请求时间，闲置永远判不出来。
             String sessionId = AccessTokenClaimsReader.resolveSessionIdQuietly(tokenValue);
-            // 授权只认令牌声明：UserContext 在账号级 Session 里，会被同账号后一次登录覆盖。
+            // 客户端信息只来自令牌声明：账号级 Session 里的 UserContext 不含客户端字段。
             String clientId = this.resolveClientId(tokenValue);
             if (clientId == null) {
                 this.reject(response, HttpStatus.UNAUTHORIZED,
@@ -200,11 +202,12 @@ public class SaExtensionInterceptor extends SaInterceptor {
     }
 
     private void bindAccount(HttpServletRequest request, Long tenantId) {
-        Long userId = Convert.toLong(StpUtil.getLoginIdDefaultNull());
-        if (userId == null) {
+        AuthAccountId account = AccountTypes.parseLoginId(StpUtil.getLoginIdDefaultNull());
+        if (account == null) {
             return;
         }
-        request.setAttribute(VerifiedAccount.ATTRIBUTE, new VerifiedAccount(userId, tenantId));
+        request.setAttribute(VerifiedAccount.ATTRIBUTE, new VerifiedAccount(AccountTypes
+            .normalize(account.accountType()), account.userId(), tenantId));
     }
 
     private String localizeInvalidReason(String original) {
@@ -248,9 +251,8 @@ public class SaExtensionInterceptor extends SaInterceptor {
     /**
      * 解析当前令牌对应的客户端 ID
      *
-     * <p>只取令牌自身的声明，不回落到 {@link UserContext}：它存在用户级 SaSession 里，同一账号
-     * 多端并发登录时会被后一次登录覆盖（与上方租户校验同理），回落会让 A 端令牌按 B 端的闲置策略
-     * 与访问边界判定。</p>
+     * <p>只取令牌自身的声明：客户端信息属于单次登录，{@link UserContext} 存在账号级的 SaSession 里，
+     * 同一账号多端并发登录共享它，不携带客户端字段。</p>
      *
      * @param tokenValue 当前 Access Token
      * @return 客户端 ID，令牌没有该声明时返回 {@code null}

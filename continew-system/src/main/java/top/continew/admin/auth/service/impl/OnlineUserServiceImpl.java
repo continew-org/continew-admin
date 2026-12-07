@@ -26,6 +26,7 @@ import top.continew.admin.auth.model.query.OnlineUserQuery;
 import top.continew.admin.auth.model.resp.OnlineUserResp;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.auth.service.SessionPresenceResolver;
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.starter.auth.refresh.token.model.SessionView;
 import top.continew.starter.auth.refresh.token.service.SessionInvalidationService;
@@ -87,6 +88,7 @@ public class OnlineUserServiceImpl implements OnlineUserService {
             }
             OnlineUserResp resp = new OnlineUserResp();
             resp.setId(session.getUserId());
+            resp.setAccountType(AccountTypes.normalize(session.getAccountType()));
             resp.setSessionId(session.getSessionId());
             resp.setUsername(session.getUsername());
             resp.setNickname(session.getNickname());

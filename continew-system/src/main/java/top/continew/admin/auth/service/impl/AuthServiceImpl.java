@@ -30,6 +30,7 @@ import top.continew.admin.auth.model.req.LoginReq;
 import top.continew.admin.auth.model.resp.LoginResp;
 import top.continew.admin.auth.model.resp.RouteResp;
 import top.continew.admin.auth.service.AuthService;
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.common.context.RoleContext;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.i18n.AdminMessages;
@@ -84,7 +85,9 @@ public class AuthServiceImpl implements AuthService {
                 AdminMessages.enumLabel("auth_type_enum", authType, authType.getDescription()));
         }
         // 获取处理器
-        LoginHandler<LoginReq> loginHandler = loginHandlerFactory.getHandler(authType);
+        // 客户端的账号类型决定处理器，会员客户端不会落到系统用户的认证方式上
+        LoginHandler<LoginReq> loginHandler = loginHandlerFactory.getHandler(AccountTypes
+            .normalize(client.getAccountType()), authType);
         if (loginHandler == null) {
             throw AdminMessages.badRequest("auth.client.unsupportedType",
                 AdminMessages.enumLabel("auth_type_enum", authType, authType.getDescription()));

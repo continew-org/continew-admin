@@ -33,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import top.continew.admin.auth.support.AccountProviderRegistry;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.OptionCategoryEnum;
@@ -56,6 +57,7 @@ import java.util.Locale;
  * 公共 API
  *
  * @author Charles7c
+ * @author KAI
  * @since 1.0.0
  */
 @Tag(name = "公共 API")
@@ -69,6 +71,7 @@ public class CommonController {
     private final FileService fileService;
     private final DictItemService dictItemService;
     private final OptionService optionService;
+    private final AccountProviderRegistry accountProviderRegistry;
 
     /**
      * 上传文件
@@ -98,6 +101,21 @@ public class CommonController {
     @GetMapping("/dict/{code}")
     public List<LabelValueResp> listDict(@PathVariable String code, Locale locale) {
         return dictItemService.listByDictCode(code, locale);
+    }
+
+    /**
+     * 查询账号类型
+     *
+     * @return 已注册的账号类型，作为客户端配置的账号类型选项
+     * @since 5.0.0
+     */
+    @Operation(summary = "查询账号类型", description = "查询已注册的账号类型")
+    @GetMapping("/account-type")
+    public List<LabelValueResp<String>> listAccountType() {
+        return accountProviderRegistry.list()
+            .stream()
+            .map(provider -> new LabelValueResp<>(provider.getLabel(), provider.getAccountType()))
+            .toList();
     }
 
     /**

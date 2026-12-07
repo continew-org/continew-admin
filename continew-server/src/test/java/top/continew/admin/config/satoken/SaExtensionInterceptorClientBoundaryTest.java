@@ -133,14 +133,8 @@ class SaExtensionInterceptorClientBoundaryTest {
     }
 
     @Test
-    void shouldRejectTokenWithoutClientClaimWithoutFallingBackToSharedSession() throws Exception {
+    void shouldRejectTokenWithoutClientClaim() throws Exception {
         stpUtil.when(() -> StpUtil.getExtra(TOKEN, "clientId")).thenReturn(null);
-        // 账号级 SaSession 里残留的是另一端的客户端 ID，不能用来授权
-        UserContext shared = new UserContext();
-        shared.setClientId("admin");
-        SaSession saSession = mock(SaSession.class);
-        when(saSession.getModel(SaSession.USER, UserContext.class)).thenReturn(shared);
-        stpUtil.when(StpUtil::getSession).thenReturn(saSession);
 
         MockHttpServletResponse response = new MockHttpServletResponse();
         boolean flag = interceptor.preHandle(request("/system/user"), response, new Object());

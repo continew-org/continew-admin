@@ -8,6 +8,7 @@ ROOT-01	应用首页探活	ContiNewAdminApplication#index	默认	-	匿名	无业
 DASH-01	仪表盘公告、访问趋势与访客分析	DashboardController#listNotice;DashboardController#listAccessTrend;DashboardController#getOverviewPv;DashboardController#getOverviewIp;DashboardController#getAnalysisGeo;DashboardController#getAnalysisTimeslot;DashboardController#getAnalysisModule;DashboardController#getAnalysisOs;DashboardController#getAnalysisBrowser	默认	-	已认证用户	当前租户统计口径	不涉及	-	EntryClassificationMatrixTest
 COMMON-01	通用文件上传	CommonController#upload	默认	-	已认证用户	当前租户文件目录	不涉及	-	EntryClassificationMatrixTest；文件服务测试
 COMMON-02	公共字典与站点/租户选项	CommonController#listDict;CommonController#listSiteOptionDict;CommonController#tenantEnabled	默认	-	字典读取无需功能权限码	仅返回字典或公开配置项	不涉及	BaseController 对 DICT/TREE_DICT 跳过权限码；站点/租户选项 @SaIgnore	BaseControllerPreHandleTest；EntryClassificationMatrixTest
+COMMON-03	读取已注册账号类型选项	CommonController#listAccountType	默认	-	账号类型读取无需功能权限码	仅返回账号类型标签与编码	不涉及	-	EntryClassificationMatrixTest
 TENANT-COMMON-01	按域名解析租户 ID	CommonController#getTenantIdByDomain	默认	-	匿名	仅域名到租户映射	不涉及	@SaIgnore 且 @TenantIgnore	EntryClassificationMatrixTest
 OPTION-01	读取系统配置参数	OptionController#list	默认	-	system:siteConfig:get / securityConfig:get / loginConfig:get / mailConfig:get（OR）	当前租户配置项	不涉及	-	EntryClassificationMatrixTest
 OPTION-02	修改与重置系统配置参数	OptionController#update;OptionController#resetValue	默认	-	system:siteConfig:update / securityConfig:update / loginConfig:update / mailConfig:update（OR）	当前租户配置项	不涉及	按配置分类校验权限	EntryClassificationMatrixTest

@@ -78,6 +78,13 @@ public class ClientResp extends BaseDetailResp {
     private String clientType;
 
     /**
+     * 账号类型
+     */
+    @Schema(description = "账号类型", example = "SYS_USER")
+    @ExcelProperty(value = "账号类型", order = 21)
+    private String accountType;
+
+    /**
      * 认证类型
      */
     @Schema(description = "认证类型", example = "ACCOUNT")

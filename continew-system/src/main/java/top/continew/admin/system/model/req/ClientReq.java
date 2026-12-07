@@ -42,6 +42,7 @@ import java.util.List;
  *
  * @author KAI
  * @author Charles7c
+ * @author KAI
  * @since 3.5.0
  */
 @Data
@@ -74,6 +75,13 @@ public class ClientReq implements Serializable {
     @NotBlank(message = "{validation.client.type.required}")
     @Length(max = 32, message = "{validation.client.type.maxLength}")
     private String clientType;
+
+    /**
+     * 账号类型
+     */
+    @Schema(description = "账号类型（取值于已注册的账号体系，新增时缺省为 SYS_USER，修改时缺省表示不变）",
+        example = "SYS_USER")
+    private String accountType;
 
     /**
      * 认证类型

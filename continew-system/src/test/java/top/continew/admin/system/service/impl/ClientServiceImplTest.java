@@ -41,6 +41,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.auth.model.query.OnlineUserQuery;
 import top.continew.admin.auth.model.resp.OnlineUserResp;
 import top.continew.admin.auth.service.OnlineUserService;
+import top.continew.admin.auth.support.AccountProviderRegistry;
+import top.continew.admin.common.api.auth.AccountProvider;
 import top.continew.admin.system.mapper.ClientMapper;
 import top.continew.admin.system.model.entity.ClientDO;
 import top.continew.admin.system.model.req.ClientReq;
@@ -82,7 +84,12 @@ class ClientServiceImplTest {
         clientMapper = mock(ClientMapper.class);
         onlineUserService = mock(OnlineUserService.class);
         sessionInvalidationService = mock(SessionInvalidationService.class);
-        clientService = new ClientServiceImpl(onlineUserService, sessionInvalidationService);
+        AccountProvider sysUserProvider = mock(AccountProvider.class);
+        when(sysUserProvider.getAccountType()).thenReturn("SYS_USER");
+        AccountProvider memberProvider = mock(AccountProvider.class);
+        when(memberProvider.getAccountType()).thenReturn("MEMBER");
+        clientService = new ClientServiceImpl(onlineUserService, sessionInvalidationService,
+            new AccountProviderRegistry(List.of(sysUserProvider, memberProvider)));
         ReflectionTestUtils.setField(clientService, "baseMapper", clientMapper);
         // 父类 getById 经实体类缓存推导类型，mock Mapper 缺代理元数据，预置绕开
         ReflectionTestUtils.setField(clientService, "entityClass", ClientDO.class);
@@ -101,6 +108,49 @@ class ClientServiceImplTest {
 
         assertNotNull(req.getClientId());
         assertEquals(32, req.getClientId().length());
+    }
+
+    @Test
+    void shouldDefaultAccountTypeToSysUserOnCreate() {
+        ClientReq req = req(null);
+
+        clientService.beforeCreate(req);
+
+        assertEquals("SYS_USER", req.getAccountType());
+    }
+
+    @Test
+    void shouldAcceptRegisteredAccountTypeOnCreate() {
+        ClientReq req = req(null);
+        req.setAccountType("MEMBER");
+
+        clientService.beforeCreate(req);
+
+        assertEquals("MEMBER", req.getAccountType());
+    }
+
+    @Test
+    void shouldRejectUnregisteredAccountTypeOnCreateAndUpdate() {
+        ClientReq req = req(null);
+        req.setAccountType("GHOST");
+
+        BusinessException onCreate = assertThrows(BusinessException.class,
+            () -> clientService.beforeCreate(req));
+        BusinessException onUpdate = assertThrows(BusinessException.class,
+            () -> clientService.beforeUpdate(req, CLIENT_ID));
+
+        assertEquals("账号类型 [GHOST] 未注册", onCreate.getMessage());
+        assertEquals("账号类型 [GHOST] 未注册", onUpdate.getMessage());
+    }
+
+    @Test
+    void shouldKeepAccountTypeUnchangedWhenOmittedOnUpdate() {
+        ClientReq req = req(null);
+        req.setAccountType(" ");
+
+        clientService.beforeUpdate(req, CLIENT_ID);
+
+        assertNull(req.getAccountType());
     }
 
     @Test

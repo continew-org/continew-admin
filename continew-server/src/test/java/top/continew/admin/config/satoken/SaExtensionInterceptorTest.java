@@ -324,10 +324,8 @@ class SaExtensionInterceptorTest {
     }
 
     @Test
-    void shouldPreferClientIdFromTokenClaim() throws Exception {
+    void shouldReadClientIdFromTokenClaim() throws Exception {
         when(accessSessionValidator.getInvalidReason("access-token")).thenReturn(null);
-        // 用户级 SaSession 里的客户端是 A 端（会被同账号的其它登录覆盖），令牌声明才是本端
-        cachedContext.setClientId("client-a");
         stpUtil.when(() -> StpUtil.getExtra("access-token", "clientId")).thenReturn("client-b");
         try (MockedStatic<SpringUtil> springUtil = mockStatic(SpringUtil.class)) {
             springUtil.when(() -> SpringUtil.getBean(ObjectMapper.class))
@@ -357,7 +355,7 @@ class SaExtensionInterceptorTest {
             tenant.when(TenantContextHolder::getTenantId).thenReturn(7L);
             MockHttpServletRequest request = request("/auth/user/info");
             assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), new Object()));
-            assertEquals(new VerifiedAccount(8L, 7L),
+            assertEquals(new VerifiedAccount("SYS_USER", 8L, 7L),
                 request.getAttribute(VerifiedAccount.ATTRIBUTE));
         }
     }
@@ -384,7 +382,7 @@ class SaExtensionInterceptorTest {
             MockHttpServletRequest request = request("/auth/user/info");
             request.setParameter("locale", "fr");
             assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), new Object()));
-            assertEquals(new VerifiedAccount(8L, null),
+            assertEquals(new VerifiedAccount("SYS_USER", 8L, null),
                 request.getAttribute(VerifiedAccount.ATTRIBUTE));
         }
     }

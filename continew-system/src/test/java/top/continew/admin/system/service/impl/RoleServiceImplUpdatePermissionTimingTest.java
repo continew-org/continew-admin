@@ -129,7 +129,7 @@ class RoleServiceImplUpdatePermissionTimingTest {
         MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
         targetSession = mock(SaSession.class);
         when(targetSession.getModel(SaSession.USER, UserContext.class)).thenReturn(targetContext);
-        stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
+        stpUtil.when(() -> StpUtil.getSessionByLoginId(String.valueOf(TARGET_USER_ID), false))
             .thenReturn(targetSession);
         when(userRoleService.listUserIdByRoleId(ROLE_ID)).thenReturn(List.of(TARGET_USER_ID));
         return stpUtil;
@@ -143,7 +143,8 @@ class RoleServiceImplUpdatePermissionTimingTest {
             roleService.updatePermission(ROLE_ID, req);
 
             // 事务未提交时不写会话快照
-            stpUtil.verify(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false), never());
+            stpUtil.verify(() -> StpUtil.getSessionByLoginId(String.valueOf(TARGET_USER_ID), false),
+                never());
         }
     }
 

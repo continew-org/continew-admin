@@ -76,7 +76,7 @@ class SessionControllerTest {
         when(refreshTokenService.resolve(null, request)).thenThrow(malformed);
 
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
-            stpUtil.when(() -> StpUtil.getLoginId(-1L)).thenReturn(1L);
+            stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(1L);
             stpUtil.when(StpUtil::getTokenValue).thenReturn(null);
 
             assertThrows(RefreshTokenException.class,
@@ -98,7 +98,7 @@ class SessionControllerTest {
             .validateCookieOrigin(request);
 
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
-            stpUtil.when(() -> StpUtil.getLoginId(-1L)).thenReturn(1L);
+            stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(1L);
             stpUtil.when(StpUtil::getTokenValue).thenReturn(bearer);
 
             assertThrows(RefreshTokenException.class,
@@ -124,7 +124,7 @@ class SessionControllerTest {
         }
         try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
             stp.when(StpUtil::getTokenValue).thenReturn("bearer");
-            stp.when(() -> StpUtil.getLoginId(-1L)).thenReturn(1L);
+            stp.when(StpUtil::getLoginIdDefaultNull).thenReturn(1L);
             assertEquals(1L, controller.logout(null, request, response));
             stp.verify(() -> StpUtil.logoutByTokenValue("bearer"));
         }
@@ -145,7 +145,7 @@ class SessionControllerTest {
             .revokeCurrent("access-token", "session.secret");
 
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
-            stpUtil.when(() -> StpUtil.getLoginId(-1L)).thenReturn(1L);
+            stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(1L);
             stpUtil.when(StpUtil::getTokenValue).thenReturn("access-token");
             stpUtil
                 .when(() -> StpUtil.getExtra("access-token", AuthSessionConstants.SESSION_ID_CLAIM))
@@ -206,6 +206,21 @@ class SessionControllerTest {
         verify(refreshTokenService, never()).clearCookie(response);
     }
 
+    @Test
+    void logoutOfNonSysUserAccountReturnsCompositeLoginId() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
+            stp.when(StpUtil::getTokenValue).thenReturn("bearer");
+            stp.when(StpUtil::getLoginIdDefaultNull).thenReturn("MEMBER-1");
+            // 返回数字 ID 会让操作日志把会员 1 记成系统用户 1
+            assertEquals("MEMBER-1", controller.logout(null, request, response));
+            stp.verify(() -> StpUtil.logoutByTokenValue("bearer"));
+        }
+        verify(refreshTokenService).revokeCurrent("bearer", null);
+    }
+
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"previous", "current"})
@@ -218,7 +233,7 @@ class SessionControllerTest {
 
         try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
             stp.when(StpUtil::getTokenValue).thenReturn("bearer");
-            stp.when(() -> StpUtil.getLoginId(-1L)).thenReturn(1L);
+            stp.when(StpUtil::getLoginIdDefaultNull).thenReturn(1L);
             stp.when(() -> StpUtil.getExtra("bearer", AuthSessionConstants.SESSION_ID_CLAIM))
                 .thenReturn(accessSession);
             assertEquals(1L, controller.logout(null, request, response));

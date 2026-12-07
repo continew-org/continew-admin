@@ -28,7 +28,9 @@ import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.auth.adapter.ClientPolicyLockTargetResolver;
 import top.continew.admin.auth.model.query.OnlineUserQuery;
 import top.continew.admin.auth.service.OnlineUserService;
+import top.continew.admin.auth.support.AccountProviderRegistry;
 import top.continew.admin.auth.support.IpRange;
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.mapper.ClientMapper;
@@ -64,12 +66,15 @@ public class ClientServiceImpl
 
     private final OnlineUserService onlineUserService;
     private final SessionInvalidationService sessionInvalidationService;
+    private final AccountProviderRegistry accountProviderRegistry;
 
     @Override
     public void beforeCreate(ClientReq req) {
         req.setClientId(SecureUtil.md5(Base64.encode(IdUtil.fastSimpleUUID())
             .replace(StringConstants.SLASH, StringConstants.EMPTY)
             .replace(StringConstants.PLUS, StringConstants.EMPTY)));
+        req.setAccountType(AccountTypes.normalize(req.getAccountType()));
+        this.checkAccountType(req.getAccountType());
         this.checkIdleTimeout(req);
         this.normalizeBoundary(req);
         req.setClientKey(StrUtil.emptyToNull(req.getClientKey()));
@@ -78,9 +83,19 @@ public class ClientServiceImpl
 
     @Override
     protected void beforeUpdate(ClientReq req, Long id) {
+        // 修改时缺省表示保持原账号类型
+        req.setAccountType(StrUtil.emptyToNull(StrUtil.trim(req.getAccountType())));
+        if (req.getAccountType() != null) {
+            this.checkAccountType(req.getAccountType());
+        }
         this.checkIdleTimeout(req);
         this.normalizeBoundary(req);
         this.checkClientKeyRepeat(req.getClientKey(), id);
+    }
+
+    private void checkAccountType(String accountType) {
+        AdminMessages.check(!accountProviderRegistry.contains(accountType),
+            "auth.client.accountTypeInvalid", accountType);
     }
 
     /**

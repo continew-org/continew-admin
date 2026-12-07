@@ -34,11 +34,15 @@ import top.continew.admin.auth.model.req.AccountLoginReq;
 import top.continew.admin.auth.model.req.EmailLoginReq;
 import top.continew.admin.auth.model.req.LoginReq;
 import top.continew.admin.auth.model.req.PhoneLoginReq;
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.system.enums.LogStatusEnum;
 import top.continew.admin.system.mapper.LogMapper;
 import top.continew.admin.system.model.entity.LogDO;
+import top.continew.admin.system.model.resp.ClientResp;
+import top.continew.admin.system.service.ClientService;
 import top.continew.admin.system.service.UserService;
+import top.continew.starter.auth.refresh.token.api.AuthAccountId;
 import top.continew.starter.core.constant.StringConstants;
 import top.continew.starter.core.util.ExceptionUtils;
 import top.continew.starter.core.util.StrUtils;
@@ -61,12 +65,14 @@ import java.util.Set;
  * 日志持久层 - 数据库存储
  *
  * @author Charles7c
+ * @author KAI
  * @since 2.2.0
  */
 @RequiredArgsConstructor
 public class DatabaseLogDao implements LogDao {
 
     private final UserService userService;
+    private final ClientService clientService;
     private final LogMapper logMapper;
     private final TraceProperties traceProperties;
 
@@ -193,6 +199,7 @@ public class DatabaseLogDao implements LogDao {
             return false;
         }
         R result = JSONUtil.toBean(responseBody, R.class);
+        // 退出接口对系统用户返回数字 ID，其他账号体系返回复合登录标识，后者转换为空，不记录操作人
         Long userId = Convert.toLong(result.getData(), null);
         if (userId != null && userId > 0) {
             logEntity.setCreateUser(userId);
@@ -225,6 +232,14 @@ public class DatabaseLogDao implements LogDao {
             return true;
         }
         logEntity.setDescription(authType.getDescription() + "登录");
+        // 第三方登录请求体不含用户标识，操作人继续交由 Token 解析
+        if (AuthTypeEnum.SOCIAL.equals(authType)) {
+            return false;
+        }
+        // 操作人只能是系统用户：非系统用户账号体系的用户名、手机号可能与系统用户重名，不能按 sys_user 解析
+        if (!this.isSysUserClient(req.getClientId())) {
+            return true;
+        }
         // 解析登录用户为操作人
         if (AuthTypeEnum.ACCOUNT.equals(authType)) {
             logEntity.setCreateUser(ExceptionUtils.exToNull(() -> userService.getByUsername(JSONUtil
@@ -244,8 +259,12 @@ public class DatabaseLogDao implements LogDao {
                 .getPhone()).getId()));
             return true;
         }
-        // 第三方登录请求体不含用户标识，操作人继续交由 Token 解析
         return false;
+    }
+
+    private boolean isSysUserClient(String clientId) {
+        ClientResp client = ExceptionUtils.exToNull(() -> clientService.getByClientId(clientId));
+        return client != null && AccountTypes.isSysUser(client.getAccountType());
     }
 
     /**
@@ -270,7 +289,11 @@ public class DatabaseLogDao implements LogDao {
         }
         String token = authorization.replace(SaManager.getConfig()
             .getTokenPrefix() + StringConstants.SPACE, StringConstants.EMPTY);
-        logEntity.setCreateUser(Convert.toLong(StpUtil.getLoginIdByToken(token)));
+        // create_user 只记系统用户；其他账号体系的主键与系统用户互不相干，写入会指向错误的人
+        AuthAccountId account = AccountTypes.parseLoginId(StpUtil.getLoginIdByToken(token));
+        if (account != null && AccountTypes.isSysUser(account.accountType())) {
+            logEntity.setCreateUser(account.userId());
+        }
     }
 
     private Map<String, String> getRequestHeaders(LogRequest logRequest) {

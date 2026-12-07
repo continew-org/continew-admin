@@ -32,7 +32,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.auth.model.req.RefreshTokenReq;
 import top.continew.admin.auth.model.resp.LoginResp;
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.common.i18n.AdminMessages;
+import top.continew.starter.auth.refresh.token.api.AuthAccountId;
 import top.continew.starter.auth.refresh.token.exception.RefreshTokenException;
 import top.continew.starter.auth.refresh.token.model.RefreshIssueResult;
 import top.continew.starter.auth.refresh.token.service.RefreshAccessTokenIssuer;
@@ -51,6 +53,7 @@ import jakarta.validation.Valid;
  * Refresh Token 会话 API
  *
  * @author Charles7c
+ * @author KAI
  * @since 4.2.0
  */
 @Tag(name = "认证会话 API")
@@ -108,7 +111,7 @@ public class SessionController {
      * @param req  注销请求参数，可为空
      * @param request  请求对象
      * @param response 响应对象
-     * @return 被注销会话的登录用户 ID
+     * @return 被注销会话的登录用户 ID（系统用户为数字 ID，其他账号体系为复合登录标识，未登录为 -1）
      */
     @SaIgnore
     @TenantIgnore
@@ -119,7 +122,8 @@ public class SessionController {
     @PostMapping("/logout")
     public Object logout(@RequestBody(required = false) RefreshTokenReq req,
         HttpServletRequest request, HttpServletResponse response) {
-        Long loginId = StpUtil.getLoginId(-1L);
+        AuthAccountId account = AccountTypes.parseLoginId(StpUtil.getLoginIdDefaultNull());
+        Long loginId = account == null ? -1L : account.userId();
         String accessToken = StpUtil.getTokenValue();
         refreshTokenService.validateCookieOrigin(request);
         String refreshToken = null;
@@ -136,7 +140,7 @@ public class SessionController {
             }
             // 不可解析的刷新凭据不参与撤销；来源与传输校验失败仍须拒绝。
             if (e.getStatus() != HttpStatus.UNAUTHORIZED || accessToken == null
-                || loginId == null || loginId == -1L) {
+                || account == null) {
                 throw e;
             }
         }
@@ -151,7 +155,8 @@ public class SessionController {
         if (useRefresh) {
             refreshTokenService.clearCookie(response);
         }
-        return loginId;
+        // 系统用户返回数字 ID；其他账号体系返回复合登录标识，避免主键相同被当成系统用户
+        return account != null && account.accountType() != null ? account.toLoginId() : loginId;
     }
 
     private boolean isAddressedRefresh(String accessToken, String refreshToken,

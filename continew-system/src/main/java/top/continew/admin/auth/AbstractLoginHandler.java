@@ -17,9 +17,11 @@
 package top.continew.admin.auth;
 
 import org.springframework.stereotype.Component;
+import top.continew.admin.auth.api.SysUserAccount;
 import top.continew.admin.auth.model.req.LoginReq;
 import top.continew.admin.auth.model.resp.LoginResp;
 import top.continew.admin.auth.service.AuthTokenService;
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.resp.ClientResp;
 import top.continew.admin.system.service.OptionService;
@@ -77,8 +79,8 @@ public abstract class AbstractLoginHandler<T extends LoginReq> implements LoginH
     protected LoginResp authenticate(UserDO user, ClientResp client, HttpServletRequest request,
         HttpServletResponse response) {
         // 所有登录方式共用一套令牌签发流程，避免某种登录方式遗漏 Refresh Token。
-        return authTokenService.issue(user, client, TenantContextHolder.getTenantId(), request,
-            response);
+        return authTokenService.issue(AccountTypes.SYS_USER, new SysUserAccount(user), client,
+            TenantContextHolder.getTenantId(), request, response);
     }
 
 }

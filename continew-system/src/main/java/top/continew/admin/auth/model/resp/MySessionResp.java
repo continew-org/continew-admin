@@ -45,6 +45,12 @@ public class MySessionResp implements Serializable {
     private String sessionId;
 
     /**
+     * 账号类型
+     */
+    @Schema(description = "账号类型", example = "SYS_USER")
+    private String accountType;
+
+    /**
      * 是否当前会话
      */
     @Schema(description = "是否当前会话", example = "true")

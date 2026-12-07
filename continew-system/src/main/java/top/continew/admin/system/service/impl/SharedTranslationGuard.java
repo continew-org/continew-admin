@@ -43,8 +43,9 @@ final class SharedTranslationGuard {
         Object identity = request == null ? null : request.getAttribute(VerifiedAccount.ATTRIBUTE,
             RequestAttributes.SCOPE_REQUEST);
         // 只使用拦截器验过的令牌身份；签名请求没有此属性，租户请求头也不能代替它。
-        if (!(identity instanceof VerifiedAccount account) || !isPlatformAccount(account,
-            tenants)) {
+        // 平台账号只能是系统用户，其他账号体系的主键不能与系统用户混同。
+        if (!(identity instanceof VerifiedAccount account) || !account.isSysUser()
+            || !isPlatformAccount(account, tenants)) {
             throw new NotPermissionException(permission, StpUtil.TYPE);
         }
         StpUtil.checkPermission(permission);

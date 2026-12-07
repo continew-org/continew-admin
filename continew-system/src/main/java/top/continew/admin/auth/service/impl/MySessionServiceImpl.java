@@ -23,6 +23,7 @@ import top.continew.admin.auth.model.SessionPresence;
 import top.continew.admin.auth.model.resp.MySessionResp;
 import top.continew.admin.auth.service.MySessionService;
 import top.continew.admin.auth.service.SessionPresenceResolver;
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.starter.auth.refresh.token.model.SessionView;
@@ -51,16 +52,17 @@ public class MySessionServiceImpl implements MySessionService {
     private final SessionPresenceResolver sessionPresenceResolver;
 
     @Override
-    public List<MySessionResp> list(Long userId, String currentSessionId) {
+    public List<MySessionResp> list(String accountType, Long userId, String currentSessionId) {
         long now = System.currentTimeMillis();
         // 与在线用户同一口径：绝对有效期到期的会话不再可用，直接隐藏。
-        List<SessionView> sessions = this.listValidSessions(userId, now);
+        List<SessionView> sessions = this.listValidSessions(accountType, userId, now);
         Map<String, SessionPresence> presenceBySessionId = sessionPresenceResolver
             .resolve(sessions);
         return sessions.stream().map(session -> {
             SessionPresence presence = presenceBySessionId.get(session.getSessionId());
             MySessionResp resp = new MySessionResp();
             resp.setSessionId(session.getSessionId());
+            resp.setAccountType(AccountTypes.normalize(session.getAccountType()));
             resp.setCurrent(Objects.equals(session.getSessionId(), currentSessionId));
             resp.setClientId(session.getClientId());
             resp.setClientType(session.getClientType());
@@ -79,15 +81,17 @@ public class MySessionServiceImpl implements MySessionService {
     }
 
     @Override
-    public void revoke(Long userId, String sessionId, String currentSessionId) {
+    public void revoke(String accountType, Long userId, String sessionId,
+        String currentSessionId) {
         AdminMessages.check(Objects.equals(sessionId, currentSessionId),
             "auth.session.currentKick");
-        this.revokeOwnedSession(userId, sessionId);
+        this.revokeOwnedSession(accountType, userId, sessionId);
     }
 
     @Override
-    public int revokeOthers(Long userId, String currentSessionId) {
-        List<SessionView> sessions = this.listValidSessions(userId, System.currentTimeMillis());
+    public int revokeOthers(String accountType, Long userId, String currentSessionId) {
+        List<SessionView> sessions = this.listValidSessions(accountType, userId, System
+            .currentTimeMillis());
         int count = 0;
         for (SessionView session : sessions) {
             if (Objects.equals(session.getSessionId(), currentSessionId)) {
@@ -102,31 +106,34 @@ public class MySessionServiceImpl implements MySessionService {
     /**
      * 复查归属后下线会话
      *
-     * <p>不存在、已过期或不属于当前用户的会话统一按「不存在」处理，
-     * 不暴露他人会话是否真实存在。</p>
+     * <p>不存在、已过期或不属于当前账号的会话统一按「不存在」处理，
+     * 不暴露他人会话是否真实存在。账号类型不同、主键相同的会话同样不属于当前账号。</p>
      *
-     * @param userId    用户 ID
+     * @param accountType 账号类型
+     * @param userId    账号 ID
      * @param sessionId 待下线的登录会话 ID
      */
-    private void revokeOwnedSession(Long userId, String sessionId) {
+    private void revokeOwnedSession(String accountType, Long userId, String sessionId) {
         SessionView session = StrUtil.isBlank(sessionId) ? null : sessionQueryService
             .getSession(sessionId);
-        boolean owned = session != null && session.getAccountType() == null
-            && Objects.equals(session.getUserId(), userId);
+        boolean owned = session != null && Objects.equals(session.getAccountType(), AccountTypes
+            .toStarterType(accountType)) && Objects.equals(session.getUserId(), userId);
         AdminMessages.check(!owned, "auth.session.notFound");
         // Session 是登录态的权威记录；删除后该设备的全部 Access/Refresh Token 都失效。
         sessionInvalidationService.revokeSession(sessionId);
     }
 
     /**
-     * 查询当前用户仍在绝对有效期内的会话
+     * 查询当前账号仍在绝对有效期内的会话
      *
-     * @param userId 用户 ID
+     * @param accountType 账号类型
+     * @param userId 账号 ID
      * @param now    当前时刻（epoch 毫秒）
      * @return 会话列表，按登录时间倒序
      */
-    private List<SessionView> listValidSessions(Long userId, long now) {
-        return sessionQueryService.listSessionsByUser(userId).stream()
+    private List<SessionView> listValidSessions(String accountType, Long userId, long now) {
+        return sessionQueryService.listSessionsByUser(AccountTypes.toStarterType(accountType),
+            userId).stream()
             .filter(session -> session.getExpiresAt() > now)
             .sorted(Comparator.comparing(SessionView::getCreatedAt).reversed())
             .toList();

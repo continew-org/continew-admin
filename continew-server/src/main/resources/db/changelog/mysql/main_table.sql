@@ -627,3 +627,11 @@ ALTER TABLE `sys_client`
 ALTER TABLE `sys_client`
     MODIFY COLUMN `replaced_range` varchar(20) DEFAULT NULL
         COMMENT '顶人下线的范围（CURR_DEVICE_TYPE：当前客户端类型；ALL_DEVICE_TYPE：所有客户端类型；CURR_CLIENT_ID：当前客户端）';
+
+-- changeset kai:client-account-type-mysql
+-- comment 客户端账号类型字段（决定登录使用的用户表，存量客户端回填为 SYS_USER）
+-- preconditions onFail:MARK_RAN
+-- precondition-sql-check expectedResult:0 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'sys_client' AND column_name = 'account_type'
+ALTER TABLE `sys_client`
+    ADD COLUMN `account_type` varchar(32) NOT NULL DEFAULT 'SYS_USER'
+        COMMENT '账号类型（SYS_USER：系统用户；其余取值为已注册的账号体系）' AFTER `client_type`;

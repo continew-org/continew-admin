@@ -23,6 +23,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.convert.Convert;
 import cn.hutool.extra.spring.SpringUtil;
 import com.alibaba.ttl.TransmittableThreadLocal;
+import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.common.api.system.UserApi;
 import top.continew.starter.core.util.ExceptionUtils;
 
@@ -30,6 +31,7 @@ import top.continew.starter.core.util.ExceptionUtils;
  * 用户上下文 Holder
  *
  * @author Charles7c
+ * @author KAI
  * @since 1.0.0
  */
 public class UserContextHolder {
@@ -70,13 +72,15 @@ public class UserContextHolder {
      * <p>用于变更后同步在线用户的会话数据（如管理员调整他人权限）。此类场景只需写会话，
      * 写线程本地会把他人上下文留在当前线程上，被同一请求后续步骤当作自己的上下文读取。</p>
      *
-     * <p>仅更新已存在的会话，不新建会话。</p>
+     * <p>仅更新已存在的会话，不新建会话。会话按上下文记录的账号类型与 ID 定位，
+     * 不同账号体系中主键相同的账号互不影响。</p>
      *
      * @param context 上下文
      * @since 5.0.0
      */
     public static void updateSessionContext(UserContext context) {
-        SaSession session = StpUtil.getSessionByLoginId(context.getId(), false);
+        SaSession session = StpUtil.getSessionByLoginId(AccountTypes.toLoginId(context
+            .getAccountType(), context.getId()), false);
         if (session != null) {
             session.set(SaSession.USER, context);
         }
@@ -105,13 +109,15 @@ public class UserContextHolder {
     }
 
     /**
-     * 获取指定用户的上下文
+     * 获取指定系统用户的上下文
      *
-     * @param userId 用户 ID
+     * @param userId 系统用户 ID
      * @return 上下文
      */
     public static UserContext getContext(Long userId) {
-        SaSession session = StpUtil.getSessionByLoginId(userId, false);
+        SaSession session =
+            StpUtil.getSessionByLoginId(AccountTypes.toLoginId(AccountTypes.SYS_USER,
+                userId), false);
         if (session == null) {
             return null;
         }
@@ -141,8 +147,10 @@ public class UserContextHolder {
         if (loginId == null || context.getId() == null) {
             return false;
         }
-        // 按字符串比对：JWT 载荷解析出的登录标识数值类型可能是 Integer 或 String，与 Long 型 userId 不同源
-        return loginId.toString().equals(context.getId().toString());
+        // 按登录标识字符串比对：JWT 载荷解析出的登录标识数值类型可能是 Integer 或 String；
+        // 账号类型不同、主键相同的账号登录标识不同，不会被误判为同一人
+        return loginId.toString().equals(AccountTypes.toLoginId(context.getAccountType(), context
+            .getId()));
     }
 
     /**
@@ -183,6 +191,7 @@ public class UserContextHolder {
         context.setLoginTime(Convert.toLocalDateTime(StpUtil.getExtra(token, "loginTime")));
         context.setTenantId(Convert.toLong(StpUtil.getExtra(token, "tenantId")));
         context.setClientId(Convert.toStr(StpUtil.getExtra(token, "clientId")));
+        context.setClientType(Convert.toStr(StpUtil.getExtra(token, "clientType")));
         return context;
     }
 

@@ -274,7 +274,7 @@ class AccountLoginHandlerTest {
                 () -> handler.login(req, client, request, response));
 
             assertEquals("密码解密失败", exception.getMessage());
-            verify(authTokenService, never()).issue(any(), any(), any(), any(), any());
+            verify(authTokenService, never()).issue(any(), any(), any(), any(), any(), any());
         }
     }
 
@@ -291,7 +291,7 @@ class AccountLoginHandlerTest {
                 () -> handler.login(req, client, request, response));
 
             assertEquals("用户名或密码不正确", exception.getMessage());
-            verify(authTokenService, never()).issue(any(), any(), any(), any(), any());
+            verify(authTokenService, never()).issue(any(), any(), any(), any(), any(), any());
         }
     }
 
@@ -309,7 +309,7 @@ class AccountLoginHandlerTest {
                 () -> handler.login(req, client, request, response));
 
             assertEquals("用户名或密码不正确", exception.getMessage());
-            verify(authTokenService, never()).issue(any(), any(), any(), any(), any());
+            verify(authTokenService, never()).issue(any(), any(), any(), any(), any(), any());
         }
     }
 
@@ -366,7 +366,8 @@ class AccountLoginHandlerTest {
         when(passwordEncoder.matches(PLAIN_PASSWORD, HASHED_PASSWORD)).thenReturn(true);
         when(optionService.getValueByCode2Int("PASSWORD_ERROR_LOCK_COUNT")).thenReturn(5);
         LoginResp loginResp = mock(LoginResp.class);
-        when(authTokenService.issue(any(), any(), any(), any(), any())).thenReturn(loginResp);
+        when(authTokenService.issue(any(), any(), any(), any(), any(), any()))
+            .thenReturn(loginResp);
         try (MockedStatic<SecureUtils> secureUtils = mockStatic(SecureUtils.class);
             MockedStatic<RedisUtils> redisUtils = mockStatic(RedisUtils.class)) {
             stubDecryptSuccess(secureUtils);
@@ -387,7 +388,8 @@ class AccountLoginHandlerTest {
         when(passwordEncoder.matches(PLAIN_PASSWORD, HASHED_PASSWORD)).thenReturn(true);
         when(optionService.getValueByCode2Int("PASSWORD_ERROR_LOCK_COUNT")).thenReturn(0);
         LoginResp loginResp = mock(LoginResp.class);
-        when(authTokenService.issue(any(), any(), any(), any(), any())).thenReturn(loginResp);
+        when(authTokenService.issue(any(), any(), any(), any(), any(), any()))
+            .thenReturn(loginResp);
         try (MockedStatic<SecureUtils> secureUtils = mockStatic(SecureUtils.class)) {
             stubDecryptSuccess(secureUtils);
 

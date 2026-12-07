@@ -70,12 +70,13 @@ class MySessionControllerTest {
             MySessionResp resp = new MySessionResp();
             resp.setSessionId(CURRENT_SESSION_ID);
             resp.setCurrent(true);
-            when(mySessionService.list(USER_ID, CURRENT_SESSION_ID)).thenReturn(List.of(resp));
+            when(mySessionService.list("SYS_USER", USER_ID, CURRENT_SESSION_ID))
+                .thenReturn(List.of(resp));
 
             List<MySessionResp> result = controller.list();
 
             assertEquals(1, result.size());
-            verify(mySessionService).list(USER_ID, CURRENT_SESSION_ID);
+            verify(mySessionService).list("SYS_USER", USER_ID, CURRENT_SESSION_ID);
         }
     }
 
@@ -86,7 +87,8 @@ class MySessionControllerTest {
 
             controller.revoke("session-other");
 
-            verify(mySessionService).revoke(USER_ID, "session-other", CURRENT_SESSION_ID);
+            verify(mySessionService).revoke("SYS_USER", USER_ID, "session-other",
+                CURRENT_SESSION_ID);
         }
     }
 
@@ -94,26 +96,51 @@ class MySessionControllerTest {
     void shouldRevokeOthersWithCurrentUserAndSession() {
         try (MockedStatic<StpUtil> ignored = mockStpUtil()) {
             setUserContext();
-            when(mySessionService.revokeOthers(USER_ID, CURRENT_SESSION_ID)).thenReturn(2);
+            when(mySessionService.revokeOthers("SYS_USER", USER_ID, CURRENT_SESSION_ID))
+                .thenReturn(2);
 
             assertEquals(2, controller.revokeOthers());
-            verify(mySessionService).revokeOthers(USER_ID, CURRENT_SESSION_ID);
+            verify(mySessionService).revokeOthers("SYS_USER", USER_ID, CURRENT_SESSION_ID);
+        }
+    }
+
+    @Test
+    void shouldPassTheAccountTypeOfTheCurrentLogin() {
+        try (MockedStatic<StpUtil> ignored = mockStpUtil("MEMBER-" + USER_ID)) {
+            UserContext context = new UserContext();
+            context.setId(USER_ID);
+            context.setAccountType("MEMBER");
+            UserContextHolder.setContext(context, false);
+            when(mySessionService.list("MEMBER", USER_ID, CURRENT_SESSION_ID)).thenReturn(
+                List.of());
+
+            controller.list();
+            controller.revoke("session-other");
+
+            verify(mySessionService).list("MEMBER", USER_ID, CURRENT_SESSION_ID);
+            verify(mySessionService).revoke("MEMBER", USER_ID, "session-other",
+                CURRENT_SESSION_ID);
         }
     }
 
     private static MockedStatic<StpUtil> mockStpUtil() {
+        return mockStpUtil(USER_ID);
+    }
+
+    private static MockedStatic<StpUtil> mockStpUtil(Object loginId) {
         MockedStatic<StpUtil> stp = Mockito.mockStatic(StpUtil.class);
         stp.when(StpUtil::getTokenValue).thenReturn("bearer");
         stp.when(() -> StpUtil.getExtra("bearer", AuthSessionConstants.SESSION_ID_CLAIM))
             .thenReturn(CURRENT_SESSION_ID);
         // setContext(isUpdate=false) 会比对当前登录态，纯单测下桩一个固定登录 ID
-        stp.when(StpUtil::getLoginIdDefaultNull).thenReturn(USER_ID);
+        stp.when(StpUtil::getLoginIdDefaultNull).thenReturn(loginId);
         return stp;
     }
 
     private static void setUserContext() {
         UserContext context = new UserContext();
         context.setId(USER_ID);
+        context.setAccountType("SYS_USER");
         UserContextHolder.setContext(context, false);
     }
 }

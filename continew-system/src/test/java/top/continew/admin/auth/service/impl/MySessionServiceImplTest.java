@@ -57,6 +57,8 @@ import java.util.stream.Collectors;
 class MySessionServiceImplTest {
 
     private static final long USER_ID = 1L;
+    private static final String SYS_USER = "SYS_USER";
+    private static final String MEMBER = "MEMBER";
     private static final String CURRENT_SESSION_ID = "session-current";
 
     private SessionQueryService sessionQueryService;
@@ -82,14 +84,15 @@ class MySessionServiceImplTest {
         SessionView older = session("session-old", now() - 120_000L, now() + 3_600_000L);
         SessionView newer = session(CURRENT_SESSION_ID, now() - 60_000L, now() + 3_600_000L);
         SessionView expired = session("session-expired", now() - 30_000L, now() - 1);
-        when(sessionQueryService.listSessionsByUser(USER_ID)).thenReturn(List.of(older, newer,
+        when(sessionQueryService.listSessionsByUser(null, USER_ID)).thenReturn(List.of(older, newer,
             expired));
         when(sessionPresenceResolver.resolve(any())).thenAnswer(invocation -> presenceFor(
             invocation.getArgument(0)));
 
-        List<MySessionResp> result = mySessionService.list(USER_ID, CURRENT_SESSION_ID);
+        List<MySessionResp> result = mySessionService.list(SYS_USER, USER_ID, CURRENT_SESSION_ID);
 
         assertEquals(2, result.size());
+        assertEquals(SYS_USER, result.get(0).getAccountType());
         assertEquals(CURRENT_SESSION_ID, result.get(0).getSessionId());
         assertTrue(result.get(0).getCurrent());
         assertEquals("session-old", result.get(1).getSessionId());
@@ -100,9 +103,56 @@ class MySessionServiceImplTest {
     }
 
     @Test
+    void shouldListSessionsOfTheGivenAccountTypeOnly() {
+        SessionView member = memberSession("session-member", now() - 60_000L,
+            now() + 3_600_000L);
+        when(sessionQueryService.listSessionsByUser(MEMBER, USER_ID)).thenReturn(List.of(member));
+        when(sessionPresenceResolver.resolve(any())).thenAnswer(invocation -> presenceFor(
+            invocation.getArgument(0)));
+
+        List<MySessionResp> result = mySessionService.list(MEMBER, USER_ID, "session-member");
+
+        assertEquals(1, result.size());
+        assertEquals(MEMBER, result.get(0).getAccountType());
+        verify(sessionQueryService, never()).listSessionsByUser(null, USER_ID);
+    }
+
+    @Test
+    void shouldNotRevokeSessionOfAnotherAccountTypeWithTheSameUserId() {
+        SessionView member = memberSession("session-member", now() - 60_000L,
+            now() + 3_600_000L);
+        when(sessionQueryService.getSession("session-member")).thenReturn(member);
+
+        // 系统用户 1 与会员 1 主键相同，但会话归属不同
+        assertThrows(BusinessException.class,
+            () -> mySessionService.revoke(SYS_USER, USER_ID, "session-member",
+                CURRENT_SESSION_ID));
+        verify(sessionInvalidationService, never()).revokeSession(any());
+
+        mySessionService.revoke(MEMBER, USER_ID, "session-member", CURRENT_SESSION_ID);
+        verify(sessionInvalidationService).revokeSession("session-member");
+    }
+
+    @Test
+    void shouldRevokeOthersWithinTheGivenAccountTypeOnly() {
+        SessionView current = memberSession(CURRENT_SESSION_ID, now() - 60_000L,
+            now() + 3_600_000L);
+        SessionView other = memberSession("session-a", now() - 120_000L, now() + 3_600_000L);
+        when(sessionQueryService.listSessionsByUser(MEMBER, USER_ID)).thenReturn(List.of(current,
+            other));
+
+        int count = mySessionService.revokeOthers(MEMBER, USER_ID, CURRENT_SESSION_ID);
+
+        assertEquals(1, count);
+        verify(sessionInvalidationService).revokeSession("session-a");
+        verify(sessionQueryService, never()).listSessionsByUser(null, USER_ID);
+    }
+
+    @Test
     void shouldRejectRevokingCurrentSession() {
         BusinessException exception = assertThrows(BusinessException.class,
-            () -> mySessionService.revoke(USER_ID, CURRENT_SESSION_ID, CURRENT_SESSION_ID));
+            () -> mySessionService.revoke(SYS_USER, USER_ID, CURRENT_SESSION_ID,
+                CURRENT_SESSION_ID));
         assertEquals("不能下线当前设备", exception.getMessage());
 
         verify(sessionInvalidationService, never()).revokeSession(any());
@@ -113,7 +163,7 @@ class MySessionServiceImplTest {
         SessionView target = session("session-other", now() - 60_000L, now() + 3_600_000L);
         when(sessionQueryService.getSession("session-other")).thenReturn(target);
 
-        mySessionService.revoke(USER_ID, "session-other", CURRENT_SESSION_ID);
+        mySessionService.revoke(SYS_USER, USER_ID, "session-other", CURRENT_SESSION_ID);
 
         verify(sessionInvalidationService).revokeSession("session-other");
     }
@@ -126,9 +176,11 @@ class MySessionServiceImplTest {
 
         // 他人会话与缺失会话统一报「不存在」，不泄露会话是否真实存在
         BusinessException foreignError = assertThrows(BusinessException.class,
-            () -> mySessionService.revoke(USER_ID, "session-foreign", CURRENT_SESSION_ID));
+            () -> mySessionService.revoke(SYS_USER, USER_ID, "session-foreign",
+                CURRENT_SESSION_ID));
         BusinessException missingError = assertThrows(BusinessException.class,
-            () -> mySessionService.revoke(USER_ID, "session-missing", CURRENT_SESSION_ID));
+            () -> mySessionService.revoke(SYS_USER, USER_ID, "session-missing",
+                CURRENT_SESSION_ID));
         assertEquals("登录会话不存在", foreignError.getMessage());
         assertEquals(missingError.getMessage(), foreignError.getMessage());
         verify(sessionInvalidationService, never()).revokeSession(any());
@@ -138,14 +190,15 @@ class MySessionServiceImplTest {
     void shouldConvertTimesInBusinessZoneRegardlessOfJvmDefault() {
         long createdAt = now() - 60_000L;
         long expiresAt = now() + 3_600_000L;
-        when(sessionQueryService.listSessionsByUser(USER_ID)).thenReturn(List.of(session(
+        when(sessionQueryService.listSessionsByUser(null, USER_ID)).thenReturn(List.of(session(
             CURRENT_SESSION_ID, createdAt, expiresAt)));
         when(sessionPresenceResolver.resolve(any())).thenAnswer(invocation -> presenceFor(
             invocation.getArgument(0)));
         TimeZone original = TimeZone.getDefault();
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
         try {
-            MySessionResp resp = mySessionService.list(USER_ID, CURRENT_SESSION_ID).get(0);
+            MySessionResp resp = mySessionService.list(SYS_USER, USER_ID, CURRENT_SESSION_ID)
+                .get(0);
 
             assertEquals(LocalDateTime.ofInstant(Instant.ofEpochMilli(createdAt),
                 GlobalConstants.DEFAULT_ZONE_ID), resp.getLoginTime());
@@ -162,10 +215,11 @@ class MySessionServiceImplTest {
         SessionView first = session("session-a", now() - 120_000L, now() + 3_600_000L);
         SessionView second = session("session-b", now() - 180_000L, now() + 3_600_000L);
         SessionView expired = session("session-expired", now() - 30_000L, now() - 1);
-        when(sessionQueryService.listSessionsByUser(USER_ID)).thenReturn(List.of(current, first,
-            second, expired));
+        when(sessionQueryService.listSessionsByUser(null, USER_ID))
+            .thenReturn(List.of(current, first,
+                second, expired));
 
-        int count = mySessionService.revokeOthers(USER_ID, CURRENT_SESSION_ID);
+        int count = mySessionService.revokeOthers(SYS_USER, USER_ID, CURRENT_SESSION_ID);
 
         assertEquals(2, count);
         verify(sessionInvalidationService).revokeSession("session-a");
@@ -190,6 +244,19 @@ class MySessionServiceImplTest {
         foreign.setLastRefreshAt(base.getLastRefreshAt());
         foreign.setExpiresAt(base.getExpiresAt());
         return SessionView.from(foreign);
+    }
+
+    private static SessionView memberSession(String sessionId, long createdAt, long expiresAt) {
+        RefreshSession refreshSession = new RefreshSession();
+        refreshSession.setSessionId(sessionId);
+        refreshSession.setAccountType(MEMBER);
+        refreshSession.setUserId(USER_ID);
+        refreshSession.setClientType("APP");
+        refreshSession.setClientId("client-app");
+        refreshSession.setCreatedAt(createdAt);
+        refreshSession.setLastRefreshAt(createdAt);
+        refreshSession.setExpiresAt(expiresAt);
+        return SessionView.from(refreshSession);
     }
 
     private static SessionView session(String sessionId, long createdAt, long expiresAt) {

@@ -35,6 +35,7 @@ import java.util.List;
  *
  * @author KAI
  * @author Charles7c
+ * @author KAI
  * @since 3.5.0
  */
 @Data
@@ -66,6 +67,11 @@ public class ClientDO extends BaseDO {
      * 客户端类型
      */
     private String clientType;
+
+    /**
+     * 账号类型，决定客户端登录的用户表与认证方式
+     */
+    private String accountType;
 
     /**
      * 登录类型

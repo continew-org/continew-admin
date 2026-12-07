@@ -49,9 +49,11 @@ public interface OnlineUserService {
     List<OnlineUserResp> list(OnlineUserQuery query);
 
     /**
-     * 踢出用户
+     * 踢出系统用户
      *
-     * @param userId 用户 ID
+     * <p>只作用于默认账号体系，其他账号体系中主键相同的账号不受影响。</p>
+     *
+     * @param userId 系统用户 ID
      */
     void kickOut(Long userId);
 }

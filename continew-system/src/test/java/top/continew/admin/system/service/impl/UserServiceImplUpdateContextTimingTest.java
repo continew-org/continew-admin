@@ -133,7 +133,7 @@ class UserServiceImplUpdateContextTimingTest {
         when(targetSession.getModel(SaSession.USER, UserContext.class)).thenReturn(targetContext);
         stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(CURRENT_USER_ID);
         stpUtil.when(StpUtil::getSession).thenReturn(currentSession);
-        stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
+        stpUtil.when(() -> StpUtil.getSessionByLoginId(String.valueOf(TARGET_USER_ID), false))
             .thenReturn(targetSession);
         return stpUtil;
     }
@@ -159,7 +159,8 @@ class UserServiceImplUpdateContextTimingTest {
             userService.update(req, TARGET_USER_ID);
 
             // 事务未提交时不写会话快照
-            stpUtil.verify(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false), never());
+            stpUtil.verify(() -> StpUtil.getSessionByLoginId(String.valueOf(TARGET_USER_ID), false),
+                never());
         }
     }
 

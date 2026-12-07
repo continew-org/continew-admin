@@ -50,6 +50,7 @@
 [GET] /open/app/{id}/secret -> AppController#getSecret
 [GET] /system/client -> ClientController#page
 [GET] /system/client/{id} -> ClientController#get
+[GET] /system/common/account-type -> CommonController#listAccountType
 [GET] /system/common/dict/option/site -> CommonController#listSiteOptionDict
 [GET] /system/common/dict/option/tenant -> CommonController#tenantEnabled
 [GET] /system/common/dict/{code} -> CommonController#listDict

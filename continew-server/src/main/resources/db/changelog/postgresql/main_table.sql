@@ -921,3 +921,13 @@ COMMENT ON COLUMN "sys_client"."strict_client_binding" IS '是否要求请求头
 -- precondition-sql-check expectedResult:1 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'sys_client' AND column_name = 'replaced_range'
 COMMENT ON COLUMN "sys_client"."replaced_range"
     IS '顶人下线的范围（CURR_DEVICE_TYPE：当前客户端类型；ALL_DEVICE_TYPE：所有客户端类型；CURR_CLIENT_ID：当前客户端）';
+
+-- changeset kai:client-account-type-postgresql
+-- comment 客户端账号类型字段（决定登录使用的用户表，存量客户端回填为 SYS_USER）
+-- preconditions onFail:MARK_RAN
+-- precondition-sql-check expectedResult:0 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'sys_client' AND column_name = 'account_type'
+ALTER TABLE "sys_client"
+    ADD COLUMN "account_type" varchar(32) NOT NULL DEFAULT 'SYS_USER';
+
+COMMENT ON COLUMN "sys_client"."account_type"
+    IS '账号类型（SYS_USER：系统用户；其余取值为已注册的账号体系）';

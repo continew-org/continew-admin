@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.auth.model.resp.MySessionResp;
 import top.continew.admin.auth.service.MySessionService;
+import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.starter.auth.refresh.token.api.AuthSessionConstants;
 import top.continew.starter.log.annotation.Log;
@@ -59,7 +60,9 @@ public class MySessionController {
     @Operation(summary = "查询登录设备列表", description = "查询当前用户的登录设备列表")
     @GetMapping
     public List<MySessionResp> list() {
-        return mySessionService.list(UserContextHolder.getUserId(), this.currentSessionId());
+        UserContext account = UserContextHolder.getContext();
+        return mySessionService.list(account.getAccountType(), account.getId(), this
+            .currentSessionId());
     }
 
     /**
@@ -73,7 +76,9 @@ public class MySessionController {
         in = ParameterIn.PATH)
     @DeleteMapping("/{sessionId}")
     public void revoke(@PathVariable String sessionId) {
-        mySessionService.revoke(UserContextHolder.getUserId(), sessionId, this.currentSessionId());
+        UserContext account = UserContextHolder.getContext();
+        mySessionService.revoke(account.getAccountType(), account.getId(), sessionId, this
+            .currentSessionId());
     }
 
     /**
@@ -84,8 +89,9 @@ public class MySessionController {
     @Operation(summary = "下线其他登录设备", description = "下线当前用户除当前设备外的全部登录设备")
     @DeleteMapping("/others")
     public Integer revokeOthers() {
-        return mySessionService.revokeOthers(UserContextHolder.getUserId(),
-            this.currentSessionId());
+        UserContext account = UserContextHolder.getContext();
+        return mySessionService.revokeOthers(account.getAccountType(), account.getId(), this
+            .currentSessionId());
     }
 
     /**
