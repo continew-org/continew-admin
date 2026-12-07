@@ -27,14 +27,17 @@ import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.api.system.MenuApi;
 import top.continew.admin.common.base.controller.BaseController;
 import top.continew.admin.common.config.TenantExtensionProperties;
+import top.continew.admin.common.security.PlatformIdentityGuard;
 import top.continew.admin.tenant.model.query.PackageQuery;
 import top.continew.admin.tenant.model.req.PackageReq;
 import top.continew.admin.tenant.model.resp.PackageDetailResp;
 import top.continew.admin.tenant.model.resp.PackageResp;
 import top.continew.admin.tenant.service.PackageService;
+import top.continew.starter.extension.crud.annotation.CrudApi;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 import top.continew.starter.extension.crud.enums.Api;
 
+import java.lang.reflect.Method;
 import java.util.List;
 
 /**
@@ -56,11 +59,19 @@ public class PackageController extends
     private final TenantExtensionProperties tenantExtensionProperties;
     private final MenuApi menuApi;
 
+    @Override
+    public void preHandle(CrudApi crudApi, Object[] args, Method targetMethod, Class<?> targetClass)
+        throws Exception {
+        PlatformIdentityGuard.requirePlatformIdentity();
+        super.preHandle(crudApi, args, targetMethod, targetClass);
+    }
+
     @Operation(summary = "查询租户套餐菜单", description = "查询租户套餐菜单树列表")
     @SaCheckPermission("tenant:package:list")
     @GetMapping("/menu/tree")
     public List<Tree<Long>> listMenuTree(
         @RequestParam(required = false, defaultValue = "true") Boolean isSimple) {
+        PlatformIdentityGuard.requirePlatformIdentity();
         return menuApi.listTree(tenantExtensionProperties.getIgnoreMenus(), isSimple);
     }
 }

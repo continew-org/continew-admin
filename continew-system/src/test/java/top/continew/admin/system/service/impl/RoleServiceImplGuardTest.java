@@ -51,8 +51,12 @@ import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.mapper.RoleMapper;
 import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
 import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
+import top.continew.admin.system.model.entity.DeptDO;
+import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.entity.RoleDO;
+import top.continew.admin.system.model.req.RolePermissionUpdateReq;
 import top.continew.admin.system.model.req.RoleReq;
+import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
@@ -82,6 +86,8 @@ class RoleServiceImplGuardTest {
     private RoleMapper roleMapper;
     private UserRoleService userRoleService;
     private MenuService menuService;
+    private DeptService deptService;
+    private RoleMenuService roleMenuService;
     private RoleServiceImpl roleService;
     private MockedStatic<SpringUtil> springUtilMock;
     private MockedStatic<CacheUtils> cacheUtilsMock;
@@ -105,12 +111,14 @@ class RoleServiceImplGuardTest {
         roleMapper = mock(RoleMapper.class);
         userRoleService = mock(UserRoleService.class);
         menuService = mock(MenuService.class);
-        RoleMenuService roleMenuService = mock(RoleMenuService.class);
+        deptService = mock(DeptService.class);
+        roleMenuService = mock(RoleMenuService.class);
         RoleDeptService roleDeptService = mock(RoleDeptService.class);
         roleService = spy(new RoleServiceImpl(roleMenuService, roleDeptService,
             mock(RoleDataRuleMapper.class), mock(RoleDataFieldMapper.class)));
         ReflectionTestUtils.setField(roleService, "userRoleService", userRoleService);
         ReflectionTestUtils.setField(roleService, "menuService", menuService);
+        ReflectionTestUtils.setField(roleService, "deptService", deptService);
         ReflectionTestUtils.setField(roleService, "baseMapper", roleMapper);
         // 父类 getById 经实体类缓存推导实体类型，mock Mapper 缺少代理元数据，预置绕开
         ReflectionTestUtils.setField(roleService, "entityClass", RoleDO.class);
@@ -137,6 +145,108 @@ class RoleServiceImplGuardTest {
     }
 
     @Test
+    void shouldRejectTenantAdminCodeOnCreate() {
+        stubRepeatQueries(false);
+
+        RoleReq createReq = req(RoleCodeEnum.TENANT_ADMIN.getCode());
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .create(createReq));
+
+        assertEquals("编码 [admin] 禁止使用", exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectUnknownRoleOnAssignableCheck() {
+        when(roleMapper.selectList(any())).thenReturn(List.of());
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .checkAssignableRoles(List.of(ROLE_ID)));
+
+        assertEquals("角色不存在或不可分配", exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectBuiltInRoleOnAssignableCheck() {
+        when(roleMapper.selectList(any()))
+            .thenReturn(List.of(role("custom", true, DataScopeEnum.DEPT)));
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .checkAssignableRoles(List.of(ROLE_ID)));
+
+        assertEquals("[测试角色] 是系统内置角色，不允许分配角色给其他用户", exception.getMessage());
+    }
+
+    @Test
+    void shouldAcceptNonBuiltInRoleOnAssignableCheck() {
+        when(roleMapper.selectList(any()))
+            .thenReturn(List.of(role("custom", false, DataScopeEnum.DEPT)));
+
+        roleService.checkAssignableRoles(List.of(ROLE_ID));
+
+        verify(menuService, never()).listByRoleId(ROLE_ID);
+    }
+
+    @Test
+    void shouldAllowGrantingMenuWithoutOperatorPermission() {
+        doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
+        when(menuService.listCurrentTenantMenuIds()).thenReturn(null);
+        MenuDO menu = new MenuDO();
+        menu.setId(100L);
+        menu.setPermission("system:user:list");
+        when(menuService.listByIds(any())).thenReturn(List.of(menu));
+        mockRoleUpdateChain();
+
+        roleService.updatePermission(ROLE_ID, permissionReq(List.of(100L)));
+
+        verify(roleMenuService).add(List.of(100L), ROLE_ID);
+    }
+
+    @Test
+    void shouldRejectMenuOutOfPackageOnPermissionUpdate() {
+        doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
+        when(menuService.listCurrentTenantMenuIds()).thenReturn(List.of(100L));
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .updatePermission(ROLE_ID, permissionReq(List.of(999L))));
+
+        assertEquals("所选菜单超出当前租户套餐范围", exception.getMessage());
+        verify(roleMenuService, never()).add(any(), eq(ROLE_ID));
+    }
+
+    @Test
+    void shouldRejectUnavailableMenuOnPermissionUpdate() {
+        doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
+        when(menuService.listCurrentTenantMenuIds()).thenReturn(null);
+        when(menuService.listByIds(any())).thenReturn(List.of());
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .updatePermission(ROLE_ID, permissionReq(List.of(999L))));
+
+        assertEquals("所选菜单不存在或已删除", exception.getMessage());
+        verify(roleMenuService, never()).add(any(), eq(ROLE_ID));
+    }
+
+    @Test
+    void shouldNotSyncDeptOnBasicCreate() {
+        stubRepeatQueries(false);
+
+        roleService.create(req("custom"));
+
+        verify(roleDeptService(), never()).add(any(), any());
+    }
+
+    @Test
+    void shouldNotSyncDeptOnBasicUpdate() {
+        stubRepeatQueries(false);
+        doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
+
+        roleService.update(req("custom"), ROLE_ID);
+
+        verify(roleDeptService(), never()).add(any(), any());
+    }
+
+    @Test
     void shouldRejectDuplicateNameOnCreate() {
         stubRepeatQueries(true, false);
 
@@ -158,32 +268,6 @@ class RoleServiceImplGuardTest {
             .update(updateReq, ROLE_ID));
 
         assertEquals("角色编码不允许修改", exception.getMessage());
-    }
-
-    @Test
-    void shouldRejectDataScopeChangeForSystemRole() {
-        stubRepeatQueries(false);
-        doReturn(role("custom", true, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
-        RoleReq req = req("custom");
-        req.setDataScope(DataScopeEnum.ALL);
-
-        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
-            .update(req, ROLE_ID));
-
-        assertEquals("[测试角色] 是系统内置角色，不允许修改角色数据权限", exception.getMessage());
-    }
-
-    @Test
-    void shouldSkipDeptSyncForSuperRoleCode() {
-        stubRepeatQueries(false);
-        // 默认租户下超管族仅超级管理员编码，其部门关联由平台统一管理，更新流程跳过部门同步
-        doReturn(role(RoleCodeEnum.SUPER_ADMIN.getCode(), true, DataScopeEnum.DEPT))
-            .when(roleService)
-            .getById(ROLE_ID);
-
-        roleService.update(req(RoleCodeEnum.SUPER_ADMIN.getCode()), ROLE_ID);
-
-        verify(roleDeptService(), never()).add(any(), eq(ROLE_ID));
     }
 
     @Test
@@ -215,6 +299,31 @@ class RoleServiceImplGuardTest {
             .updateDataScope(ROLE_ID, DataScopeEnum.CUSTOM, List.of(), false));
 
         assertEquals("自定义数据权限下必须至少选择一个部门", exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectNonexistentDeptOnDataScopeUpdate() {
+        doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
+        when(deptService.listByIds(List.of(999L))).thenReturn(List.of());
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .updateDataScope(ROLE_ID, DataScopeEnum.CUSTOM, List.of(999L), false));
+
+        assertEquals("所选部门不存在、已删除或不属于当前租户", exception.getMessage());
+        verify(roleDeptService(), never()).add(any(), eq(ROLE_ID));
+    }
+
+    @Test
+    void shouldRejectCrossTenantDeptOnDataScopeUpdate() {
+        doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
+        // 跨租户部门经行级隔离查不到，与不存在部门同一判定
+        when(deptService.listByIds(List.of(1L, 2L))).thenReturn(List.of(dept(1L)));
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .updateDataScope(ROLE_ID, DataScopeEnum.CUSTOM, List.of(1L, 2L), false));
+
+        assertEquals("所选部门不存在、已删除或不属于当前租户", exception.getMessage());
+        verify(roleDeptService(), never()).add(any(), eq(ROLE_ID));
     }
 
     @Test
@@ -329,8 +438,14 @@ class RoleServiceImplGuardTest {
         RoleReq req = new RoleReq();
         req.setName("测试角色");
         req.setCode(code);
-        req.setDataScope(DataScopeEnum.DEPT);
-        req.setDeptIds(List.of(1L));
+        return req;
+    }
+
+    private RolePermissionUpdateReq permissionReq(List<Long> menuIds) {
+        RolePermissionUpdateReq req = new RolePermissionUpdateReq();
+        req.setRoleId(ROLE_ID);
+        req.setMenuIds(menuIds);
+        req.setMenuCheckStrictly(false);
         return req;
     }
 
@@ -342,6 +457,12 @@ class RoleServiceImplGuardTest {
         role.setIsSystem(isSystem);
         role.setDataScope(dataScope);
         return role;
+    }
+
+    private DeptDO dept(Long id) {
+        DeptDO dept = new DeptDO();
+        dept.setId(id);
+        return dept;
     }
 
     private top.continew.admin.system.service.RoleDeptService roleDeptService() {

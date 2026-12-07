@@ -88,6 +88,23 @@ Starter 的 `DefaultDataPermissionHandler` 对标注 `@DataPermission` 的 Mappe
 
 `CUSTOM` 至少需要一个部门，非 `CUSTOM` 会把部门关联清空；系统内置角色直接拒绝修改。数据范围变更在事务提交后刷新该角色下用户的 `UserContext`，在线会话需重新登录或刷新令牌后生效；规则与字段策略在每次查询时读取数据库，保存后下一次请求即生效。
 
+## 配置权限边界与套餐上限
+
+`system:role:updatePermission`、`system:role:dataPermission`、`system:role:assign` 属于高信任配置权限：持有者可以配置套餐范围内的管理权限本身，系统不要求操作者持有每个被配置的业务权限，也不做「只能下授自身权限」的委派比较。权限码之外只收敛以下边界：
+
+| 场景 | 入口 | 校验 |
+|:-----|:-----|:-----|
+| 修改角色功能权限 | `PUT /system/role/{id}/permission` | 目标角色须存在、非内置、属于当前租户；提交菜单须存在且在当前租户套餐内 |
+| 修改角色数据权限/绑定规则字段 | `PUT /system/role/{id}/dataPermission` | 目标角色须存在、非内置、属于当前租户；`CUSTOM` 的部门须存在、未删除且属于当前租户；规则与字段须存在 |
+| 分配角色给用户 | `POST /system/role/{id}/user` | 目标角色须存在、非内置、属于当前租户 |
+| 用户新增/修改/导入赋权 | `system:user:updateRole` 之后 | 新增的角色集合须存在、非内置；未变更角色与跳过行不做额外校验 |
+
+套餐是租户侧菜单与权限的服务端上限：`MenuService.listCurrentTenantMenuIds` 以租户管理员角色（`admin`）的菜单关联返回当前套餐菜单，平台（默认租户）或未启用租户返回 `null` 表示不设上限。角色功能权限保存时，超出套餐的菜单整体拒绝，不做静默截断；菜单树读取（`MenuService.tree`）对租户同样按排除集合裁剪，因此「保存校验」与「读取裁剪」使用同一份套餐边界。
+
+历史数据中已存在、但超出当前套餐的角色菜单关联，由应用启动时的 `TenantPackageMenuHistoryCleaner` 收敛：先将租户管理员角色（`admin`）的菜单关联重置为套餐菜单，使“管理员角色即套餐”的单源假设重新成立；再清理非内置角色的越界关联，并在事务提交后定向刷新这些角色的用户上下文，同时强制失效该租户的认证会话。清理不使用 Liquibase 变更集，因为 SQL 删除后无法反查受影响的角色与在线会话；该巡检幂等，每次启动都会执行，存量会话不会带着超额权限继续访问。之后每次套餐收缩仍由 `TenantServiceImpl.updateTenantMenu` 同步删除越界关联、补齐管理员菜单，并在提交后刷新受影响角色上下文。
+
+租户与套餐属于平台级资源：`TenantController`、`PackageController` 的 CRUD 与自定义接口在权限码之外统一经 `PlatformIdentityGuard.requirePlatformIdentity` 校验，只信任登录时由服务端写入会话的超级管理员角色与默认租户 ID，不信任 `X-Tenant-Id` 等请求头、路径租户或同名权限码。
+
 ## 业务资源接入
 
 <Steps>

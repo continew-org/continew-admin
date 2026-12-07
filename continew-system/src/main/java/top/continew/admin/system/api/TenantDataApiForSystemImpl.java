@@ -16,6 +16,7 @@
 
 package top.continew.admin.system.api;
 
+import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.collection.ListUtil;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -32,6 +33,7 @@ import top.continew.admin.common.enums.GenderEnum;
 import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.common.model.dto.TenantDTO;
 import top.continew.admin.common.util.SecureUtils;
+import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.mapper.DeptMapper;
 import top.continew.admin.system.mapper.LogMapper;
 import top.continew.admin.system.mapper.MessageLogMapper;
@@ -122,8 +124,7 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
     @Transactional(rollbackFor = Exception.class)
     public void clear() {
         // 会话失效注册为事务提交后的动作，避免租户数据清理回滚时误踢出用户。
-        sessionInvalidationService.invalidateTenant(TenantContextHolder.getTenantId());
-        // Access Token 由认证会话校验统一拒绝，无需在事务内提前修改 Sa-Token 状态。
+        this.invalidateSessions(TenantContextHolder.getTenantId());
         Wrapper queryWrapper = Wrappers.query().eq("1", 1);
         // 部门清除
         deptMapper.delete(queryWrapper);
@@ -158,7 +159,19 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
 
     @Override
     public void invalidateSessions() {
-        sessionInvalidationService.invalidateTenant(TenantContextHolder.getTenantId());
+        this.invalidateSessions(TenantContextHolder.getTenantId());
+    }
+
+    private void invalidateSessions(Long tenantId) {
+        sessionInvalidationService.invalidateTenant(tenantId);
+        // 刷新会话撤销只阻断续期，已签发 Access Token 须按用户踢出才会立即拒绝
+        List<Long> userIds = userMapper.selectList(Wrappers.<UserDO>query()
+            .select("id")
+            .eq("tenant_id", tenantId))
+            .stream()
+            .map(UserDO::getId)
+            .toList();
+        TransactionUtils.afterCommit(() -> userIds.forEach(StpUtil::kickout));
     }
 
     /**

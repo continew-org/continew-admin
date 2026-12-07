@@ -93,7 +93,7 @@ public class UserRoleServiceImpl implements UserRoleService {
         boolean isRoleChanged = CollUtil
             .isNotEmpty(CollUtil.disjunction(roleIds, existingRoleIds));
         // 角色无变更的幂等重放不触发系统内置用户守卫
-        this.checkSystemUserChange(isRoleChanged ? Set.of(userId) : Set.of());
+        this.checkAssignableUsers(isRoleChanged ? Set.of(userId) : Set.of());
         // 超级管理员和租户管理员角色不允许分配
         AdminMessages.check(ObjectUtil.isEmpty(roleIds), "validation.user.roles.required");
         AdminMessages.check(roleIds.stream().anyMatch(Objects::isNull), "system.role.unavailable");
@@ -120,7 +120,7 @@ public class UserRoleServiceImpl implements UserRoleService {
 
     @Override
     public boolean assignRoleToUsers(Long roleId, List<Long> userIds) {
-        this.checkSystemUserChange(new HashSet<>(userIds));
+        this.checkAssignableUsers(new HashSet<>(userIds));
         List<UserRoleDO> userRoles =
             CollUtils.mapToList(userIds, userId -> new UserRoleDO(userId, roleId));
         return baseMapper.insertBatch(userRoles);
@@ -212,6 +212,33 @@ public class UserRoleServiceImpl implements UserRoleService {
             return;
         }
         List<UserDO> users = userService.listByIds(userIds);
+        this.checkSystemUsers(users);
+    }
+
+    /**
+     * 校验角色分配目标用户。
+     * <p>
+     * 目标用户必须全部存在、属于当前租户且非系统内置用户。租户行级隔离下，跨租户或不存在的 ID
+     * 不会出现在查询结果中，以数量相等判定整批归属，避免越权关联后刷新到外租户会话。
+     * </p>
+     *
+     * @param userIds 目标用户 ID 集合
+     */
+    private void checkAssignableUsers(Set<Long> userIds) {
+        if (CollUtil.isEmpty(userIds)) {
+            return;
+        }
+        List<UserDO> users = userService.listByIds(userIds);
+        AdminMessages.check(users.size() != userIds.size(), "system.user.notFound");
+        this.checkSystemUsers(users);
+    }
+
+    /**
+     * 拒绝系统内置用户的角色关联变更。
+     *
+     * @param users 目标用户
+     */
+    private void checkSystemUsers(List<UserDO> users) {
         Optional<UserDO> systemUser = users.stream().filter(UserDO::getIsSystem).findFirst();
         AdminMessages.check(systemUser.isPresent(), "system.user.builtInRoles",
             systemUser.orElseGet(UserDO::new).getNickname());

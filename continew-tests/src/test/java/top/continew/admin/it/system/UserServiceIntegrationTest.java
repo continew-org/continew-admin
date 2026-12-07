@@ -55,7 +55,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>
  * 聚焦黑盒接口覆盖不到的服务层点：用户名唯一冲突校验走加密列之前的明文查询、软删除
- * （deleted 置为自身 ID）后同名可重建、update 事务在角色校验失败时整体回滚。密码经
+ * （deleted 置为自身 ID）后同名可重建、update 在角色赋权校验失败时不得落库。密码经
  * RSA 公钥加密并以 Base64 输出提交，与前端加密行为一致。
  * </p>
  * <p>
@@ -180,10 +180,10 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     /**
-     * update 中 updateById 已执行后角色校验失败，事务应回滚使昵称保持原值
+     * update 中角色赋权校验失败时应拒绝，且用户信息不得落库
      */
     @Test
-    void updateFailureShouldRollbackUserChange() {
+    void updateRejectingBuiltInRoleShouldNotPersistUserChange() {
         probeUsername = "it_rollback_" + System.nanoTime();
         String originalNickname = "回滚探针原昵称";
         AtomicReference<Long> userIdRef = new AtomicReference<>();
@@ -197,12 +197,12 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
             () -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService.update(req, userId)))
             .as("分配超级管理员角色应被拒绝")
             .isInstanceOf(BusinessException.class)
-            .hasMessage("不允许分配超级管理员角色");
+            .hasMessage("[超级管理员] 是系统内置角色，不允许分配角色给其他用户");
 
         String nickname =
             jdbcTemplate.queryForObject("SELECT nickname FROM sys_user WHERE id = ?", String.class,
                 userId);
-        assertThat(nickname).as("事务回滚后昵称应保持原值").isEqualTo(originalNickname);
+        assertThat(nickname).as("拒绝后昵称应保持原值").isEqualTo(originalNickname);
     }
 
     /**

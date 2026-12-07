@@ -524,6 +524,8 @@ public class UserServiceImpl
                     userRoleService.listRoleIdByUserId(userId));
                 usersToUpdate.add(user);
             } else {
+                // 新增导入同样需要赋权校验，避免借导入绕过分配角色权限
+                this.checkAssignRolePermission(List.of(role.getId()), Collections.emptyList());
                 user.setId(idGenerator.generate());
                 user.setIsSystem(false);
                 user.setStatus(req.getDefaultStatus());
@@ -922,7 +924,8 @@ public class UserServiceImpl
     /**
      * 检查分配角色权限
      * <p>
-     * 角色发生变化时，必须具备分配角色权限，避免通过新增、修改用户接口绕过权限校验。
+     * 角色发生变化时，必须具备分配角色权限；新增的角色还必须存在、属于当前租户且非内置角色，
+     * 避免通过新增、修改、导入用户接口绕过权限校验。
      * </p>
      *
      * @param newRoleIds 新角色 ID 列表
@@ -935,8 +938,14 @@ public class UserServiceImpl
         Set<Long> distinctOldRoleIds = CollUtil.isEmpty(oldRoleIds)
             ? Collections.emptySet()
             : new HashSet<>(oldRoleIds);
-        if (!distinctNewRoleIds.equals(distinctOldRoleIds)) {
-            StpUtil.checkPermission("system:user:updateRole");
+        if (distinctNewRoleIds.equals(distinctOldRoleIds)) {
+            return;
+        }
+        StpUtil.checkPermission("system:user:updateRole");
+        Set<Long> addedRoleIds = new HashSet<>(distinctNewRoleIds);
+        addedRoleIds.removeAll(distinctOldRoleIds);
+        if (!addedRoleIds.isEmpty()) {
+            roleService.checkAssignableRoles(addedRoleIds);
         }
     }
 

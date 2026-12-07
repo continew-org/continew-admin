@@ -24,7 +24,6 @@ import cn.dev33.satoken.context.SaTokenContext;
 import cn.dev33.satoken.context.SaTokenContextForThreadLocal;
 import cn.dev33.satoken.context.mock.SaTokenContextMockUtil;
 import cn.dev33.satoken.stp.StpUtil;
-import org.apache.ibatis.exceptions.PersistenceException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,10 +53,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * 角色 Service 数据一致性集成测试
  *
  * <p>
- * 聚焦黑盒接口覆盖不到的服务层点：create 在 sys_role 已写入后于 sys_role_dept 阶段失败时
- * 整体回滚（关联插入撞主键为最晚步骤，可直接放大成失败信号）、编码与名称重复的拒绝不产生
- * 脏行（拒绝发生在两阶段关联写入之前，光看表行数无法区分事务回滚与前置校验两种机制）、
- * 删除后的行保留但业务查询（dict/page）不可见。
+ * 聚焦黑盒接口覆盖不到的服务层点：编码与名称重复的拒绝不产生脏行（拒绝发生在写入之前，
+ * 光看表行数无法区分事务回滚与前置校验两种机制）、删除后的行保留但业务查询（dict/page）
+ * 不可见。
  * </p>
  * <p>
  * 探针角色按 code 唯一命名（qa_ 前缀 + nanoTime）并在用例后按关联行、角色行的顺序物理清理；
@@ -72,7 +70,6 @@ import java.util.concurrent.atomic.AtomicReference;
 class RoleServiceConsistencyIntegrationTest extends BaseIntegrationTest {
 
     private static final Long DEFAULT_TENANT_ID = 0L;
-    private static final Long SEEDED_PARENT_DEPT_ID = 547887852587843590L;
     private static final Long SEEDED_ROOT_DEPT_ID = 1L;
     private static final String PROBE_ROLE_CODE = "qa_role_it_" + System.nanoTime();
 
@@ -157,28 +154,6 @@ class RoleServiceConsistencyIntegrationTest extends BaseIntegrationTest {
     }
 
     /**
-     * create 在角色行已写入、角色部门关联插入撞主键时应整体回滚，角色行不残留
-     */
-    @Test
-    void createShouldRollbackRoleWhenRoleDeptInsertFails() {
-        // 关联表主键 (role_id, dept_id)，插入重复 dept_id 即失败，是 create 事务内最晚的写入步骤
-        RoleReq req = buildRoleReq(PROBE_ROLE_CODE, "qa_rn_" + System.nanoTime());
-        req.setDeptIds(List.of(SEEDED_PARENT_DEPT_ID, SEEDED_PARENT_DEPT_ID));
-        assertThatThrownBy(() -> TenantUtils
-            .execute(DEFAULT_TENANT_ID, () -> roleService.create(req)))
-            .as("重复部门 ID 的关联插入应失败")
-            .isInstanceOf(PersistenceException.class);
-
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM sys_role WHERE code = ?",
-            Long.class, PROBE_ROLE_CODE)).as("事务回滚后角色行不应残留").isZero();
-        assertThat(jdbcTemplate.queryForObject(
-            "SELECT COUNT(*) FROM sys_role_dept WHERE dept_id = ? AND role_id IN "
-                + "(SELECT id FROM sys_role WHERE code = ?)",
-            Long.class, SEEDED_PARENT_DEPT_ID,
-            PROBE_ROLE_CODE)).as("事务回滚后角色部门关联不应残留").isZero();
-    }
-
-    /**
      * 删除角色后业务查询（dict/page）不可见，表行保留且 deleted 置为自身 ID
      */
     @Test
@@ -209,7 +184,7 @@ class RoleServiceConsistencyIntegrationTest extends BaseIntegrationTest {
     }
 
     /**
-     * 构造角色创建请求（自定义数据权限，关联指定部门）
+     * 构造角色创建请求
      *
      * @param code 编码
      * @param name 名称
@@ -219,8 +194,6 @@ class RoleServiceConsistencyIntegrationTest extends BaseIntegrationTest {
         RoleReq req = new RoleReq();
         req.setName(name);
         req.setCode(code);
-        req.setDataScope(DataScopeEnum.CUSTOM);
-        req.setDeptIds(List.of(SEEDED_ROOT_DEPT_ID));
         return req;
     }
 

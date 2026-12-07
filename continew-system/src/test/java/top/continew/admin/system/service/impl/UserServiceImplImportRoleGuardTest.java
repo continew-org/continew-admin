@@ -25,6 +25,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.extra.spring.SpringUtil;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
@@ -186,7 +187,9 @@ class UserServiceImplImportRoleGuardTest {
         when(roleService.listByNames(List.of("普通用户")))
             .thenReturn(List.of(this.role(NORMAL_ROLE_ID, false)));
 
-        userService.importUser(req());
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            userService.importUser(req());
+        }
 
         verify(userRoleService).saveBatch(any());
     }

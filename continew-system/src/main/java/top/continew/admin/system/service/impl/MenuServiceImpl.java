@@ -191,6 +191,19 @@ public class MenuServiceImpl
         return CollUtil.disjunction(allMenuIds, tenantAdminMenuIds).stream().toList();
     }
 
+    @Override
+    public List<Long> listCurrentTenantMenuIds() {
+        if (!TenantContextHolder.isTenantEnabled() || tenantExtensionProperties.isDefaultTenant()) {
+            return null;
+        }
+        // 套餐菜单以租户管理员角色的菜单关联为准，套餐收缩时由 updateTenantMenu 同步该角色
+        Long roleId = roleService.getIdByCode(RoleCodeEnum.TENANT_ADMIN.getCode());
+        if (roleId == null) {
+            return List.of();
+        }
+        return CollUtils.mapToList(baseMapper.selectListByRoleId(roleId), MenuDO::getId);
+    }
+
     private void evictRoleMenusAfterCommit() {
         TransactionUtils
             .afterCommit(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));

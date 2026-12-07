@@ -41,6 +41,7 @@ import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.tenant.mapper.TenantMapper;
 import top.continew.admin.tenant.model.entity.TenantDO;
+import top.continew.admin.tenant.service.PackageMenuService;
 import top.continew.admin.tenant.service.PackageService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.util.SpringUtils;
@@ -95,6 +96,7 @@ class TenantServiceImplUpdateTenantMenuTest {
                 .thenReturn(Map.of());
             return new TenantServiceImpl(mock(TenantExtensionProperties.class),
                 mock(PackageService.class),
+                mock(PackageMenuService.class),
                 mock(IdGeneratorProvider.class),
                 roleMenuApi,
                 roleApi);

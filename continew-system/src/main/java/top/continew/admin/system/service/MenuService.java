@@ -57,4 +57,14 @@ public interface MenuService
      * @return 租户排除的菜单 ID 列表
      */
     List<Long> listExcludeTenantMenu();
+
+    /**
+     * 查询当前租户套餐范围内的菜单 ID 列表（作为菜单/权限上限）
+     *
+     * <p>平台（默认租户）或未启用租户时不设上限，返回 {@code null}。</p>
+     *
+     * @return 当前租户套餐范围内的菜单 ID 列表；平台无上限时返回 {@code null}
+     * @since 5.0.0
+     */
+    List<Long> listCurrentTenantMenuIds();
 }

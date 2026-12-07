@@ -75,6 +75,18 @@ public interface TenantService
     void invalidateSessionsByPackageId(Long packageId);
 
     /**
+     * 将租户管理员角色收敛至套餐菜单，并清理非内置角色超出租户套餐范围的菜单授权
+     *
+     * <p>菜单上限以租户管理员角色为真值，启动清理须同时收敛该角色，避免内置角色越界反向放大套餐。
+     * 数据变更在事务提交后刷新受影响角色上下文，并强制该租户会话下线。</p>
+     *
+     * @param tenantId       租户 ID
+     * @param packageMenuIds 套餐菜单 ID 列表，空列表表示套餐已无任何菜单
+     * @since 5.0.0
+     */
+    void cleanupOverPackageRoleMenus(Long tenantId, List<Long> packageMenuIds);
+
+    /**
      * 根据套餐 ID 查询数量
      *
      * @param packageIds 套餐 ID 列表

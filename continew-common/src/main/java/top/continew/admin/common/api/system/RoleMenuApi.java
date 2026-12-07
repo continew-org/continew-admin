@@ -51,6 +51,17 @@ public interface RoleMenuApi {
     void deleteByNotInMenuIds(List<Long> menuIds);
 
     /**
+     * 删除非内置角色超出给定菜单范围的授权
+     *
+     * <p>用于套餐收缩后的历史越界关联清理：内置角色与已删除角色不受影响。</p>
+     *
+     * @param menuIds 允许的菜单 ID 列表，空列表表示删除全部授权
+     * @return 受影响的角色 ID 集合
+     * @since 5.0.0
+     */
+    Set<Long> deleteOverPackageMenusForNonSystemRoles(List<Long> menuIds);
+
+    /**
      * 新增
      *
      * @param menuIds 菜单 ID 列表

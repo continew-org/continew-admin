@@ -30,6 +30,7 @@ import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapp
 import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWrapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import top.continew.admin.system.mapper.RoleMapper;
 import top.continew.admin.system.model.entity.RoleMenuDO;
 import top.continew.admin.system.service.RoleMenuService;
 
@@ -51,7 +52,7 @@ class RoleMenuApiImplNotInEmptyTest {
     @BeforeEach
     void setUp() {
         baseService = mock(RoleMenuService.class);
-        roleMenuApi = new RoleMenuApiImpl(baseService);
+        roleMenuApi = new RoleMenuApiImpl(baseService, mock(RoleMapper.class));
     }
 
     @Test

@@ -16,9 +16,14 @@
 
 package top.continew.admin.system.service.impl;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import cn.dev33.satoken.exception.NotPermissionException;
 import cn.dev33.satoken.stp.StpUtil;
@@ -26,8 +31,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.auth.service.OnlineUserService;
+import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.req.user.UserReq;
+import top.continew.admin.system.model.req.user.UserRoleUpdateReq;
 import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
@@ -35,9 +43,11 @@ import top.continew.admin.system.service.RoleService;
 import top.continew.admin.system.service.UserPasswordHistoryService;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.admin.system.service.UserSocialService;
+import top.continew.starter.core.exception.BusinessException;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 用户角色分配权限测试
@@ -49,15 +59,18 @@ class UserServiceImplTest {
 
     private UserServiceImpl userService;
 
+    private RoleService roleService;
+
     @BeforeEach
     void setUp() {
+        roleService = mock(RoleService.class);
         userService = new UserServiceImpl(
             mock(PasswordEncoder.class),
             mock(UserPasswordHistoryService.class),
             mock(UserSocialService.class),
             mock(UserRoleService.class),
             mock(OptionService.class),
-            mock(RoleService.class),
+            roleService,
             mock(OnlineUserService.class),
             mock(FileService.class),
             mock(DataFieldPermissionService.class));
@@ -84,6 +97,26 @@ class UserServiceImplTest {
     }
 
     @Test
+    void shouldVerifyAssignableRolesForAddedRoles() {
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            userService.checkAssignRolePermission(List.of(1L, 2L), List.of(1L));
+
+            stpUtil.verify(() -> StpUtil.checkPermission("system:user:updateRole"));
+            verify(roleService).checkAssignableRoles(Set.of(2L));
+        }
+    }
+
+    @Test
+    void shouldNotCheckAssignableRolesWhenRolesUnchanged() {
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            userService.checkAssignRolePermission(List.of(2L, 1L), List.of(1L, 2L));
+
+            stpUtil.verifyNoInteractions();
+            verify(roleService, never()).checkAssignableRoles(any());
+        }
+    }
+
+    @Test
     void shouldNotCheckPermissionWhenRolesUnchanged() {
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
             userService.checkAssignRolePermission(List.of(2L, 1L), List.of(1L, 2L));
@@ -103,6 +136,21 @@ class UserServiceImplTest {
             assertThrows(NotPermissionException.class,
                 () -> userService.checkAssignRolePermission(newRoleIds, oldRoleIds));
         }
+    }
+
+    @Test
+    void shouldRejectUpdateRoleWhenTargetUserMissing() {
+        UserMapper userMapper = mock(UserMapper.class);
+        doReturn(List.of()).when(userMapper).selectList(any());
+        ReflectionTestUtils.setField(userService, "baseMapper", userMapper);
+        UserRoleUpdateReq req = new UserRoleUpdateReq();
+        req.setRoleIds(List.of(2L));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> userService.updateRole(req, 999L));
+
+        assertEquals("用户不存在", exception.getMessage());
+        verify(userMapper).selectList(any());
     }
 
     @Test

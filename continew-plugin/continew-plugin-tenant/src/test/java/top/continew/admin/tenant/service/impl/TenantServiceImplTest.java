@@ -21,7 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -52,6 +55,7 @@ import top.continew.admin.tenant.constant.TenantCacheConstants;
 import top.continew.admin.tenant.mapper.TenantMapper;
 import top.continew.admin.tenant.model.entity.TenantDO;
 import top.continew.admin.tenant.model.req.TenantReq;
+import top.continew.admin.tenant.service.PackageMenuService;
 import top.continew.admin.tenant.service.PackageService;
 import top.continew.admin.tenant.support.ValidatorStubSupport;
 import top.continew.starter.cache.multicache.util.CacheUtils;
@@ -79,6 +83,7 @@ class TenantServiceImplTest {
 
     private TenantMapper tenantMapper;
     private PackageService packageService;
+    private PackageMenuService packageMenuService;
     private IdGeneratorProvider idGeneratorProvider;
     private TenantDataApi tenantDataApi;
     private TenantServiceImpl tenantService;
@@ -104,9 +109,11 @@ class TenantServiceImplTest {
         cacheUtilsMock = mockStatic(CacheUtils.class);
         tenantMapper = mock(TenantMapper.class);
         packageService = mock(PackageService.class);
+        packageMenuService = mock(PackageMenuService.class);
         idGeneratorProvider = mock(IdGeneratorProvider.class);
         tenantService = spy(new TenantServiceImpl(properties, packageService,
-            idGeneratorProvider, mock(RoleMenuApi.class), mock(RoleApi.class)));
+            packageMenuService, idGeneratorProvider, mock(RoleMenuApi.class),
+            mock(RoleApi.class)));
         ReflectionTestUtils.setField(tenantService, "baseMapper", tenantMapper);
     }
 
@@ -183,6 +190,78 @@ class TenantServiceImplTest {
         tenantService.beforeUpdate(req, TENANT_ID);
 
         verify(packageService, never()).checkStatus(PACKAGE_ID);
+    }
+
+    @Test
+    void shouldConvergePackageMenusWhenPackageChangedOnUpdate() {
+        TenantDO tenant = new TenantDO();
+        tenant.setId(TENANT_ID);
+        tenant.setPackageId(PACKAGE_ID);
+        doReturn(tenant).when(tenantService).getById(TENANT_ID);
+        doNothing().when(tenantService).beforeUpdate(any(TenantReq.class), anyLong());
+        doNothing().when(tenantService).afterUpdate(any(TenantReq.class), any(TenantDO.class));
+        doNothing().when(tenantService).cleanupOverPackageRoleMenus(anyLong(), anyList());
+        when(tenantMapper.updateById(any(TenantDO.class))).thenReturn(1);
+        when(packageMenuService.listMenuIdsByPackageId(PACKAGE_ID + 1))
+            .thenReturn(List.of(1L, 2L));
+        TenantReq req = req();
+        req.setPackageId(PACKAGE_ID + 1);
+
+        tenantService.update(req, TENANT_ID);
+
+        verify(packageMenuService).listMenuIdsByPackageId(PACKAGE_ID + 1);
+        verify(tenantService).cleanupOverPackageRoleMenus(TENANT_ID, List.of(1L, 2L));
+    }
+
+    @Test
+    void shouldConvergeWithEmptyMenusWhenNewPackageHasNoMenus() {
+        TenantDO tenant = new TenantDO();
+        tenant.setId(TENANT_ID);
+        tenant.setPackageId(PACKAGE_ID);
+        doReturn(tenant).when(tenantService).getById(TENANT_ID);
+        doNothing().when(tenantService).beforeUpdate(any(TenantReq.class), anyLong());
+        doNothing().when(tenantService).afterUpdate(any(TenantReq.class), any(TenantDO.class));
+        doNothing().when(tenantService).cleanupOverPackageRoleMenus(anyLong(), anyList());
+        when(tenantMapper.updateById(any(TenantDO.class))).thenReturn(1);
+        when(packageMenuService.listMenuIdsByPackageId(PACKAGE_ID + 1)).thenReturn(List.of());
+        TenantReq req = req();
+        req.setPackageId(PACKAGE_ID + 1);
+
+        tenantService.update(req, TENANT_ID);
+
+        verify(tenantService).cleanupOverPackageRoleMenus(TENANT_ID, List.of());
+    }
+
+    @Test
+    void shouldSkipConvergenceWhenPackageUnchangedOnUpdate() {
+        TenantDO tenant = new TenantDO();
+        tenant.setId(TENANT_ID);
+        tenant.setPackageId(PACKAGE_ID);
+        doReturn(tenant).when(tenantService).getById(TENANT_ID);
+        doNothing().when(tenantService).beforeUpdate(any(TenantReq.class), anyLong());
+        doNothing().when(tenantService).afterUpdate(any(TenantReq.class), any(TenantDO.class));
+        when(tenantMapper.updateById(any(TenantDO.class))).thenReturn(1);
+
+        tenantService.update(req(), TENANT_ID);
+
+        verify(tenantService, never()).cleanupOverPackageRoleMenus(anyLong(), anyList());
+    }
+
+    @Test
+    void shouldSkipConvergenceForDefaultTenantOnUpdate() {
+        TenantDO tenant = new TenantDO();
+        tenant.setId(DEFAULT_TENANT_ID);
+        tenant.setPackageId(PACKAGE_ID);
+        doReturn(tenant).when(tenantService).getById(DEFAULT_TENANT_ID);
+        doNothing().when(tenantService).beforeUpdate(any(TenantReq.class), anyLong());
+        doNothing().when(tenantService).afterUpdate(any(TenantReq.class), any(TenantDO.class));
+        when(tenantMapper.updateById(any(TenantDO.class))).thenReturn(1);
+        TenantReq req = req();
+        req.setPackageId(PACKAGE_ID + 1);
+
+        tenantService.update(req, DEFAULT_TENANT_ID);
+
+        verify(tenantService, never()).cleanupOverPackageRoleMenus(anyLong(), anyList());
     }
 
     @Test

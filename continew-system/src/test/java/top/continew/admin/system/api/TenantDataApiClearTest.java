@@ -74,6 +74,8 @@ class TenantDataApiClearTest {
         // 文件列表为空时 clear() 不会调用 fileService.delete，避免进入真实文件删除逻辑
         FileService fileService = mock(FileService.class);
         when(fileService.list()).thenReturn(List.of());
+        UserMapper userMapper = mock(UserMapper.class);
+        when(userMapper.selectList(any())).thenReturn(List.of());
 
         TenantDataApiForSystemImpl api = new TenantDataApiForSystemImpl(
             mock(PackageMenuApi.class), mock(TenantApi.class), mock(UserRoleService.class),
@@ -81,9 +83,9 @@ class TenantDataApiClearTest {
             mock(RoleMapper.class), mock(RoleMenuMapper.class), dataRuleMapper,
             dataRuleConditionMapper, roleDataRuleMapper, roleDataFieldMapper,
             mock(LogMapper.class), messageMapper, messageLogMapper, mock(NoticeMapper.class),
-            mock(RoleDeptMapper.class), mock(UserMapper.class),
-            mock(UserPasswordHistoryMapper.class), mock(UserRoleMapper.class),
-            mock(UserSocialMapper.class), mock(SessionInvalidationService.class));
+            mock(RoleDeptMapper.class), userMapper, mock(UserPasswordHistoryMapper.class),
+            mock(UserRoleMapper.class), mock(UserSocialMapper.class),
+            mock(SessionInvalidationService.class));
 
         // TenantContextHolder 是静态租户上下文，L1 单测不启动 Spring，需替换其取值
         try (MockedStatic<TenantContextHolder> tenantContextHolder =
