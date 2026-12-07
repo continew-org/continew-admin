@@ -535,11 +535,14 @@ public class UserServiceImpl
             userRoles.add(new UserRoleDO(user.getId(), role.getId()));
         }
         doImportUser(usersToInsert, usersToUpdate, userRoles);
-        // 角色变更后刷新在线用户上下文，完成后恢复当前操作人的上下文
+        // 角色变更后刷新在线用户上下文，完成后恢复当前操作人的上下文；须等事务提交，
+        // 否则导入后续步骤失败回滚时，会话里会残留未落库的角色权限
         if (CollUtil.isNotEmpty(usersToUpdate)) {
-            UserContext currentContext = UserContextHolder.getContext();
-            usersToUpdate.forEach(user -> this.updateContext(user.getId()));
-            UserContextHolder.setContext(currentContext, false);
+            TransactionUtils.afterCommit(() -> {
+                UserContext currentContext = UserContextHolder.getContext();
+                usersToUpdate.forEach(user -> this.updateContext(user.getId()));
+                UserContextHolder.setContext(currentContext, false);
+            });
         }
         RedisUtils.delete(CacheConstants.DATA_IMPORT_KEY + req.getImportKey());
         return new UserImportResp(usersToInsert.size() + usersToUpdate.size(), usersToInsert.size(),
