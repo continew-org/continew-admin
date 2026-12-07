@@ -11,6 +11,7 @@ import { ProfileOverview } from './-components/profile-overview'
 import { PersonalDetails } from './-components/profile-personal-details'
 import { toProfileRecord } from './-components/profile-record'
 import { ProfileStatusSidebar } from './-components/profile-status-sidebar'
+import { SessionDevices } from './-components/session-devices'
 
 export const Route = createFileRoute('/(main)/(app)/dashboard/profile')({
   component: Page
@@ -62,10 +63,13 @@ function Page() {
           </TabsContent>
 
           <TabsContent className="py-4" value="security">
-            <div className="max-w-md">
-              <h2 className="font-heading text-base font-medium">{t('profile.password')}</h2>
-              <p className="mt-1 mb-4 text-sm text-muted-foreground">{t('profile.passwordHelp')}</p>
-              <PasswordForm />
+            <div className="grid gap-8 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+              <div>
+                <h2 className="font-heading text-base font-medium">{t('profile.password')}</h2>
+                <p className="mt-1 mb-4 text-sm text-muted-foreground">{t('profile.passwordHelp')}</p>
+                <PasswordForm />
+              </div>
+              <SessionDevices />
             </div>
           </TabsContent>
         </div>

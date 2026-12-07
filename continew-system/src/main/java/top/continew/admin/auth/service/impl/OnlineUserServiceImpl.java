@@ -19,13 +19,14 @@ package top.continew.admin.auth.service.impl;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import top.continew.admin.auth.config.OnlineUserProperties;
+import top.continew.admin.auth.model.SessionPresence;
 import top.continew.admin.auth.model.query.OnlineUserQuery;
 import top.continew.admin.auth.model.resp.OnlineUserResp;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.auth.service.SessionActivityService;
+import top.continew.admin.auth.service.SessionPresenceResolver;
 import top.continew.admin.auth.support.ClientPolicyCache;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.starter.auth.refresh.token.model.SessionView;
@@ -46,17 +47,25 @@ import java.util.Objects;
  * 在线用户业务实现
  *
  * @author Charles7c
+ * @author KAI
  * @since 1.0.0
  */
 @Service
-@RequiredArgsConstructor
 public class OnlineUserServiceImpl implements OnlineUserService {
 
     private final SessionInvalidationService sessionInvalidationService;
     private final SessionQueryService sessionQueryService;
-    private final SessionActivityService sessionActivityService;
-    private final ClientPolicyCache clientPolicyCache;
-    private final OnlineUserProperties onlineUserProperties;
+    private final SessionPresenceResolver presenceResolver;
+
+    public OnlineUserServiceImpl(SessionInvalidationService sessionInvalidationService,
+        SessionQueryService sessionQueryService, SessionActivityService sessionActivityService,
+        ClientPolicyCache clientPolicyCache, OnlineUserProperties onlineUserProperties) {
+        this.sessionInvalidationService = sessionInvalidationService;
+        this.sessionQueryService = sessionQueryService;
+        // 活跃、在线与闲置的派生口径收敛在 SessionPresenceResolver，与个人登录设备复用同一实现。
+        this.presenceResolver = new SessionPresenceResolver(sessionActivityService,
+            clientPolicyCache, onlineUserProperties);
+    }
 
     @Override
     public PageResp<OnlineUserResp> page(OnlineUserQuery query, PageQuery pageQuery) {
@@ -81,32 +90,10 @@ public class OnlineUserServiceImpl implements OnlineUserService {
             .filter(session -> this.isMatch(query, session, DateUtil.date(session.getCreatedAt())
                 .toLocalDateTime()))
             .toList();
-        Map<String, Long> lastActiveTimeBySessionId =
-            sessionActivityService.getLastActiveTimes(sessions
-                .stream()
-                .map(SessionView::getSessionId)
-                .toList());
-        Map<String, ClientPolicyCache.ClientPolicy> policyByClientId = clientPolicyCache.all();
-        long presenceWindowMillis = onlineUserProperties.getPresenceWindow().toMillis();
+        Map<String, SessionPresence> presenceBySessionId = presenceResolver.resolve(sessions);
         for (SessionView session : sessions) {
-            Long recordedActiveTime = lastActiveTimeBySessionId.get(session.getSessionId());
-            // 没有活跃记录时按最近刷新时间推算，并标记为估算值：不能当作「从未活跃」。
-            long lastActiveTime = recordedActiveTime == null
-                ? session.getLastRefreshAt()
-                : recordedActiveTime;
-            final long idleTimeoutMillis =
-                policyByClientId
-                    .getOrDefault(session.getClientId(), ClientPolicyCache.ClientPolicy.DEFAULT)
-                    .idleTimeoutSeconds() * 1000;
-            // 没有活跃记录时不判「已闲置」：此时时间是按最近刷新推算出来的，断言过期会误标；
-            // 与拦截器、刷新兜底两处「无记录不判定」的口径保持一致。
-            final boolean hasActiveRecord = recordedActiveTime != null;
-            final boolean idleExpired = hasActiveRecord && idleTimeoutMillis > 0
-                && now - lastActiveTime > idleTimeoutMillis;
-            // 已经闲置超时的会话不再计入在线：闲置阈值可能比在线展示窗口还短，
-            // 若只按活跃时间判断，会出现「闲置超时待失效」和「在线」同时成立的矛盾展示。
-            boolean online = !idleExpired && now - lastActiveTime <= presenceWindowMillis;
-            if (query.getOnline() != null && query.getOnline() != online) {
+            SessionPresence presence = presenceBySessionId.get(session.getSessionId());
+            if (query.getOnline() != null && query.getOnline() != presence.online()) {
                 continue;
             }
             OnlineUserResp resp = new OnlineUserResp();
@@ -123,16 +110,15 @@ public class OnlineUserServiceImpl implements OnlineUserService {
             resp.setLoginTime(DateUtil.date(session.getCreatedAt()).toLocalDateTime());
             resp
                 .setLastRefreshTime(DateUtil.date(session.getLastRefreshAt()).toLocalDateTime());
-            resp.setLastActiveTime(DateUtil.date(lastActiveTime).toLocalDateTime());
-            resp.setActiveTimeExact(hasActiveRecord);
+            resp.setLastActiveTime(DateUtil.date(presence.lastActiveTime()).toLocalDateTime());
+            resp.setActiveTimeExact(presence.activeTimeExact());
             resp.setSessionExpireTime(DateUtil.date(session.getExpiresAt()).toLocalDateTime());
-            // 没有活跃记录时不给出「预计失效」：时间本身是推算的，算出来的阈值时刻可能已过去，
-            // 会让人误以为这台设备马上要掉线。此时前端回落到会话的绝对到期时间。
-            resp.setIdleExpireTime(hasActiveRecord && idleTimeoutMillis > 0
-                ? DateUtil.date(lastActiveTime + idleTimeoutMillis).toLocalDateTime()
-                : null);
-            resp.setIdleExpired(idleExpired);
-            resp.setOnline(online);
+            // 没有活跃记录时不给出「预计失效」：前端此时回落到会话的绝对到期时间。
+            resp.setIdleExpireTime(presence.idleExpireAt() == null
+                ? null
+                : DateUtil.date(presence.idleExpireAt()).toLocalDateTime());
+            resp.setIdleExpired(presence.idleExpired());
+            resp.setOnline(presence.online());
             onlineUsers.add(resp);
         }
         // 登录时间可能缺失，排序必须空值安全。
