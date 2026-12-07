@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import top.continew.starter.auth.refresh.token.enums.RefreshTokenModeEnum;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
@@ -41,6 +42,11 @@ import java.util.stream.IntStream;
 class ClientReqValidationTest {
 
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+
+    @Test
+    void baselineRequestShouldHaveNoViolation() {
+        assertTrue(violatedProperties(validReq()).isEmpty());
+    }
 
     @Test
     void shouldRequireName() {
@@ -106,10 +112,17 @@ class ClientReqValidationTest {
         assertTrue(violated.containsAll(Set.of("accessPath", "denyPath", "ipWhitelist")));
     }
 
-    // 其余字段合法的基线请求，避免类级 SpEL 校验在空字段上抛异常
+    // 全部必填字段合法的基线请求：各用例只改动目标字段，违规只可能来自该字段
     private ClientReq validReq() {
         ClientReq req = new ClientReq();
         req.setName("管理后台");
+        req.setClientType("PC");
+        req.setAuthType(List.of("ACCOUNT"));
+        req.setActiveTimeout(1800L);
+        req.setTimeout(86400L);
+        req.setRefreshTokenTimeout(2_592_000L);
+        req.setRefreshTokenIdleTimeout(0L);
+        req.setRefreshTokenMode(RefreshTokenModeEnum.COOKIE);
         req.setIsConcurrent(true);
         req.setMaxLoginCount(-1);
         return req;

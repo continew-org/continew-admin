@@ -361,10 +361,19 @@ class SaExtensionInterceptorClientBoundaryTest {
     @Test
     void shouldClearUserContextBeforeBoundaryShortCircuit() throws Exception {
         boundary(paths(List.of(), List.of("/system/**")));
+        // 上下文归属当前登录：未清除时 getContext 会直接返回线程本地缓存，不再回源
+        UserContext owner = new UserContext();
+        owner.setId(1L);
+        SaSession session = mock(SaSession.class);
+        when(session.getModel(SaSession.USER, UserContext.class)).thenReturn(owner);
+        stpUtil.when(StpUtil::getSession).thenReturn(session);
+        stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn("1");
+        MockHttpServletResponse response = new MockHttpServletResponse();
 
-        interceptor.preHandle(request("/system/user"), new MockHttpServletResponse(),
-            new Object());
+        interceptor.preHandle(request("/system/user"), response, new Object());
 
+        assertEquals(403, response.getStatus());
+        stpUtil.verify(StpUtil::getSession, org.mockito.Mockito.times(1));
         // 短路后 afterCompletion 不再回调：残留的线程本地会被池化线程上的下一请求复用
         UserContextHolder.getContext();
         stpUtil.verify(StpUtil::getSession, org.mockito.Mockito.times(2));

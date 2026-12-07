@@ -61,6 +61,7 @@ class ClientIpResolverTest {
     @Test
     void shouldIgnoreForwardedForWhenHopsIsZero() {
         properties.setTrustedProxyAddresses(List.of("10.0.0.1"));
+        properties.setTrustedProxyHops(0);
         MockHttpServletRequest request = request("10.0.0.1", "203.0.113.5");
 
         assertEquals("10.0.0.1", resolver.resolve(request));

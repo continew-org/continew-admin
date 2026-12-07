@@ -46,6 +46,12 @@ class MultiClientLoginApiTest extends L3FixtureSupport {
 
     private static final String CLIENT_ID_HEADER = "X-Client-Id";
 
+    private static final String BINDING_MISMATCH_MSG = "请求头中的客户端标识与登录凭证不一致，请重新登录";
+
+    private static final String PATH_FORBIDDEN_MSG = "该客户端无权访问此接口";
+
+    private static final String IP_FORBIDDEN_MSG = "当前来源 IP 不在该客户端允许的范围内";
+
     /**
      * 非并发 + CURR_CLIENT_ID：同一客户端的新登录挤掉旧登录，同类型的另一客户端不受影响，
      * 登录设备列表只剩两个客户端各自的最新会话。
@@ -138,20 +144,15 @@ class MultiClientLoginApiTest extends L3FixtureSupport {
 
             assertOwner(asToken(denyToken).header(CLIENT_ID_HEADER, denyClient)
                 .get(USER_INFO_PATH), userId, username, "请求头与令牌客户端一致时放行");
-            Assertions.assertEquals(401, asToken(denyToken).get(USER_INFO_PATH).statusCode(),
+            assertRejected(asToken(denyToken).get(USER_INFO_PATH), 401, BINDING_MISMATCH_MSG,
                 "开启请求头绑定后缺少 X-Client-Id 应拒绝");
-            Assertions.assertEquals(401, asToken(denyToken).header(CLIENT_ID_HEADER, CLIENT_ID)
-                .get(USER_INFO_PATH)
-                .statusCode(), "X-Client-Id 与令牌客户端不一致应拒绝");
-
-            Response denied = asToken(denyToken).header(CLIENT_ID_HEADER, denyClient)
-                .get(LOG_PATH + "?page=1&size=10");
-            Assertions.assertEquals(403, denied.statusCode(),
-                "命中拒绝路径应返回 403，响应体：" + sanitize(denied.getBody().asString()));
-
-            Response ipDenied = asToken(ipToken).get(USER_INFO_PATH);
-            Assertions.assertEquals(403, ipDenied.statusCode(),
-                "来源 IP 不在白名单应返回 403，响应体：" + sanitize(ipDenied.getBody().asString()));
+            assertRejected(asToken(denyToken).header(CLIENT_ID_HEADER, CLIENT_ID)
+                .get(USER_INFO_PATH), 401, BINDING_MISMATCH_MSG, "X-Client-Id 与令牌客户端不一致应拒绝");
+            // 同一用户在默认客户端能访问日志列表（见末尾 pcAllowed），这里的拒绝只来自客户端边界
+            assertRejected(asToken(denyToken).header(CLIENT_ID_HEADER, denyClient)
+                .get(LOG_PATH + "?page=1&size=10"), 403, PATH_FORBIDDEN_MSG, "命中拒绝路径应拒绝");
+            assertRejected(asToken(ipToken).get(USER_INFO_PATH), 403, IP_FORBIDDEN_MSG,
+                "来源 IP 不在白名单应拒绝");
 
             Response pcAllowed = asToken(pcToken).get(LOG_PATH + "?page=1&size=10");
             assertBizOk(pcAllowed);
@@ -172,6 +173,12 @@ class MultiClientLoginApiTest extends L3FixtureSupport {
             .filter(row -> sessionId.equals(row.get("sessionId")))
             .findFirst()
             .orElseGet(() -> Assertions.fail("登录设备缺少会话 [" + sessionId + "]：" + rows));
+    }
+
+    private void assertRejected(Response response, int status, String msg, String stage) {
+        String body = sanitize(response.getBody().asString());
+        Assertions.assertEquals(status, response.statusCode(), stage + "，响应体：" + body);
+        Assertions.assertEquals(msg, response.jsonPath().getString("msg"), stage + "，响应体：" + body);
     }
 
     private void logoutIfPresent(String token, Map<String, String> cookies) {
