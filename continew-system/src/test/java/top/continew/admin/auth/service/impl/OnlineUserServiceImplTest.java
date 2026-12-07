@@ -54,6 +54,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 在线用户列表派生口径测试。
@@ -270,6 +271,34 @@ class OnlineUserServiceImplTest {
 
         assertEquals(1, result.size());
         assertEquals("张三三", result.get(0).getNickname());
+    }
+
+    @Test
+    void shouldExposeAccountTypeWithDefaultForSysUserSessions() {
+        stubTenantEnabled(false);
+        SessionView sysUser = session("session-1", 1L, "zhangsan", CLIENT_ID);
+        RefreshSession memberSession = new RefreshSession();
+        memberSession.setSessionId("session-2");
+        memberSession.setAccountType("MEMBER");
+        memberSession.setUserId(1L);
+        memberSession.setUsername("member");
+        memberSession.setNickname("member");
+        memberSession.setClientType("APP");
+        memberSession.setClientId(CLIENT_ID);
+        memberSession.setCreatedAt(now() - 90_000L);
+        memberSession.setLastRefreshAt(now() - 30_000L);
+        memberSession.setExpiresAt(now() + 3_600_000L);
+        when(sessionQueryService.listSessions(null)).thenReturn(List.of(sysUser, SessionView
+            .from(memberSession)));
+
+        Map<String, String> accountTypeBySessionId = onlineUserService.list(new OnlineUserQuery())
+            .stream()
+            .collect(
+                Collectors.toMap(OnlineUserResp::getSessionId, OnlineUserResp::getAccountType));
+
+        // 默认账号体系的会话不带账号类型，对外统一回落为 SYS_USER，主键相同也能区分
+        assertEquals(Map.of("session-1", "SYS_USER", "session-2", "MEMBER"),
+            accountTypeBySessionId);
     }
 
     @Test
