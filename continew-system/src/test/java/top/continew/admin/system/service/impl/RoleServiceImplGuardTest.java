@@ -41,6 +41,7 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.common.config.TenantExtensionProperties;
@@ -234,6 +235,21 @@ class RoleServiceImplGuardTest {
         roleService.create(req("custom"));
 
         verify(roleDeptService(), never()).add(any(), any());
+    }
+
+    @Test
+    void shouldCreateRoleWithSelfDataScope() {
+        stubRepeatQueries(false);
+        ArgumentCaptor<RoleDO> roleCaptor = ArgumentCaptor.forClass(RoleDO.class);
+
+        roleService.create(req("custom"));
+
+        verify(roleMapper).insert(roleCaptor.capture());
+        RoleDO created = roleCaptor.getValue();
+        assertEquals(Boolean.FALSE, created.getIsSystem());
+        assertEquals(DataScopeEnum.SELF, created.getDataScope());
+        assertEquals(Boolean.TRUE, created.getDeptCheckStrictly());
+        assertEquals(Boolean.TRUE, created.getMenuCheckStrictly());
     }
 
     @Test

@@ -16,6 +16,7 @@
 
 package top.continew.admin.system.service.impl;
 
+import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -97,8 +98,14 @@ public class RoleServiceImpl
         String code = req.getCode();
         this.checkCodeRepeat(code, null);
         this.checkCodeReserved(code);
-        // 基础新增接口只创建角色资料，数据范围由表默认值固定为仅本人，且不建立部门关联
-        return super.create(req);
+        // 基础新增接口只创建角色资料：数据范围固定为仅本人，且不建立部门关联
+        RoleDO role = BeanUtil.copyProperties(req, RoleDO.class);
+        role.setIsSystem(false);
+        role.setDataScope(DataScopeEnum.SELF);
+        role.setDeptCheckStrictly(true);
+        role.setMenuCheckStrictly(true);
+        baseMapper.insert(role);
+        return role.getId();
     }
 
     @Override

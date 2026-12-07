@@ -495,6 +495,7 @@ public class UserServiceImpl
         List<UserDO> usersToInsert = new ArrayList<>();
         List<UserDO> usersToUpdate = new ArrayList<>();
         List<UserRoleDO> userRoles = new ArrayList<>();
+        Set<Long> insertRoleIds = new HashSet<>();
         // ID生成器
         IdGenerator idGenerator = DefaultIdGeneratorProvider.INSTANCE.getShare();
         for (UserImportRowReq row : importRows) {
@@ -524,8 +525,8 @@ public class UserServiceImpl
                     userRoleService.listRoleIdByUserId(userId));
                 usersToUpdate.add(user);
             } else {
-                // 新增导入同样需要赋权校验，避免借导入绕过分配角色权限
-                this.checkAssignRolePermission(List.of(role.getId()), Collections.emptyList());
+                // 新增导入的赋权校验在循环外对角色集合统一执行，避免逐行重复查询角色
+                insertRoleIds.add(role.getId());
                 user.setId(idGenerator.generate());
                 user.setIsSystem(false);
                 user.setStatus(req.getDefaultStatus());
@@ -534,6 +535,7 @@ public class UserServiceImpl
             }
             userRoles.add(new UserRoleDO(user.getId(), role.getId()));
         }
+        this.checkAssignRolePermission(insertRoleIds, Collections.emptyList());
         doImportUser(usersToInsert, usersToUpdate, userRoles);
         // 角色变更后刷新在线用户上下文，完成后恢复当前操作人的上下文；须等事务提交，
         // 否则导入后续步骤失败回滚时，会话里会残留未落库的角色权限

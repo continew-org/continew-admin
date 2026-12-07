@@ -158,6 +158,8 @@ class PackageMenuRevokeApiTest extends L3FixtureSupport {
             execMysql("INSERT INTO sys_role_menu (role_id, menu_id, tenant_id) VALUES ("
                 + adminRoleId + ", 3000, " + tenantId + ")");
             normalRoleId = createRole("QA-PKGC-" + timestamp + "-R", "qa_pkgc_" + timestamp);
+            execMysql("INSERT INTO sys_role_menu (role_id, menu_id, tenant_id) VALUES ("
+                + normalRoleId + ", 3000, " + tenantId + ")");
 
             // 平台侧换套餐 A → B
             useTenant(DEFAULT_TENANT_ID);
@@ -180,6 +182,10 @@ class PackageMenuRevokeApiTest extends L3FixtureSupport {
                     .statusCode(),
                 "换套餐后旧令牌应 401"));
             awaitConsistency(() -> assertRoleMenusExactly(adminRoleId, packageMenuIdsB));
+            awaitConsistency(() -> Assertions.assertEquals("0", queryMysql(
+                "SELECT COUNT(*) FROM sys_role_menu WHERE role_id = " + normalRoleIdSnapshot
+                    + " AND menu_id = 3000")
+                .trim(), "非内置角色的套餐外菜单应一并清理"));
 
             // 重登后的权限树/权限快照/授权接口均以套餐 B 为上限
             useTenant(tenantIdSnapshot);

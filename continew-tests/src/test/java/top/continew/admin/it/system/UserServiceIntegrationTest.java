@@ -192,6 +192,7 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
         Long userId = userIdRef.get();
 
         UserReq req = buildUserReq(probeUsername, "回滚探针新昵称");
+        req.setDescription("回滚探针新描述");
         req.setRoleIds(List.of(SUPER_ADMIN_ROLE_ID));
         assertThatThrownBy(
             () -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService.update(req, userId)))
@@ -203,6 +204,9 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
             jdbcTemplate.queryForObject("SELECT nickname FROM sys_user WHERE id = ?", String.class,
                 userId);
         assertThat(nickname).as("拒绝后昵称应保持原值").isEqualTo(originalNickname);
+        String description = jdbcTemplate.queryForObject(
+            "SELECT description FROM sys_user WHERE id = ?", String.class, userId);
+        assertThat(description).as("拒绝后其他可写字段也应保持原值").isNull();
     }
 
     /**

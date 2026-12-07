@@ -16,6 +16,10 @@
 
 package top.continew.admin.tenant.config;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -54,7 +58,29 @@ class TenantPackageMenuHistoryCleanerTest {
             .run(null);
 
         verify(tenantService).cleanupOverPackageRoleMenus(10L, menuIds);
+        verify(tenantService, never()).cleanupOverPackageRoleMenus(eq(20L), anyList());
         verify(packageMenuService, never()).listMenuIdsByPackageId(1L);
+    }
+
+    @Test
+    void shouldContinueWithRemainingTenantsWhenOneCleanupFails() {
+        TenantService tenantService = mock(TenantService.class);
+        PackageMenuService packageMenuService = mock(PackageMenuService.class);
+        TenantExtensionProperties properties = new TenantExtensionProperties();
+        TenantDO brokenTenant = tenant(10L, 5L);
+        TenantDO healthyTenant = tenant(11L, 6L);
+        when(tenantService.list()).thenReturn(List.of(brokenTenant, healthyTenant));
+        List<Long> brokenMenuIds = List.of(100L);
+        List<Long> healthyMenuIds = List.of(200L);
+        when(packageMenuService.listMenuIdsByPackageId(5L)).thenReturn(brokenMenuIds);
+        when(packageMenuService.listMenuIdsByPackageId(6L)).thenReturn(healthyMenuIds);
+        doThrow(new IllegalStateException("bad tenant data")).when(tenantService)
+            .cleanupOverPackageRoleMenus(any(), anyList());
+
+        new TenantPackageMenuHistoryCleaner(tenantService, packageMenuService, properties)
+            .run(null);
+
+        verify(tenantService).cleanupOverPackageRoleMenus(11L, healthyMenuIds);
     }
 
     private TenantDO tenant(Long id, Long packageId) {

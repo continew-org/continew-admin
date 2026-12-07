@@ -189,6 +189,7 @@ class UserServiceImplImportRoleGuardTest {
 
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
             userService.importUser(req());
+            stpUtil.verify(() -> StpUtil.checkPermission("system:user:updateRole"));
         }
 
         verify(userRoleService).saveBatch(any());

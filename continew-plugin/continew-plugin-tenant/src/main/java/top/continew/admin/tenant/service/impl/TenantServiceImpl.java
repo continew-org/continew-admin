@@ -137,7 +137,7 @@ public class TenantServiceImpl extends
         this.checkDomainRepeat(req.getDomain(), id);
         TenantDO tenant = super.getById(id);
         // 变更套餐
-        if (!tenant.getPackageId().equals(req.getPackageId())) {
+        if (!Objects.equals(tenant.getPackageId(), req.getPackageId())) {
             packageService.checkStatus(req.getPackageId());
         }
     }

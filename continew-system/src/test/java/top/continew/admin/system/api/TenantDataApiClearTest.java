@@ -23,6 +23,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import cn.dev33.satoken.stp.StpUtil;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import top.continew.admin.common.api.tenant.PackageMenuApi;
@@ -54,9 +55,10 @@ import java.util.List;
 /**
  * 租户数据清理的删除目标回归测试。
  *
- * <p>{@code clear()} 需要分别清理消息表与消息日志表。两处删除若误用同一个 Mapper 类型，
- * 消息日志表的数据会残留。测试以纯 Mockito 构造实现类的全部构造器依赖，断言两个不同类型的
- * Mapper 各被删除一次，锁定清理目标与字段类型。</p>
+ * <p>{@code clear()} 需要分别清理消息表与消息日志表，并按租户用户逐一切出会话。两处删除若误用
+ * 同一个 Mapper 类型，消息日志表的数据会残留；会话未按用户切出则已签发的 Access Token 仍可访问。
+ * 测试以纯 Mockito 构造实现类的全部构造器依赖，断言两个不同类型的 Mapper 各被删除一次、用户
+ * 逐一被切出，锁定清理目标与字段类型。</p>
  *
  * @author Charles7c
  * @since 5.0.0
@@ -75,7 +77,7 @@ class TenantDataApiClearTest {
         FileService fileService = mock(FileService.class);
         when(fileService.list()).thenReturn(List.of());
         UserMapper userMapper = mock(UserMapper.class);
-        when(userMapper.selectList(any())).thenReturn(List.of());
+        when(userMapper.selectIdsByTenantId(any())).thenReturn(List.of(1L, 2L));
 
         TenantDataApiForSystemImpl api = new TenantDataApiForSystemImpl(
             mock(PackageMenuApi.class), mock(TenantApi.class), mock(UserRoleService.class),
@@ -89,10 +91,14 @@ class TenantDataApiClearTest {
 
         // TenantContextHolder 是静态租户上下文，L1 单测不启动 Spring，需替换其取值
         try (MockedStatic<TenantContextHolder> tenantContextHolder =
-            mockStatic(TenantContextHolder.class)) {
+            mockStatic(TenantContextHolder.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
             tenantContextHolder.when(TenantContextHolder::getTenantId).thenReturn(0L);
 
             api.clear();
+
+            stpUtil.verify(() -> StpUtil.kickout(1L));
+            stpUtil.verify(() -> StpUtil.kickout(2L));
         }
 
         verify(messageMapper, times(1)).delete(any());

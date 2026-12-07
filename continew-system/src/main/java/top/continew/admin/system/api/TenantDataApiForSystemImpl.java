@@ -164,13 +164,9 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
 
     private void invalidateSessions(Long tenantId) {
         sessionInvalidationService.invalidateTenant(tenantId);
-        // 刷新会话撤销只阻断续期，已签发 Access Token 须按用户踢出才会立即拒绝
-        List<Long> userIds = userMapper.selectList(Wrappers.<UserDO>query()
-            .select("id")
-            .eq("tenant_id", tenantId))
-            .stream()
-            .map(UserDO::getId)
-            .toList();
+        // 刷新会话撤销只阻断续期，已签发 Access Token 须按用户踢出才会立即拒绝；
+        // 启动巡检无登录上下文，用户 ID 查询不能走数据权限拦截
+        List<Long> userIds = userMapper.selectIdsByTenantId(tenantId);
         TransactionUtils.afterCommit(() -> userIds.forEach(StpUtil::kickout));
     }
 

@@ -31,7 +31,7 @@ import java.io.Serializable;
  * 角色创建或修改请求参数
  *
  * @author Charles7c
- * @since 1.0.0
+ * @since 5.0.0
  */
 @Data
 @Schema(description = "角色创建或修改请求参数")

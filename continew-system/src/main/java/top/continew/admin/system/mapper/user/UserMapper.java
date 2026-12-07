@@ -81,6 +81,18 @@ public interface UserMapper extends DataPermissionMapper<UserDO> {
     int deleteById(@Param("id") Serializable id);
 
     /**
+     * 根据租户查询用户 ID
+     *
+     * <p>租户清理与启动巡检在无登录上下文时执行，不能走数据权限拦截。</p>
+     *
+     * @param tenantId 租户 ID
+     * @return 用户 ID 列表
+     * @since 5.0.0
+     */
+    @Select("SELECT id FROM sys_user WHERE tenant_id = #{tenantId} AND deleted = 0")
+    List<Long> selectIdsByTenantId(@Param("tenantId") Long tenantId);
+
+    /**
      * 根据用户名查询
      *
      * @param username 用户名

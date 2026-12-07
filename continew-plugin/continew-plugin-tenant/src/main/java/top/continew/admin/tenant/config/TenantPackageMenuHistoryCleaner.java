@@ -17,6 +17,7 @@
 package top.continew.admin.tenant.config;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -41,6 +42,7 @@ import java.util.Objects;
  */
 @Component
 @ConditionalOnEnabledTenant
+@Slf4j
 @RequiredArgsConstructor
 public class TenantPackageMenuHistoryCleaner implements ApplicationRunner {
 
@@ -56,9 +58,14 @@ public class TenantPackageMenuHistoryCleaner implements ApplicationRunner {
             .filter(tenant -> tenant.getPackageId() != null)
             .filter(tenant -> !Objects.equals(tenant.getId(), defaultTenantId))
             .forEach(tenant -> {
-                List<Long> packageMenuIds =
-                    packageMenuService.listMenuIdsByPackageId(tenant.getPackageId());
-                tenantService.cleanupOverPackageRoleMenus(tenant.getId(), packageMenuIds);
+                try {
+                    List<Long> packageMenuIds =
+                        packageMenuService.listMenuIdsByPackageId(tenant.getPackageId());
+                    tenantService.cleanupOverPackageRoleMenus(tenant.getId(), packageMenuIds);
+                } catch (RuntimeException e) {
+                    // 单个租户数据异常不能阻断其余租户的收敛，更不能让应用启动失败
+                    log.warn("租户 [{}] 历史超套餐菜单清理失败，已跳过", tenant.getId(), e);
+                }
             });
     }
 }

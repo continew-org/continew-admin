@@ -178,6 +178,20 @@ class TenantServiceImplTest {
     }
 
     @Test
+    void shouldCheckPackageOnUpdateWhenLegacyTenantHasNoPackage() {
+        stubExistsQuery(false);
+        TenantDO tenant = new TenantDO();
+        tenant.setId(TENANT_ID);
+        doReturn(tenant).when(tenantService).getById(TENANT_ID);
+        TenantReq req = req();
+        req.setPackageId(PACKAGE_ID);
+
+        tenantService.beforeUpdate(req, TENANT_ID);
+
+        verify(packageService).checkStatus(PACKAGE_ID);
+    }
+
+    @Test
     void shouldSkipPackageCheckOnUpdateWhenPackageUnchanged() {
         stubExistsQuery(false);
         TenantDO tenant = new TenantDO();
