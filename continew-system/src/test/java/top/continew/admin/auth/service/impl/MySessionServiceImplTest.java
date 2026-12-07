@@ -31,14 +31,18 @@ import org.junit.jupiter.api.Test;
 import top.continew.admin.auth.model.SessionPresence;
 import top.continew.admin.auth.model.resp.MySessionResp;
 import top.continew.admin.auth.service.SessionPresenceResolver;
+import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.starter.auth.refresh.token.model.RefreshSession;
 import top.continew.starter.auth.refresh.token.model.SessionView;
 import top.continew.starter.auth.refresh.token.service.SessionInvalidationService;
 import top.continew.starter.auth.refresh.token.service.SessionQueryService;
 import top.continew.starter.core.exception.BusinessException;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.stream.Collectors;
 
 /**
@@ -121,11 +125,35 @@ class MySessionServiceImplTest {
         when(sessionQueryService.getSession("session-missing")).thenReturn(null);
 
         // 他人会话与缺失会话统一报「不存在」，不泄露会话是否真实存在
-        assertThrows(BusinessException.class,
+        BusinessException foreignError = assertThrows(BusinessException.class,
             () -> mySessionService.revoke(USER_ID, "session-foreign", CURRENT_SESSION_ID));
-        assertThrows(BusinessException.class,
+        BusinessException missingError = assertThrows(BusinessException.class,
             () -> mySessionService.revoke(USER_ID, "session-missing", CURRENT_SESSION_ID));
+        assertEquals("登录会话不存在", foreignError.getMessage());
+        assertEquals(missingError.getMessage(), foreignError.getMessage());
         verify(sessionInvalidationService, never()).revokeSession(any());
+    }
+
+    @Test
+    void shouldConvertTimesInBusinessZoneRegardlessOfJvmDefault() {
+        long createdAt = now() - 60_000L;
+        long expiresAt = now() + 3_600_000L;
+        when(sessionQueryService.listSessionsByUser(USER_ID)).thenReturn(List.of(session(
+            CURRENT_SESSION_ID, createdAt, expiresAt)));
+        when(sessionPresenceResolver.resolve(any())).thenAnswer(invocation -> presenceFor(
+            invocation.getArgument(0)));
+        TimeZone original = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        try {
+            MySessionResp resp = mySessionService.list(USER_ID, CURRENT_SESSION_ID).get(0);
+
+            assertEquals(LocalDateTime.ofInstant(Instant.ofEpochMilli(createdAt),
+                GlobalConstants.DEFAULT_ZONE_ID), resp.getLoginTime());
+            assertEquals(LocalDateTime.ofInstant(Instant.ofEpochMilli(expiresAt),
+                GlobalConstants.DEFAULT_ZONE_ID), resp.getSessionExpireTime());
+        } finally {
+            TimeZone.setDefault(original);
+        }
     }
 
     @Test

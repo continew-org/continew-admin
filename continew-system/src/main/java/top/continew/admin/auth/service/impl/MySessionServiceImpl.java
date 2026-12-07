@@ -16,7 +16,6 @@
 
 package top.continew.admin.auth.service.impl;
 
-import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -24,11 +23,14 @@ import top.continew.admin.auth.model.SessionPresence;
 import top.continew.admin.auth.model.resp.MySessionResp;
 import top.continew.admin.auth.service.MySessionService;
 import top.continew.admin.auth.service.SessionPresenceResolver;
+import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.starter.auth.refresh.token.model.SessionView;
 import top.continew.starter.auth.refresh.token.service.SessionInvalidationService;
 import top.continew.starter.auth.refresh.token.service.SessionQueryService;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -66,10 +68,10 @@ public class MySessionServiceImpl implements MySessionService {
             resp.setAddress(session.getAddress());
             resp.setBrowser(session.getBrowser());
             resp.setOs(session.getOs());
-            resp.setLoginTime(DateUtil.date(session.getCreatedAt()).toLocalDateTime());
-            resp.setLastActiveTime(DateUtil.date(presence.lastActiveTime()).toLocalDateTime());
+            resp.setLoginTime(toLocalDateTime(session.getCreatedAt()));
+            resp.setLastActiveTime(toLocalDateTime(presence.lastActiveTime()));
             resp.setActiveTimeExact(presence.activeTimeExact());
-            resp.setSessionExpireTime(DateUtil.date(session.getExpiresAt()).toLocalDateTime());
+            resp.setSessionExpireTime(toLocalDateTime(session.getExpiresAt()));
             resp.setOnline(presence.online());
             resp.setIdleExpired(presence.idleExpired());
             return resp;
@@ -128,5 +130,16 @@ public class MySessionServiceImpl implements MySessionService {
             .filter(session -> session.getExpiresAt() > now)
             .sorted(Comparator.comparing(SessionView::getCreatedAt).reversed())
             .toList();
+    }
+
+    /**
+     * 按业务时区换算会话时刻，与登录时间等其他业务时间一致，不受 JVM 默认时区影响
+     *
+     * @param epochMilli 时刻（epoch 毫秒）
+     * @return 业务时区的本地时间
+     */
+    private static LocalDateTime toLocalDateTime(long epochMilli) {
+        return LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMilli),
+            GlobalConstants.DEFAULT_ZONE_ID);
     }
 }
