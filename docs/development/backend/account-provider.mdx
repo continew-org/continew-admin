@@ -16,6 +16,8 @@ description: 说明如何让 ContiNew Admin 同时服务 sys_user 与另一张�
 
 默认账号体系的登录标识与升级前一致，Redis 键与存量会话都不需要迁移。账号类型只能由字母、数字和下划线组成，以字母开头，最长 32 个字符，不含分隔符 `-`。常量与换算方法在 `AccountTypes`（`top.continew.admin.common.api.auth`），登录标识的拼接与解析使用 Starter 的 `AuthAccountId`。
 
+登录标识只由账号类型与账号 ID 组成，不含租户。同一账号类型下的账号 ID 必须全局唯一，多租户时也不能在不同租户间重复，例如使用雪花 ID 而不是按租户自增的主键。否则不同租户的两个账号会共用同一个账号级 Session，相互顶下线，「登录设备」也会列出对方的会话。
+
 账号类型相关的状态分三处。
 
 - `sys_client.account_type`：客户端登录哪张用户表，见[客户端配置](/docs/admin/manual/system/client)；
