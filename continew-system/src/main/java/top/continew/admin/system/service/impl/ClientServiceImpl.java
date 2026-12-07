@@ -20,6 +20,7 @@ import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.codec.Base64;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.SecureUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.auth.adapter.ClientPolicyLockTargetResolver;
 import top.continew.admin.auth.model.query.OnlineUserQuery;
 import top.continew.admin.auth.service.OnlineUserService;
+import top.continew.admin.auth.support.IpRange;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.mapper.ClientMapper;
@@ -41,6 +43,7 @@ import top.continew.starter.core.constant.StringConstants;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * 客户端业务实现
@@ -55,6 +58,8 @@ public class ClientServiceImpl
     extends BaseServiceImpl<ClientMapper, ClientDO, ClientResp, ClientResp, ClientQuery, ClientReq>
     implements ClientService {
 
+    private static final Pattern PATH_WHITESPACE = Pattern.compile("\\s");
+
     private final OnlineUserService onlineUserService;
     private final SessionInvalidationService sessionInvalidationService;
 
@@ -64,11 +69,63 @@ public class ClientServiceImpl
             .replace(StringConstants.SLASH, StringConstants.EMPTY)
             .replace(StringConstants.PLUS, StringConstants.EMPTY)));
         this.checkIdleTimeout(req);
+        this.normalizeBoundary(req);
+        this.checkClientKeyRepeat(req.getClientKey(), null);
     }
 
     @Override
     protected void beforeUpdate(ClientReq req, Long id) {
         this.checkIdleTimeout(req);
+        this.normalizeBoundary(req);
+        this.checkClientKeyRepeat(req.getClientKey(), id);
+    }
+
+    /**
+     * 规范化并校验访问边界字段
+     *
+     * <p>列表去除首尾空白并去重，未提交（null）按空列表处理：更新是整体覆盖，空列表表示清除规则。
+     * 空白的客户端标识视为未设置。</p>
+     *
+     * @param req 客户端请求参数
+     */
+    private void normalizeBoundary(ClientReq req) {
+        req.setClientKey(StrUtil.emptyToNull(StrUtil.trim(req.getClientKey())));
+        req.setStrictClientBinding(Boolean.TRUE.equals(req.getStrictClientBinding()));
+        List<String> accessPath = this.distinctTrimmed(req.getAccessPath());
+        accessPath.forEach(this::checkPath);
+        req.setAccessPath(accessPath);
+        List<String> denyPath = this.distinctTrimmed(req.getDenyPath());
+        denyPath.forEach(this::checkPath);
+        req.setDenyPath(denyPath);
+        List<String> ipWhitelist = this.distinctTrimmed(req.getIpWhitelist());
+        ipWhitelist.forEach(ip -> AdminMessages.check(IpRange.parse(ip) == null,
+            "auth.client.ipInvalid", ip));
+        req.setIpWhitelist(ipWhitelist);
+    }
+
+    private List<String> distinctTrimmed(List<String> values) {
+        if (values == null) {
+            return new ArrayList<>();
+        }
+        return new ArrayList<>(values.stream()
+            .map(value -> value == null ? StringConstants.EMPTY : value.trim())
+            .distinct()
+            .toList());
+    }
+
+    private void checkPath(String path) {
+        AdminMessages.check(!path.startsWith(StringConstants.SLASH) || PATH_WHITESPACE.matcher(path)
+            .find(), "auth.client.pathInvalid", path);
+    }
+
+    private void checkClientKeyRepeat(String clientKey, Long id) {
+        if (clientKey == null) {
+            return;
+        }
+        AdminMessages.check(baseMapper.lambdaQuery()
+            .eq(ClientDO::getClientKey, clientKey)
+            .ne(id != null, ClientDO::getId, id)
+            .exists(), "auth.client.keyDuplicate", clientKey);
     }
 
     /**
