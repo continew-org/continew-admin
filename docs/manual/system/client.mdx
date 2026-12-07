@@ -15,6 +15,7 @@ description: 多端认证客户端的维护，包括 Token 有效期、Refresh T
 | `name` | 客户端名称，必填，最长 50 个字符 |
 | `client_key` | 客户端语义标识（如 `admin-pc`），可空，非空时全表唯一，格式为小写字母、数字、短横线，以字母或数字开头，最长 50 个字符 |
 | `client_type` | 客户端类型，取值来自字典 `client_type`（PC、ANDROID、XCX） |
+| `account_type` | 账号类型，决定该客户端登录哪张用户表，取值为已注册的账号体系，默认 `SYS_USER`（系统用户），最长 32 个字符 |
 | `auth_type` | 允许的认证方式（JSON 数组），取值见 `AuthTypeEnum` |
 | `active_timeout` | Token 最低活跃频率（秒），-1 表示不限制 |
 | `timeout` | Token 有效期（秒），-1 表示永不过期，默认 2592000 |
@@ -31,7 +32,18 @@ description: 多端认证客户端的维护，包括 Token 有效期、Refresh T
 | `strict_client_binding` | 是否要求请求头 `X-Client-Id` 与令牌中的客户端 ID 一致，默认 false |
 | `status` | 状态（1：启用；2：禁用） |
 
-存量客户端升级后，`name` 按客户端类型回填（PC 为「桌面端」，ANDROID 为「安卓」，XCX 为「小程序」，其他类型沿用类型值），新增的四项边界字段均为不限制。
+存量客户端升级后，`account_type` 回填为 `SYS_USER`，`name` 按客户端类型回填（PC 为「桌面端」，ANDROID 为「安卓」，XCX 为「小程序」，其他类型沿用类型值），新增的四项边界字段均为不限制。
+
+## 账号类型
+
+一套后端可以同时服务系统用户（`sys_user`）与其他独立用户表（例如外部会员）。客户端的 `account_type` 指明它登录哪一张用户表，表单里的「账号类型」下拉选项来自后端已注册的账号体系（`GET /system/common/account-type`），新增和修改时传入未注册的类型会被拒绝。
+
+- 默认值 `SYS_USER`，行为与升级前完全一致，登录标识仍是纯数字的用户 ID；
+- 其他账号类型的登录标识为 `{账号类型}-{账号 ID}`，例如会员 1 的登录标识是 `MEMBER-1`。会话、并发策略、强退都按登录标识隔离，两张表中主键相同的账号不会互相顶下线；
+- 登录时按「客户端的账号类型 + 请求的认证方式」选择登录处理器。该账号体系没有对应认证方式的处理器时，返回「不支持的认证类型」，不会借用系统用户的处理器；
+- 修改客户端的账号类型会撤销该客户端的全部会话。
+
+在线用户与个人登录设备的列表都带有 `accountType` 字段。接入新的账号体系见 [接入独立用户表](/docs/admin/development/backend/account-provider)。
 
 ## 认证方式
 
@@ -134,5 +146,6 @@ Refresh Token 是 4.2 引入的双令牌机制（`continew-starter-auth-refresh-
 - [ClientReq](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/system/model/req/ClientReq.java)（字段校验规则）
 - [ClientPolicyCache](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/auth/support/ClientPolicyCache.java)（策略与访问边界的整表快照）
 - [SaExtensionInterceptor](https://github.com/continew-org/continew-admin/blob/dev/continew-server/src/main/java/top/continew/admin/config/satoken/SaExtensionInterceptor.java)（访问边界判定入口）
+- [AccountProvider](https://github.com/continew-org/continew-admin/blob/dev/continew-common/src/main/java/top/continew/admin/common/api/auth/AccountProvider.java)（账号体系 SPI）
 - [AuthTypeEnum](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/auth/enums/AuthTypeEnum.java)（认证方式枚举）
 - [前端页面 continew-ui/src/routes/(main)/(app)/system/config](https://github.com/continew-org/continew-admin/tree/dev/continew-ui/src/routes/(main)/(app)/system/config)（客户端配置为该页的一个页签）

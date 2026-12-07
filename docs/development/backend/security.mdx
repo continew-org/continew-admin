@@ -33,6 +33,8 @@ Refresh Token 的密钥来自独立环境变量 `REFRESH_TOKEN_SECRET`，配置�
 
 清理入口在 `SaExtensionInterceptor`：`preHandle` 抛出异常时 Spring 不回调该拦截器的 `afterCompletion`，异常分支 `UserContextHolder.clearContext()` 后原样抛出；401、403 短路分支返回 `false` 前同样清除；正常放行的请求由 `afterCompletion` 清除。
 
+账号级与会话级信息分开存放。`UserContext` 存在按登录标识共享的账号级 SaSession 里，同一账号多端并发登录时共用一份，所以只放账号自身的字段（含 `accountType` 与 `tenantId`），不含客户端信息。客户端 ID、客户端类型属于单次登录，只写在 Access Token 的声明里，经 `UserContextHolder.getExtraContext()` 读取。升级前写入 Redis 的 `UserContext` JSON 仍带 `clientId`、`clientType` 字段，反序列化时被忽略，存量会话无需迁移。
+
 需要同步在线用户权限数据时调用 `UserContextHolder.updateSessionContext(context)`，它只写用户级 SaSession，不改动当前线程。`setContext(context)` 会同时写线程本地，用于上下文属主就是当前登录用户的场景（如 `AuthTokenServiceImpl` 登录签发令牌）。
 
 ## 密码加密传输

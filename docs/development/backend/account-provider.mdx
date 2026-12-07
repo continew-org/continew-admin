@@ -1,0 +1,185 @@
+---
+title: 接入独立用户表
+description: 说明如何让 ContiNew Admin 同时服务 sys_user 与另一张用户表，包括账号类型、登录标识、AccountProvider 与登录处理器的实现步骤。
+---
+
+一套后端同时服务系统用户（`sys_user`）与另一张用户表（例如外部会员）时，两张表的主键可能相同。会话、权限、强退如果只按用户 ID 区分，会员 1 登录会顶掉系统用户 1，给会员 1 强退也会撤销系统用户 1。账号类型用来区分这两种账号。
+
+业务项目接入新用户表只需要三样东西：一个 `AccountProvider` 实现、一个或多个登录处理器、一条客户端记录。核心认证链路不需要改动。
+
+## 账号类型与登录标识
+
+| 账号类型 | 对应的 Starter 账号类型 | Sa-Token 登录标识 |
+|:---------|:------------------------|:------------------|
+| `SYS_USER`（默认） | 空 | 纯数字的用户 ID，例如 `1` |
+| 其他，例如 `MEMBER` | 原样传入 | `{账号类型}-{账号 ID}`，例如 `MEMBER-1` |
+
+默认账号体系的登录标识与升级前一致，Redis 键与存量会话都不需要迁移。账号类型只能由字母、数字和下划线组成，以字母开头，最长 32 个字符，不含分隔符 `-`。常量与换算方法在 `AccountTypes`（`top.continew.admin.common.api.auth`），登录标识的拼接与解析使用 Starter 的 `AuthAccountId`。
+
+账号类型相关的状态分三处。
+
+- `sys_client.account_type`：客户端登录哪张用户表，见[客户端配置](/docs/admin/manual/system/client)；
+- `UserContext.accountType`：当前登录账号的类型，账号级字段，同一账号不会变；
+- Starter 的 Refresh Session：会话索引、并发策略锁与安全版本都按账号标识隔离。
+
+## 实现步骤
+
+### 1. 实现 AccountProvider
+
+`AccountProvider` 位于 `continew-common` 的 `top.continew.admin.common.api.auth` 包。一个账号体系对应一个实现，注册为 Spring Bean 即可，同一个账号类型注册两个实现时应用启动失败。
+
+| 方法 | 职责 |
+|:-----|:-----|
+| `getAccountType()` | 返回账号类型 |
+| `getLabel()` | 客户端配置页下拉框的展示名，默认就是账号类型 |
+| `reload(accountId, tenantId)` | 按 ID 重新加载账号并复查状态。账号不存在返回 `null`，账号被禁用等不可登录的情况抛业务异常 |
+| `buildContext(account, tenantId)` | 构建权限与角色上下文 |
+
+`reload` 在登录锁内和刷新令牌时都会调用，是账号状态的最终复查点。刷新令牌时它抛出的业务异常会被转换为 401 并撤销会话。`buildContext` 每次登录与刷新都会重新执行，权限变更因此在刷新后生效。
+
+`reload` 返回的 `AuthAccount` 提供账号 ID、用户名、昵称与凭证版本。认证服务把前三项统一写入 `UserContext`，用户名和昵称也会显示在在线用户和个人登录设备里。凭证版本默认为 `null`，有密码概念的账号体系可以返回密码重置时间之类的值：登录锁内重新加载后与认证时的值不一致，说明认证期间凭证被改过，本次登录会被拒绝。
+
+```java
+@Component
+@RequiredArgsConstructor
+public class MemberAccountProvider implements AccountProvider {
+
+    private final MemberService memberService;
+
+    @Override
+    public String getAccountType() {
+        return "MEMBER";
+    }
+
+    @Override
+    public String getLabel() {
+        return "会员";
+    }
+
+    @Override
+    public AuthAccount reload(Long accountId, Long tenantId) {
+        MemberDO member = memberService.getById(accountId);
+        if (member == null) {
+            return null;
+        }
+        if (DisEnableStatusEnum.DISABLE.equals(member.getStatus())) {
+            throw new BusinessException("此账号已被禁用，如有疑问，请联系管理员");
+        }
+        return new MemberAccount(member);
+    }
+
+    @Override
+    public UserContext buildContext(AuthAccount account, Long tenantId) {
+        // 上下文会写进 Sa-Token 的 Session，集合使用 HashSet 等 JDK 常见集合
+        Set<String> permissions = new HashSet<>(Set.of("member:profile:view"));
+        return new UserContext(permissions, new HashSet<>(), null);
+    }
+}
+
+public record MemberAccount(MemberDO member) implements AuthAccount {
+
+    @Override
+    public Long getId() {
+        return member.getId();
+    }
+
+    @Override
+    public String getUsername() {
+        return member.getUsername();
+    }
+
+    @Override
+    public String getNickname() {
+        return member.getNickname();
+    }
+}
+```
+
+非系统用户账号的 `UserContext` 同样写入 Session，部门、密码过期等字段保持为空即可。`SaTokenPermissionImpl` 不区分账号体系，按上下文里的权限码与角色编码判定。
+
+### 2. 实现登录处理器
+
+登录处理器实现 `LoginHandler`，通过 `getAccountType()` 声明服务的账号类型，通过 `getAuthType()` 声明认证方式。同一个（账号类型，认证方式）组合只能有一个处理器，重复时应用启动失败。内置的四个处理器没有重写 `getAccountType()`，默认服务 `SYS_USER`。
+
+认证通过后调用 `AuthTokenService.issue`，传入账号类型与认证出的 `AuthAccount`，令牌签发、并发策略、Refresh Session 创建都由它完成。
+
+```java
+@Component
+@RequiredArgsConstructor
+public class MemberAccountLoginHandler implements LoginHandler<AccountLoginReq> {
+
+    private final MemberService memberService;
+    private final AuthTokenService authTokenService;
+
+    @Override
+    public LoginResp login(AccountLoginReq req, ClientResp client, HttpServletRequest request,
+        HttpServletResponse response) {
+        MemberDO member = memberService.authenticate(req.getUsername(), req.getPassword());
+        AdminMessages.reject(member == null, "auth.login.credentialsInvalid");
+        return authTokenService.issue("MEMBER", new MemberAccount(member), client,
+            TenantContextHolder.getTenantId(), request, response);
+    }
+
+    @Override
+    public void preLogin(AccountLoginReq req, ClientResp client, HttpServletRequest request) {
+        Validator.validate(req);
+    }
+
+    @Override
+    public void postLogin(AccountLoginReq req, ClientResp client, HttpServletRequest request) {
+    }
+
+    @Override
+    public AuthTypeEnum getAuthType() {
+        return AuthTypeEnum.ACCOUNT;
+    }
+
+    @Override
+    public String getAccountType() {
+        return "MEMBER";
+    }
+}
+```
+
+登录时按「客户端的 `account_type` + 请求的 `authType`」选择处理器。某账号体系下没有对应认证方式的处理器时，返回「不支持的认证类型」，不会落到系统用户的处理器上。
+
+### 3. 配置客户端
+
+在「系统管理 -> 系统配置 -> 客户端配置」新增一条客户端，账号类型选择 `MEMBER`，认证方式只勾选已有处理器的方式。会员端的 Token 策略、并发策略与访问边界都在这条记录里配置，规则与系统用户的客户端一致。
+
+<Callout type="warn">
+`UserContextHolder.getUserId()` 返回的是当前账号在自己用户表里的主键，系统用户专属接口（例如 `/auth/user/info`、`/system/**`）拿它当系统用户 ID 使用。非系统用户的客户端必须用 `access_path` 只放行自己的接口，或用 `deny_path` 拒绝 `/system/**` 等系统接口，不要让它访问系统用户的接口。
+</Callout>
+
+## 刷新与强退
+
+刷新令牌时，`RefreshAccessTokenIssuerImpl` 按 Refresh Session 记录的账号类型路由到对应的 `AccountProvider` 做复查与重新签发。会话账号类型与客户端当前的账号类型不一致，或账号类型没有注册对应实现时，刷新按 401 处理并撤销会话。
+
+撤销与查询时带上账号类型，不带账号类型的重载只作用于默认账号体系。
+
+```java
+// 只撤销会员 1，不影响系统用户 1
+sessionInvalidationService.invalidateUser("MEMBER", memberId);
+// 查询会员 1 的登录设备
+sessionQueryService.listSessionsByUser("MEMBER", memberId);
+```
+
+`OnlineUserService.kickOut(Long userId)` 与 `MessageServiceImpl` 的在线推送只面向系统用户。「个人登录设备」按当前登录账号的账号类型与 ID 查询和下线。在线用户、个人登录设备的响应带有 `accountType`，强退按会话 ID 进行，不会误伤主键相同的另一类账号。
+
+业务写操作需要与登录并发互斥时，可以用 Starter 的 `@AuthPolicyWriteLocked`，自定义解析器返回 `AuthPolicyLockTarget.user(new AuthAccountId("MEMBER", id))`。内置的用户维度解析器只按默认账号体系解析。
+
+## 其他约定
+
+- 操作日志的 `create_user` 只记录系统用户。非系统用户账号体系的登录、退出与普通请求，该字段留空；
+- 修改密码、重置密码等会影响登录凭证的操作，应调用 `invalidateUser("MEMBER", id)` 撤销该账号的会话；
+- AK/SK 签名请求（能力开放插件）不属于交互式登录，不经过账号体系；
+- 客户端信息只来自令牌声明，`UserContext` 不含客户端字段，详见[认证与安全](./security)。
+
+## 相关源码
+
+- [AccountProvider](https://github.com/continew-org/continew-admin/blob/dev/continew-common/src/main/java/top/continew/admin/common/api/auth/AccountProvider.java)（账号体系 SPI）
+- [AccountTypes](https://github.com/continew-org/continew-admin/blob/dev/continew-common/src/main/java/top/continew/admin/common/api/auth/AccountTypes.java)（账号类型与登录标识换算）
+- [SysUserAccountProvider](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/auth/api/SysUserAccountProvider.java)（内置的系统用户实现，可作为完整参考）
+- [LoginHandlerFactory](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/auth/LoginHandlerFactory.java)（处理器按账号类型与认证类型索引）
+- [AuthTokenServiceImpl](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/auth/service/impl/AuthTokenServiceImpl.java)（令牌签发）
+- [MultiAccountIntegrationTest](https://github.com/continew-org/continew-admin/blob/dev/continew-tests/src/test/java/top/continew/admin/it/auth/MultiAccountIntegrationTest.java)（用内存中的假会员账号体系走完整登录链路的集成测试）
