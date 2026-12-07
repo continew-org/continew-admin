@@ -63,6 +63,8 @@ export interface DataResourceFieldResp {
   valueType: DataValueType
   /** Comma-separated operators allowed on this field; null or empty means all. */
   operators: string | null
+  /** Whether the column stores ciphertext and only supports equality operators with fixed values. */
+  encrypted?: boolean
   maskType: string
   sort: number
 }

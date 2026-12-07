@@ -17,13 +17,17 @@
 package top.continew.admin.system.config;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import cn.dev33.satoken.context.SaHolder;
+import cn.dev33.satoken.context.model.SaRequest;
 import cn.dev33.satoken.stp.StpUtil;
 import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.parser.CCJSqlParserUtil;
@@ -41,6 +45,10 @@ import top.continew.admin.system.model.entity.data.DataRuleDO;
 import top.continew.admin.system.service.DataResourceService;
 import top.continew.admin.system.service.DataRuleService;
 import top.continew.starter.extension.datapermission.annotation.DataPermission;
+import top.continew.starter.extension.datapermission.enums.DataScope;
+import top.continew.starter.extension.datapermission.exception.DataPermissionException;
+import top.continew.starter.extension.datapermission.model.RoleData;
+import top.continew.starter.extension.datapermission.model.UserData;
 import top.continew.starter.extension.datapermission.provider.DataPermissionUserDataProvider;
 
 import java.util.List;
@@ -68,7 +76,9 @@ class AdminDataPermissionHandlerTest {
     @BeforeEach
     void setUp() {
         DataPermissionUserDataProvider provider = mock(DataPermissionUserDataProvider.class);
-        when(provider.isFilter()).thenReturn(false);
+        when(provider.isFilter()).thenReturn(true);
+        when(provider.getUserData()).thenReturn(new UserData(1L, 1L, Set.of(new RoleData(1L,
+            DataScope.SELF))));
         dataResourceService = mock(DataResourceService.class);
         dataRuleService = mock(DataRuleService.class);
         dataRuleSqlBuilder = mock(DataRuleSqlBuilder.class);
@@ -85,11 +95,74 @@ class AdminDataPermissionHandlerTest {
     }
 
     @Test
-    void shouldNotFilterWhenNotLogin() throws Exception {
+    void shouldRejectWhenNotLogin() throws Exception {
         stpUtil.when(StpUtil::isLogin).thenReturn(false);
         Expression where = CCJSqlParserUtil.parseCondExpression("dept_id = 1");
 
+        assertThrows(DataPermissionException.class,
+            () -> handler.getSqlSegment(where, MAPPED_STATEMENT_ID));
+    }
+
+    @Test
+    void shouldNotFilterSignedRequest() throws Exception {
+        try (MockedStatic<SaHolder> saHolder = mockStatic(SaHolder.class)) {
+            SaRequest request = mock(SaRequest.class);
+            when(request.getParamNames()).thenReturn(Set.of("sign"));
+            saHolder.when(SaHolder::getRequest).thenReturn(request);
+            Expression where = CCJSqlParserUtil.parseCondExpression("dept_id = 1");
+
+            assertSame(where, handler.getSqlSegment(where, MAPPED_STATEMENT_ID));
+            verifyNoInteractions(dataResourceService, dataRuleService, dataRuleSqlBuilder);
+        }
+    }
+
+    @Test
+    void shouldRejectWhenContextMissing() {
+        stpUtil.when(StpUtil::isLogin).thenReturn(true);
+        userContextHolder.when(UserContextHolder::getContext).thenReturn(null);
+
+        assertThrows(DataPermissionException.class,
+            () -> handler.getSqlSegment(null, MAPPED_STATEMENT_ID));
+    }
+
+    @Test
+    void shouldRejectWhenContextCorrupted() {
+        UserContext context = context(false, false, new RoleContext(1L, "role", null));
+        stubLogin(context);
+
+        assertThrows(DataPermissionException.class,
+            () -> handler.getSqlSegment(null, MAPPED_STATEMENT_ID));
+    }
+
+    @Test
+    void shouldRejectOrdinaryUserWithoutRoleContext() {
+        UserContext context = mock(UserContext.class);
+        when(context.isSuperAdmin()).thenReturn(false);
+        when(context.getRoles()).thenReturn(null);
+        stubLogin(context);
+
+        assertThrows(DataPermissionException.class,
+            () -> handler.getSqlSegment(null, MAPPED_STATEMENT_ID));
+    }
+
+    @Test
+    void shouldNotFilterForSuperAdminWithoutRoleContext() throws Exception {
+        UserContext context = mock(UserContext.class);
+        when(context.isSuperAdmin()).thenReturn(true);
+        when(context.getRoles()).thenReturn(null);
+        stubLogin(context);
+        Expression where = CCJSqlParserUtil.parseCondExpression("dept_id = 1");
+
         assertSame(where, handler.getSqlSegment(where, MAPPED_STATEMENT_ID));
+    }
+
+    @Test
+    void shouldRejectWhenResourceMissing() {
+        stubLogin(context(false, false, new RoleContext(1L, "role", DataScopeEnum.ALL)));
+        when(dataResourceService.getByKey("system.user")).thenReturn(null);
+
+        assertThrows(DataPermissionException.class,
+            () -> handler.getSqlSegment(null, MAPPED_STATEMENT_ID));
     }
 
     @Test
@@ -102,7 +175,7 @@ class AdminDataPermissionHandlerTest {
 
     @Test
     void shouldNotFilterForExemptTenantAdmin() throws Exception {
-        stubLogin(context(false, true));
+        stubLogin(context(false, true, new RoleContext(1L, "admin", DataScopeEnum.SELF)));
         when(dataResourceService.getByKey("system.user")).thenReturn(resource(true));
         Expression where = CCJSqlParserUtil.parseCondExpression("dept_id = 1");
 
@@ -111,7 +184,7 @@ class AdminDataPermissionHandlerTest {
 
     @Test
     void shouldDenyTenantAdminWithoutRules() {
-        stubLogin(context(false, true));
+        stubLogin(context(false, true, new RoleContext(1L, "admin", DataScopeEnum.SELF)));
         when(dataResourceService.getByKey("system.user")).thenReturn(resource(false));
         when(dataRuleService.listActiveRules(anyLong(), any())).thenReturn(List.of());
 
@@ -122,7 +195,7 @@ class AdminDataPermissionHandlerTest {
 
     @Test
     void shouldApplyRulesAndIgnoreRoleScopeForTenantAdmin() {
-        stubLogin(context(false, true));
+        stubLogin(context(false, true, new RoleContext(1L, "admin", DataScopeEnum.SELF)));
         when(dataResourceService.getByKey("system.user")).thenReturn(resource(false));
         stubRules();
 
@@ -132,13 +205,39 @@ class AdminDataPermissionHandlerTest {
     }
 
     @Test
-    void shouldApplyAllDataScopeBeforeRules() throws Exception {
+    void shouldApplyAllDataScopeWithoutBuildingRules() throws Exception {
         stubLogin(context(false, false, new RoleContext(1L, "role", DataScopeEnum.ALL)));
         when(dataResourceService.getByKey("system.user")).thenReturn(resource(false));
-        stubRules();
         Expression where = CCJSqlParserUtil.parseCondExpression("dept_id = 1");
 
         assertSame(where, handler.getSqlSegment(where, MAPPED_STATEMENT_ID));
+        verifyNoInteractions(dataRuleService, dataRuleSqlBuilder);
+    }
+
+    @Test
+    void shouldDenyAllForOrdinaryUserWithoutRoles() {
+        stubLogin(context(false, false));
+        when(dataResourceService.getByKey("system.user")).thenReturn(resource(false));
+
+        Expression expression = handler.getSqlSegment(null, MAPPED_STATEMENT_ID);
+
+        assertTrue(expression.toString().contains("1 = 0"));
+        verifyNoInteractions(dataRuleService, dataRuleSqlBuilder);
+    }
+
+    @Test
+    void shouldFailCloseWhenRuleCannotBeBuilt() {
+        stubLogin(context(false, false, new RoleContext(1L, "role", DataScopeEnum.SELF)));
+        when(dataResourceService.getByKey("system.user")).thenReturn(resource(false));
+        DataRuleDO rule = new DataRuleDO();
+        rule.setId(10L);
+        when(dataRuleService.listActiveRules(anyLong(), any())).thenReturn(List.of(rule));
+        when(dataRuleService.mapConditions(any())).thenReturn(Map.of());
+        when(dataRuleSqlBuilder.build(any(), any(), any(), any()))
+            .thenThrow(new DataPermissionException("broken rule"));
+
+        assertThrows(DataPermissionException.class,
+            () -> handler.getSqlSegment(null, MAPPED_STATEMENT_ID));
     }
 
     @Test
@@ -150,6 +249,7 @@ class AdminDataPermissionHandlerTest {
         Expression expression = handler.getSqlSegment(null, MAPPED_STATEMENT_ID);
 
         assertTrue(expression.toString().contains("dept_id = 7"));
+        assertTrue(expression.toString().contains(" OR "));
     }
 
     private void stubLogin(UserContext context) {

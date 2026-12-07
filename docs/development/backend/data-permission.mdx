@@ -38,7 +38,9 @@ Starter 的 `DefaultDataPermissionHandler` 对标注 `@DataPermission` 的 Mappe
 
 | 当前身份 | 资源配置 | 追加的条件 |
 |:---------|:---------|:-----------|
-| 未登录（登录、刷新令牌等场景） | 任意 | 不追加，避免用户尚未建立上下文时误过滤 |
+| 未登录 | 任意 | 抛出 `DataPermissionException`，查询中断 |
+| 已登录但用户上下文缺失或损坏 | 任意 | 抛出 `DataPermissionException`，查询中断 |
+| 资源未注册或已停用 | 任意 | 抛出 `DataPermissionException`，查询中断 |
 | 超级管理员 | 任意 | 不追加 |
 | 租户管理员 | `admin_exempt = 1` | 不追加 |
 | 租户管理员 | 未豁免且未绑定规则 | `1 = 0`，查询不到任何行 |
@@ -47,9 +49,13 @@ Starter 的 `DefaultDataPermissionHandler` 对标注 `@DataPermission` 的 Mappe
 | 普通用户 | 无规则 | 原有角色数据范围条件 |
 | 普通用户 | 有规则 | `(角色数据范围条件) OR (规则条件)`，多个规则之间再按 OR 合并 |
 
-「未登录」判断放在 admin 侧：`StpUtil.isLogin()` 与 `UserContextHolder.getContext()` 都包在 `SaTokenException` 捕获里，登录、刷新令牌等尚未建立登录态的查询不会因为读取用户上下文失败而中断。
+受保护查询一旦无法确定当前身份或规则，直接失败而不是退回未过滤结果：
 
-规则条件构造失败、字段或运算符不受支持、列名不合法时统一抛 `DataPermissionException`，查询直接中断（fail-close），不会退回未过滤的 SQL。
+- `StpUtil.isLogin()` 抛出的 `SaTokenException` 只按「未登录」处理；登录成功后读取 `UserContext` 失败、上下文为空、用户 ID 为空、角色集合为空或任一角色缺少数据范围，统一视为「用户上下文缺失或损坏」。
+- 资源未在 `sys_data_resource` 注册，或 `status` 已停用，抛出「数据资源不存在或已停用」。
+- 规则没有条件、字段未注册、运算符或值来源不兼容、列名不合法时抛出 `DataPermissionException`，SQL 不会执行。
+
+身份读取（登录、刷新令牌、个人中心）使用未标注 `@DataPermission` 的专用方法，不经过上述失败关闭分支；不要把「未登录的受保护查询」与「身份读取」混为一谈。
 
 ## 数据资源与规则
 
@@ -58,7 +64,7 @@ Starter 的 `DefaultDataPermissionHandler` 对标注 `@DataPermission` 的 Mappe
 | 表 | 作用 | 租户隔离 |
 |:---|:-----|:---------|
 | `sys_data_resource` | 资源定义，记录资源标识、表名、部门列、归属人列、租户管理员是否豁免 | 平台全局 |
-| `sys_data_resource_field` | 资源字段，记录字段标识、列名、值类型、支持的运算符、脱敏类型 | 平台全局 |
+| `sys_data_resource_field` | 资源字段，记录字段标识、列名、值类型、支持的运算符、是否加密、脱敏类型 | 平台全局 |
 | `sys_data_rule` | 规则主体，按资源分组 | 租户内 |
 | `sys_data_rule_condition` | 规则条件，按顺序保存逻辑关系与值来源 | 租户内 |
 | `sys_role_data_rule` | 角色与规则的绑定 | 租户内 |
@@ -66,9 +72,21 @@ Starter 的 `DefaultDataPermissionHandler` 对标注 `@DataPermission` 的 Mappe
 
 资源表登记在 `continew-starter.tenant.ignore-tables`，所有租户共用同一份资源与字段定义；规则、条件与绑定关系带 `tenant_id`，各租户只能看到和维护自己的规则。内置资源 `system.user` 的 `admin_exempt` 为真，租户管理员在用户数据上不受规则约束。
 
-条件支持的值来源有 `FIXED`、`CURRENT_USER`、`CURRENT_DEPT`、`CURRENT_ROLE`，后三种在查询时从当前用户上下文取值。`IN`、`NOT_IN` 的固定值按英文逗号拆分；条件值为空时，`IN` 生成 `1 = 0`，`NOT_IN` 生成 `1 = 1`。
+条件支持的值来源有 `FIXED`、`CURRENT_USER`、`CURRENT_DEPT`、`CURRENT_ROLE`，后三种在查询时从当前用户上下文取值，且只允许用于 `NUMBER` 类型字段；切换字段导致当前值来源不可用时，界面会重置为固定值。`IN`、`NOT_IN` 的固定值按英文逗号拆分，拆分后至少保留一个非空项才算合法；空串、纯空白或仅逗号在保存与查询两侧都会被拒绝，不再生成恒真或恒假条件。字段的 `operators` 为空表示不限制运算符，非空时只允许其中列出的运算符。
 
 `DataRuleSqlBuilder` 负责把规则转成 SQL 片段，只接受白名单内的标识符、数值与日期格式，字符串做转义，不拼接用户直接输入的 SQL。规则之间用 `OR` 连接；规则内部条件从左到右依次组合，每一步用括号显式包裹，例如 `A OR B AND C` 会生成 `((A OR B) AND C)`，不依赖数据库默认优先级。规则未配置任何条件时直接抛异常（fail-close），不退化为放行。
+
+### 加密字段
+
+字段被 `@FieldEncrypt` 加密存储时，`sys_data_resource_field.encrypted` 置为 1，表示该列存的是密文。加密字段的规则限制如下：
+
+- 仅支持 `EQ`、`NE`、`IN`、`NOT_IN` 四种运算符；`LIKE`、`NOT_LIKE`、区间比较等无法对密文生效的运算符在保存和查询时都会被拒绝。
+- 值来源仅支持 `FIXED`。`CURRENT_USER`、`CURRENT_DEPT`、`CURRENT_ROLE` 取到的是明文 ID 或编码，无法与密文比较。
+- 固定值按现有 `EncryptHelper` 加密后参与 SQL 比较，`IN`、`NOT_IN` 先按逗号拆分再逐个加密；拆分后为空同样拒绝保存与查询。
+- `phone`、`email` 的 `EQ`、`NE`、`IN`、`NOT_IN` 都有真实密文列的集成测试，空列表分支由单元测试覆盖。
+- 加密是确定性的，同明文得到同密文，因此等值与集合比较可以直接命中；不要为规则另建加密实现。
+
+用户资源的 `phone`、`email` 通过增量 Liquibase 变更集登记为加密字段，并把运算符收敛为 `EQ,NE,IN,NOT_IN`；不要修改已合并的初始化变更集。
 
 ## 角色数据权限接口
 
@@ -107,7 +125,7 @@ IPage<GoodsDetailResp> selectGoodsPage(@Param("page") IPage<GoodsDO> page,
     @Param(Constants.WRAPPER) Wrapper<GoodsDO> queryWrapper);
 ```
 
-`@DataScopeResource` 由处理器按 `MappedStatement` 的 Mapper 类与方法名反射读取，只对显式标注的方法生效。`DataPermissionMapper` 继承来的 `selectList`、`selectById`、`deleteById` 等方法如果要叠加规则，需要在 Mapper 中重写并补上注解，否则只应用角色数据范围。
+`@DataScopeResource` 由处理器按 `MappedStatement` 的 Mapper 类与方法名反射读取，只对显式标注的方法生效。只有同时标注 `@DataPermission` 的方法才会进入 SQL 改写；`DataPermissionMapper` 也只对 `selectList`（含分页重载）与 `deleteById` 标注，`selectById`、`selectCount`、`updateById`、`deleteByIds` 以及方法上的 `@Select` 都不会被拦截。需要保护其他方法时，在 Mapper 中重写并补上 `@DataPermission`，叠加规则时再加 `@DataScopeResource`，并用集成测试验证实际执行的 SQL。
 
 身份读取不要叠加数据权限：登录、刷新令牌与个人中心在完整用户上下文建立前就要读取用户，`selectById`、`updateById` 保持无注解；业务详情与更新先用带数据权限的 `selectList` 校验行范围，查不到即视为不存在。
 
@@ -132,6 +150,45 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 </Step>
 </Steps>
 
+## 拦截范围
+
+数据权限只改写标注 `@DataPermission` 的 Mapper 方法，是否存在业务注解不代表其他 SQL 已受保护。当前实际接入范围：
+
+| 方法 | 是否拦截 | 说明 |
+|:-----|:---------|:-----|
+| `UserMapper.selectList(Wrapper)` | 是 | 数据范围 + 资源规则 |
+| `UserMapper.selectList(IPage, Wrapper)` | 是 | 数据范围 + 资源规则 |
+| `UserMapper.selectUserPage` / `selectUserList` | 是 | 联表查询，按 `tableAlias = "t1"` 定位主表 |
+| `UserMapper.deleteById` | 标注但运行不可用 | 已标注 `@DataPermission`，实际执行会在参数绑定阶段抛 `Parameter 'updateUser' not found`，不能视为已受保护；业务删除统一走 `deleteByIds`，也不在删除主路径上 |
+| `selectById`、`selectCount`、`updateById` | 否 | 未标注；详情与更新需先用带数据权限的查询校验行范围。集成测试以未过滤基线精确比对 `selectCount`，避免把缺口误写成已保护 |
+| `deleteByIds` | 否 | 服务层批量删除使用该方法，既未标注也不进入拦截，属于 Starter 尚未覆盖的缺口 |
+| `selectByUsername`、`selectByPhone`、`selectByEmail` | 否 | 身份读取专用，不应叠加数据权限 |
+| 自定义 `@Select` / XML 查询 | 否 | 需在方法上显式补注解并验证 SQL |
+| 同名重载方法 | 注解按方法名匹配 | 处理器与 Starter 的注解缓存都只按方法名反射，同名重载中任一重载标注后，其他重载也会套用同一注解；新增重载需避免同名混用并补集成测试 |
+
+`UPDATE`、`DELETE`、`COUNT` 与任意联表查询不会因为接口存在注解就自动获得保护。新增拦截点必须同时补集成测试，确认过滤条件进入实际 SQL；框架缺口记录为 Starter 待办，不在业务侧伪装成已保护。
+
+## 入口分类矩阵
+
+`continew-tests/src/test/resources/data-permission/entry-matrix.tsv` 以「服务操作/调用目的」为主键，逐行登记入口 Handler、插件状态、资源、功能权限、对象边界、字段策略、例外与用例。与路由快照的分工：
+
+- 路由快照回答「实际注册了哪些映射」，并锁定默认配置下的完整 Handler 集合。
+- 分类矩阵回答「每个入口属于哪类服务操作、受哪层控制、对应用哪个用例」，默认状态、调度禁用兜底、调度启用与内部调用分列登记。
+- `EntryClassificationMatrixTest` 断言默认与调度禁用入口恰好覆盖路由快照中的全部 Handler，且每个 Handler 只登记一次；调度启用的 10 个 Handler 与内部调用 `DeptUserPolicyLockTargetResolver#resolve` 单独断言。
+- `RouteInventoryEnabledPluginIntegrationTest` 用独立 Spring 上下文打开 `snail-job.enabled`，从真实 `RequestMappingHandlerMapping` 确认调度控制器注册、禁用兜底控制器不再注册。
+
+新增 Handler 必须同时更新快照与矩阵，否则测试失败。
+
+带 `sign` 参数的请求由开放接口签名链路完成应用级认证，不存在登录用户上下文，数据权限处理器不套用角色数据范围；其可访问范围由签名校验与接口自身授权控制。该分支不能扩展到普通未登录请求：没有 `sign` 且没有登录态时，标注 `@DataScopeResource` 的查询仍按上表失败关闭。
+
+## 路由清单维护
+
+`continew-tests/src/test/resources/data-permission/route-inventory.txt` 是由真实 `RequestMappingHandlerMapping` 生成的路由快照，记录请求方法、路径、参数、请求头、`consumes`/`produces` 与处理方法，用于评审和文档核对，不参与运行时鉴权。
+
+- 快照运行于 dev 配置，调度插件默认关闭（`snail-job.enabled = false`），因此包含 `/schedule/**` 的兜底映射而不含调度任务接口。
+- 新增、删除或修改映射后，`RouteInventoryIntegrationTest` 会失败。确认路由变更符合预期后，用测试输出的 `continew-tests/target/route-inventory-actual.txt` 覆盖快照。
+- 权限仍由 `@SaCheckPermission`、CRUD 接口权限码与开放接口签名链路控制，路由清单不替代权限配置。
+
 ## 字段访问策略
 
 `sys_role_data_field.access` 取值 1 到 4，对应读写、只读、脱敏、隐藏。用户持多个角色时按「隐藏优先，其次脱敏，最后只读」合并：
@@ -145,9 +202,29 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 ## 使用现状
 
-`UserMapper` 的分页、查询列表与删除方法标了 `@DataScopeResource(DataResourceConstants.USER)`，详情与更新通过带数据范围过滤的 `selectList` 校验行范围；登录、刷新令牌与个人中心等身份读取使用不带数据权限的 `selectById`。用户业务在分页、列表、详情与导出出口调用 `DataFieldPermissionService`，因此用户管理同时具备数据范围、数据规则与字段策略。`AppMapper` 仍只继承 `DataPermissionMapper`，只受角色数据范围约束。
+`UserMapper` 的 `selectList`（含分页重载）、`selectUserPage`、`selectUserList` 与 `deleteById` 标注了 `@DataScopeResource(DataResourceConstants.USER)`，联表查询按 `t1` 别名过滤；`deleteById` 因框架参数绑定缺陷当前运行不可用，业务删除实际走未标注的 `deleteByIds`；SQL 层 `deleteByIds` 未进入数据范围拦截，操作层由 `UserServiceImpl.delete` 先以受保护的 `selectList` 校验选择集兜底，越界 ID 会按选择集缺失拒绝删除。详情与更新通过带数据范围过滤的查询校验行范围；登录、刷新令牌与个人中心等身份读取使用不带数据权限的 `selectById`。用户业务在分页、列表、详情与导出出口调用 `DataFieldPermissionService`，因此用户管理同时具备数据范围、数据规则与字段策略。`AppMapper` 只继承 `DataPermissionMapper`，登录态下的列表查询与单 ID 删除按角色数据范围过滤；带 `sign` 的开放接口调用由签名链路认证，不套用登录用户的数据范围。
 
 后续业务模块按上面的接入步骤套用即可，不需要在 Service 里手写过滤逻辑。规则与绑定关系的管理接口位于 `/system/data/rule` 与 `/system/role/{id}/dataPermission`，使用说明见[数据规则](/docs/admin/manual/system/data-rule)与[角色管理](/docs/admin/manual/system/role)。
+
+## 验证入口
+
+| 测试 | 锁定的行为 |
+|:-----|:-----------|
+| `AdminDataPermissionHandlerTest` | 身份真值表、ALL 短路、规则与数据范围 OR 合并、失败关闭 |
+| `DataRuleSqlBuilderTest` / `DataRuleServiceImplValidationTest` | 运算符与值类型、加密字段限制、非法条件拒绝 |
+| `DataPermissionEncryptedRuleIntegrationTest` | 库内确为密文；`EQ`、`NE`、`IN`、`NOT_IN` 真实密文命中；未登录、上下文缺失、资源停用失败关闭 |
+| `DataPermissionDeptScopeIntegrationTest` / `DataPermissionScopeIntegrationTest` | 五种范围中的 DEPT、DEPT_AND_CHILD、SELF、CUSTOM，多角色并集与联表分页 |
+| `DataPermissionMapperScopeTest` | 哪些 Mapper 方法真正标注并进入拦截范围 |
+| `DataPermissionBoundaryApiTest` | HTTP 层未认证、会话上下文缺失、资源停用、字典入口、合法/缺失/伪造签名入口的拒绝与放行及无副作用 |
+| `EntryClassificationMatrixTest` / `RouteInventoryEnabledPluginIntegrationTest` | 入口分类矩阵覆盖全部默认 Handler，调度启用/禁用状态与内部调用单独登记 |
+| `RouteInventoryIntegrationTest` | 路由快照与基线一致 |
+| `BaseControllerPreHandleTest` / `SaExtensionInterceptorTest` | 权限码生成、sign 参数与字典入口跳过、异常与正常完成后的上下文清理 |
+
+带 `sign` 参数只表示请求交给开放接口签名链路处理，本层跳过权限码校验不等于认证通过；签名校验由开放接口拦截器负责。签名通过后数据权限处理器不套登录用户范围，`DataPermissionBoundaryApiTest` 断言合法签名请求成功、未签名请求返回 401、带 `sign` 但签名错误的请求被拒绝，并对照普通用户查询验证拒绝请求没有写入副作用。
+
+## 数据库升级验证
+
+`data-permission-encrypted-field-mysql` 是增量变更集，不修改已合并的建表或初始化数据变更集。已在 MySQL 8.4.13 测试库上验证旧结构升级：删除 `sys_data_resource_field.encrypted` 列并移除该变更集的 `DATABASECHANGELOG` 记录后启动应用，Liquibase 仅重放该增量变更集，列被重新添加，`phone`、`email` 的 `encrypted` 置为 1、`operators` 收敛为 `EQ,NE,IN,NOT_IN`。PostgreSQL SQL 已同步提供并做静态核对，尚未在真实 PostgreSQL 实例执行，发布前需在 PG 环境补跑同一升级路径。
 
 ## 完整参考实现
 

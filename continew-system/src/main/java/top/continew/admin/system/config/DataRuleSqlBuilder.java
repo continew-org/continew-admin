@@ -32,6 +32,7 @@ import top.continew.admin.system.model.entity.data.DataResourceFieldDO;
 import top.continew.admin.system.model.entity.data.DataRuleConditionDO;
 import top.continew.admin.system.model.entity.data.DataRuleDO;
 import top.continew.admin.system.service.DataResourceService;
+import top.continew.starter.encrypt.field.util.EncryptHelper;
 import top.continew.starter.extension.datapermission.exception.DataPermissionException;
 
 import java.math.BigDecimal;
@@ -124,14 +125,50 @@ public class DataRuleSqlBuilder {
             throw new DataPermissionException(
                 AdminMessages.text("system.dataRule.operatorMissing"));
         }
+        if (!field.supports(operator)) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.operatorUnsupported", field.getFieldName(), operator
+                    .getDescription()));
+        }
+        DataValueSourceEnum source = condition.getValueSource() == null
+            ? DataValueSourceEnum.FIXED
+            : condition.getValueSource();
+        DataValueTypeEnum valueType = this.valueType(source, field);
+        if (!operator.supports(valueType)) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.operatorIncompatible", field.getFieldName(), valueType
+                    .getDescription(),
+                operator.getDescription()));
+        }
+        boolean encrypted = Boolean.TRUE.equals(field.getEncrypted());
+        if (encrypted && !operator.supportsEncrypted()) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.encryptedOperatorUnsupported", field.getFieldName(), operator
+                    .getDescription()));
+        }
+        if (encrypted && source != DataValueSourceEnum.FIXED) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.encryptedValueSourceUnsupported", field.getFieldName()));
+        }
+        if (!encrypted && source != DataValueSourceEnum.FIXED
+            && field.getValueType() != DataValueTypeEnum.NUMBER) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.valueSourceUnsupported", field.getFieldName(), field
+                    .getValueType()
+                    .getDescription(),
+                source.getDescription()));
+        }
         if (operator.isValueIgnored()) {
             return column + " " + operator.getSymbol();
         }
-        List<String> values = this.values(condition);
+        List<String> values = this.values(condition, source);
         if (values.isEmpty()) {
-            return operator == DataRuleOperatorEnum.NOT_IN ? "1 = 1" : "1 = 0";
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.valueRequired"));
         }
-        DataValueTypeEnum valueType = this.valueType(condition);
+        if (encrypted) {
+            values = values.stream().map(EncryptHelper::encrypt).toList();
+        }
         if (operator == DataRuleOperatorEnum.IN || operator == DataRuleOperatorEnum.NOT_IN) {
             String joined = values.stream()
                 .map(value -> this.literal(value, valueType))
@@ -141,10 +178,10 @@ public class DataRuleSqlBuilder {
         return column + " " + operator.getSymbol() + " " + this.literal(values.get(0), valueType);
     }
 
-    private List<String> values(DataRuleConditionDO condition) {
-        DataValueSourceEnum source = condition.getValueSource() == null
-            ? DataValueSourceEnum.FIXED
-            : condition.getValueSource();
+    private List<String> values(DataRuleConditionDO condition, DataValueSourceEnum source) {
+        if (source == DataValueSourceEnum.FIXED) {
+            return this.fixedValues(condition);
+        }
         UserContext userContext = UserContextHolder.getContext();
         return switch (source) {
             case CURRENT_USER -> userContext.getId() == null
@@ -154,7 +191,7 @@ public class DataRuleSqlBuilder {
                 ? List.of()
                 : List.of(userContext.getDeptId().toString());
             case CURRENT_ROLE -> this.roleIds(userContext);
-            case FIXED -> this.fixedValues(condition);
+            case FIXED -> List.of();
         };
     }
 
@@ -178,13 +215,14 @@ public class DataRuleSqlBuilder {
         return StrUtil.split(value, ',', true, true);
     }
 
-    private DataValueTypeEnum valueType(DataRuleConditionDO condition) {
-        DataValueSourceEnum source = condition.getValueSource();
-        if (source != null && source != DataValueSourceEnum.FIXED) {
-            return DataValueTypeEnum.NUMBER;
+    private DataValueTypeEnum valueType(DataValueSourceEnum source,
+        DataResourceFieldDO field) {
+        if (field.getValueType() == null) {
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.valueTypeMissing", field.getFieldName()));
         }
-        return condition.getValueType() == null ? DataValueTypeEnum.STRING
-            : condition.getValueType();
+        return source == DataValueSourceEnum.FIXED ? field.getValueType()
+            : DataValueTypeEnum.NUMBER;
     }
 
     private String literal(String value, DataValueTypeEnum valueType) {

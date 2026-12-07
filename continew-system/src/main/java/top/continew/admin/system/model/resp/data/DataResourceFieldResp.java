@@ -49,8 +49,11 @@ public class DataResourceFieldResp implements Serializable {
     @Schema(description = "值类型")
     private DataValueTypeEnum valueType;
 
-    @Schema(description = "支持的运算符（逗号分隔）")
+    @Schema(description = "支持的运算符（逗号分隔，为空表示不限制）")
     private String operators;
+
+    @Schema(description = "列值是否加密存储")
+    private Boolean encrypted;
 
     @Schema(description = "脱敏类型")
     private DataMaskTypeEnum maskType;

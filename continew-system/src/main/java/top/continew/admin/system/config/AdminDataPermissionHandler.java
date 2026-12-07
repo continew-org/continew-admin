@@ -16,7 +16,10 @@
 
 package top.continew.admin.system.config;
 
+import cn.dev33.satoken.context.SaHolder;
+import cn.dev33.satoken.context.model.SaRequest;
 import cn.dev33.satoken.exception.SaTokenException;
+import cn.dev33.satoken.sign.template.SaSignTemplate;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.extension.plugins.handler.DataPermissionHandler;
@@ -78,21 +81,31 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
 
     @Override
     public Expression getSqlSegment(Expression where, String mappedStatementId) {
+        if (this.isSignedRequest()) {
+            // 签名请求无登录用户上下文，放行由签名入口校验的 Open API 调用
+            return where;
+        }
         DataScopeResource annotation = this.findAnnotation(mappedStatementId);
         if (annotation == null) {
             return defaultHandler.getSqlSegment(where, mappedStatementId);
         }
-        // 登录、刷新令牌等场景会在未建立登录态时读取用户，此时不叠加数据范围条件
-        UserContext userContext = this.currentUserContext();
-        if (userContext == null || userContext.isSuperAdmin()) {
+        UserContext userContext = this.requireUserContext();
+        if (userContext.isSuperAdmin()) {
             return where;
         }
+        this.requireRoles(userContext);
         DataResourceDO resource = dataResourceService.getByKey(annotation.value());
         if (resource == null) {
-            return defaultHandler.getSqlSegment(where, mappedStatementId);
+            throw this.failure("system.dataResource.unavailable", annotation.value());
+        }
+        if (CollUtil.isEmpty(userContext.getRoles())) {
+            return this.and(where, this.denyAll());
         }
         boolean tenantAdmin = userContext.isTenantAdmin();
         if (tenantAdmin && Boolean.TRUE.equals(resource.getAdminExempt())) {
+            return where;
+        }
+        if (!tenantAdmin && this.hasAllDataScope(userContext)) {
             return where;
         }
         Set<Long> roleIds = userContext.getRoles()
@@ -100,24 +113,17 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
             .map(RoleContext::getId)
             .collect(Collectors.toSet());
         List<DataRuleDO> rules = dataRuleService.listActiveRules(resource.getId(), roleIds);
-        if (CollUtil.isEmpty(rules)) {
-            if (tenantAdmin) {
-                return this.and(where, this.parse("1 = 0"));
-            }
-            return defaultHandler.getSqlSegment(where, mappedStatementId);
-        }
-        Map<Long, List<DataRuleConditionDO>> conditionMap =
-            dataRuleService.mapConditions(rules.stream().map(DataRuleDO::getId).toList());
-        String ruleSql = dataRuleSqlBuilder.build(resource.getId(), annotation
-            .tableAlias(), rules, conditionMap);
-        Expression ruleExpression = this.parse("(" + ruleSql + ")");
         if (tenantAdmin) {
-            return this.and(where, ruleExpression);
-        }
-        if (this.hasAllDataScope(userContext)) {
-            return where;
+            if (CollUtil.isEmpty(rules)) {
+                return this.and(where, this.denyAll());
+            }
+            return this.and(where, this.ruleExpression(annotation, resource, rules));
         }
         Expression legacyExpression = defaultHandler.getSqlSegment(null, mappedStatementId);
+        if (CollUtil.isEmpty(rules)) {
+            return this.and(where, legacyExpression == null ? this.denyAll() : legacyExpression);
+        }
+        Expression ruleExpression = this.ruleExpression(annotation, resource, rules);
         if (legacyExpression == null) {
             return this.and(where, ruleExpression);
         }
@@ -126,15 +132,63 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         return this.and(where, union);
     }
 
-    private UserContext currentUserContext() {
+    private boolean isSignedRequest() {
         try {
-            if (!StpUtil.isLogin()) {
-                return null;
-            }
-            return UserContextHolder.getContext();
+            SaRequest request = SaHolder.getRequest();
+            return request != null && request.getParamNames()
+                .stream()
+                .anyMatch(SaSignTemplate.sign::equals);
         } catch (SaTokenException e) {
-            return null;
+            return false;
         }
+    }
+
+    private UserContext requireUserContext() {
+        boolean login;
+        try {
+            login = StpUtil.isLogin();
+        } catch (SaTokenException e) {
+            throw this.failure("system.dataPermission.loginRequired");
+        }
+        if (!login) {
+            throw this.failure("system.dataPermission.loginRequired");
+        }
+        UserContext userContext;
+        try {
+            userContext = UserContextHolder.getContext();
+        } catch (SaTokenException e) {
+            throw this.failure("system.dataPermission.contextMissing");
+        }
+        if (userContext == null || userContext.getId() == null) {
+            throw this.failure("system.dataPermission.contextMissing");
+        }
+        return userContext;
+    }
+
+    private void requireRoles(UserContext userContext) {
+        if (userContext.getRoles() == null || userContext.getRoles()
+            .stream()
+            .anyMatch(role -> role == null || role.getDataScope() == null)) {
+            throw this.failure("system.dataPermission.contextMissing");
+        }
+    }
+
+    private Expression ruleExpression(DataScopeResource annotation,
+        DataResourceDO resource,
+        List<DataRuleDO> rules) {
+        Map<Long, List<DataRuleConditionDO>> conditionMap =
+            dataRuleService.mapConditions(rules.stream().map(DataRuleDO::getId).toList());
+        String ruleSql = dataRuleSqlBuilder.build(resource.getId(), annotation
+            .tableAlias(), rules, conditionMap);
+        return this.parse("(" + ruleSql + ")");
+    }
+
+    private Expression denyAll() {
+        return this.parse("1 = 0");
+    }
+
+    private DataPermissionException failure(String key, Object... args) {
+        return new DataPermissionException(AdminMessages.text(key, args));
     }
 
     private boolean hasAllDataScope(UserContext userContext) {

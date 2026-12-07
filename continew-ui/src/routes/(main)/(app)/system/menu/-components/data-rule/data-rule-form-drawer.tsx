@@ -56,6 +56,7 @@ const OPERATOR_VALUES = [
 ] as const
 const VALUE_TYPE_VALUES = ['STRING', 'NUMBER', 'DATE'] as const
 const VALUE_SOURCE_VALUES = ['FIXED', 'CURRENT_USER', 'CURRENT_DEPT', 'CURRENT_ROLE'] as const
+const ENCRYPTED_OPERATORS: ReadonlySet<DataRuleOperator> = new Set(['EQ', 'NE', 'IN', 'NOT_IN'])
 
 const conditionSchema = z
   .object({
@@ -70,6 +71,12 @@ const conditionSchema = z
     const needsValue = condition.valueSource === 'FIXED' && !VALUE_IGNORED_OPERATORS.has(condition.operator)
     if (needsValue && !condition.value.trim()) {
       ctx.addIssue({ code: 'custom', path: ['value'], message: 'validation.dataRuleValueRequired' })
+    } else if (
+      needsValue &&
+      (condition.operator === 'IN' || condition.operator === 'NOT_IN') &&
+      condition.value.split(',').every(part => !part.trim())
+    ) {
+      ctx.addIssue({ code: 'custom', path: ['value'], message: 'validation.dataRuleValueListRequired' })
     }
   })
 
@@ -100,12 +107,19 @@ const EMPTY_FORM: FormValues = {
 }
 
 function operatorOptionsFor(field?: DataResourceFieldResp) {
+  const baseOptions = field?.encrypted
+    ? DATA_RULE_OPERATOR_OPTIONS.filter(option => ENCRYPTED_OPERATORS.has(option.value))
+    : DATA_RULE_OPERATOR_OPTIONS
   if (!field?.operators) {
-    return DATA_RULE_OPERATOR_OPTIONS
+    return baseOptions
   }
-  const allowed = new Set(field.operators.split(','))
-  const options = DATA_RULE_OPERATOR_OPTIONS.filter(option => allowed.has(option.value))
-  return options.length > 0 ? options : DATA_RULE_OPERATOR_OPTIONS
+  const allowed = new Set(
+    field.operators
+      .split(',')
+      .map(value => value.trim())
+      .filter(Boolean)
+  )
+  return baseOptions.filter(option => allowed.has(option.value))
 }
 
 function toFormValues(rule: DataRuleResp): FormValues {
@@ -153,6 +167,10 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
     ],
     [t]
   )
+  const valueSourceItemsFor = (field?: DataResourceFieldResp) =>
+    field?.valueType === 'NUMBER' && !field.encrypted
+      ? valueSourceItems
+      : valueSourceItems.filter(item => item.value === 'FIXED')
 
   const resources = useQuery({
     queryKey: dataRuleKeys.resources(),
@@ -210,6 +228,8 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
 
   const isSubmitting = useSelector(form.store, state => state.isSubmitting)
   const resourceId = useSelector(form.store, state => state.values.resourceId)
+  // 条件字段的联动依赖兄弟字段值，必须订阅表单值；数组 Field 仅订阅数组级变更不会因子字段改动重渲染
+  const conditions = useSelector(form.store, state => state.values.conditions)
 
   const selectedResource = resources.data?.find(resource => resource.id === resourceId)
   const fields = React.useMemo(() => selectedResource?.fields ?? [], [selectedResource])
@@ -360,13 +380,14 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                       <RequiredMark />
                     </FieldLabel>
 
-                    {conditionsField.state.value.map((condition, index) => {
+                    {conditions.map((condition, index) => {
                       const selectedField = fields.find(item => item.fieldKey === condition.fieldKey)
                       const operatorOptions = operatorOptionsFor(selectedField)
                       const operatorItems = operatorOptions.map(option => ({
                         value: option.value,
                         label: t(option.labelKey)
                       }))
+                      const valueSourceOptions = valueSourceItemsFor(selectedField)
                       const needsValue =
                         condition.valueSource === 'FIXED' && !VALUE_IGNORED_OPERATORS.has(condition.operator)
 
@@ -405,7 +426,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                               variant="ghost"
                               size="icon-xs"
                               aria-label={t('dataRule.removeCondition')}
-                              disabled={isSubmitting || conditionsField.state.value.length <= 1}
+                              disabled={isSubmitting || conditions.length <= 1}
                               onClick={() => conditionsField.removeValue(index)}
                             >
                               <X className="size-3.5" />
@@ -439,6 +460,10 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                                           `conditions[${index}].operator`,
                                           (nextOperators[0]?.value ?? 'EQ') as DataRuleOperator
                                         )
+                                        const nextValueSources = valueSourceItemsFor(nextField)
+                                        if (!nextValueSources.some(item => item.value === condition.valueSource)) {
+                                          form.setFieldValue(`conditions[${index}].valueSource`, 'FIXED')
+                                        }
                                       }}
                                     >
                                       <SelectTrigger aria-invalid={invalid} disabled={isSubmitting}>
@@ -491,7 +516,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                                 <Field>
                                   <FieldLabel>{t('dataRule.valueSource')}</FieldLabel>
                                   <Select
-                                    items={valueSourceItems}
+                                    items={valueSourceOptions}
                                     value={field.state.value}
                                     onValueChange={value => field.handleChange(value as DataValueSource)}
                                   >
@@ -500,7 +525,7 @@ export function DataRuleFormDrawer({ ruleId, fixedResourceId, open, onClose }: D
                                     </SelectTrigger>
                                     <SelectContent align="start" alignItemWithTrigger={false}>
                                       <SelectGroup>
-                                        {valueSourceItems.map(option => (
+                                        {valueSourceOptions.map(option => (
                                           <SelectItem key={option.value} value={option.value}>
                                             {option.label}
                                           </SelectItem>

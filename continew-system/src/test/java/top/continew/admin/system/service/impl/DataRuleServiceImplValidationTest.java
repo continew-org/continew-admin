@@ -60,6 +60,7 @@ class DataRuleServiceImplValidationTest {
     private static final String FIELD_KEY = "createUser";
 
     private DataRuleServiceImpl dataRuleService;
+    private DataResourceService dataResourceService;
     private Validator previousValidator;
 
     @BeforeEach
@@ -69,10 +70,11 @@ class DataRuleServiceImplValidationTest {
             springUtil.when(() -> SpringUtil.getBean(Validator.class)).thenReturn(jakartaValidator);
             previousValidator = StarterValidatorOverwrite.overwriteInstance(jakartaValidator);
         }
-        DataResourceService dataResourceService = mock(DataResourceService.class);
+        dataResourceService = mock(DataResourceService.class);
         DataResourceFieldDO field = new DataResourceFieldDO();
         field.setFieldKey(FIELD_KEY);
         field.setFieldName("创建人");
+        field.setValueType(DataValueTypeEnum.NUMBER);
         field.setOperators("EQ,NE,IS_NULL");
         when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of(FIELD_KEY, field));
         dataRuleService = new DataRuleServiceImpl(mock(DataRuleMapper.class),
@@ -114,16 +116,133 @@ class DataRuleServiceImplValidationTest {
         assertThatCode(() -> validate(req)).doesNotThrowAnyException();
     }
 
+    @Test
+    void shouldRejectLikeOnEncryptedField() {
+        useField(encryptedPhone("EQ,NE,LIKE,IN"));
+        DataRuleReq req = request("phone", DataValueTypeEnum.STRING, "13800000000",
+            DataValueSourceEnum.FIXED, DataRuleOperatorEnum.LIKE);
+
+        assertThatThrownBy(() -> validate(req)).isInstanceOf(BusinessException.class)
+            .hasMessageContaining("加密字段");
+    }
+
+    @Test
+    void shouldRejectDynamicSourceOnEncryptedField() {
+        useField(encryptedPhone("EQ,NE,IN,NOT_IN"));
+        DataRuleReq req = request("phone", DataValueTypeEnum.STRING, null,
+            DataValueSourceEnum.CURRENT_USER, DataRuleOperatorEnum.EQ);
+
+        assertThatThrownBy(() -> validate(req)).isInstanceOf(BusinessException.class)
+            .hasMessageContaining("仅支持固定值来源");
+    }
+
+    @Test
+    void shouldAllowEqualsOnEncryptedField() {
+        useField(encryptedPhone("EQ,NE,IN,NOT_IN"));
+        DataRuleReq req = request("phone", DataValueTypeEnum.STRING, "13800000000",
+            DataValueSourceEnum.FIXED, DataRuleOperatorEnum.EQ);
+
+        assertThatCode(() -> validate(req)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void shouldRejectValueTypeMismatch() {
+        DataRuleReq req = request(DataValueTypeEnum.STRING, DataValueSourceEnum.FIXED,
+            DataRuleOperatorEnum.EQ);
+
+        assertThatThrownBy(() -> validate(req)).isInstanceOf(BusinessException.class)
+            .hasMessageContaining("值类型应为");
+    }
+
+    @Test
+    void shouldRejectOperatorIncompatibleWithFieldType() {
+        DataResourceFieldDO field = new DataResourceFieldDO();
+        field.setFieldKey("username");
+        field.setFieldName("用户名");
+        field.setValueType(DataValueTypeEnum.NUMBER);
+        field.setOperators("EQ,LIKE");
+        useField(field);
+        DataRuleReq req = request("username", DataValueTypeEnum.NUMBER, "1",
+            DataValueSourceEnum.FIXED, DataRuleOperatorEnum.LIKE);
+
+        assertThatThrownBy(() -> validate(req)).isInstanceOf(BusinessException.class)
+            .hasMessageContaining("不支持运算符");
+    }
+
+    @Test
+    void shouldRejectEmptyInAndNotInValueLists() {
+        DataResourceFieldDO field = new DataResourceFieldDO();
+        field.setFieldKey("username");
+        field.setFieldName("用户名");
+        field.setValueType(DataValueTypeEnum.STRING);
+        field.setOperators("IN,NOT_IN");
+        useField(field);
+
+        assertThatThrownBy(() -> validate(request("username", DataValueTypeEnum.STRING, ",",
+            DataValueSourceEnum.FIXED, DataRuleOperatorEnum.NOT_IN)))
+            .isInstanceOf(BusinessException.class)
+            .hasMessageContaining("至少一个非空项");
+        assertThatThrownBy(() -> validate(request("username", DataValueTypeEnum.STRING, " ",
+            DataValueSourceEnum.FIXED, DataRuleOperatorEnum.IN)))
+            .isInstanceOf(BusinessException.class)
+            .hasMessageContaining("至少一个非空项");
+    }
+
+    @Test
+    void shouldRejectDynamicSourceOnNonNumericField() {
+        DataResourceFieldDO field = new DataResourceFieldDO();
+        field.setFieldKey("username");
+        field.setFieldName("用户名");
+        field.setValueType(DataValueTypeEnum.STRING);
+        field.setOperators("EQ");
+        useField(field);
+        DataRuleReq req = request("username", DataValueTypeEnum.STRING, null,
+            DataValueSourceEnum.CURRENT_USER, DataRuleOperatorEnum.EQ);
+
+        assertThatThrownBy(() -> validate(req)).isInstanceOf(BusinessException.class)
+            .hasMessageContaining("不支持值来源");
+    }
+
+    private void useField(DataResourceFieldDO field) {
+        when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of(field.getFieldKey(),
+            field));
+    }
+
+    private static DataResourceFieldDO encryptedPhone(String operators) {
+        DataResourceFieldDO field = new DataResourceFieldDO();
+        field.setFieldKey("phone");
+        field.setFieldName("手机号码");
+        field.setValueType(DataValueTypeEnum.STRING);
+        field.setOperators(operators);
+        field.setEncrypted(true);
+        return field;
+    }
+
     private void validate(DataRuleReq req) {
         ReflectionTestUtils.invokeMethod(dataRuleService, "validateConditions", req, RESOURCE_ID);
     }
 
     private DataRuleReq request(DataValueSourceEnum valueSource, DataRuleOperatorEnum operator) {
+        return request(DataValueTypeEnum.NUMBER, valueSource, operator);
+    }
+
+    private DataRuleReq request(DataValueTypeEnum valueType,
+        DataValueSourceEnum valueSource,
+        DataRuleOperatorEnum operator) {
+        return request(FIELD_KEY, valueType, null, valueSource, operator);
+    }
+
+    private DataRuleReq request(String fieldKey,
+        DataValueTypeEnum valueType,
+        String value,
+        DataValueSourceEnum valueSource,
+        DataRuleOperatorEnum operator) {
         DataRuleConditionReq condition = new DataRuleConditionReq();
-        condition.setFieldKey(FIELD_KEY);
+        condition.setFieldKey(fieldKey);
         condition.setOperator(operator);
-        condition.setValueType(DataValueTypeEnum.NUMBER);
+        condition.setValueType(valueType);
         condition.setValueSource(valueSource);
+        condition.setValue(value);
         DataRuleReq req = new DataRuleReq();
         req.setConditions(List.of(condition));
         return req;

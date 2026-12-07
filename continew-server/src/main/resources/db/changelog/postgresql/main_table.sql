@@ -884,3 +884,12 @@ VALUES
 (8, 1, 'createUser', '创建人', 'create_user', 'NUMBER', 'EQ,NE,IN', 'DEFAULT', 1, 8, 1, NOW()),
 (9, 1, 'createTime', '创建时间', 'create_time', 'DATE', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 9, 1, NOW()),
 (10, 1, 'updateTime', '更新时间', 'update_time', 'DATE', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 10, 1, NOW());
+
+-- changeset charles7c:data-permission-encrypted-field-postgresql
+-- comment 标记加密字段并限制为密文可用的等值运算符
+ALTER TABLE "sys_data_resource_field"
+    ADD COLUMN "encrypted" boolean NOT NULL DEFAULT FALSE;
+COMMENT ON COLUMN "sys_data_resource_field"."encrypted" IS '是否加密（false：否；true：是）';
+UPDATE "sys_data_resource_field"
+SET "encrypted" = TRUE, "operators" = 'EQ,NE,IN,NOT_IN'
+WHERE "resource_id" = 1 AND "field_key" IN ('phone', 'email');
