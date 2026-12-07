@@ -73,6 +73,7 @@ const clientFormSchema = z
     ipWhitelist: ipListText,
     strictClientBinding: z.boolean(),
     clientType: z.string().min(1, 'validation.clientType'),
+    accountType: z.string().min(1, 'validation.clientAccountType'),
     authType: z.array(z.string()).min(1, 'validation.clientAuth'),
     activeTimeout: integerText,
     timeout: integerText,
@@ -116,6 +117,7 @@ type ClientFormValues = z.infer<typeof clientFormSchema>
 
 const DEFAULT_FORM_VALUES: ClientFormValues = {
   clientType: 'PC',
+  accountType: 'SYS_USER',
   name: '',
   clientKey: '',
   accessPath: '',
@@ -167,6 +169,7 @@ interface ClientFormDrawerProps {
   readonly clientId: string | number | null
   readonly open: boolean
   readonly clientTypeOptions: { label: string; value: string }[]
+  readonly accountTypeOptions: { label: string; value: string }[]
   readonly authTypeOptions: { label: string; value: string }[]
   readonly replacedRangeOptions: { label: string; value: string }[]
   readonly logoutModeOptions: { label: string; value: string }[]
@@ -177,6 +180,7 @@ export function ClientFormDrawer({
   clientId,
   open,
   clientTypeOptions,
+  accountTypeOptions,
   authTypeOptions,
   replacedRangeOptions,
   logoutModeOptions,
@@ -195,6 +199,7 @@ export function ClientFormDrawer({
     onSubmit: async ({ value }) => {
       const payload: ClientReq = {
         clientType: value.clientType,
+        accountType: value.accountType,
         name: value.name.trim(),
         // An empty key clears it on update; omitting the field would keep the stored value
         clientKey: value.clientKey.trim(),
@@ -261,6 +266,7 @@ export function ClientFormDrawer({
       editing && record
         ? {
             clientType: record.clientType,
+            accountType: record.accountType || 'SYS_USER',
             name: record.name ?? '',
             clientKey: record.clientKey ?? '',
             accessPath: (record.accessPath ?? []).join('\n'),
@@ -416,6 +422,45 @@ export function ClientFormDrawer({
                         <SelectContent align="start" alignItemWithTrigger={false}>
                           <SelectGroup>
                             {clientTypeOptions.map(c => (
+                              <SelectItem key={c.value} value={c.value}>
+                                {c.label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                      <LocalFieldError errors={field.state.meta.errors} />
+                    </Field>
+                  )
+                }}
+              </form.Field>
+
+              {/* 账号类型 */}
+              <form.Field name="accountType" validators={{ onDynamic: clientFormSchema.shape.accountType }}>
+                {field => {
+                  const invalid = field.state.meta.errors.length > 0
+
+                  return (
+                    <Field className="gap-1.5" data-invalid={invalid}>
+                      <FieldLabel>
+                        {t('client.accountType')}
+                        <RequiredMark />
+                      </FieldLabel>
+                      <Select
+                        items={accountTypeOptions}
+                        value={field.state.value}
+                        disabled={isSubmitting}
+                        onValueChange={val => {
+                          if (!val) return
+                          field.handleChange(val)
+                        }}
+                      >
+                        <SelectTrigger className="w-full" aria-invalid={invalid}>
+                          <SelectValue placeholder={t('validation.clientAccountType')} />
+                        </SelectTrigger>
+                        <SelectContent align="start" alignItemWithTrigger={false}>
+                          <SelectGroup>
+                            {accountTypeOptions.map(c => (
                               <SelectItem key={c.value} value={c.value}>
                                 {c.label}
                               </SelectItem>

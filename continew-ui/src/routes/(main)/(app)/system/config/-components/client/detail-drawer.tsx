@@ -18,6 +18,7 @@ interface ClientDetailDrawerProps {
   readonly client: ClientResp | null
   readonly open: boolean
   readonly clientTypeMap: Record<string, string>
+  readonly accountTypeMap: Record<string, string>
   readonly authTypeMap: Record<string, string>
   readonly replacedRangeMap: Record<string, string>
   readonly logoutModeMap: Record<string, string>
@@ -28,6 +29,7 @@ export function ClientDetailDrawer({
   client,
   open,
   clientTypeMap,
+  accountTypeMap,
   authTypeMap,
   replacedRangeMap,
   logoutModeMap,
@@ -80,6 +82,11 @@ export function ClientDetailDrawer({
             </DetailField>
             <DetailField label={t('client.type')} className="sm:col-span-2">
               <Badge variant="outline">{clientTypeMap[detail.clientType] || detail.clientType}</Badge>
+            </DetailField>
+            <DetailField label={t('client.accountType')} className="sm:col-span-2">
+              <Badge variant="outline">
+                {accountTypeMap[detail.accountType ?? 'SYS_USER'] || detail.accountType || 'SYS_USER'}
+              </Badge>
             </DetailField>
             <DetailField label={t('client.authTypes')} className="sm:col-span-2">
               <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap">

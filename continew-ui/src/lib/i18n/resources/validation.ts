@@ -75,6 +75,7 @@ export const validation = {
   ],
   'validation.integer': ['请输入有效整数', 'Enter a valid integer.'],
   'validation.clientType': ['请选择客户端类型', 'Choose a client type'],
+  'validation.clientAccountType': ['请选择账号类型', 'Choose an account type'],
   'validation.clientAuth': ['请至少选择一种认证类型', 'Choose at least one authentication method.'],
   'validation.clientName': ['请输入客户端名称', 'Enter the client name.'],
   'validation.clientNameLength': ['客户端名称长度不能超过 50 个字符', 'Use up to 50 characters for the client name.'],

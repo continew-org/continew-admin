@@ -20,6 +20,7 @@ export const client = {
   'client.name': ['客户端名称', 'Client name'],
   'client.key': ['客户端 Key', 'Client key'],
   'client.type': ['客户端类型', 'Client type'],
+  'client.accountType': ['账号类型', 'Account type'],
   'client.authTypes': ['认证类型', 'Authentication methods'],
   'client.activeTimeout': ['Token 最低活跃频率', 'Token inactivity timeout'],
   'client.timeout': ['Token 有效期', 'Token lifetime'],

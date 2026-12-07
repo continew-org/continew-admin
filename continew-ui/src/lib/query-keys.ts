@@ -152,7 +152,8 @@ export const clientKeys = {
   lists: () => [...clientKeys.all, 'list'] as const,
   list: (query?: ClientQuery) => [...clientKeys.lists(), query] as const,
   details: () => [...clientKeys.all, 'detail'] as const,
-  detail: (id: string | number | null) => [...clientKeys.details(), id] as const
+  detail: (id: string | number | null) => [...clientKeys.details(), id] as const,
+  accountTypes: () => [...clientKeys.all, 'account-types'] as const
 }
 
 export const dictKeys = {

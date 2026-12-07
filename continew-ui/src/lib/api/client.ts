@@ -7,6 +7,7 @@ export interface ClientResp {
   clientId: string
   clientKey?: string
   clientType: string
+  accountType?: string
   authType: string[]
   activeTimeout: number
   timeout: number
@@ -41,6 +42,7 @@ export interface ClientReq {
   clientKey?: string
   name?: string
   clientType: string
+  accountType?: string
   authType: string[]
   activeTimeout: number
   timeout: number

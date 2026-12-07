@@ -1,5 +1,6 @@
 import * as React from 'react'
 
+import { useQuery } from '@tanstack/react-query'
 import { type ColumnVisibilityState, type PaginationState } from '@tanstack/react-table'
 
 import { Plus } from 'lucide-react'
@@ -15,6 +16,7 @@ import { usePermission } from '@/hooks/use-permission'
 import { useI18n } from '@/lib/i18n'
 import type { Translator } from '@/lib/i18n/messages'
 import { listClient, type ClientResp } from '@/lib/api/client'
+import { listAccountType } from '@/lib/api/common'
 import type { PageResp } from '@/lib/api/types'
 import { clientKeys } from '@/lib/query-keys'
 
@@ -89,10 +91,17 @@ export function ConfigClient() {
 
   const clientTypeOptions = useDictOptions('client_type', getClientTypePresets)
   const authTypeOptions = useDictOptions('auth_type_enum', getAuthTypeOptions)
+  // 账号类型来自后端已注册的账号体系，不是字典
+  const { data: accountTypeData } = useQuery({
+    queryKey: clientKeys.accountTypes(),
+    queryFn: ({ signal }) => listAccountType(signal)
+  })
+  const accountTypeOptions = React.useMemo(() => accountTypeData ?? [], [accountTypeData])
   const replacedRangeOptions = useDictOptions('replaced_range_enum', getReplacedRangePresets)
   const logoutModeOptions = useDictOptions('logout_mode_enum', getLogoutModePresets)
 
   const clientTypeMap = React.useMemo(() => toLabelMap(clientTypeOptions), [clientTypeOptions])
+  const accountTypeMap = React.useMemo(() => toLabelMap(accountTypeOptions), [accountTypeOptions])
   const authTypeMap = React.useMemo(() => toLabelMap(authTypeOptions), [authTypeOptions])
   const replacedRangeMap = React.useMemo(() => toLabelMap(replacedRangeOptions), [replacedRangeOptions])
   const logoutModeMap = React.useMemo(() => toLabelMap(logoutModeOptions), [logoutModeOptions])
@@ -203,6 +212,7 @@ export function ConfigClient() {
         clientId={formTarget?.clientId ?? null}
         open={formTarget !== null}
         clientTypeOptions={clientTypeOptions}
+        accountTypeOptions={accountTypeOptions}
         authTypeOptions={authTypeOptions}
         replacedRangeOptions={replacedRangeOptions}
         logoutModeOptions={logoutModeOptions}
@@ -212,6 +222,7 @@ export function ConfigClient() {
         client={detailTarget}
         open={detailTarget !== null}
         clientTypeMap={clientTypeMap}
+        accountTypeMap={accountTypeMap}
         authTypeMap={authTypeMap}
         replacedRangeMap={replacedRangeMap}
         logoutModeMap={logoutModeMap}
