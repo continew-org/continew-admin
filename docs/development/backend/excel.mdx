@@ -61,7 +61,7 @@ private String clientType;
 </Step>
 <Step>
 
-解析校验。`parseImport` 接收上传文件，用 `EasyExcel.read(...).head(UserImportRowReq.class).doReadSync()` 同步读成行模型列表，随后做四类检查：表内去重（邮箱、手机）、引用有效性（角色名、部门路径是否存在）、库内冲突（用户名、邮箱、手机是否已存在，加密字段先经 `EncryptHelper` 处理再比对）、格式过滤。通过的行数据序列化后存入 Redis（键前缀 `CacheConstants.DATA_IMPORT_KEY`，有效期 10 分钟），返回 `importKey` 与各项统计行数。
+解析校验。`parseImport` 接收上传文件，用 `EasyExcel.read(...).head(UserImportRowReq.class).doReadSync()` 同步读成行模型列表，随后做四类检查：表内去重（邮箱、手机）、引用有效性（角色名、部门路径是否存在）、库内冲突（用户名、邮箱、手机是否已存在；邮箱与手机是加密列，查询条件直接传明文，由字段加密拦截器加密后与库中密文比对）、格式过滤。通过的行数据序列化后存入 Redis（键前缀 `CacheConstants.DATA_IMPORT_KEY`，有效期 10 分钟），返回 `importKey` 与各项统计行数。
 
 ```java
 importRowList = EasyExcel.read(file.getInputStream())
