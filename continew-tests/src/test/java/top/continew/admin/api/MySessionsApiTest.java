@@ -94,10 +94,10 @@ class MySessionsApiTest extends L3FixtureSupport {
             Response listed = asToken(secondToken).get(MY_SESSIONS_PATH);
             assertBizOk(listed);
             List<Map<String, Object>> sessions = listed.jsonPath().getList("data");
-            Assertions.assertTrue(sessions.size() >= 2,
-                "C-107 步骤 3：双端登录至少应见两台设备，实际 " + sessions.size());
-            Assertions.assertEquals(secondSessionId, sessions.get(0).get("sessionId"),
-                "C-107 步骤 3：登录时间倒序，最新会话应在首位");
+            // 新建用户只在步骤 2 登录过两次：列表恰为这两次会话且按登录时间倒序，漏掉或混入他人会话都会失败
+            Assertions.assertEquals(List.of(secondSessionId, firstSessionId), sessions.stream()
+                .map(session -> session.get("sessionId"))
+                .toList(), "C-107 步骤 3：列表应恰为本人两次登录的会话，最新在前");
             Assertions.assertEquals(Boolean.TRUE, sessions.get(0).get("current"),
                 "C-107 步骤 3：首位应为当前会话");
             Assertions.assertEquals(Boolean.FALSE, sessions.get(1).get("current"),
