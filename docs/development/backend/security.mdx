@@ -52,7 +52,7 @@ Refresh Token 的密钥来自独立环境变量 `REFRESH_TOKEN_SECRET`，配置�
 
 ## 登录处理器
 
-四种内置登录方式各占一个处理器，都继承 `AbstractLoginHandler<T extends LoginReq>`。
+四种内置登录方式各占一个处理器，都继承 `AbstractLoginHandler<T extends LoginReq>`，服务系统用户（`sys_user`）。
 
 | 处理器 | 认证类型 | 说明 |
 |:-------|:---------|:-----|
@@ -61,7 +61,7 @@ Refresh Token 的密钥来自独立环境变量 `REFRESH_TOKEN_SECRET`，配置�
 | `PhoneLoginHandler` | `PHONE` | 手机验证码 |
 | `SocialLoginHandler` | `SOCIAL` | JustAuth 第三方（Gitee、GitHub、微信开放平台） |
 
-`AuthController.login` 接收统一的 `LoginReq`，`AuthService` 按 `authType` 交给 `LoginHandlerFactory` 路由到对应处理器。每个处理器走 `preLogin`（参数校验、验证码）→ `login`（认证）→ `postLogin` 三段，`AbstractLoginHandler.authenticate` 把签发令牌的环节统一收口到 `AuthTokenService.issue`，任何登录方式都不会漏发 Refresh Token。
+`AuthController.login` 接收统一的 `LoginReq`，`AuthService` 按「客户端的账号类型 + 请求的 `authType`」交给 `LoginHandlerFactory` 路由到对应处理器。每个处理器走 `preLogin`（参数校验、验证码）→ `login`（认证）→ `postLogin` 三段，`AbstractLoginHandler.authenticate` 把签发令牌的环节统一收口到 `AuthTokenService.issue`，任何登录方式都不会漏发 Refresh Token。
 
 ### 新增一种登录方式
 
@@ -73,7 +73,7 @@ Refresh Token 的密钥来自独立环境变量 `REFRESH_TOKEN_SECRET`，配置�
 </Step>
 <Step>
 
-在 `auth/handler` 新建处理器，继承 `AbstractLoginHandler<你的请求类>`，标注 `@Component`，实现 `login` 与 `getAuthType`。需要验证码等前置检查时重写 `preLogin`，参考 `AccountLoginHandler` 的 Redis 验证码读取与一次性删除写法。
+在 `auth/handler` 新建处理器，继承 `AbstractLoginHandler<你的请求类>`，标注 `@Component`，实现 `login` 与 `getAuthType`。需要验证码等前置检查时重写 `preLogin`，参考 `AccountLoginHandler` 的 Redis 验证码读取与一次性删除写法。这里说的是给系统用户增加登录方式；`AbstractLoginHandler.authenticate` 只为系统用户签发令牌，给其他用户表接入登录见[接入独立用户表](/docs/admin/development/backend/account-provider)。
 
 </Step>
 <Step>

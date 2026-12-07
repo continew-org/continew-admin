@@ -99,7 +99,7 @@ public record MemberAccount(MemberDO member) implements AuthAccount {
 
 ### 2. 实现登录处理器
 
-登录处理器实现 `LoginHandler`，通过 `getAccountType()` 声明服务的账号类型，通过 `getAuthType()` 声明认证方式。同一个（账号类型，认证方式）组合只能有一个处理器，重复时应用启动失败。内置的四个处理器没有重写 `getAccountType()`，默认服务 `SYS_USER`。
+登录处理器直接实现 `LoginHandler`，通过 `getAccountType()` 声明服务的账号类型，通过 `getAuthType()` 声明认证方式。同一个（账号类型，认证方式）组合只能有一个处理器，重复时应用启动失败。内置的四个处理器继承 `AbstractLoginHandler`，没有重写 `getAccountType()`，默认服务 `SYS_USER`；它的 `authenticate` 只接收 `UserDO` 并按系统用户签发，其他账号体系的处理器不要继承它。
 
 认证通过后调用 `AuthTokenService.issue`，传入账号类型与认证出的 `AuthAccount`，令牌签发、并发策略、Refresh Session 创建都由它完成。
 
