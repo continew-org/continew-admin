@@ -31,6 +31,8 @@ import cn.hutool.crypto.asymmetric.KeyType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -49,6 +51,7 @@ import top.continew.starter.extension.tenant.util.TenantUtils;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 
 /**
  * 用户 Service 集成测试（L2）
@@ -112,10 +115,11 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
         SaManager.setSaTokenContext(originalSaTokenContext);
         UserContextHolder.clearContext();
         if (probeUsername != null) {
-            // 按角色关联、用户的顺序清理探针数据
+            // 按角色关联、用户的顺序清理探针数据；同一用例派生的用户名都以 probeUsername 开头
+            String pattern = probeUsername + "%";
             jdbcTemplate.update("DELETE FROM sys_user_role WHERE user_id IN "
-                + "(SELECT id FROM sys_user WHERE username = ?)", probeUsername);
-            jdbcTemplate.update("DELETE FROM sys_user WHERE username = ?", probeUsername);
+                + "(SELECT id FROM sys_user WHERE username LIKE ?)", pattern);
+            jdbcTemplate.update("DELETE FROM sys_user WHERE username LIKE ?", pattern);
             probeUsername = null;
         }
     }
@@ -144,29 +148,45 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     /**
-     * 邮箱是加密列：唯一冲突校验以明文构造查询条件，由字段加密拦截器加密后与库中密文比对
+     * 邮箱、手机号是加密列：唯一冲突校验以明文构造查询条件，由字段加密拦截器加密后与库中密文比对，
+     * 创建与修改两条路径都应拦下重复值
+     *
+     * @param field 加密列
      */
-    @Test
-    void createShouldRejectDuplicateEmail() {
-        probeUsername = "it_mail_" + System.nanoTime();
-        String email = probeUsername + "@example.com";
-        UserReq first = buildUserReq(probeUsername, "邮箱冲突探针");
-        first.setEmail(email);
+    @ParameterizedTest
+    @EnumSource(EncryptedField.class)
+    void createAndUpdateShouldRejectDuplicateEncryptedField(EncryptedField field) {
+        probeUsername = "it_enc_" + System.nanoTime();
+        String value = field.probeValue(probeUsername);
+        UserReq first = buildUserReq(probeUsername, "加密列冲突探针");
+        field.setter.accept(first, value);
         TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService.create(first));
 
         String secondUsername = probeUsername + "_2";
-        UserReq second = buildUserReq(secondUsername, "邮箱冲突探针");
-        second.setEmail(email);
+        UserReq second = buildUserReq(secondUsername, "加密列冲突探针");
+        field.setter.accept(second, value);
         assertThatThrownBy(
             () -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService.create(second)))
-            .as("重复邮箱应被拒绝")
+            .as("创建时重复的%s应被拒绝", field.column)
             .isInstanceOf(BusinessException.class)
-            .hasMessage("邮箱为 [%s] 的用户已存在".formatted(email));
-
+            .hasMessage(field.duplicateMessage.formatted(value));
         Long rowCount =
             jdbcTemplate.queryForObject("SELECT COUNT(*) FROM sys_user WHERE username = ?",
                 Long.class, secondUsername);
-        assertThat(rowCount).as("邮箱冲突不应产生新用户行").isZero();
+        assertThat(rowCount).as("唯一冲突不应产生新用户行").isZero();
+
+        UserReq third = buildUserReq(secondUsername, "加密列冲突探针");
+        AtomicReference<Long> thirdIdRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> thirdIdRef.set(userService.create(third)));
+        field.setter.accept(third, value);
+        assertThatThrownBy(() -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService
+            .update(third, thirdIdRef.get())))
+            .as("修改为已被占用的%s应被拒绝", field.column)
+            .isInstanceOf(BusinessException.class)
+            .hasMessage(field.duplicateMessage.formatted(value));
+        String stored = jdbcTemplate.queryForObject("SELECT " + field.column
+            + " FROM sys_user WHERE id = ?", String.class, thirdIdRef.get());
+        assertThat(stored).as("修改被拒绝后%s应保持为空", field.column).isNull();
     }
 
     /**
@@ -258,5 +278,31 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
     private static String rsaEncryptBase64(String raw) {
         return Base64.encode(SecureUtil.rsa(null, RsaProperties.publicKey())
             .encrypt(raw, KeyType.PublicKey));
+    }
+
+    /**
+     * 参与唯一校验的加密列
+     */
+    private enum EncryptedField {
+
+        EMAIL("email", "邮箱为 [%s] 的用户已存在", UserReq::setEmail),
+
+        PHONE("phone", "手机号为 [%s] 的用户已存在", UserReq::setPhone);
+
+        private final String column;
+        private final String duplicateMessage;
+        private final BiConsumer<UserReq, String> setter;
+
+        EncryptedField(String column, String duplicateMessage, BiConsumer<UserReq, String> setter) {
+            this.column = column;
+            this.duplicateMessage = duplicateMessage;
+            this.setter = setter;
+        }
+
+        private String probeValue(String username) {
+            return this == EMAIL
+                ? username + "@example.com"
+                : "139%08d".formatted(System.nanoTime() % 100_000_000L);
+        }
     }
 }
