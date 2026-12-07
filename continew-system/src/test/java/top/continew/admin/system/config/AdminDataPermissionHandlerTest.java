@@ -137,6 +137,7 @@ class AdminDataPermissionHandlerTest {
     @Test
     void shouldRejectOrdinaryUserWithoutRoleContext() {
         UserContext context = mock(UserContext.class);
+        when(context.getId()).thenReturn(1L);
         when(context.isSuperAdmin()).thenReturn(false);
         when(context.getRoles()).thenReturn(null);
         stubLogin(context);
@@ -148,6 +149,7 @@ class AdminDataPermissionHandlerTest {
     @Test
     void shouldNotFilterForSuperAdminWithoutRoleContext() throws Exception {
         UserContext context = mock(UserContext.class);
+        when(context.getId()).thenReturn(1L);
         when(context.isSuperAdmin()).thenReturn(true);
         when(context.getRoles()).thenReturn(null);
         stubLogin(context);
@@ -275,6 +277,7 @@ class AdminDataPermissionHandlerTest {
     private static UserContext context(boolean superAdmin, boolean tenantAdmin,
         RoleContext... roles) {
         UserContext context = mock(UserContext.class);
+        when(context.getId()).thenReturn(1L);
         when(context.isSuperAdmin()).thenReturn(superAdmin);
         when(context.isTenantAdmin()).thenReturn(tenantAdmin);
         when(context.getRoles()).thenReturn(Set.of(roles));

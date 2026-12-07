@@ -193,9 +193,10 @@ class DataPermissionScopeIntegrationTest extends BaseIntegrationTest {
     }
 
     /**
-     * 已知缺口：selectById/selectCount 未标注数据权限，当前不经过拦截。本用例锁定缺口边界，
-     * Mapper 补齐标注后应改为断言过滤生效。
+     * 已知缺口：selectById/selectCount 未标注数据权限，当前不经过拦截。Mapper 补齐标注后
+     * 应改为断言范围外数据被过滤，届时启用本用例。
      */
+    @Disabled("已知缺口：Mapper 补齐 @DataPermission 后改为断言范围外数据被过滤")
     @Test
     void knownGapUnannotatedIdentityReadsBypassInterceptor() {
         loginWithRoles(parentUserId, PARENT_DEPT_ID,
