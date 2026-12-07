@@ -76,6 +76,13 @@ class IpRangeTest {
         assertFalse(contains(IpRange.parse("10.0.0.0/8"), "2001:db8::1"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"::ffff:10.0.0.0/8", "::ffff:a00:0/104", "::ffff:0:0/96"})
+    void shouldRejectCidrOnIpv4MappedIpv6(String text) {
+        // 按 IPv6 语义 ::ffff:10.0.0.0/8 会覆盖全部 IPv4，网段只接受 IPv4 写法
+        assertNull(IpRange.parse(text));
+    }
+
     @Test
     void shouldMatchEverythingWithZeroPrefix() {
         assertTrue(contains(IpRange.parse("0.0.0.0/0"), "198.51.100.1"));

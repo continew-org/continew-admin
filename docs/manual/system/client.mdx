@@ -107,7 +107,7 @@ Refresh Token 是 4.2 引入的双令牌机制（`continew-starter-auth-refresh-
 
 ### IP 白名单
 
-`ip_whitelist` 支持单个 IPv4、IPv6 与 CIDR（如 `203.0.113.0/24`、`2001:db8::/32`）。IPv4 映射的 IPv6 地址（`::ffff:203.0.113.5`）与对应 IPv4 地址等价。
+`ip_whitelist` 支持单个 IPv4、IPv6 与 CIDR（如 `203.0.113.0/24`、`2001:db8::/32`）。IPv4 映射的 IPv6 地址（`::ffff:203.0.113.5`）与对应 IPv4 地址等价，但只能写单个地址；IPv4 网段请用 IPv4 写法（`203.0.113.0/24`），`::ffff:203.0.113.0/24` 这类写法保存时会被拒绝，因为按 IPv6 语义它覆盖的范围远大于预期。
 
 来源 IP 的解析规则与 Refresh Token 刷新限流一致，读取下面两个配置键。
 

@@ -45,7 +45,8 @@ public final class IpRange {
     /**
      * 解析 IP 范围
      *
-     * @param text 单个 IPv4 / IPv6 地址，或 {@code 地址/前缀长度} 形式的 CIDR
+     * @param text 单个 IPv4 / IPv6 地址，或 {@code 地址/前缀长度} 形式的 CIDR；IPv4 映射的 IPv6 地址
+     *             （{@code ::ffff:a.b.c.d}）只接受单个地址，网段须写成 IPv4 形式
      * @return IP 范围，格式非法时返回 {@code null}
      */
     public static IpRange parse(String text) {
@@ -59,13 +60,16 @@ public final class IpRange {
         if (address == null) {
             return null;
         }
-        int maxPrefix = ipv6 ? ADDRESS_LENGTH * 8 : 32;
-        int prefix = maxPrefix;
-        if (slash >= 0) {
-            prefix = parsePrefix(text.substring(slash + 1), maxPrefix);
-            if (prefix < 0) {
-                return null;
-            }
+        if (slash < 0) {
+            return new IpRange(address, ADDRESS_LENGTH * 8);
+        }
+        // 映射地址按 IPv6 语义取前缀会远大于运维按 IPv4 理解的网段（::ffff:10.0.0.0/8 实际覆盖全部 IPv4）
+        if (ipv6 && isIpv4Mapped(address)) {
+            return null;
+        }
+        int prefix = parsePrefix(text.substring(slash + 1), ipv6 ? ADDRESS_LENGTH * 8 : 32);
+        if (prefix < 0) {
+            return null;
         }
         return new IpRange(address, ipv6 ? prefix : prefix + IPV4_PREFIX_OFFSET);
     }
@@ -162,6 +166,15 @@ public final class IpRange {
             ipv4[i] = (byte) value;
         }
         return toMapped(ipv4);
+    }
+
+    private static boolean isIpv4Mapped(byte[] address) {
+        for (int i = 0; i < 10; i++) {
+            if (address[i] != 0) {
+                return false;
+            }
+        }
+        return address[10] == (byte) 0xFF && address[11] == (byte) 0xFF;
     }
 
     private static byte[] toMapped(byte[] address) {
