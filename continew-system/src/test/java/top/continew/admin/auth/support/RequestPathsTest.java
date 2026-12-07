@@ -59,4 +59,10 @@ class RequestPathsTest {
     void shouldRejectMalformedPercentEncoding(String raw) {
         assertNull(RequestPaths.normalize(raw));
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/system/user%3Bjsessionid=x", "/system%3Buser", "/system%3buser"})
+    void shouldRejectEncodedSemicolon(String raw) {
+        assertNull(RequestPaths.normalize(raw));
+    }
 }

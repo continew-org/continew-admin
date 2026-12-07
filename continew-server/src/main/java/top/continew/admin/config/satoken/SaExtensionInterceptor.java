@@ -305,7 +305,7 @@ public class SaExtensionInterceptor extends SaInterceptor {
      *
      * <p>拒绝规则优先。匹配对象是规范化后的路径（去路径参数、解码、折叠斜杠、解析点段），
      * 与 Web 容器最终路由的路径一致；拒绝规则同时匹配原始路径，规范化出现偏差时也只会多拒绝。
-     * 路径无法规范化（百分号编码非法）一律视为不允许。</p>
+     * 路径无法规范化（百分号编码非法、含编码分号）一律视为不允许。</p>
      *
      * @param request  当前请求
      * @param boundary 客户端访问边界

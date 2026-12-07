@@ -26,7 +26,8 @@ import java.util.Deque;
  *
  * <p>客户端访问边界按路径规则判定，必须与 Web 容器最终路由到的路径一致，否则 {@code deny-path}
  * 可被路径变形绕过。这里依次去掉路径参数（{@code ;xxx}）、做百分号解码、折叠重复斜杠并解析
- * {@code .} 与 {@code ..} 段。</p>
+ * {@code .} 与 {@code ..} 段。编码的分号（{@code %3B}）解码后是普通字符还是路径参数分隔符，
+ * 各层组件理解不一，无法得出唯一的路由路径，直接视为非法。</p>
  *
  * @author KAI
  * @since 5.0.0
@@ -40,7 +41,7 @@ public final class RequestPaths {
      * 规范化请求路径
      *
      * @param path 去掉应用上下文前缀后的原始请求路径（未解码）
-     * @return 以 {@code /} 开头、无尾部斜杠的规范路径；百分号编码非法时返回 {@code null}
+     * @return 以 {@code /} 开头、无尾部斜杠的规范路径；百分号编码非法或含编码分号时返回 {@code null}
      */
     public static String normalize(String path) {
         String decoded;
@@ -48,6 +49,9 @@ public final class RequestPaths {
             decoded = URLDecoder.decode(stripPathParameters(path).replace("+", "%2B"),
                 StandardCharsets.UTF_8);
         } catch (IllegalArgumentException e) {
+            return null;
+        }
+        if (decoded.indexOf(';') >= 0) {
             return null;
         }
         Deque<String> segments = new ArrayDeque<>();
