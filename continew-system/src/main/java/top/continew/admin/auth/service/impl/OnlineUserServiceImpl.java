@@ -19,15 +19,13 @@ package top.continew.admin.auth.service.impl;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import top.continew.admin.auth.config.OnlineUserProperties;
 import top.continew.admin.auth.model.SessionPresence;
 import top.continew.admin.auth.model.query.OnlineUserQuery;
 import top.continew.admin.auth.model.resp.OnlineUserResp;
 import top.continew.admin.auth.service.OnlineUserService;
-import top.continew.admin.auth.service.SessionActivityService;
 import top.continew.admin.auth.service.SessionPresenceResolver;
-import top.continew.admin.auth.support.ClientPolicyCache;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.starter.auth.refresh.token.model.SessionView;
 import top.continew.starter.auth.refresh.token.service.SessionInvalidationService;
@@ -51,21 +49,12 @@ import java.util.Objects;
  * @since 1.0.0
  */
 @Service
+@RequiredArgsConstructor
 public class OnlineUserServiceImpl implements OnlineUserService {
 
     private final SessionInvalidationService sessionInvalidationService;
     private final SessionQueryService sessionQueryService;
     private final SessionPresenceResolver presenceResolver;
-
-    public OnlineUserServiceImpl(SessionInvalidationService sessionInvalidationService,
-        SessionQueryService sessionQueryService, SessionActivityService sessionActivityService,
-        ClientPolicyCache clientPolicyCache, OnlineUserProperties onlineUserProperties) {
-        this.sessionInvalidationService = sessionInvalidationService;
-        this.sessionQueryService = sessionQueryService;
-        // 活跃、在线与闲置的派生口径收敛在 SessionPresenceResolver，与个人登录设备复用同一实现。
-        this.presenceResolver = new SessionPresenceResolver(sessionActivityService,
-            clientPolicyCache, onlineUserProperties);
-    }
 
     @Override
     public PageResp<OnlineUserResp> page(OnlineUserQuery query, PageQuery pageQuery) {
