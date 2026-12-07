@@ -12,7 +12,7 @@ icon: Server
 
 | 组件 | 版本 | 说明 |
 |:-----|:-----|:-----|
-| JDK | 17 | Spring Boot 4 的最低要求，打包与运行都需要 |
+| JDK | 21 | ContiNew Starter 3.1.0 的产物字节码为 Java 21，打包与运行都需要 JDK 21+ |
 | Maven | 3.9.16 | 项目用 Maven Wrapper 锁定，直接用 `./mvnw` |
 | Node.js | 22 | 前端构建（Vite 8 要求 Node 20.19+ / 22.12+） |
 | pnpm | 锁定版本 | 版本由 `continew-ui/package.json` 的 `packageManager` 字段锁定，`corepack enable` 后自动使用 |
@@ -160,7 +160,7 @@ MySQL 与 Redis 配了健康检查，后端会等两者就绪后启动。首次�
 </Step>
 </Steps>
 
-后端镜像基于 `bellsoft/liberica-openjdk-debian:17.0.14`，JVM 参数预置 ZGC、Metaspace 上限 256MB，OOM 时自动向 `/app/logs/oom.hprof` 写堆转储（该目录已挂载到宿主，容器重建后仍可拿到现场）。
+后端镜像基于 `bellsoft/liberica-openjdk-debian:21.0.13.1`，JVM 参数预置 ZGC、Metaspace 上限 256MB，OOM 时自动向 `/app/logs/oom.hprof` 写堆转储（该目录已挂载到宿主，容器重建后仍可拿到现场）。
 
 不使用任务调度时把 `application-prod.yml` 的 `snail-job.enabled` 改为 `false`；prod 默认为 `true`，未部署调度服务端会让任务相关功能报错。
 

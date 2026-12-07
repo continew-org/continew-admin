@@ -73,6 +73,15 @@ description: 查看在线或闲置的登录会话，按用户名、昵称和登�
 修改用户密码、禁用用户、调整角色等业务操作也会触发同一会话失效机制（`invalidateUser`），用户需要重新认证才能继续操作。
 </Callout>
 
+## 用户自助下线
+
+普通用户不用等管理员强退。打开「个人中心 → 安全」，右侧的「登录设备」列出当前账号仍在有效期内的全部登录会话：客户端类型、浏览器与系统、登录 IP 与归属地、登录时间、最近活跃和在线状态，与管理员在「在线用户」看到的是同一批会话数据和同一套判定口径。当前设备带「当前设备」标识，不提供下线按钮。
+
+- **下线单台设备**：点该设备的「下线」，确认后调用 `DELETE /auth/sessions/{sessionId}`，撤销粒度是整个会话，该设备上的 Access Token 与 Refresh Token 立即失效；
+- **下线其他设备**：点右上角的「下线其他设备」，确认后调用 `DELETE /auth/sessions/others`，除当前设备外的全部会话被撤销，并提示下线数量。怀疑账号在别处被盗用时用这个入口一次清场，再回到「修改密码」换密码。
+
+与管理员强退的区别在于，自助下线只能操作自己的会话。后端撤销前会复查会话归属，会话不存在或不属于本人时一律按「不存在」处理，无法借返回差异探测他人会话是否存在；下线当前会话的请求会被拒绝。管理员强退走 `monitor:online:kickout` 权限码，可以跨用户操作，但同样不能强退自己的当前会话。这两组接口都不需要单独的菜单权限，登录即可用。
+
 ## 相关源码
 
 - [OnlineUserController.java](https://github.com/continew-org/continew-admin/blob/dev/continew-system/src/main/java/top/continew/admin/auth/controller/OnlineUserController.java)：在线用户 API，分页查询与强退入口

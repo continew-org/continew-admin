@@ -181,8 +181,8 @@ class OnlineUserServiceImplTest {
         ClientPolicyCache clientPolicyCache = mock(ClientPolicyCache.class);
         when(clientPolicyCache.all()).thenReturn(policies);
         return new OnlineUserServiceImpl(mock(SessionInvalidationService.class),
-            sessionQueryService, sessionActivityService, clientPolicyCache,
-            new OnlineUserProperties());
+            sessionQueryService, new SessionPresenceResolver(sessionActivityService,
+                clientPolicyCache, new OnlineUserProperties()));
     }
 
     private SessionView session(String sessionId, long createdAt, long expiresAt) {

@@ -28,11 +28,15 @@ import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.codec.Base64;
 import cn.hutool.crypto.SecureUtil;
 import cn.hutool.crypto.asymmetric.KeyType;
+import cn.idev.excel.EasyExcel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.common.config.RsaProperties;
 import top.continew.admin.common.context.UserContext;
@@ -41,14 +45,18 @@ import top.continew.admin.common.enums.GenderEnum;
 import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.it.BaseIntegrationTest;
 import top.continew.admin.system.constant.SystemConstants;
+import top.continew.admin.system.model.req.user.UserImportRowReq;
 import top.continew.admin.system.model.req.user.UserReq;
+import top.continew.admin.system.model.resp.user.UserImportParseResp;
 import top.continew.admin.system.service.UserService;
 import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
+import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 
 /**
  * 用户 Service 集成测试（L2）
@@ -112,10 +120,12 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
         SaManager.setSaTokenContext(originalSaTokenContext);
         UserContextHolder.clearContext();
         if (probeUsername != null) {
-            // 按角色关联、用户的顺序清理探针数据
+            // 按角色关联、用户的顺序清理探针数据；同一用例派生的用户名都以 probeUsername 开头，
+            // 下划线按字面匹配，不作 LIKE 的单字符通配
+            String pattern = probeUsername.replace("_", "\\_") + "%";
             jdbcTemplate.update("DELETE FROM sys_user_role WHERE user_id IN "
-                + "(SELECT id FROM sys_user WHERE username = ?)", probeUsername);
-            jdbcTemplate.update("DELETE FROM sys_user WHERE username = ?", probeUsername);
+                + "(SELECT id FROM sys_user WHERE username LIKE ?)", pattern);
+            jdbcTemplate.update("DELETE FROM sys_user WHERE username LIKE ?", pattern);
             probeUsername = null;
         }
     }
@@ -141,6 +151,79 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
             jdbcTemplate.queryForObject("SELECT COUNT(*) FROM sys_user WHERE username = ?",
                 Long.class, probeUsername);
         assertThat(rowCount).as("唯一冲突不应产生新用户行").isEqualTo(1L);
+    }
+
+    /**
+     * 邮箱、手机号是加密列：唯一冲突校验以明文构造查询条件，由字段加密拦截器加密后与库中密文比对，
+     * 创建与修改两条路径都应拦下重复值
+     *
+     * @param field 加密列
+     */
+    @ParameterizedTest
+    @EnumSource(EncryptedField.class)
+    void createAndUpdateShouldRejectDuplicateEncryptedField(EncryptedField field) {
+        probeUsername = "it_enc_" + System.nanoTime();
+        String value = field.probeValue(probeUsername);
+        UserReq first = buildUserReq(probeUsername, "加密列冲突探针");
+        field.setter.accept(first, value);
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService.create(first));
+
+        String secondUsername = probeUsername + "_2";
+        UserReq second = buildUserReq(secondUsername, "加密列冲突探针");
+        field.setter.accept(second, value);
+        assertThatThrownBy(
+            () -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService.create(second)))
+            .as("创建时重复的%s应被拒绝", field.column)
+            .isInstanceOf(BusinessException.class)
+            .hasMessage(field.duplicateMessage.formatted(value));
+        Long rowCount =
+            jdbcTemplate.queryForObject("SELECT COUNT(*) FROM sys_user WHERE username = ?",
+                Long.class, secondUsername);
+        assertThat(rowCount).as("唯一冲突不应产生新用户行").isZero();
+
+        UserReq third = buildUserReq(secondUsername, "加密列冲突探针");
+        AtomicReference<Long> thirdIdRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> thirdIdRef.set(userService.create(third)));
+        field.setter.accept(third, value);
+        assertThatThrownBy(() -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService
+            .update(third, thirdIdRef.get())))
+            .as("修改为已被占用的%s应被拒绝", field.column)
+            .isInstanceOf(BusinessException.class)
+            .hasMessage(field.duplicateMessage.formatted(value));
+        String stored = jdbcTemplate.queryForObject("SELECT " + field.column
+            + " FROM sys_user WHERE id = ?", String.class, thirdIdRef.get());
+        assertThat(stored).as("修改被拒绝后%s应保持为空", field.column).isNull();
+    }
+
+    /**
+     * 导入查重以 IN 条件查询加密列：多个明文条件值经拦截器逐个加密后命中库中密文
+     */
+    @Test
+    void parseImportShouldCountExistingEncryptedValues() {
+        probeUsername = "it_imp_" + System.nanoTime();
+        String email = probeUsername + "@example.com";
+        String phone = probePhone("139");
+        UserReq existing = buildUserReq(probeUsername, "导入查重探针");
+        existing.setEmail(email);
+        existing.setPhone(phone);
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService.create(existing));
+
+        // 一行撞已有邮箱与手机号，一行全新，IN 条件含多个占位符
+        UserImportRowReq duplicate = importRow(probeUsername + "_2", email, phone);
+        UserImportRowReq fresh = importRow(probeUsername + "_3", probeUsername + "_3@example.com",
+            probePhone("138"));
+        ByteArrayOutputStream excel = new ByteArrayOutputStream();
+        EasyExcel.write(excel, UserImportRowReq.class).sheet().doWrite(List.of(duplicate, fresh));
+        MockMultipartFile file = new MockMultipartFile("file", "users.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            excel.toByteArray());
+
+        AtomicReference<UserImportParseResp> respRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> respRef.set(userService.parseImport(file)));
+
+        assertThat(respRef.get().getValidRows()).as("两行均为有效数据").isEqualTo(2);
+        assertThat(respRef.get().getDuplicateEmailRows()).as("应识别出 1 个已存在的邮箱").isEqualTo(1);
+        assertThat(respRef.get().getDuplicatePhoneRows()).as("应识别出 1 个已存在的手机号").isEqualTo(1);
     }
 
     /**
@@ -224,6 +307,26 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     /**
+     * 构造导入行（部门、角色取初始数据，可通过导入解析的有效性校验）
+     *
+     * @param username 用户名
+     * @param email    邮箱
+     * @param phone    手机号
+     * @return 导入行
+     */
+    private UserImportRowReq importRow(String username, String email, String phone) {
+        UserImportRowReq row = new UserImportRowReq();
+        row.setUsername(username);
+        row.setNickname("导入查重探针");
+        row.setPassword(RAW_PASSWORD);
+        row.setDeptName("Xxx科技有限公司");
+        row.setRoleName("普通用户");
+        row.setEmail(email);
+        row.setPhone(phone);
+        return row;
+    }
+
+    /**
      * 以 Base64 输出 RSA 公钥加密结果，与前端加密行为对齐，确保服务端解密链路可逆
      *
      * @param raw 明文
@@ -232,5 +335,39 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
     private static String rsaEncryptBase64(String raw) {
         return Base64.encode(SecureUtil.rsa(null, RsaProperties.publicKey())
             .encrypt(raw, KeyType.PublicKey));
+    }
+
+    /**
+     * 生成 11 位探针手机号（nanoTime 可能为负，取非负余数保证定宽）
+     *
+     * @param prefix 3 位号段
+     * @return 手机号
+     */
+    private static String probePhone(String prefix) {
+        return prefix + "%08d".formatted(Math.floorMod(System.nanoTime(), 100_000_000L));
+    }
+
+    /**
+     * 参与唯一校验的加密列
+     */
+    private enum EncryptedField {
+
+        EMAIL("email", "邮箱为 [%s] 的用户已存在", UserReq::setEmail),
+
+        PHONE("phone", "手机号为 [%s] 的用户已存在", UserReq::setPhone);
+
+        private final String column;
+        private final String duplicateMessage;
+        private final BiConsumer<UserReq, String> setter;
+
+        EncryptedField(String column, String duplicateMessage, BiConsumer<UserReq, String> setter) {
+            this.column = column;
+            this.duplicateMessage = duplicateMessage;
+            this.setter = setter;
+        }
+
+        private String probeValue(String username) {
+            return this == EMAIL ? username + "@example.com" : probePhone("139");
+        }
     }
 }
