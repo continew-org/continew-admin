@@ -19,6 +19,7 @@ package top.continew.admin.system.service.impl;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,7 +27,9 @@ import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.DataFieldAccessEnum;
 import top.continew.admin.system.enums.DataRuleLogicEnum;
+import top.continew.admin.system.enums.DataRuleOperatorEnum;
 import top.continew.admin.system.enums.DataValueSourceEnum;
+import top.continew.admin.system.enums.DataValueTypeEnum;
 import top.continew.admin.system.mapper.data.DataRuleConditionMapper;
 import top.continew.admin.system.mapper.data.DataRuleMapper;
 import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
@@ -72,6 +75,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class DataRuleServiceImpl implements DataRuleService {
+
+    private static final String OPERATOR_ENUM_KEY = "data_rule_operator_enum";
 
     private final DataRuleMapper baseMapper;
     private final DataRuleConditionMapper conditionMapper;
@@ -265,24 +270,55 @@ public class DataRuleServiceImpl implements DataRuleService {
             DataResourceFieldDO field = fieldMap.get(condition.getFieldKey());
             AdminMessages.check(field == null, "system.dataRule.fieldNotFound",
                 condition.getFieldKey());
-            AdminMessages.check(!this.supportsOperator(field, condition),
-                "system.dataRule.operatorUnsupported",
-                field.getFieldName(), AdminMessages.enumLabel("data_rule_operator_enum", condition
-                    .getOperator(), condition.getOperator().getDescription()));
-            boolean needsValue = (condition.getValueSource() == null || condition
-                .getValueSource() == DataValueSourceEnum.FIXED) && !condition.getOperator()
-                    .isValueIgnored();
+            DataRuleOperatorEnum operator = condition.getOperator();
+            AdminMessages.check(operator == null, "system.dataRule.operatorMissing");
+            AdminMessages.check(!field.supports(operator), "system.dataRule.operatorUnsupported",
+                field.getFieldName(), AdminMessages.enumLabel(OPERATOR_ENUM_KEY, operator,
+                    operator.getDescription()));
+            DataValueTypeEnum valueType = field.getValueType();
+            AdminMessages.check(valueType == null, "system.dataRule.valueTypeMissing",
+                field.getFieldName());
+            AdminMessages.check(condition.getValueType() != valueType,
+                "system.dataRule.valueTypeMismatch", field.getFieldName(), valueType
+                    .getDescription());
+            AdminMessages.check(!operator.supports(valueType),
+                "system.dataRule.operatorIncompatible", field.getFieldName(), valueType
+                    .getDescription(),
+                AdminMessages.enumLabel(OPERATOR_ENUM_KEY, operator,
+                    operator.getDescription()));
+            DataValueSourceEnum valueSource = condition.getValueSource() == null
+                ? DataValueSourceEnum.FIXED
+                : condition.getValueSource();
+            AdminMessages.check(Boolean.TRUE.equals(field.getEncrypted()) && !operator
+                .supportsEncrypted(), "system.dataRule.encryptedOperatorUnsupported", field
+                    .getFieldName(),
+                AdminMessages.enumLabel(OPERATOR_ENUM_KEY, operator,
+                    operator.getDescription()));
+            AdminMessages.check(Boolean.TRUE.equals(field.getEncrypted())
+                && valueSource != DataValueSourceEnum.FIXED,
+                "system.dataRule.encryptedValueSourceUnsupported", field.getFieldName());
+            AdminMessages.check(valueSource != DataValueSourceEnum.FIXED
+                && valueType != DataValueTypeEnum.NUMBER,
+                "system.dataRule.valueSourceUnsupported", field
+                    .getFieldName(),
+                valueType.getDescription(), valueSource.getDescription());
+            boolean needsValue = valueSource == DataValueSourceEnum.FIXED && !operator
+                .isValueIgnored();
             AdminMessages.check(needsValue && ObjectUtil.isEmpty(condition.getValue()),
                 "system.dataRule.valueRequired");
+            if (needsValue && (operator == DataRuleOperatorEnum.IN
+                || operator == DataRuleOperatorEnum.NOT_IN)) {
+                AdminMessages.check(this.splitValues(condition
+                    .getValue()).isEmpty(), "system.dataRule.valueListRequired");
+            }
         }
     }
 
-    private boolean supportsOperator(DataResourceFieldDO field, DataRuleConditionReq condition) {
-        if (ObjectUtil.isEmpty(field.getOperators())) {
-            return true;
-        }
-        return CollUtil.newArrayList(field.getOperators().split(","))
-            .contains(condition.getOperator().getValue());
+    private List<String> splitValues(String value) {
+        return StrUtil.split(value, ',', true, true)
+            .stream()
+            .filter(StrUtil::isNotBlank)
+            .toList();
     }
 
     private void saveConditions(Long ruleId, List<DataRuleConditionReq> conditions) {

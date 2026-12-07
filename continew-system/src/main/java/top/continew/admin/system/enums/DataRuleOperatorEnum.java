@@ -94,4 +94,31 @@ public enum DataRuleOperatorEnum implements BaseEnum<String> {
     private final String symbol;
     private final String description;
     private final boolean valueIgnored;
+
+    /**
+     * 是否可用于密文列的等值比较
+     *
+     * @return true：可用；false：不可用
+     */
+    public boolean supportsEncrypted() {
+        return this == EQ || this == NE || this == IN || this == NOT_IN;
+    }
+
+    /**
+     * 运算符是否适用于指定字段值类型
+     *
+     * @param valueType 字段值类型
+     * @return true：适用；false：不适用
+     */
+    public boolean supports(DataValueTypeEnum valueType) {
+        if (valueType == null) {
+            return false;
+        }
+        return switch (this) {
+            case LIKE, NOT_LIKE -> valueType == DataValueTypeEnum.STRING;
+            case GT, GE, LT, LE ->
+                valueType == DataValueTypeEnum.NUMBER || valueType == DataValueTypeEnum.DATE;
+            default -> true;
+        };
+    }
 }

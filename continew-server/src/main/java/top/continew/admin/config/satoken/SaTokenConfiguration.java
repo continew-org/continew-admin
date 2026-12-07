@@ -43,6 +43,7 @@ import top.continew.admin.common.config.crud.CrudApiPermissionPrefixCache;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.exception.PasswordExpiredException;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.open.sign.OpenApiSignTemplate;
 import top.continew.starter.auth.refresh.token.api.AccessSessionValidator;
 import top.continew.starter.auth.satoken.autoconfigure.SaTokenExtensionProperties;
@@ -51,7 +52,6 @@ import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -94,31 +94,68 @@ public class SaTokenConfiguration {
     @Bean
     public SaInterceptor saInterceptor(MessageSource messages) {
         SaSignManager.setSaSignTemplate(signTemplate);
-        return new SaExtensionInterceptor(handle -> SaRouter.match(StringConstants.PATH_PATTERN)
+        return new SaExtensionInterceptor(this::authenticate, accessSessionValidator,
+            sessionActivityService, clientPolicyCache, loginPasswordProperties, messages);
+    }
+
+    /**
+     * 对匹配路径执行认证检查
+     *
+     * @param route 路由匹配对象
+     */
+    private void authenticate(Object route) {
+        SaRouter.match(StringConstants.PATH_PATTERN)
             .notMatch(properties.getSecurity().getExcludes())
-            .check(r -> {
-                // 如果包含 sign，进行 API 接口参数签名验证
-                SaRequest saRequest = SaHolder.getRequest();
-                Collection<String> paramNames = saRequest.getParamNames();
-                if (paramNames.stream().anyMatch(SaSignTemplate.sign::equals)) {
-                    try {
-                        SaSignUtil.checkRequest(saRequest);
-                    } catch (Exception e) {
-                        throw new BusinessException(e.getMessage(), e);
-                    }
-                    return;
-                }
-                // 不包含 sign 参数，进行普通登录验证
-                StpUtil.checkLogin();
-                if (SaRouter.isMatchCurrURI(loginPasswordProperties.getExcludes())) {
-                    return;
-                }
-                UserContext userContext = UserContextHolder.getContext();
-                if (userContext.isPasswordExpired()) {
-                    rejectExpiredPassword();
-                }
-            }), accessSessionValidator, sessionActivityService, clientPolicyCache,
-            loginPasswordProperties, messages);
+            .check(this::checkAuthentication);
+    }
+
+    /**
+     * 校验签名请求或登录会话，登录会话缺失上下文时失败关闭
+     *
+     * @param route 路由匹配对象
+     */
+    private void checkAuthentication(Object route) {
+        SaRequest saRequest = SaHolder.getRequest();
+        if (hasSign(saRequest)) {
+            checkSign(saRequest);
+            return;
+        }
+        StpUtil.checkLogin();
+        if (SaRouter.isMatchCurrURI(loginPasswordProperties.getExcludes())) {
+            return;
+        }
+        UserContext userContext = UserContextHolder.getContext();
+        if (userContext == null) {
+            UserContextHolder.clearContext();
+            throw AdminMessages.business("system.dataPermission.contextMissing");
+        }
+        if (userContext.isPasswordExpired()) {
+            rejectExpiredPassword();
+        }
+    }
+
+    /**
+     * 判断请求是否携带签名参数
+     *
+     * @param saRequest Sa-Token 请求对象
+     * @return 携带 sign 参数时返回 true
+     */
+    private static boolean hasSign(SaRequest saRequest) {
+        return saRequest.getParamNames().stream().anyMatch(SaSignTemplate.sign::equals);
+    }
+
+    /**
+     * 校验开放接口请求签名
+     *
+     * @param saRequest Sa-Token 请求对象
+     * @throws BusinessException 签名校验失败时抛出
+     */
+    private static void checkSign(SaRequest saRequest) {
+        try {
+            SaSignUtil.checkRequest(saRequest);
+        } catch (Exception e) {
+            throw new BusinessException(e.getMessage(), e);
+        }
     }
 
     /**

@@ -32,6 +32,7 @@ import top.continew.admin.system.model.entity.data.DataResourceFieldDO;
 import top.continew.admin.system.model.entity.data.DataRuleConditionDO;
 import top.continew.admin.system.model.entity.data.DataRuleDO;
 import top.continew.admin.system.service.DataResourceService;
+import top.continew.starter.encrypt.field.util.EncryptHelper;
 import top.continew.starter.extension.datapermission.exception.DataPermissionException;
 
 import java.math.BigDecimal;
@@ -124,14 +125,28 @@ public class DataRuleSqlBuilder {
             throw new DataPermissionException(
                 AdminMessages.text("system.dataRule.operatorMissing"));
         }
+        if (!field.supports(operator)) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.operatorUnsupported", field.getFieldName(), operator
+                    .getDescription()));
+        }
+        DataValueSourceEnum source = condition.getValueSource() == null
+            ? DataValueSourceEnum.FIXED
+            : condition.getValueSource();
+        DataValueTypeEnum valueType = this.valueType(source, field);
+        boolean encrypted = Boolean.TRUE.equals(field.getEncrypted());
+        this.validateOperator(field, operator, source, valueType, encrypted);
         if (operator.isValueIgnored()) {
             return column + " " + operator.getSymbol();
         }
-        List<String> values = this.values(condition);
+        List<String> values = this.values(condition, source);
         if (values.isEmpty()) {
-            return operator == DataRuleOperatorEnum.NOT_IN ? "1 = 1" : "1 = 0";
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.valueRequired"));
         }
-        DataValueTypeEnum valueType = this.valueType(condition);
+        if (encrypted) {
+            values = values.stream().map(EncryptHelper::encrypt).toList();
+        }
         if (operator == DataRuleOperatorEnum.IN || operator == DataRuleOperatorEnum.NOT_IN) {
             String joined = values.stream()
                 .map(value -> this.literal(value, valueType))
@@ -141,10 +156,61 @@ public class DataRuleSqlBuilder {
         return column + " " + operator.getSymbol() + " " + this.literal(values.get(0), valueType);
     }
 
-    private List<String> values(DataRuleConditionDO condition) {
-        DataValueSourceEnum source = condition.getValueSource() == null
-            ? DataValueSourceEnum.FIXED
-            : condition.getValueSource();
+    /**
+     * 校验运算符与字段值类型、密文状态及值来源的兼容性
+     *
+     * @param field     字段定义
+     * @param operator  运算符
+     * @param source    值来源
+     * @param valueType 条件值类型
+     * @param encrypted 字段是否加密
+     * @throws DataPermissionException 运算符或值来源不兼容时抛出
+     */
+    private void validateOperator(DataResourceFieldDO field,
+        DataRuleOperatorEnum operator,
+        DataValueSourceEnum source,
+        DataValueTypeEnum valueType,
+        boolean encrypted) {
+        if (valueType == null) {
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.valueTypeMissing", field.getFieldName()));
+        }
+        if (!operator.supports(valueType)) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.operatorIncompatible", field.getFieldName(), valueType
+                    .getDescription(),
+                operator.getDescription()));
+        }
+        if (encrypted && !operator.supportsEncrypted()) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.encryptedOperatorUnsupported", field.getFieldName(), operator
+                    .getDescription()));
+        }
+        if (encrypted && source != DataValueSourceEnum.FIXED) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.encryptedValueSourceUnsupported", field.getFieldName()));
+        }
+        if (!encrypted && source != DataValueSourceEnum.FIXED
+            && field.getValueType() != DataValueTypeEnum.NUMBER) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.valueSourceUnsupported", field.getFieldName(), field
+                    .getValueType()
+                    .getDescription(),
+                source.getDescription()));
+        }
+    }
+
+    /**
+     * 按值来源解析条件值，固定来源取配置值，其余来源取当前用户上下文
+     *
+     * @param condition 规则条件
+     * @param source    值来源
+     * @return 条件值列表
+     */
+    private List<String> values(DataRuleConditionDO condition, DataValueSourceEnum source) {
+        if (source == DataValueSourceEnum.FIXED) {
+            return this.fixedValues(condition);
+        }
         UserContext userContext = UserContextHolder.getContext();
         return switch (source) {
             case CURRENT_USER -> userContext.getId() == null
@@ -154,7 +220,7 @@ public class DataRuleSqlBuilder {
                 ? List.of()
                 : List.of(userContext.getDeptId().toString());
             case CURRENT_ROLE -> this.roleIds(userContext);
-            case FIXED -> this.fixedValues(condition);
+            case FIXED -> List.of();
         };
     }
 
@@ -178,13 +244,22 @@ public class DataRuleSqlBuilder {
         return StrUtil.split(value, ',', true, true);
     }
 
-    private DataValueTypeEnum valueType(DataRuleConditionDO condition) {
-        DataValueSourceEnum source = condition.getValueSource();
-        if (source != null && source != DataValueSourceEnum.FIXED) {
-            return DataValueTypeEnum.NUMBER;
+    /**
+     * 解析条件值类型，固定来源取字段声明类型，其余来源按数值处理
+     *
+     * @param source 值来源
+     * @param field  字段定义
+     * @return 条件值类型
+     * @throws DataPermissionException 字段未声明值类型时抛出
+     */
+    private DataValueTypeEnum valueType(DataValueSourceEnum source,
+        DataResourceFieldDO field) {
+        if (field.getValueType() == null) {
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.valueTypeMissing", field.getFieldName()));
         }
-        return condition.getValueType() == null ? DataValueTypeEnum.STRING
-            : condition.getValueType();
+        return source == DataValueSourceEnum.FIXED ? field.getValueType()
+            : DataValueTypeEnum.NUMBER;
     }
 
     private String literal(String value, DataValueTypeEnum valueType) {

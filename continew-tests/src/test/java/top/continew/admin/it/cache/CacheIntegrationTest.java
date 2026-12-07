@@ -60,8 +60,12 @@ class CacheIntegrationTest extends BaseIntegrationTest {
         String cacheName = uniqueCacheName();
         CacheUtils.put(cacheName, "string_key", "v1");
 
-        Set<String> keys = stringRedisTemplate.keys(cacheName + "*");
-        assertThat(keys).as("写入后 Redis 应出现对应键").isNotEmpty();
+        // put 的 L2 写入经异步缓存写入器，按终态轮询等待键落库
+        Awaitility.await()
+            .atMost(Duration.ofSeconds(5))
+            .pollInterval(Duration.ofMillis(200))
+            .untilAsserted(() -> assertThat(stringRedisTemplate.keys(cacheName + "*"))
+                .as("写入后 Redis 应出现对应键").isNotEmpty());
         assertThat(CacheUtils.<String>get(cacheName, "string_key")).isEqualTo("v1");
     }
 

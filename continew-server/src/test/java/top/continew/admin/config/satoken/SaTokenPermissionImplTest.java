@@ -17,6 +17,7 @@
 package top.continew.admin.config.satoken;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mockStatic;
 
@@ -27,6 +28,8 @@ import org.mockito.MockedStatic;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.enums.RoleCodeEnum;
+import top.continew.admin.common.i18n.AdminMessages;
+import top.continew.starter.core.exception.BusinessException;
 
 import java.util.List;
 import java.util.Set;
@@ -127,6 +130,30 @@ class SaTokenPermissionImplTest {
             roles.clear();
 
             assertEquals(Set.of("common"), context.getRoleCodes());
+        }
+    }
+
+    @Test
+    void shouldFailClosedWhenContextMissing() {
+        try (MockedStatic<UserContextHolder> holder = mockStatic(UserContextHolder.class)) {
+            holder.when(UserContextHolder::getContext).thenReturn(null);
+
+            BusinessException exception = assertThrows(BusinessException.class,
+                () -> permissionImpl.getPermissionList(1L, "login"));
+
+            assertEquals("system.dataPermission.contextMissing", AdminMessages.code(exception));
+        }
+    }
+
+    @Test
+    void shouldFailClosedWhenRoleContextMissing() {
+        try (MockedStatic<UserContextHolder> holder = mockStatic(UserContextHolder.class)) {
+            holder.when(UserContextHolder::getContext).thenReturn(null);
+
+            BusinessException exception = assertThrows(BusinessException.class,
+                () -> permissionImpl.getRoleList(1L, "login"));
+
+            assertEquals("system.dataPermission.contextMissing", AdminMessages.code(exception));
         }
     }
 }
