@@ -183,8 +183,11 @@ export function ConfigClient() {
           skeletonWidths={[
             'mx-auto w-6',
             'w-24',
+            'w-24',
+            'w-24',
             'w-20',
             'w-24',
+            'w-28',
             'mx-auto w-12 rounded-full',
             'w-24',
             'w-24',

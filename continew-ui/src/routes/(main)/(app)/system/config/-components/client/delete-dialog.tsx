@@ -20,7 +20,7 @@ export function ClientDeleteDialog({ client, open, onClose }: ClientDeleteDialog
       open={open}
       onClose={onClose}
       title={t('client.confirmDelete')}
-      description={t('client.deleteNamed', { name: shownClient?.clientId ?? '' })}
+      description={t('client.deleteNamed', { name: shownClient?.name || shownClient?.clientId || '' })}
       disabled={!client}
       action={async () => {
         if (client) await deleteClients([client.id])
