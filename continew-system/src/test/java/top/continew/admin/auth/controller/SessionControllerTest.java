@@ -136,6 +136,38 @@ class SessionControllerTest {
     }
 
     @Test
+    void malformedRefreshDoesNotPreventANonSysUserBearerLogout() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        when(refreshTokenService.resolve(null, request)).thenReturn("credential");
+        doThrow(RefreshTokenException.unauthorized("invalid")).when(refreshTokenService)
+            .validateRequest("credential", request);
+        try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
+            stp.when(StpUtil::getTokenValue).thenReturn("bearer");
+            stp.when(StpUtil::getLoginIdDefaultNull).thenReturn("MEMBER-1");
+            assertEquals("MEMBER-1", controller.logout(null, request, response));
+            stp.verify(() -> StpUtil.logoutByTokenValue("bearer"));
+        }
+        verify(refreshTokenService).revokeCurrent("bearer", null);
+    }
+
+    @Test
+    void malformedRefreshWithoutLoginIsRejected() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        when(refreshTokenService.resolve(null, request)).thenReturn("credential");
+        doThrow(RefreshTokenException.unauthorized("invalid")).when(refreshTokenService)
+            .validateRequest("credential", request);
+        try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
+            stp.when(StpUtil::getTokenValue).thenReturn("bearer");
+            stp.when(StpUtil::getLoginIdDefaultNull).thenReturn(null);
+            assertThrows(RefreshTokenException.class,
+                () -> controller.logout(null, request, response));
+        }
+        verify(refreshTokenService, never()).revokeCurrent(any(), any());
+    }
+
+    @Test
     void shouldKeepCookieWhenSessionRevocationFails() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();

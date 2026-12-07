@@ -16,6 +16,7 @@
 
 package top.continew.admin.auth;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -23,8 +24,10 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.Answers;
 import top.continew.admin.auth.enums.AuthTypeEnum;
 import top.continew.admin.auth.model.req.LoginReq;
+import top.continew.admin.common.api.auth.AccountTypes;
 
 import java.util.List;
 
@@ -68,6 +71,15 @@ class LoginHandlerFactoryTest {
 
         assertSame(legacy, factory.getHandler("SYS_USER", AuthTypeEnum.ACCOUNT));
         assertSame(legacy, factory.getHandler(null, AuthTypeEnum.ACCOUNT));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void handlersWithoutAnAccountTypeServeTheSysUser() {
+        // 内置处理器不覆写 getAccountType，靠接口默认值归入系统用户
+        LoginHandler<LoginReq> builtIn = mock(LoginHandler.class, Answers.CALLS_REAL_METHODS);
+
+        assertEquals(AccountTypes.SYS_USER, builtIn.getAccountType());
     }
 
     @Test
