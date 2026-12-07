@@ -27,9 +27,9 @@ import top.continew.admin.auth.model.resp.LoginResp;
 import top.continew.admin.auth.service.AuthTokenService;
 import top.continew.admin.common.api.auth.AccountProvider;
 import top.continew.admin.common.api.auth.AuthAccount;
+import top.continew.admin.common.context.SessionContext;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
-import top.continew.admin.common.context.UserExtraContext;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.model.resp.ClientResp;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
@@ -223,7 +223,7 @@ class MemberAccountFixture {
         @ResponseBody
         R whoami() {
             UserContext context = UserContextHolder.getContext();
-            UserExtraContext extra = UserContextHolder.getExtraContext();
+            SessionContext extra = UserContextHolder.getSessionContext();
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("accountType", context.getAccountType());
             result.put("id", context.getId());

@@ -32,9 +32,9 @@ import top.continew.admin.common.api.auth.AccountProvider;
 import top.continew.admin.common.api.auth.AccountTypes;
 import top.continew.admin.common.api.auth.AuthAccount;
 import top.continew.admin.common.api.tenant.TenantApi;
+import top.continew.admin.common.context.SessionContext;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
-import top.continew.admin.common.context.UserExtraContext;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.model.resp.ClientResp;
@@ -174,13 +174,13 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         try {
             // 客户端 ID、客户端类型是单次登录的属性，只写进令牌声明；账号级的用户上下文
             // 写入 SaSession，同一账号多端登录共享，不能携带这两个字段。
-            UserExtraContext extraContext = new UserExtraContext(request, tenantId);
-            extraContext.setClientId(client.getClientId());
-            extraContext.setClientType(client.getClientType());
+            SessionContext sessionContext = new SessionContext(request, tenantId);
+            sessionContext.setClientId(client.getClientId());
+            sessionContext.setClientType(client.getClientType());
             // SaLoginParameter#setExtraData 会整体替换 extra 数据。必须在同一 Map 中
-            // 写入会话声明，否则 sid 会被用户额外上下文覆盖，后续接口无法关联到
+            // 写入会话声明，否则 sid 会被会话上下文覆盖，后续接口无法关联到
             // Refresh Session 而被错误判定为 401。
-            Map<String, Object> claims = new HashMap<>(BeanUtil.beanToMap(extraContext));
+            Map<String, Object> claims = new HashMap<>(BeanUtil.beanToMap(sessionContext));
             claims.put(CLIENT_ID, client.getClientId());
             claims.put(AuthSessionConstants.SESSION_ID_CLAIM, sessionId);
             StpUtil.login(AccountTypes.toLoginId(accountType, account.getId()), loginParameter
@@ -200,7 +200,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             // 将明文返回给 App / 微信小程序客户端。
             if (issueRefreshToken) {
                 String refreshToken = refreshTokenService.issue(sessionId,
-                    new RefreshSessionPrincipalAdapter(userContext, extraContext),
+                    new RefreshSessionPrincipalAdapter(userContext, sessionContext),
                     refreshClientPolicy, securityVersion, response);
                 resp.setRefreshExpiresIn(refreshClientPolicy.refreshTokenTimeout());
                 if (RefreshTokenModeEnum.BODY.equals(refreshClientPolicy.refreshTokenMode())) {

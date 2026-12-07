@@ -32,7 +32,7 @@ import java.util.Map;
  * <p>
  * 与 PermissionMatrixApiTest 的关键差别：B 登录一次后全程不重登，验证
  * {@code RoleServiceImpl.updatePermission} 与 {@code UserServiceImpl.updateRole} 两处
- * 调用点经 {@code UserContextHolder.updateSessionContext} 对在线会话免重登生效
+ * 调用点经 {@code UserContextHolder.updateAccountContext} 对在线会话免重登生效
  * （docs/development/backend/security.mdx 行为契约，主理人裁定计入需求口径）。
  * 同时每步校验管理员自身身份未被替换为 B 的上下文（setContext 写当前线程上下文）。
  * </p>

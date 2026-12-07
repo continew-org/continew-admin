@@ -234,7 +234,7 @@ public class RoleServiceImpl
                 userContext.setRoles(this.listByUserId(userId));
                 userContext.setPermissions(this.listPermissionByUserId(userId));
                 // 目标是他人会话，只写会话不写线程本地，否则当前请求后续会把他人的上下文当作自己的
-                UserContextHolder.updateSessionContext(userContext);
+                UserContextHolder.updateAccountContext(userContext);
             }
         });
     }

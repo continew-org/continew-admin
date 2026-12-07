@@ -33,7 +33,7 @@ import java.util.List;
  * 现有 28 条无任何 403/401 租户断言。本用例以租户管理员 E1 的令牌携带他租户头触发
  * {@code SaExtensionInterceptor} 的 extra 租户比对短路（msg「您当前没有访问该租户的权限」），
  * 并以「同令牌同自身租户立刻 200」反证拒绝不是端点故障、403 分支 clearContext 后
- * 下一请求身份正确（回源后归属无损）。租户边界取令牌自身 UserExtraContext 而非会话
+ * 下一请求身份正确（回源后归属无损）。租户边界取令牌自身 SessionContext 而非会话
  * （R4：会话级 UserContext 会被后一次登录覆盖）。
  * </p>
  * <p>

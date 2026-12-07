@@ -38,7 +38,7 @@ public class UserContextHolder {
 
     private static final TransmittableThreadLocal<UserContext> CONTEXT_HOLDER =
         new TransmittableThreadLocal<>();
-    private static final TransmittableThreadLocal<UserExtraContext> EXTRA_CONTEXT_HOLDER =
+    private static final TransmittableThreadLocal<SessionContext> SESSION_CONTEXT_HOLDER =
         new TransmittableThreadLocal<>();
 
     private UserContextHolder() {
@@ -62,12 +62,12 @@ public class UserContextHolder {
     public static void setContext(UserContext context, boolean isUpdate) {
         CONTEXT_HOLDER.set(context);
         if (isUpdate) {
-            updateSessionContext(context);
+            updateAccountContext(context);
         }
     }
 
     /**
-     * 更新用户会话中的上下文，不改动当前线程的上下文缓存
+     * 更新账号级 Session 中的用户上下文，不改动当前线程的上下文缓存
      *
      * <p>用于变更后同步在线用户的会话数据（如管理员调整他人权限）。此类场景只需写会话，
      * 写线程本地会把他人上下文留在当前线程上，被同一请求后续步骤当作自己的上下文读取。</p>
@@ -78,7 +78,7 @@ public class UserContextHolder {
      * @param context 上下文
      * @since 5.0.0
      */
-    public static void updateSessionContext(UserContext context) {
+    public static void updateAccountContext(UserContext context) {
         SaSession session = StpUtil.getSessionByLoginId(AccountTypes.toLoginId(context
             .getAccountType(), context.getId()), false);
         if (session != null) {
@@ -97,7 +97,7 @@ public class UserContextHolder {
     public static UserContext getContext() {
         UserContext context = CONTEXT_HOLDER.get();
         if (context != null && !isOwnedByCurrentLogin(context)) {
-            // 归属不符时连同额外上下文一并清除，避免同一次请求后续步骤仍读到这批残留数据
+            // 归属不符时连同会话上下文一并清除，避免同一次请求后续步骤仍读到这批残留数据
             clearContext();
             context = null;
         }
@@ -154,36 +154,36 @@ public class UserContextHolder {
     }
 
     /**
-     * 设置额外上下文
+     * 设置会话上下文
      *
-     * @param context 额外上下文
+     * @param context 会话上下文
      */
-    public static void setExtraContext(UserExtraContext context) {
-        EXTRA_CONTEXT_HOLDER.set(context);
+    public static void setSessionContext(SessionContext context) {
+        SESSION_CONTEXT_HOLDER.set(context);
     }
 
     /**
-     * 获取额外上下文
+     * 获取当前令牌的会话上下文
      *
-     * @return 额外上下文
+     * @return 会话上下文
      */
-    public static UserExtraContext getExtraContext() {
-        UserExtraContext context = EXTRA_CONTEXT_HOLDER.get();
+    public static SessionContext getSessionContext() {
+        SessionContext context = SESSION_CONTEXT_HOLDER.get();
         if (context == null) {
-            context = getExtraContext(StpUtil.getTokenValue());
-            EXTRA_CONTEXT_HOLDER.set(context);
+            context = getSessionContext(StpUtil.getTokenValue());
+            SESSION_CONTEXT_HOLDER.set(context);
         }
         return context;
     }
 
     /**
-     * 获取额外上下文
+     * 按令牌声明还原会话上下文
      *
      * @param token 令牌
-     * @return 额外上下文
+     * @return 会话上下文
      */
-    public static UserExtraContext getExtraContext(String token) {
-        UserExtraContext context = new UserExtraContext();
+    public static SessionContext getSessionContext(String token) {
+        SessionContext context = new SessionContext();
         context.setIp(Convert.toStr(StpUtil.getExtra(token, "ip")));
         context.setAddress(Convert.toStr(StpUtil.getExtra(token, "address")));
         context.setBrowser(Convert.toStr(StpUtil.getExtra(token, "browser")));
@@ -200,7 +200,7 @@ public class UserContextHolder {
      */
     public static void clearContext() {
         CONTEXT_HOLDER.remove();
-        EXTRA_CONTEXT_HOLDER.remove();
+        SESSION_CONTEXT_HOLDER.remove();
     }
 
     /**

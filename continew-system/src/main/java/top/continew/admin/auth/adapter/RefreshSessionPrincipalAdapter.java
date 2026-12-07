@@ -17,8 +17,8 @@
 package top.continew.admin.auth.adapter;
 
 import top.continew.admin.common.api.auth.AccountTypes;
+import top.continew.admin.common.context.SessionContext;
 import top.continew.admin.common.context.UserContext;
-import top.continew.admin.common.context.UserExtraContext;
 import top.continew.starter.auth.refresh.token.model.RefreshSessionPrincipal;
 
 /**
@@ -27,14 +27,14 @@ import top.continew.starter.auth.refresh.token.model.RefreshSessionPrincipal;
  * <p>认证会话模块不依赖用户实体，登录签发时由本适配器提供创建会话所需的主体信息，
  * 随 Refresh Session 一并保存，用于会话管理展示与失效原因判定。</p>
  *
- * @param userContext  用户上下文
- * @param extraContext 用户额外上下文（含租户 ID、IP 等请求信息）
+ * @param userContext    用户上下文
+ * @param sessionContext 会话上下文（含租户 ID、IP 等请求信息）
  * @author Charles7c
  * @author KAI
  * @since 4.2.0
  */
 public record RefreshSessionPrincipalAdapter(UserContext userContext,
-    UserExtraContext extraContext) implements RefreshSessionPrincipal {
+    SessionContext sessionContext) implements RefreshSessionPrincipal {
 
     @Override
     public String getAccountType() {
@@ -58,26 +58,26 @@ public record RefreshSessionPrincipalAdapter(UserContext userContext,
 
     @Override
     public Long getTenantId() {
-        return this.extraContext.getTenantId();
+        return this.sessionContext.getTenantId();
     }
 
     @Override
     public String getIp() {
-        return this.extraContext.getIp();
+        return this.sessionContext.getIp();
     }
 
     @Override
     public String getAddress() {
-        return this.extraContext.getAddress();
+        return this.sessionContext.getAddress();
     }
 
     @Override
     public String getBrowser() {
-        return this.extraContext.getBrowser();
+        return this.sessionContext.getBrowser();
     }
 
     @Override
     public String getOs() {
-        return this.extraContext.getOs();
+        return this.sessionContext.getOs();
     }
 }

@@ -31,15 +31,19 @@ import java.io.Serializable;
 import java.time.LocalDateTime;
 
 /**
- * 用户额外上下文
+ * 会话上下文
+ *
+ * <p>单次登录（一个 Access Token）的属性，签发时写入令牌声明，读取时从当前令牌还原。与之相对，
+ * {@link UserContext} 是账号级上下文，存在按登录标识共享的 SaSession 里，同一账号多端并发登录
+ * 共用一份，因此客户端、登录来源等随登录变化的字段只能放在这里。</p>
  *
  * @author Charles7c
  * @author KAI
- * @since 3.4.0
+ * @since 5.0.0
  */
 @Data
 @NoArgsConstructor
-public class UserExtraContext implements Serializable {
+public class SessionContext implements Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;
@@ -90,7 +94,7 @@ public class UserExtraContext implements Serializable {
      */
     private String clientType;
 
-    public UserExtraContext(HttpServletRequest request, Long tenantId) {
+    public SessionContext(HttpServletRequest request, Long tenantId) {
         this.ip = JakartaServletUtil.getClientIP(request);
         this.address = ExceptionUtils.exToNull(() -> IpUtils.getIpv4Address(this.ip));
         this.setBrowser(ServletUtils.getBrowser(request));

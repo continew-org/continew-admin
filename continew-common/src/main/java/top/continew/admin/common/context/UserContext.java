@@ -104,7 +104,7 @@ public class UserContext implements Serializable {
      * 账号类型，为空按系统用户处理
      *
      * <p>同一个账号不会变，与 ID 共同确定登录标识。客户端类型和客户端 ID 属于单次登录，
-     * 只放在令牌声明里（见 {@link UserExtraContext}），不进入账号级的 Session。</p>
+     * 只放在令牌声明里（见 {@link SessionContext}），不进入账号级的 Session。</p>
      */
     private String accountType;
 

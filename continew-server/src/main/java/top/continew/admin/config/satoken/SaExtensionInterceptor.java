@@ -178,7 +178,7 @@ public class SaExtensionInterceptor extends SaInterceptor {
         Long userTenantId = null;
         if (TenantContextHolder.isTenantEnabled()) {
             // UserContext 保存在用户级 SaSession，同一用户多租户并发登录时会被后一次
-            // 登录覆盖；租户边界必须使用当前 Access Token 自身的额外上下文。
+            // 登录覆盖；租户边界必须使用当前 Access Token 自身的会话上下文。
             userTenantId = currentTokenTenant();
             Long tenantId = TenantContextHolder.getTenantId();
             if (userTenantId == null || !userTenantId.equals(tenantId)) {

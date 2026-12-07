@@ -52,12 +52,12 @@ class UserContextHolderTest {
     /**
      * 当前会话中的上下文（属用户 3，模拟当前请求的登录用户）
      */
-    private UserContext sessionContext;
+    private UserContext targetContext;
 
     @BeforeEach
     void setUp() {
         residualContext = context(2L);
-        sessionContext = context(3L);
+        targetContext = context(3L);
     }
 
     @AfterEach
@@ -99,16 +99,16 @@ class UserContextHolderTest {
 
     @Test
     void shouldReloadCurrentSessionContextWhenResidualBelongsToAnotherUser() {
-        SaSession currentSession = sessionOf(sessionContext);
+        SaSession currentSession = sessionOf(targetContext);
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
             stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(3L);
             stpUtil.when(StpUtil::getSession).thenReturn(currentSession);
             UserContextHolder.setContext(residualContext, false);
 
-            assertSame(sessionContext, UserContextHolder.getContext());
+            assertSame(targetContext, UserContextHolder.getContext());
 
             // 回源结果写回缓存：再次读取直接命中缓存，仍是当前用户上下文
-            assertSame(sessionContext, UserContextHolder.getContext());
+            assertSame(targetContext, UserContextHolder.getContext());
             stpUtil.verify(StpUtil::getSession, times(1));
         }
     }
@@ -120,14 +120,14 @@ class UserContextHolderTest {
             stpUtil.when(StpUtil::getSession)
                 .thenThrow(new NotLoginException("sys", "无效凭证", NotLoginException.NOT_TOKEN));
             UserContextHolder.setContext(residualContext, false);
-            UserExtraContext residualExtraContext = new UserExtraContext();
-            UserContextHolder.setExtraContext(residualExtraContext);
+            SessionContext residualSessionContext = new SessionContext();
+            UserContextHolder.setSessionContext(residualSessionContext);
 
             assertThrows(NotLoginException.class, UserContextHolder::getContext);
 
-            // 额外上下文一并丢弃，未登录线程取不到任何他人数据
+            // 会话上下文一并丢弃，未登录线程取不到任何他人数据
             assertNull(UserContextHolder.getUserId());
-            assertNotSame(residualExtraContext, UserContextHolder.getExtraContext());
+            assertNotSame(residualSessionContext, UserContextHolder.getSessionContext());
         }
     }
 
@@ -186,10 +186,10 @@ class UserContextHolderTest {
             stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(2L);
             UserContextHolder.setContext(residualContext, false);
 
-            UserContextHolder.updateSessionContext(sessionContext);
+            UserContextHolder.updateAccountContext(targetContext);
 
             // 他人会话被同步，当前线程仍持有自己的上下文
-            verify(session).set(SaSession.USER, sessionContext);
+            verify(session).set(SaSession.USER, targetContext);
             assertSame(residualContext, UserContextHolder.getContext());
         }
     }
@@ -200,7 +200,7 @@ class UserContextHolderTest {
             // 目标会话不存在时不新建会话
             stpUtil.when(() -> StpUtil.getSessionByLoginId("3", false)).thenReturn(null);
 
-            UserContextHolder.updateSessionContext(sessionContext);
+            UserContextHolder.updateAccountContext(targetContext);
 
             stpUtil.verify(() -> StpUtil.getSessionByLoginId("3"), never());
         }
@@ -255,7 +255,7 @@ class UserContextHolderTest {
             stpUtil.when(() -> StpUtil.getSessionByLoginId("MEMBER-1", false)).thenReturn(session);
             UserContext member = memberContext(1L);
 
-            UserContextHolder.updateSessionContext(member);
+            UserContextHolder.updateAccountContext(member);
 
             verify(session).set(SaSession.USER, member);
             stpUtil.verify(() -> StpUtil.getSessionByLoginId("1", false), never());
@@ -265,10 +265,10 @@ class UserContextHolderTest {
     @Test
     void shouldReadSysUserSessionByPlainLoginIdWhenQueriedByUserId() {
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
-            SaSession session = sessionOf(sessionContext);
+            SaSession session = sessionOf(targetContext);
             stpUtil.when(() -> StpUtil.getSessionByLoginId("3", false)).thenReturn(session);
 
-            assertSame(sessionContext, UserContextHolder.getContext(3L));
+            assertSame(targetContext, UserContextHolder.getContext(3L));
         }
     }
 }
