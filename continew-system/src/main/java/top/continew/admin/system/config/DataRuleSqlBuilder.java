@@ -38,7 +38,6 @@ import top.continew.starter.extension.datapermission.exception.DataPermissionExc
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -134,7 +133,7 @@ public class DataRuleSqlBuilder {
         DataValueSourceEnum source = condition.getValueSource() == null
             ? DataValueSourceEnum.FIXED
             : condition.getValueSource();
-        DataValueTypeEnum valueType = Objects.requireNonNull(this.valueType(source, field));
+        DataValueTypeEnum valueType = this.valueType(source, field);
         boolean encrypted = Boolean.TRUE.equals(field.getEncrypted());
         this.validateOperator(field, operator, source, valueType, encrypted);
         if (operator.isValueIgnored()) {
@@ -162,6 +161,10 @@ public class DataRuleSqlBuilder {
         DataValueSourceEnum source,
         DataValueTypeEnum valueType,
         boolean encrypted) {
+        if (valueType == null) {
+            throw new DataPermissionException(
+                AdminMessages.text("system.dataRule.valueTypeMissing", field.getFieldName()));
+        }
         if (!operator.supports(valueType)) {
             throw new DataPermissionException(AdminMessages.text(
                 "system.dataRule.operatorIncompatible", field.getFieldName(), valueType
