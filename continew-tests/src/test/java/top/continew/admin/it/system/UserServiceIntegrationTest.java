@@ -144,6 +144,32 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     /**
+     * 邮箱是加密列：唯一冲突校验以明文构造查询条件，由字段加密拦截器加密后与库中密文比对
+     */
+    @Test
+    void createShouldRejectDuplicateEmail() {
+        probeUsername = "it_mail_" + System.nanoTime();
+        String email = probeUsername + "@example.com";
+        UserReq first = buildUserReq(probeUsername, "邮箱冲突探针");
+        first.setEmail(email);
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService.create(first));
+
+        String secondUsername = probeUsername + "_2";
+        UserReq second = buildUserReq(secondUsername, "邮箱冲突探针");
+        second.setEmail(email);
+        assertThatThrownBy(
+            () -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService.create(second)))
+            .as("重复邮箱应被拒绝")
+            .isInstanceOf(BusinessException.class)
+            .hasMessage("邮箱为 [%s] 的用户已存在".formatted(email));
+
+        Long rowCount =
+            jdbcTemplate.queryForObject("SELECT COUNT(*) FROM sys_user WHERE username = ?",
+                Long.class, secondUsername);
+        assertThat(rowCount).as("邮箱冲突不应产生新用户行").isZero();
+    }
+
+    /**
      * 软删除（deleted 置为自身 ID）后同名用户可重建，且两行共存
      */
     @Test
