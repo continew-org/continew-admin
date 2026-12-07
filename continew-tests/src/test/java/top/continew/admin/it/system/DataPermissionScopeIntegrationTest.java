@@ -29,6 +29,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.binding.BindingException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -133,7 +134,7 @@ class DataPermissionScopeIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void customScopeUsesRoleDeptRowsOnly() {
-        loginWithRoles(customRoleId, SEEDED_ROOT_DEPT_ID,
+        loginWithRoles(childUserId, CHILD_DEPT_ID,
             new RoleContext(customRoleId, CUSTOM_ROLE_CODE, DataScopeEnum.CUSTOM));
 
         List<Long> visible = visibleUserIds();
@@ -176,6 +177,7 @@ class DataPermissionScopeIntegrationTest extends BaseIntegrationTest {
             .doesNotContain(rootUserId);
     }
 
+    @Disabled("Starter deleteById 参数绑定缺陷修复后，改为断言范围内删除成功、范围外拒绝")
     @Test
     void annotatedSingleDeleteIsNotRuntimeUsable() {
         loginWithRoles(parentUserId, PARENT_DEPT_ID,
@@ -190,8 +192,12 @@ class DataPermissionScopeIntegrationTest extends BaseIntegrationTest {
             "SELECT deleted FROM sys_user WHERE id = ?", Integer.class, rootUserId)).isZero();
     }
 
+    /**
+     * 已知缺口：selectById/selectCount 未标注数据权限，当前不经过拦截。本用例锁定缺口边界，
+     * Mapper 补齐标注后应改为断言过滤生效。
+     */
     @Test
-    void unannotatedIdentityReadsRemainOutsideTheInterceptor() {
+    void knownGapUnannotatedIdentityReadsBypassInterceptor() {
         loginWithRoles(parentUserId, PARENT_DEPT_ID,
             new RoleContext(selfRoleId, SELF_ROLE_CODE, DataScopeEnum.SELF));
 

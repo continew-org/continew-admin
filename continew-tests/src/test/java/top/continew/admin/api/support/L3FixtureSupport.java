@@ -16,6 +16,8 @@
 
 package top.continew.admin.api.support;
 
+import cn.hutool.json.JSONObject;
+import cn.hutool.json.JSONUtil;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
@@ -23,6 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Assertions;
 
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -535,6 +538,99 @@ public abstract class L3FixtureSupport extends ApiTestSupport {
     }
 
     /**
+     * 在测试实例 MySQL 容器内执行单值查询并返回整数结果（仅限隔离 project continew-admin-test）。
+     *
+     * @param sql
+     *            返回单个整数的查询 SQL
+     * @return 查询结果
+     */
+    protected static int queryMysqlInt(String sql) {
+        String shellCommand =
+            "MYSQL_PWD=\"$MYSQL_ROOT_PASSWORD\" mysql -uroot -N -B continew_admin -e \"" + sql
+                + "\"";
+        ProcessBuilder builder =
+            new ProcessBuilder("docker", "exec", MYSQL_CONTAINER, "sh", "-c", shellCommand);
+        builder.redirectErrorStream(true);
+        try {
+            Process process = builder.start();
+            String output;
+            try (InputStream in = process.getInputStream()) {
+                output = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            boolean finished = process.waitFor(60, TimeUnit.SECONDS);
+            Assertions.assertTrue(finished, "MySQL 查询 60 秒未结束: " + sql);
+            Assertions.assertEquals(0, process.exitValue(), "MySQL 查询执行失败: " + output.trim());
+            return Integer.parseInt(output.trim());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            Assertions.fail("MySQL 查询等待被中断: " + sql);
+        } catch (Exception e) {
+            Assertions.fail("MySQL 查询执行异常: " + sql + "，原因：" + e.getMessage());
+        }
+        throw new IllegalStateException("unreachable");
+    }
+
+    /**
+     * 在测试实例 Redis 容器内按模式删除键（仅限隔离 project continew-admin-test）。
+     * 密码经容器内 REDISCLI_AUTH 环境变量注入，不落宿主命令行；执行失败即断言失败。
+     *
+     * @param pattern
+     *            SCAN 匹配模式（如 *login:session*1*）
+     */
+    protected static void deleteRedisByPattern(String pattern) {
+        String shellCommand =
+            "export REDISCLI_AUTH=\"$REDIS_PASSWORD\"; redis-cli --scan --pattern '"
+                + pattern + "' | xargs -r redis-cli DEL";
+        ProcessBuilder builder =
+            new ProcessBuilder("docker", "exec", REDIS_CONTAINER, "sh", "-c", shellCommand);
+        builder.redirectErrorStream(true);
+        try {
+            Process process = builder.start();
+            String output;
+            try (InputStream in = process.getInputStream()) {
+                output = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            boolean finished = process.waitFor(60, TimeUnit.SECONDS);
+            Assertions.assertTrue(finished, "Redis 命令 60 秒未结束: " + pattern);
+            Assertions.assertEquals(0, process.exitValue(), "Redis 命令执行失败: " + output.trim());
+            log.info("L3 Redis 删除完成: {}", pattern);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            Assertions.fail("Redis 命令等待被中断: " + pattern);
+        } catch (Exception e) {
+            Assertions.fail("Redis 命令执行异常: " + pattern + "，原因：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 移除指定用户的会话上下文但保留会话本身，模拟已认证但上下文中断的请求。
+     *
+     * <p>直接删除会话键会同时使 Access Token 失效，请求在认证拦截阶段就被拒绝，无法覆盖
+     * 数据权限链路的上下文缺失分支。此处仅从会话 JSON 的 dataMap 中移除 USER 字段，令牌
+     * 与会话仍然有效，请求可以进入 Mapper 数据权限拦截。</p>
+     *
+     * @param userId
+     *            用户 ID
+     */
+    protected static void removeUserFromSession(Long userId) {
+        String key = "Authorization:login:session:" + userId;
+        String shellCommand =
+            "export REDISCLI_AUTH=\"$REDIS_PASSWORD\"; redis-cli GET \"" + key + "\"";
+        String sessionJson = runInContainerForOutput(REDIS_CONTAINER, shellCommand, "读取用户会话");
+        Assertions.assertFalse(sessionJson.isBlank(), "会话不存在: " + key);
+        JSONObject session = JSONUtil.parseObj(sessionJson);
+        JSONObject dataMap = session.getJSONObject("dataMap");
+        Assertions.assertNotNull(dataMap, "会话缺少 dataMap: " + key);
+        Assertions.assertNotNull(dataMap.remove("USER"), "会话缺少 USER 上下文: " + key);
+
+        String setCommand =
+            "export REDISCLI_AUTH=\"$REDIS_PASSWORD\"; redis-cli -x SET \"" + key + "\"";
+        runInContainerWithInput(REDIS_CONTAINER, setCommand, JSONUtil.toJsonStr(
+            session), "写入不含上下文的会话");
+        log.info("L3 已移除会话上下文: {}", key);
+    }
+
+    /**
      * 显式令牌登出（携带该端登录 Cookie 与同源 Origin，POST 空体走 JSON Content-Type），
      * 失败仅告警：用于清理阶段注销多端会话。
      *
@@ -626,11 +722,70 @@ public abstract class L3FixtureSupport extends ApiTestSupport {
      *            动作描述（用于失败消息与日志）
      */
     private static void runInContainer(String container, String shellCommand, String action) {
+        runInContainerForOutput(container, shellCommand, action);
+    }
+
+    /**
+     * 在测试容器内执行命令并返回标准输出（已去除首尾空白），失败即断言失败。
+     *
+     * @param container
+     *            容器名
+     * @param shellCommand
+     *            容器内 sh -c 命令
+     * @param action
+     *            动作描述（用于失败消息与日志）
+     * @return 标准输出
+     */
+    private static String runInContainerForOutput(String container,
+        String shellCommand,
+        String action) {
         ProcessBuilder builder =
             new ProcessBuilder("docker", "exec", container, "sh", "-c", shellCommand);
         builder.redirectErrorStream(true);
         try {
             Process process = builder.start();
+            String output;
+            try (InputStream in = process.getInputStream()) {
+                output = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            boolean finished = process.waitFor(60, TimeUnit.SECONDS);
+            Assertions.assertTrue(finished, action + " 60 秒未结束: " + shellCommand);
+            Assertions.assertEquals(0, process.exitValue(), action + " 执行失败: " + output.trim());
+            log.info("L3 容器命令执行成功: {}", action);
+            return output.trim();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            Assertions.fail(action + " 等待被中断");
+        } catch (Exception e) {
+            Assertions.fail(action + " 执行异常，原因：" + e.getMessage());
+        }
+        throw new IllegalStateException("unreachable");
+    }
+
+    /**
+     * 在测试容器内执行命令并把给定文本写入其标准输入，失败即断言失败。
+     *
+     * @param container
+     *            容器名
+     * @param shellCommand
+     *            容器内 sh -c 命令
+     * @param input
+     *            标准输入文本
+     * @param action
+     *            动作描述（用于失败消息与日志）
+     */
+    private static void runInContainerWithInput(String container,
+        String shellCommand,
+        String input,
+        String action) {
+        ProcessBuilder builder =
+            new ProcessBuilder("docker", "exec", "-i", container, "sh", "-c", shellCommand);
+        builder.redirectErrorStream(true);
+        try {
+            Process process = builder.start();
+            try (OutputStream out = process.getOutputStream()) {
+                out.write(input.getBytes(StandardCharsets.UTF_8));
+            }
             String output;
             try (InputStream in = process.getInputStream()) {
                 output = new String(in.readAllBytes(), StandardCharsets.UTF_8);

@@ -17,6 +17,7 @@
 package top.continew.admin.it.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cn.dev33.satoken.exception.SaTokenContextException;
@@ -47,18 +48,16 @@ class SaExtensionInterceptorTest {
     }
 
     @Test
-    void afterCompletionClearsContextEvenWhenSuperCallbackFails() {
+    void afterCompletionClearsContext() {
         SaExtensionInterceptor interceptor = interceptor(handle -> {
         });
         setContext();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        Object handler = new Object();
 
-        try {
-            interceptor.afterCompletion(new MockHttpServletRequest(), new MockHttpServletResponse(),
-                new Object(), null);
-        } catch (Exception ignored) {
-            // 无 Sa-Token 请求上下文时父类回调可能失败，清理仍须执行
-        }
-
+        assertThatCode(() -> interceptor.afterCompletion(request, response, handler, null))
+            .doesNotThrowAnyException();
         assertThatThrownBy(UserContextHolder::getContext)
             .as("请求完成后线程本地上下文必须已清除")
             .isInstanceOf(SaTokenContextException.class);
@@ -70,9 +69,11 @@ class SaExtensionInterceptorTest {
             throw new IllegalStateException("auth failure");
         });
         setContext();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        Object handler = new Object();
 
-        assertThatThrownBy(() -> interceptor.preHandle(new MockHttpServletRequest(),
-            new MockHttpServletResponse(), new Object()))
+        assertThatThrownBy(() -> interceptor.preHandle(request, response, handler))
             .isInstanceOf(IllegalStateException.class)
             .hasMessage("auth failure");
         assertThatThrownBy(UserContextHolder::getContext)

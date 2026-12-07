@@ -134,30 +134,8 @@ public class DataRuleSqlBuilder {
             ? DataValueSourceEnum.FIXED
             : condition.getValueSource();
         DataValueTypeEnum valueType = this.valueType(source, field);
-        if (!operator.supports(valueType)) {
-            throw new DataPermissionException(AdminMessages.text(
-                "system.dataRule.operatorIncompatible", field.getFieldName(), valueType
-                    .getDescription(),
-                operator.getDescription()));
-        }
         boolean encrypted = Boolean.TRUE.equals(field.getEncrypted());
-        if (encrypted && !operator.supportsEncrypted()) {
-            throw new DataPermissionException(AdminMessages.text(
-                "system.dataRule.encryptedOperatorUnsupported", field.getFieldName(), operator
-                    .getDescription()));
-        }
-        if (encrypted && source != DataValueSourceEnum.FIXED) {
-            throw new DataPermissionException(AdminMessages.text(
-                "system.dataRule.encryptedValueSourceUnsupported", field.getFieldName()));
-        }
-        if (!encrypted && source != DataValueSourceEnum.FIXED
-            && field.getValueType() != DataValueTypeEnum.NUMBER) {
-            throw new DataPermissionException(AdminMessages.text(
-                "system.dataRule.valueSourceUnsupported", field.getFieldName(), field
-                    .getValueType()
-                    .getDescription(),
-                source.getDescription()));
-        }
+        this.validateOperator(field, operator, source, valueType, encrypted);
         if (operator.isValueIgnored()) {
             return column + " " + operator.getSymbol();
         }
@@ -176,6 +154,36 @@ public class DataRuleSqlBuilder {
             return column + " " + operator.getSymbol() + " (" + joined + ")";
         }
         return column + " " + operator.getSymbol() + " " + this.literal(values.get(0), valueType);
+    }
+
+    private void validateOperator(DataResourceFieldDO field,
+        DataRuleOperatorEnum operator,
+        DataValueSourceEnum source,
+        DataValueTypeEnum valueType,
+        boolean encrypted) {
+        if (!operator.supports(valueType)) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.operatorIncompatible", field.getFieldName(), valueType
+                    .getDescription(),
+                operator.getDescription()));
+        }
+        if (encrypted && !operator.supportsEncrypted()) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.encryptedOperatorUnsupported", field.getFieldName(), operator
+                    .getDescription()));
+        }
+        if (encrypted && source != DataValueSourceEnum.FIXED) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.encryptedValueSourceUnsupported", field.getFieldName()));
+        }
+        if (!encrypted && source != DataValueSourceEnum.FIXED
+            && field.getValueType() != DataValueTypeEnum.NUMBER) {
+            throw new DataPermissionException(AdminMessages.text(
+                "system.dataRule.valueSourceUnsupported", field.getFieldName(), field
+                    .getValueType()
+                    .getDescription(),
+                source.getDescription()));
+        }
     }
 
     private List<String> values(DataRuleConditionDO condition, DataValueSourceEnum source) {

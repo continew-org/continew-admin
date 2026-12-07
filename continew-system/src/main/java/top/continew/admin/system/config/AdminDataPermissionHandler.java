@@ -62,6 +62,8 @@ import java.util.stream.Collectors;
  */
 public class AdminDataPermissionHandler implements DataPermissionHandler {
 
+    private static final String CONTEXT_MISSING = "system.dataPermission.contextMissing";
+
     private final DefaultDataPermissionHandler defaultHandler;
     private final DataResourceService dataResourceService;
     private final DataRuleService dataRuleService;
@@ -101,24 +103,35 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         if (CollUtil.isEmpty(userContext.getRoles())) {
             return this.and(where, this.denyAll());
         }
-        boolean tenantAdmin = userContext.isTenantAdmin();
-        if (tenantAdmin && Boolean.TRUE.equals(resource.getAdminExempt())) {
+        if (userContext.isTenantAdmin()) {
+            return this.tenantAdminSegment(where, annotation, resource, userContext);
+        }
+        if (this.hasAllDataScope(userContext)) {
             return where;
         }
-        if (!tenantAdmin && this.hasAllDataScope(userContext)) {
+        return this.unionSegment(where, annotation, resource, userContext, mappedStatementId);
+    }
+
+    private Expression tenantAdminSegment(Expression where,
+        DataScopeResource annotation,
+        DataResourceDO resource,
+        UserContext userContext) {
+        if (Boolean.TRUE.equals(resource.getAdminExempt())) {
             return where;
         }
-        Set<Long> roleIds = userContext.getRoles()
-            .stream()
-            .map(RoleContext::getId)
-            .collect(Collectors.toSet());
-        List<DataRuleDO> rules = dataRuleService.listActiveRules(resource.getId(), roleIds);
-        if (tenantAdmin) {
-            if (CollUtil.isEmpty(rules)) {
-                return this.and(where, this.denyAll());
-            }
-            return this.and(where, this.ruleExpression(annotation, resource, rules));
+        List<DataRuleDO> rules = this.activeRules(resource, userContext);
+        if (CollUtil.isEmpty(rules)) {
+            return this.and(where, this.denyAll());
         }
+        return this.and(where, this.ruleExpression(annotation, resource, rules));
+    }
+
+    private Expression unionSegment(Expression where,
+        DataScopeResource annotation,
+        DataResourceDO resource,
+        UserContext userContext,
+        String mappedStatementId) {
+        List<DataRuleDO> rules = this.activeRules(resource, userContext);
         Expression legacyExpression = defaultHandler.getSqlSegment(null, mappedStatementId);
         if (CollUtil.isEmpty(rules)) {
             return this.and(where, legacyExpression == null ? this.denyAll() : legacyExpression);
@@ -130,6 +143,14 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         Expression union = new OrExpression(this.parenthesized(legacyExpression), this
             .parenthesized(ruleExpression));
         return this.and(where, union);
+    }
+
+    private List<DataRuleDO> activeRules(DataResourceDO resource, UserContext userContext) {
+        Set<Long> roleIds = userContext.getRoles()
+            .stream()
+            .map(RoleContext::getId)
+            .collect(Collectors.toSet());
+        return dataRuleService.listActiveRules(resource.getId(), roleIds);
     }
 
     private boolean isSignedRequest() {
@@ -157,10 +178,10 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         try {
             userContext = UserContextHolder.getContext();
         } catch (SaTokenException e) {
-            throw this.failure("system.dataPermission.contextMissing");
+            throw this.failure(CONTEXT_MISSING);
         }
         if (userContext == null || userContext.getId() == null) {
-            throw this.failure("system.dataPermission.contextMissing");
+            throw this.failure(CONTEXT_MISSING);
         }
         return userContext;
     }
@@ -169,7 +190,7 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         if (userContext.getRoles() == null || userContext.getRoles()
             .stream()
             .anyMatch(role -> role == null || role.getDataScope() == null)) {
-            throw this.failure("system.dataPermission.contextMissing");
+            throw this.failure(CONTEXT_MISSING);
         }
     }
 

@@ -191,13 +191,16 @@ class DataPermissionEncryptedRuleIntegrationTest extends BaseIntegrationTest {
     @Test
     void shouldRejectWhenResourceDisabled() {
         loginWithRole(selfUserId);
+        Integer originalStatus = jdbcTemplate.queryForObject(
+            "SELECT status FROM sys_data_resource WHERE id = 1", Integer.class);
         jdbcTemplate.update("UPDATE sys_data_resource SET status = 2 WHERE id = 1");
         try {
             assertThatThrownBy(() -> TenantUtils.execute(DEFAULT_TENANT_ID,
                 () -> userMapper.selectList(null)))
                 .hasRootCauseInstanceOf(DataPermissionException.class);
         } finally {
-            jdbcTemplate.update("UPDATE sys_data_resource SET status = 1 WHERE id = 1");
+            jdbcTemplate.update("UPDATE sys_data_resource SET status = ? WHERE id = 1",
+                originalStatus);
         }
     }
 

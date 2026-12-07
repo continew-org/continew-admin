@@ -178,13 +178,14 @@ class DataRuleServiceImplValidationTest {
         field.setOperators("IN,NOT_IN");
         useField(field);
 
-        assertThatThrownBy(() -> validate(request("username", DataValueTypeEnum.STRING, ",",
-            DataValueSourceEnum.FIXED, DataRuleOperatorEnum.NOT_IN)))
-            .isInstanceOf(BusinessException.class)
+        DataRuleReq commaOnly = request("username", DataValueTypeEnum.STRING, ",",
+            DataValueSourceEnum.FIXED, DataRuleOperatorEnum.NOT_IN);
+        DataRuleReq blankOnly = request("username", DataValueTypeEnum.STRING, " ",
+            DataValueSourceEnum.FIXED, DataRuleOperatorEnum.IN);
+
+        assertThatThrownBy(() -> validate(commaOnly)).isInstanceOf(BusinessException.class)
             .hasMessageContaining("至少一个非空项");
-        assertThatThrownBy(() -> validate(request("username", DataValueTypeEnum.STRING, " ",
-            DataValueSourceEnum.FIXED, DataRuleOperatorEnum.IN)))
-            .isInstanceOf(BusinessException.class)
+        assertThatThrownBy(() -> validate(blankOnly)).isInstanceOf(BusinessException.class)
             .hasMessageContaining("至少一个非空项");
     }
 

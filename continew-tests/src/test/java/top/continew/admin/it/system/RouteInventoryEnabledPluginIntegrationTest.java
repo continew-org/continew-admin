@@ -54,20 +54,22 @@ class RouteInventoryEnabledPluginIntegrationTest extends BaseIntegrationTest {
             .stream()
             .map(HandlerMethod::getBeanType)
             .filter(type -> type.getName().startsWith("top.continew.admin.schedule"))
-            .map(type -> type.getSimpleName())
+            .map(Class::getSimpleName)
             .collect(Collectors.toSet());
         Set<String> handlerNames = handlerMapping.getHandlerMethods()
             .values()
             .stream()
+            .filter(handler -> handler.getBeanType()
+                .getName()
+                .startsWith("top.continew.admin.schedule"))
             .map(handler -> handler.getBeanType().getSimpleName() + "#" + handler.getMethod()
                 .getName())
             .collect(Collectors.toSet());
 
-        assertThat(scheduleHandlers).contains("JobController", "JobLogController")
-            .doesNotContain("DefaultController");
-        assertThat(handlerNames).contains("JobController#page", "JobController#listGroup",
-            "JobController#create", "JobController#update", "JobController#updateStatus",
-            "JobController#delete", "JobController#trigger", "JobLogController#page",
-            "JobLogController#stop", "JobLogController#retry");
+        assertThat(scheduleHandlers).containsExactlyInAnyOrder("JobController", "JobLogController");
+        assertThat(handlerNames).containsExactlyInAnyOrder("JobController#page",
+            "JobController#listGroup", "JobController#create", "JobController#update",
+            "JobController#updateStatus", "JobController#delete", "JobController#trigger",
+            "JobLogController#page", "JobLogController#stop", "JobLogController#retry");
     }
 }

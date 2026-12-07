@@ -64,14 +64,16 @@ class EntryClassificationMatrixTest extends BaseIntegrationTest {
         List<String> enabledEntries = new ArrayList<>();
         List<String> internalEntries = new ArrayList<>();
         Set<String> seen = new HashSet<>();
+        Set<String> seenIds = new HashSet<>();
         for (String line : lines.subList(1, lines.size())) {
             String[] row = line.split("\t", -1);
             assertThat(row).as("矩阵列数：%s", line).hasSize(header.length);
             assertThat(row[3]).as("插件状态：%s", line).isIn(DEFAULT_STATE, DISABLED_STATE,
                 ENABLED_STATE, INTERNAL_STATE);
-            for (int i = 1; i < row.length; i++) {
+            for (int i = 0; i < row.length; i++) {
                 assertThat(row[i]).as("矩阵单元格不得为空：%s", line).isNotBlank();
             }
+            assertThat(seenIds.add(row[0])).as("操作ID重复登记：%s", row[0]).isTrue();
             for (String entry : row[2].split(";")) {
                 String handler = entry.trim();
                 assertThat(handler).as("入口不得为空：%s", line).isNotBlank();
@@ -89,7 +91,9 @@ class EntryClassificationMatrixTest extends BaseIntegrationTest {
             if (line.isBlank()) {
                 continue;
             }
-            actualHandlers.add(line.substring(line.lastIndexOf("-> ") + 3));
+            int arrow = line.indexOf(" -> ");
+            assertThat(arrow).as("路由基线缺少处理入口：%s", line).isGreaterThan(-1);
+            actualHandlers.add(line.substring(arrow + 4));
         }
         assertThat(defaultEntries).as("默认与调度禁用入口必须覆盖全部实际 Handler")
             .containsExactlyInAnyOrderElementsOf(actualHandlers);

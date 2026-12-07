@@ -43,6 +43,7 @@ import top.continew.admin.common.config.crud.CrudApiPermissionPrefixCache;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.exception.PasswordExpiredException;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.open.sign.OpenApiSignTemplate;
 import top.continew.starter.auth.refresh.token.api.AccessSessionValidator;
 import top.continew.starter.auth.satoken.autoconfigure.SaTokenExtensionProperties;
@@ -114,6 +115,10 @@ public class SaTokenConfiguration {
                     return;
                 }
                 UserContext userContext = UserContextHolder.getContext();
+                if (userContext == null) {
+                    UserContextHolder.clearContext();
+                    throw AdminMessages.business("system.dataPermission.contextMissing");
+                }
                 if (userContext.isPasswordExpired()) {
                     rejectExpiredPassword();
                 }

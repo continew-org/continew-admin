@@ -76,6 +76,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class DataRuleServiceImpl implements DataRuleService {
 
+    private static final String OPERATOR_ENUM_KEY = "data_rule_operator_enum";
+
     private final DataRuleMapper baseMapper;
     private final DataRuleConditionMapper conditionMapper;
     private final RoleDataRuleMapper roleDataRuleMapper;
@@ -271,7 +273,7 @@ public class DataRuleServiceImpl implements DataRuleService {
             DataRuleOperatorEnum operator = condition.getOperator();
             AdminMessages.check(operator == null, "system.dataRule.operatorMissing");
             AdminMessages.check(!field.supports(operator), "system.dataRule.operatorUnsupported",
-                field.getFieldName(), AdminMessages.enumLabel("data_rule_operator_enum", operator,
+                field.getFieldName(), AdminMessages.enumLabel(OPERATOR_ENUM_KEY, operator,
                     operator.getDescription()));
             DataValueTypeEnum valueType = field.getValueType();
             AdminMessages.check(valueType == null, "system.dataRule.valueTypeMissing",
@@ -282,7 +284,7 @@ public class DataRuleServiceImpl implements DataRuleService {
             AdminMessages.check(!operator.supports(valueType),
                 "system.dataRule.operatorIncompatible", field.getFieldName(), valueType
                     .getDescription(),
-                AdminMessages.enumLabel("data_rule_operator_enum", operator,
+                AdminMessages.enumLabel(OPERATOR_ENUM_KEY, operator,
                     operator.getDescription()));
             DataValueSourceEnum valueSource = condition.getValueSource() == null
                 ? DataValueSourceEnum.FIXED
@@ -290,7 +292,7 @@ public class DataRuleServiceImpl implements DataRuleService {
             AdminMessages.check(Boolean.TRUE.equals(field.getEncrypted()) && !operator
                 .supportsEncrypted(), "system.dataRule.encryptedOperatorUnsupported", field
                     .getFieldName(),
-                AdminMessages.enumLabel("data_rule_operator_enum", operator,
+                AdminMessages.enumLabel(OPERATOR_ENUM_KEY, operator,
                     operator.getDescription()));
             AdminMessages.check(Boolean.TRUE.equals(field.getEncrypted())
                 && valueSource != DataValueSourceEnum.FIXED,

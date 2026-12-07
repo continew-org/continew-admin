@@ -19,6 +19,7 @@ package top.continew.admin.config.satoken;
 import cn.dev33.satoken.stp.StpInterface;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.i18n.AdminMessages;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,13 +34,19 @@ public class SaTokenPermissionImpl implements StpInterface {
 
     @Override
     public List<String> getPermissionList(Object loginId, String loginType) {
-        UserContext userContext = UserContextHolder.getContext();
-        return new ArrayList<>(userContext.getPermissions());
+        return new ArrayList<>(requireContext().getPermissions());
     }
 
     @Override
     public List<String> getRoleList(Object loginId, String loginType) {
+        return new ArrayList<>(requireContext().getRoleCodes());
+    }
+
+    private static UserContext requireContext() {
         UserContext userContext = UserContextHolder.getContext();
-        return new ArrayList<>(userContext.getRoleCodes());
+        if (userContext == null || userContext.getId() == null) {
+            throw AdminMessages.business("system.dataPermission.contextMissing");
+        }
+        return userContext;
     }
 }

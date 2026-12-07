@@ -89,10 +89,10 @@ class RouteInventoryIntegrationTest extends BaseIntegrationTest {
             .map(RequestMethod::name)
             .sorted()
             .collect(Collectors.joining(","));
-        String paths = info.getPathPatternsCondition() == null ? String.valueOf(info
-            .getPatternsCondition().getPatterns())
-            : info.getPathPatternsCondition().getPatternValues().stream().sorted().collect(
-                Collectors.joining("|"));
+        String paths = info.getPatternValues()
+            .stream()
+            .sorted()
+            .collect(Collectors.joining("|"));
         StringBuilder line = new StringBuilder();
         line.append('[').append(methods).append("] ").append(paths);
         appendParams(line, info.getParamsCondition());
