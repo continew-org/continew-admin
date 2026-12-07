@@ -61,10 +61,11 @@ public class ClientPolicyCache {
     private final ClientMapper clientMapper;
 
     /**
-     * 当前策略快照（策略映射 + 过期时刻），整体原子替换，读侧无锁
+     * 当前策略快照（策略映射 + 过期时刻），整体原子替换，读侧无锁；初始为尚未加载的空快照
      */
     private final AtomicReference<Snapshot> snapshotRef =
-        new AtomicReference<>(new Snapshot(Collections.emptyMap(), Collections.emptyMap(), 0L));
+        new AtomicReference<>(new Snapshot(Collections.emptyMap(), Collections.emptyMap(), 0L,
+            false));
 
     /**
      * 查询客户端认证策略
@@ -115,12 +116,16 @@ public class ClientPolicyCache {
             Snapshot loaded;
             try {
                 loaded = this.load(now + EXPIRE_MILLIS);
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
+                if (!current.loaded()) {
+                    // 从未加载成功时没有可沿用的规则，空快照会让受限客户端按默认边界放行，宁可失败
+                    throw e;
+                }
                 // 数据库抖动时沿用上一次快照，宁可短暂使用旧策略，也不要让认证链路整体失败。
                 log.warn("加载客户端认证策略失败，沿用上一次缓存：{}", e.getMessage());
                 // 失败也要退避一个周期：否则数据库异常期间每个请求都会重试查询一次。
                 loaded = new Snapshot(current.policies(), current.boundaries(), now
-                    + EXPIRE_MILLIS);
+                    + EXPIRE_MILLIS, true);
             }
             this.snapshotRef.set(loaded);
             return loaded;
@@ -147,7 +152,7 @@ public class ClientPolicyCache {
             boundaryByClientId.put(client.getClientId(), this.toBoundary(client));
         }
         return new Snapshot(Collections.unmodifiableMap(policyByClientId), Collections
-            .unmodifiableMap(boundaryByClientId), expireAt);
+            .unmodifiableMap(boundaryByClientId), expireAt, true);
     }
 
     private ClientBoundary toBoundary(ClientDO client) {
@@ -250,8 +255,9 @@ public class ClientPolicyCache {
      * @param policies   客户端 ID 与认证策略的映射（不可变）
      * @param boundaries 客户端 ID 与访问边界的映射（不可变）
      * @param expireAt   快照过期时刻（epoch 毫秒）
+     * @param loaded     是否来自一次成功的加载
      */
     private record Snapshot(Map<String, ClientPolicy> policies,
-        Map<String, ClientBoundary> boundaries, long expireAt) {
+        Map<String, ClientBoundary> boundaries, long expireAt, boolean loaded) {
     }
 }

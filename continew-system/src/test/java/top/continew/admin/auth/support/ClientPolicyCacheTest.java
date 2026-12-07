@@ -19,6 +19,7 @@ package top.continew.admin.auth.support;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -148,6 +149,20 @@ class ClientPolicyCacheTest {
         verify(clientMapper, times(2)).selectList(any());
     }
 
+    @Test
+    void shouldFailInsteadOfAllowingWhenNeverLoaded() {
+        ClientDO client = client("web");
+        client.setDenyPath(List.of("/system/**"));
+        when(clientMapper.selectList(any())).thenThrow(new IllegalStateException("db down"))
+            .thenReturn(List.of(client));
+
+        // 从未加载成功时空快照会按默认边界放行受限客户端，必须让请求失败
+        assertThrows(IllegalStateException.class, () -> cache.getBoundary("web"));
+        // 不退避：恢复后的下一次读取立即加载到规则
+        assertEquals(List.of("/system/**"), cache.getBoundary("web").denyPaths());
+        verify(clientMapper, times(2)).selectList(any());
+    }
+
     /**
      * 把当前快照的过期时刻改为 0，使下一次读取触发重载
      */
@@ -159,7 +174,8 @@ class ClientPolicyCacheTest {
         Constructor<?> constructor = snapshot.getClass().getDeclaredConstructors()[0];
         constructor.setAccessible(true);
         ref.set(constructor.newInstance(ReflectionTestUtils.invokeMethod(snapshot, "policies"),
-            ReflectionTestUtils.invokeMethod(snapshot, "boundaries"), 0L));
+            ReflectionTestUtils.invokeMethod(snapshot, "boundaries"), 0L, ReflectionTestUtils
+                .invokeMethod(snapshot, "loaded")));
     }
 
     private ClientDO client(String clientId) {
