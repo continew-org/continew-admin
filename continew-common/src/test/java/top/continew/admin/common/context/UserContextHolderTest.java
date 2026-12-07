@@ -202,6 +202,7 @@ class UserContextHolderTest {
 
             UserContextHolder.updateAccountContext(targetContext);
 
+            stpUtil.verify(() -> StpUtil.getSessionByLoginId("3", true), never());
             stpUtil.verify(() -> StpUtil.getSessionByLoginId("3"), never());
         }
     }
