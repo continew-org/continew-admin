@@ -98,12 +98,22 @@ public class SaTokenConfiguration {
             sessionActivityService, clientPolicyCache, loginPasswordProperties, messages);
     }
 
+    /**
+     * 对匹配路径执行认证检查
+     *
+     * @param route 路由匹配对象
+     */
     private void authenticate(Object route) {
         SaRouter.match(StringConstants.PATH_PATTERN)
             .notMatch(properties.getSecurity().getExcludes())
             .check(this::checkAuthentication);
     }
 
+    /**
+     * 校验签名请求或登录会话，登录会话缺失上下文时失败关闭
+     *
+     * @param route 路由匹配对象
+     */
     private void checkAuthentication(Object route) {
         SaRequest saRequest = SaHolder.getRequest();
         if (hasSign(saRequest)) {
@@ -124,10 +134,22 @@ public class SaTokenConfiguration {
         }
     }
 
+    /**
+     * 判断请求是否携带签名参数
+     *
+     * @param saRequest Sa-Token 请求对象
+     * @return 携带 sign 参数时返回 true
+     */
     private static boolean hasSign(SaRequest saRequest) {
         return saRequest.getParamNames().stream().anyMatch(SaSignTemplate.sign::equals);
     }
 
+    /**
+     * 校验开放接口请求签名
+     *
+     * @param saRequest Sa-Token 请求对象
+     * @throws BusinessException 签名校验失败时抛出
+     */
     private static void checkSign(SaRequest saRequest) {
         try {
             SaSignUtil.checkRequest(saRequest);

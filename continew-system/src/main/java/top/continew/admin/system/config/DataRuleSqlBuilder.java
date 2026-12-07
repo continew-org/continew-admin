@@ -156,6 +156,16 @@ public class DataRuleSqlBuilder {
         return column + " " + operator.getSymbol() + " " + this.literal(values.get(0), valueType);
     }
 
+    /**
+     * 校验运算符与字段值类型、密文状态及值来源的兼容性
+     *
+     * @param field     字段定义
+     * @param operator  运算符
+     * @param source    值来源
+     * @param valueType 条件值类型
+     * @param encrypted 字段是否加密
+     * @throws DataPermissionException 运算符或值来源不兼容时抛出
+     */
     private void validateOperator(DataResourceFieldDO field,
         DataRuleOperatorEnum operator,
         DataValueSourceEnum source,
@@ -190,6 +200,13 @@ public class DataRuleSqlBuilder {
         }
     }
 
+    /**
+     * 按值来源解析条件值，固定来源取配置值，其余来源取当前用户上下文
+     *
+     * @param condition 规则条件
+     * @param source    值来源
+     * @return 条件值列表
+     */
     private List<String> values(DataRuleConditionDO condition, DataValueSourceEnum source) {
         if (source == DataValueSourceEnum.FIXED) {
             return this.fixedValues(condition);
@@ -227,6 +244,14 @@ public class DataRuleSqlBuilder {
         return StrUtil.split(value, ',', true, true);
     }
 
+    /**
+     * 解析条件值类型，固定来源取字段声明类型，其余来源按数值处理
+     *
+     * @param source 值来源
+     * @param field  字段定义
+     * @return 条件值类型
+     * @throws DataPermissionException 字段未声明值类型时抛出
+     */
     private DataValueTypeEnum valueType(DataValueSourceEnum source,
         DataResourceFieldDO field) {
         if (field.getValueType() == null) {

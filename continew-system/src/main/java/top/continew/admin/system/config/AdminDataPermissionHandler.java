@@ -112,6 +112,15 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         return this.unionSegment(where, annotation, resource, userContext, mappedStatementId);
     }
 
+    /**
+     * 构建租户管理员的规则条件，资源未豁免且无有效规则时拒绝全部
+     *
+     * @param where       原查询条件
+     * @param annotation  数据资源注解
+     * @param resource    数据资源
+     * @param userContext 用户上下文
+     * @return 过滤后的查询条件
+     */
     private Expression tenantAdminSegment(Expression where,
         DataScopeResource annotation,
         DataResourceDO resource,
@@ -126,6 +135,16 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         return this.and(where, this.ruleExpression(annotation, resource, rules));
     }
 
+    /**
+     * 合并旧版角色范围与新数据规则，任一命中即可见
+     *
+     * @param where             原查询条件
+     * @param annotation        数据资源注解
+     * @param resource          数据资源
+     * @param userContext       用户上下文
+     * @param mappedStatementId Mapper 方法标识
+     * @return 过滤后的查询条件
+     */
     private Expression unionSegment(Expression where,
         DataScopeResource annotation,
         DataResourceDO resource,
@@ -145,6 +164,13 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         return this.and(where, union);
     }
 
+    /**
+     * 查询当前用户角色命中的有效规则
+     *
+     * @param resource    数据资源
+     * @param userContext 用户上下文
+     * @return 有效规则列表
+     */
     private List<DataRuleDO> activeRules(DataResourceDO resource, UserContext userContext) {
         Set<Long> roleIds = userContext.getRoles()
             .stream()
@@ -153,6 +179,11 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         return dataRuleService.listActiveRules(resource.getId(), roleIds);
     }
 
+    /**
+     * 判断当前请求是否为开放接口签名请求
+     *
+     * @return 携带 sign 参数时返回 true，非 Web 上下文返回 false
+     */
     private boolean isSignedRequest() {
         try {
             SaRequest request = SaHolder.getRequest();
@@ -164,6 +195,12 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         }
     }
 
+    /**
+     * 获取并校验登录用户上下文，缺失时失败关闭
+     *
+     * @return 用户上下文
+     * @throws DataPermissionException 未登录或上下文缺失时抛出
+     */
     private UserContext requireUserContext() {
         boolean login;
         try {
@@ -186,6 +223,12 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         return userContext;
     }
 
+    /**
+     * 校验角色上下文完整，角色或数据范围缺失时失败关闭
+     *
+     * @param userContext 用户上下文
+     * @throws DataPermissionException 角色上下文不完整时抛出
+     */
     private void requireRoles(UserContext userContext) {
         if (userContext.getRoles() == null || userContext.getRoles()
             .stream()
@@ -194,6 +237,14 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         }
     }
 
+    /**
+     * 将数据规则构建为带括号的 SQL 条件表达式
+     *
+     * @param annotation 数据资源注解
+     * @param resource   数据资源
+     * @param rules      有效规则
+     * @return 规则条件表达式
+     */
     private Expression ruleExpression(DataScopeResource annotation,
         DataResourceDO resource,
         List<DataRuleDO> rules) {
@@ -204,10 +255,22 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         return this.parse("(" + ruleSql + ")");
     }
 
+    /**
+     * 构建恒假条件用于失败关闭
+     *
+     * @return 恒假条件表达式
+     */
     private Expression denyAll() {
         return this.parse("1 = 0");
     }
 
+    /**
+     * 创建数据权限业务异常
+     *
+     * @param key  消息键
+     * @param args 消息参数
+     * @return 数据权限业务异常
+     */
     private DataPermissionException failure(String key, Object... args) {
         return new DataPermissionException(AdminMessages.text(key, args));
     }
