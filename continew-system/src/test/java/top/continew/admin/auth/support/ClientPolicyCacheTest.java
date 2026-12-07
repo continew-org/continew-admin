@@ -143,6 +143,9 @@ class ClientPolicyCacheTest {
         // 重载失败时旧规则必须继续生效，而不是放开限制
         assertEquals(List.of("/system/**"), cache.getBoundary("web").denyPaths());
         verify(clientMapper, times(2)).selectList(any());
+        // 失败后退避一个缓存周期，数据库故障期间不能每个请求都回源
+        assertEquals(List.of("/system/**"), cache.getBoundary("web").denyPaths());
+        verify(clientMapper, times(2)).selectList(any());
     }
 
     /**

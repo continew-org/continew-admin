@@ -153,6 +153,9 @@ class MultiClientLoginApiTest extends L3FixtureSupport {
                 .get(LOG_PATH + "?page=1&size=10"), 403, PATH_FORBIDDEN_MSG, "命中拒绝路径应拒绝");
             assertRejected(asToken(ipToken).get(USER_INFO_PATH), 403, IP_FORBIDDEN_MSG,
                 "来源 IP 不在白名单应拒绝");
+            // 白名单客户端未开启请求头绑定：请求头冒充不受限的默认客户端，边界仍按令牌声明判定
+            assertRejected(asToken(ipToken).header(CLIENT_ID_HEADER, CLIENT_ID)
+                .get(USER_INFO_PATH), 403, IP_FORBIDDEN_MSG, "请求头声明其他客户端不能改变访问边界");
 
             Response pcAllowed = asToken(pcToken).get(LOG_PATH + "?page=1&size=10");
             assertBizOk(pcAllowed);

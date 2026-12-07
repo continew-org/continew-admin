@@ -83,6 +83,10 @@ class MySessionsApiTest extends L3FixtureSupport {
             firstCookies = getLoginCookies();
             secondToken = login(username, password);
             secondCookies = getLoginCookies();
+            Response info = userInfo(secondToken);
+            assertBizOk(info);
+            Assertions.assertEquals(List.of(), permissionsOf(info),
+                "C-107 数据准备：零权限角色的用户不应持有任何权限码");
             String firstSessionId = resolveSessionId(firstToken);
             String secondSessionId = resolveSessionId(secondToken);
 
@@ -98,10 +102,12 @@ class MySessionsApiTest extends L3FixtureSupport {
                 "C-107 步骤 3：首位应为当前会话");
             Assertions.assertEquals(Boolean.FALSE, sessions.get(1).get("current"),
                 "C-107 步骤 3：前一端不应标记为当前会话");
-            Assertions.assertNull(sessions.get(0).get("username"),
-                "C-107 步骤 3：个人会话响应不得泄露用户名字段");
-            Assertions.assertNull(sessions.get(0).get("tenantId"),
-                "C-107 步骤 3：个人会话响应不得泄露租户字段");
+            for (Map<String, Object> session : sessions) {
+                Assertions.assertNull(session.get("username"),
+                    "C-107 步骤 3：个人会话响应不得泄露用户名字段");
+                Assertions.assertNull(session.get("tenantId"),
+                    "C-107 步骤 3：个人会话响应不得泄露租户字段");
+            }
 
             // 步骤 4：越界拒绝——当前会话不可下线，缺失会话按不存在处理且不影响既有会话
             Response selfRevoke = asToken(secondToken).delete(MY_SESSIONS_PATH + "/"
@@ -112,6 +118,8 @@ class MySessionsApiTest extends L3FixtureSupport {
                 "C-107 步骤 4：下线当前会话应被明确拒绝");
             Response missing = asToken(secondToken).delete(MY_SESSIONS_PATH
                 + "/nonexistent-session");
+            Assertions.assertEquals(200, missing.statusCode(),
+                "C-107 步骤 4：缺失会话的业务拒绝保持 HTTP 200");
             Assertions.assertEquals("登录会话不存在", missing.jsonPath().getString("msg"),
                 "C-107 步骤 4：缺失会话应按不存在处理");
             Response stillTwo = asToken(secondToken).get(MY_SESSIONS_PATH);
