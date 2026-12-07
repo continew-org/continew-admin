@@ -58,6 +58,7 @@ export const profile = {
     'Sign out every device except this one? Their sign-in sessions end immediately.'
   ],
   'profile.devices.othersRevoked': ['已下线 {count} 台设备', 'Signed out {count} device(s)'],
+  'profile.devices.revoking': ['下线中', 'Signing out…'],
   'profile.devices.empty': ['暂无其他登录设备', 'No other sign-in devices'],
   'profile.devices.error': ['登录设备加载失败', 'Couldn’t load sign-in devices'],
   'profile.currentPassword': ['当前密码', 'Current password'],

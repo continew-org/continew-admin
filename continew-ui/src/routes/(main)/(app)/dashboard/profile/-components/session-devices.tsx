@@ -33,6 +33,9 @@ import { EMPTY_PLACEHOLDER } from '@/lib/constants'
 import { formatLocalDateTime } from '@/lib/display-date'
 import { dictKeys } from '@/lib/query-keys'
 
+/** Client types shown with a phone icon: the built-in dictionary values plus the client config presets. */
+const MOBILE_CLIENT_TYPES = new Set(['ANDROID', 'XCX', 'APP', 'MINI'])
+
 /** Fallbacks to the raw client type code when the dictionary has no matching item. */
 function useClientTypeLabels() {
   const { locale } = useI18n()
@@ -74,7 +77,7 @@ function SessionRow({
     <li className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-start gap-3">
         <span className="mt-0.5 text-muted-foreground">
-          {session.clientType === 'APP' || session.clientType === 'MINI' ? <Smartphone /> : <Laptop />}
+          {MOBILE_CLIENT_TYPES.has(session.clientType) ? <Smartphone /> : <Laptop />}
         </span>
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -213,7 +216,7 @@ export function SessionDevices() {
               {pendingAction ? (
                 <>
                   <Spinner />
-                  {t('monitor.signingOut')}
+                  {t('profile.devices.revoking')}
                 </>
               ) : (
                 t('crud.confirm')
@@ -245,7 +248,7 @@ export function SessionDevices() {
               {pendingAction ? (
                 <>
                   <Spinner />
-                  {t('monitor.signingOut')}
+                  {t('profile.devices.revoking')}
                 </>
               ) : (
                 t('crud.confirm')

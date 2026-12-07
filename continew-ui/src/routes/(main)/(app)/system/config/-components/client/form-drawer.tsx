@@ -25,6 +25,7 @@ import { LocalFieldError } from '@/components/local-field-error'
 import { useI18n } from '@/lib/i18n'
 import { t as translateNow } from '@/lib/i18n/messages'
 import { createClient, getClient, updateClient, type ClientReq } from '@/lib/api/client'
+import { isBoundaryPath, isIpOrCidr } from '@/lib/client-boundary'
 import { clientKeys } from '@/lib/query-keys'
 
 import { ClientAuthTypeSelect } from './auth-type-select'
@@ -46,17 +47,16 @@ const toLines = (text: string) =>
     .filter(Boolean)
 
 const CLIENT_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,49}$/
-const IP_OR_CIDR_PATTERN = /^[\da-fA-F:.]+(?:\/\d{1,3})?$/
 
 const pathListText = z
   .string()
   .refine(text => toLines(text).length <= 50, 'validation.pathMax')
-  .refine(text => toLines(text).every(line => line.startsWith('/')), 'validation.pathSlash')
+  .refine(text => toLines(text).every(isBoundaryPath), 'validation.pathFormat')
 
 const ipListText = z
   .string()
   .refine(text => toLines(text).length <= 50, 'validation.ipMax')
-  .refine(text => toLines(text).every(line => IP_OR_CIDR_PATTERN.test(line)), 'validation.ipFormat')
+  .refine(text => toLines(text).every(isIpOrCidr), 'validation.ipFormat')
 
 /** `null` when the text is not an integer yet; `-1` stays a real, valid value. */
 const toNumber = (text: string) => (INTEGER_TEXT_PATTERN.test(text.trim()) ? Number(text) : null)

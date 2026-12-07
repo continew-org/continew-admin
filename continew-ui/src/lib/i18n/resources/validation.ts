@@ -82,11 +82,14 @@ export const validation = {
     '客户端 Key 需以字母或数字开头，只含小写字母、数字和中划线，最多 50 个字符',
     'Use up to 50 lowercase letters, digits and hyphens for the client key, starting with a letter or digit.'
   ],
-  'validation.pathSlash': ['接口路径必须以 / 开头', 'Each API path must start with /.'],
+  'validation.pathFormat': [
+    '接口路径必须以 / 开头且不能包含空白字符',
+    'Each API path must start with / and contain no whitespace.'
+  ],
   'validation.pathMax': ['接口路径最多配置 50 条', 'Configure up to 50 API paths.'],
   'validation.ipFormat': [
-    '请使用 IPv4/IPv6 地址或 CIDR 格式（如 10.0.0.0/8）',
-    'Use IPv4/IPv6 addresses or CIDR notation (e.g. 10.0.0.0/8).'
+    '请使用 IPv4/IPv6 地址或 CIDR 格式（如 10.0.0.0/8），IPv4 网段请用 IPv4 写法',
+    'Use IPv4/IPv6 addresses or CIDR notation (e.g. 10.0.0.0/8); write IPv4 ranges in IPv4 form.'
   ],
   'validation.ipMax': ['IP 白名单最多配置 50 条', 'Configure up to 50 whitelist entries.'],
   'validation.refreshMin': [
