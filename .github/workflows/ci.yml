@@ -220,8 +220,8 @@ jobs:
           sed -i.bak '/<pluginRepositories>/,/<\/pluginRepositories>/d' pom.xml
 
       - name: Set up JDK 25
-        # 与 Backend checks 同 pinned 版本；构建基线 JDK 25，产物字节码 17。
-        # 瘦包由 up.sh 内的 ./mvnw package 现构建，运行时镜像自带 JRE 17。
+        # 与 Backend checks 同 pinned 版本；构建基线 JDK 25，产物字节码 21。
+        # 瘦包由 up.sh 内的 ./mvnw package 现构建，运行时镜像自带 JRE 21。
         uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v6.0.0
         with:
           java-version: 25
