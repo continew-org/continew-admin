@@ -27,6 +27,8 @@ Refresh Token 的密钥来自独立环境变量 `REFRESH_TOKEN_SECRET`，配置�
 
 `POST /auth/logout` 撤销当前 Access Token 关联的 Refresh Session，并注销该 Access Token。自 5.0.0 起，浏览器在刷新和注销时可以用可选的 `expectedSessionId` 指定预期会话。它只限制操作对象，不能代替凭据或 Cookie 来源校验。正常的同会话注销仍会清除 Cookie；若随请求到达的 Refresh Token 与 Bearer 不属于同一会话，服务端只处理 Bearer，不清除另一个会话的 Cookie。仅使用 Refresh Token 的既有 Cookie 或 BODY 客户端无需增加字段。
 
+注销接口返回被注销会话的登录标识：系统用户为数字 ID，其他账号体系为 `账号类型-ID` 形式的复合登录标识（见[接入独立用户表](/docs/admin/development/backend/account-provider)），未登录时返回 `-1`。按数字解析返回值的调用方需要同时兼容字符串。
+
 ### 用户上下文与线程本地
 
 `UserContextHolder.getContext()` 把当前登录用户的 `UserContext` 缓存在 `TransmittableThreadLocal` 中，同一请求内重复读取直接命中缓存、不查库。返回缓存前先比对 Sa-Token 当前登录标识：容器线程会被复用，上一请求若在其清理逻辑执行前抛出异常，缓存里可能是他人的上下文，归属不符（含当前请求未登录）时连同会话上下文一并丢弃，并按当前会话重新加载。取不到登录标识的非 Web 线程（如经 `TransmittableThreadLocal` 传递上下文的异步任务）按原样返回缓存。

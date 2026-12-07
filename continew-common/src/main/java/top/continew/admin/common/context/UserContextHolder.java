@@ -157,6 +157,7 @@ public class UserContextHolder {
      * 设置会话上下文
      *
      * @param context 会话上下文
+     * @since 5.0.0
      */
     public static void setSessionContext(SessionContext context) {
         SESSION_CONTEXT_HOLDER.set(context);
@@ -166,6 +167,7 @@ public class UserContextHolder {
      * 获取当前令牌的会话上下文
      *
      * @return 会话上下文
+     * @since 5.0.0
      */
     public static SessionContext getSessionContext() {
         SessionContext context = SESSION_CONTEXT_HOLDER.get();
@@ -181,6 +183,7 @@ public class UserContextHolder {
      *
      * @param token 令牌
      * @return 会话上下文
+     * @since 5.0.0
      */
     public static SessionContext getSessionContext(String token) {
         SessionContext context = new SessionContext();

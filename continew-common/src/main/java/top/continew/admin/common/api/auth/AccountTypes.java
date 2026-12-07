@@ -32,7 +32,7 @@ import top.continew.starter.auth.refresh.token.api.AuthAccountId;
 public final class AccountTypes {
 
     /**
-     * 默认账号体系：系统用户（{@code sys_user}）
+     * 默认账号体系：系统用户（{@code sys_user} 表），取值区分大小写
      */
     public static final String SYS_USER = "SYS_USER";
 

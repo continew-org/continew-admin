@@ -46,7 +46,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * 系统用户（{@code sys_user}）账号体系，即默认账号体系。
+ * 系统用户（{@code sys_user} 表）账号体系，即默认账号体系，账号类型为 {@link AccountTypes#SYS_USER}。
  *
  * @author KAI
  * @since 5.0.0
