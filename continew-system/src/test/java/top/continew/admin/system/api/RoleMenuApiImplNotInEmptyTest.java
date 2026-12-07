@@ -133,7 +133,9 @@ class RoleMenuApiImplNotInEmptyTest {
 
         assertEquals(Set.of(5L), roleIds);
         verify(menuChain).notIn(eq(true), any(SFunction.class), any(Collection.class));
+        verify(updateChain).in(any(SFunction.class), any(Collection.class));
         verify(updateChain).notIn(eq(true), any(SFunction.class), any(Collection.class));
+        verify(updateChain).remove();
     }
 
     @Test
