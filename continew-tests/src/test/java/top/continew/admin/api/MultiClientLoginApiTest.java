@@ -52,6 +52,8 @@ class MultiClientLoginApiTest extends L3FixtureSupport {
 
     private static final String IP_FORBIDDEN_MSG = "当前来源 IP 不在该客户端允许的范围内";
 
+    private static final String REPLACED_MSG = "您的账号已在其他设备登录，请重新登录";
+
     /**
      * 非并发 + CURR_CLIENT_ID：同一客户端的新登录挤掉旧登录，同类型的另一客户端不受影响，
      * 登录设备列表只剩两个客户端各自的最新会话。
@@ -82,8 +84,7 @@ class MultiClientLoginApiTest extends L3FixtureSupport {
             tokenB = login(username, password, clientB);
             tokenA2 = login(username, password, clientA);
 
-            Assertions.assertEquals(401, userInfo(tokenA1).statusCode(),
-                "同一客户端的新登录应挤掉旧登录");
+            assertRejected(userInfo(tokenA1), 401, REPLACED_MSG, "同一客户端的新登录应挤掉旧登录");
             assertOwner(userInfo(tokenB), userId, username, "同类型的另一客户端不应被挤掉");
             assertOwner(userInfo(tokenA2), userId, username, "新登录应可用");
 
