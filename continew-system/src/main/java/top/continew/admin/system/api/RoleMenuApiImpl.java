@@ -27,6 +27,7 @@ import top.continew.admin.system.service.RoleMenuService;
 import top.continew.starter.core.util.CollUtils;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -65,6 +66,7 @@ public class RoleMenuApiImpl implements RoleMenuApi {
 
     @Override
     public Set<Long> deleteOverPackageMenusForNonSystemRoles(List<Long> menuIds) {
+        Objects.requireNonNull(menuIds, "menuIds 不能为 null");
         List<Long> roleIds = roleMapper.lambdaQuery()
             .select(RoleDO::getId)
             .eq(RoleDO::getIsSystem, false)

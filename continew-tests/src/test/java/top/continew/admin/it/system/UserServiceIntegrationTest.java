@@ -210,6 +210,37 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     /**
+     * 用户信息已写入后角色关联失败时，整个更新应回滚
+     */
+    @Test
+    void updateFailingAfterUserWriteShouldRollback() {
+        probeUsername = "it_rollback_late_" + System.nanoTime();
+        String originalNickname = "后置失败原昵称";
+        AtomicReference<Long> userIdRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> userIdRef
+            .set(userService.create(buildUserReq(probeUsername, originalNickname))));
+        Long userId = userIdRef.get();
+
+        UserReq req = buildUserReq(probeUsername, "后置失败新昵称");
+        req.setDescription("后置失败新描述");
+        // 重复角色 ID 通过前置角色变更校验，在用户信息落库后的关联写入阶段被拒绝
+        req.setRoleIds(List.of(GENERAL_ROLE_ID, GENERAL_ROLE_ID));
+        assertThatThrownBy(
+            () -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService.update(req, userId)))
+            .as("重复角色 ID 应在关联写入阶段被拒绝")
+            .isInstanceOf(BusinessException.class)
+            .hasMessage("角色 ID 重复");
+
+        String nickname =
+            jdbcTemplate.queryForObject("SELECT nickname FROM sys_user WHERE id = ?", String.class,
+                userId);
+        assertThat(nickname).as("关联写入失败后昵称应回滚").isEqualTo(originalNickname);
+        String description = jdbcTemplate.queryForObject(
+            "SELECT description FROM sys_user WHERE id = ?", String.class, userId);
+        assertThat(description).as("关联写入失败后其他字段也应回滚").isNull();
+    }
+
+    /**
      * 构造合法创建请求（密码经 RSA 公钥加密，角色为初始普通用户角色）
      *
      * @param username 用户名

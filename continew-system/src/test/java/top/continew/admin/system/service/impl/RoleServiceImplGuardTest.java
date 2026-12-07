@@ -160,9 +160,10 @@ class RoleServiceImplGuardTest {
     @Test
     void shouldRejectUnknownRoleOnAssignableCheck() {
         when(roleMapper.selectList(any())).thenReturn(List.of());
+        List<Long> roleIds = List.of(ROLE_ID);
 
-        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
-            .checkAssignableRoles(List.of(ROLE_ID)));
+        BusinessException exception =
+            assertThrows(BusinessException.class, () -> roleService.checkAssignableRoles(roleIds));
 
         assertEquals("角色不存在或不可分配", exception.getMessage());
     }
@@ -171,11 +172,39 @@ class RoleServiceImplGuardTest {
     void shouldRejectBuiltInRoleOnAssignableCheck() {
         when(roleMapper.selectList(any()))
             .thenReturn(List.of(role("custom", true, DataScopeEnum.DEPT)));
+        List<Long> roleIds = List.of(ROLE_ID);
 
-        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
-            .checkAssignableRoles(List.of(ROLE_ID)));
+        BusinessException exception =
+            assertThrows(BusinessException.class, () -> roleService.checkAssignableRoles(roleIds));
 
         assertEquals("[测试角色] 是系统内置角色，不允许分配角色给其他用户", exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectReservedCodeOnAssignableCheck() {
+        RoleDO role = role("遗留管理员", false, DataScopeEnum.DEPT);
+        role.setCode(RoleCodeEnum.TENANT_ADMIN.getCode());
+        when(roleMapper.selectList(any())).thenReturn(List.of(role));
+        List<Long> roleIds = List.of(ROLE_ID);
+
+        BusinessException exception =
+            assertThrows(BusinessException.class, () -> roleService.checkAssignableRoles(roleIds));
+
+        assertEquals("不允许分配系统管理员角色", exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectAssignToUsersForReservedCodeRole() {
+        RoleDO role = role("遗留超管", false, DataScopeEnum.DEPT);
+        role.setCode(RoleCodeEnum.SUPER_ADMIN.getCode());
+        doReturn(role).when(roleService).getById(ROLE_ID);
+        List<Long> userIds = List.of(9L);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
+            .assignToUsers(ROLE_ID, userIds));
+
+        assertEquals("不允许分配超级管理员角色", exception.getMessage());
+        verify(userRoleService, never()).assignRoleToUsers(any(), any());
     }
 
     @Test
@@ -207,9 +236,10 @@ class RoleServiceImplGuardTest {
     void shouldRejectMenuOutOfPackageOnPermissionUpdate() {
         doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
         when(menuService.listCurrentTenantMenuIds()).thenReturn(List.of(100L));
+        RolePermissionUpdateReq updateReq = permissionReq(List.of(999L));
 
-        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
-            .updatePermission(ROLE_ID, permissionReq(List.of(999L))));
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> roleService.updatePermission(ROLE_ID, updateReq));
 
         assertEquals("所选菜单超出当前租户套餐范围", exception.getMessage());
         verify(roleMenuService, never()).add(any(), eq(ROLE_ID));
@@ -220,9 +250,10 @@ class RoleServiceImplGuardTest {
         doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
         when(menuService.listCurrentTenantMenuIds()).thenReturn(null);
         when(menuService.listByIds(any())).thenReturn(List.of());
+        RolePermissionUpdateReq updateReq = permissionReq(List.of(999L));
 
-        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
-            .updatePermission(ROLE_ID, permissionReq(List.of(999L))));
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> roleService.updatePermission(ROLE_ID, updateReq));
 
         assertEquals("所选菜单不存在或已删除", exception.getMessage());
         verify(roleMenuService, never()).add(any(), eq(ROLE_ID));
@@ -321,9 +352,10 @@ class RoleServiceImplGuardTest {
     void shouldRejectNonexistentDeptOnDataScopeUpdate() {
         doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
         when(deptService.listByIds(List.of(999L))).thenReturn(List.of());
+        List<Long> deptIds = List.of(999L);
 
-        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
-            .updateDataScope(ROLE_ID, DataScopeEnum.CUSTOM, List.of(999L), false));
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> roleService.updateDataScope(ROLE_ID, DataScopeEnum.CUSTOM, deptIds, false));
 
         assertEquals("所选部门不存在、已删除或不属于当前租户", exception.getMessage());
         verify(roleDeptService(), never()).add(any(), eq(ROLE_ID));
@@ -333,10 +365,11 @@ class RoleServiceImplGuardTest {
     void shouldRejectCrossTenantDeptOnDataScopeUpdate() {
         doReturn(role("custom", false, DataScopeEnum.DEPT)).when(roleService).getById(ROLE_ID);
         // 跨租户部门经行级隔离查不到，与不存在部门同一判定
-        when(deptService.listByIds(List.of(1L, 2L))).thenReturn(List.of(dept(1L)));
+        List<Long> deptIds = List.of(1L, 2L);
+        when(deptService.listByIds(deptIds)).thenReturn(List.of(dept(1L)));
 
-        BusinessException exception = assertThrows(BusinessException.class, () -> roleService
-            .updateDataScope(ROLE_ID, DataScopeEnum.CUSTOM, List.of(1L, 2L), false));
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> roleService.updateDataScope(ROLE_ID, DataScopeEnum.CUSTOM, deptIds, false));
 
         assertEquals("所选部门不存在、已删除或不属于当前租户", exception.getMessage());
         verify(roleDeptService(), never()).add(any(), eq(ROLE_ID));

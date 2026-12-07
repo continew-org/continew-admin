@@ -45,6 +45,7 @@ import top.continew.starter.extension.crud.model.resp.PageResp;
 
 import jakarta.annotation.Resource;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -120,9 +121,11 @@ public class UserRoleServiceImpl implements UserRoleService {
 
     @Override
     public boolean assignRoleToUsers(Long roleId, List<Long> userIds) {
-        this.checkAssignableUsers(new HashSet<>(userIds));
+        // 重复用户 ID 会在批量插入时生成重复关联，去重后同一用户只绑定一次
+        Set<Long> distinctUserIds = new LinkedHashSet<>(userIds);
+        this.checkAssignableUsers(distinctUserIds);
         List<UserRoleDO> userRoles =
-            CollUtils.mapToList(userIds, userId -> new UserRoleDO(userId, roleId));
+            CollUtils.mapToList(distinctUserIds, userId -> new UserRoleDO(userId, roleId));
         return baseMapper.insertBatch(userRoles);
     }
 

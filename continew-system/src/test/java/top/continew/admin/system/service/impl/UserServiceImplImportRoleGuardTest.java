@@ -63,6 +63,7 @@ import top.continew.starter.encrypt.field.util.EncryptHelper;
 
 import jakarta.validation.Validator;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 用户导入时角色与内置用户保护的守卫测试。
@@ -192,6 +193,7 @@ class UserServiceImplImportRoleGuardTest {
             stpUtil.verify(() -> StpUtil.checkPermission("system:user:updateRole"));
         }
 
+        verify(roleService).checkAssignableRoles(Set.of(NORMAL_ROLE_ID));
         verify(userRoleService).saveBatch(any());
     }
 

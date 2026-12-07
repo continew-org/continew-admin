@@ -80,6 +80,8 @@ public class RoleServiceImpl
     extends BaseServiceImpl<RoleMapper, RoleDO, RoleResp, RoleDetailResp, RoleQuery, RoleReq>
     implements RoleService {
 
+    private static final String ROLE_UNAVAILABLE = "system.role.unavailable";
+
     @Resource
     private MenuService menuService;
     @Resource
@@ -112,8 +114,8 @@ public class RoleServiceImpl
     @Transactional(rollbackFor = Exception.class)
     public void update(RoleReq req, Long id) {
         this.checkNameRepeat(req.getName(), id);
-        RoleDO oldRole = super.getById(id);
-        AdminMessages.check(oldRole == null, "system.role.unavailable");
+        RoleDO oldRole = this.getById(id);
+        AdminMessages.check(oldRole == null, ROLE_UNAVAILABLE);
         AdminMessages.check(ObjectUtil.notEqual(req.getCode(), oldRole.getCode()),
             "system.role.codeImmutable");
         // 数据范围、部门关联不在基础修改接口受理范围，统一走独立数据权限接口，避免普通编辑旁路篡改
@@ -126,6 +128,22 @@ public class RoleServiceImpl
         AdminMessages.check(reserved, "system.role.codeReserved", code);
     }
 
+    /**
+     * 校验角色可以分配给用户
+     *
+     * <p>保留编码与内置标记同时判定，避免历史或导入数据中未标记内置的管理员角色被分配。</p>
+     *
+     * @param role 角色
+     */
+    private void checkAssignable(RoleDO role) {
+        AdminMessages.check(Boolean.TRUE.equals(role.getIsSystem()),
+            "system.role.builtInAssign", role.getName());
+        AdminMessages.check(ObjectUtil.equal(RoleCodeEnum.SUPER_ADMIN.getCode(), role.getCode()),
+            "system.role.superAdminAssignment");
+        AdminMessages.check(ObjectUtil.equal(RoleCodeEnum.TENANT_ADMIN.getCode(), role.getCode()),
+            "system.role.tenantAdminAssignment");
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateDataScope(Long roleId,
@@ -134,7 +152,7 @@ public class RoleServiceImpl
         Boolean deptCheckStrictly) {
         AdminMessages.check(dataScope == null, "system.role.dataScopeRequired");
         RoleDO role = this.getById(roleId);
-        AdminMessages.check(role == null, "system.role.unavailable");
+        AdminMessages.check(role == null, ROLE_UNAVAILABLE);
         AdminMessages.check(Boolean.TRUE.equals(role.getIsSystem()), "system.role.builtInDataScope",
             role.getName());
         List<Long> normalizedDeptIds = dataScope == DataScopeEnum.CUSTOM
@@ -204,8 +222,8 @@ public class RoleServiceImpl
     @Transactional(rollbackFor = Exception.class)
     @CacheEvict(cacheNames = CacheConstants.ROLE_MENU_KEY_PREFIX, key = "#id")
     public void updatePermission(Long id, RolePermissionUpdateReq req) {
-        RoleDO role = super.getById(id);
-        AdminMessages.check(role == null, "system.role.unavailable");
+        RoleDO role = this.getById(id);
+        AdminMessages.check(role == null, ROLE_UNAVAILABLE);
         AdminMessages.check(Boolean.TRUE.equals(role.getIsSystem()),
             "system.role.builtInPermissions", role.getName());
         // system:role:updatePermission 是高信任配置权限：可配置套餐内管理权限本身，只校验套餐边界与菜单存在性
@@ -224,10 +242,9 @@ public class RoleServiceImpl
 
     @Override
     public void assignToUsers(Long id, List<Long> userIds) {
-        RoleDO role = super.getById(id);
-        AdminMessages.check(role == null, "system.role.unavailable");
-        AdminMessages.check(Boolean.TRUE.equals(role.getIsSystem()), "system.role.builtInAssign",
-            role.getName());
+        RoleDO role = this.getById(id);
+        AdminMessages.check(role == null, ROLE_UNAVAILABLE);
+        this.checkAssignable(role);
         // 保存用户和角色关联
         userRoleService.assignRoleToUsers(id, userIds);
         // 更新用户上下文
@@ -246,8 +263,7 @@ public class RoleServiceImpl
             .in(RoleDO::getId, distinctRoleIds));
         AdminMessages.check(roles.size() != distinctRoleIds.size(),
             "system.role.assignUnavailable");
-        roles.forEach(role -> AdminMessages.check(Boolean.TRUE.equals(role.getIsSystem()),
-            "system.role.builtInAssign", role.getName()));
+        roles.forEach(this::checkAssignable);
     }
 
     @Override

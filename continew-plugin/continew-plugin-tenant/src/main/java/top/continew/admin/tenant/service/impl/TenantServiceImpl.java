@@ -104,6 +104,8 @@ public class TenantServiceImpl extends
         return id;
     }
 
+    // 套餐清理与租户更新需在同一事务提交，直接调用以复用当前事务
+    @SuppressWarnings("java:S6809")
     @Override
     @Transactional(rollbackFor = Exception.class)
     @AuthPolicyWriteLocked(TenantArgumentPolicyLockTargetResolver.class)

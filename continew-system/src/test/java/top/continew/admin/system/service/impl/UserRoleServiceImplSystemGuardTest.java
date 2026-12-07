@@ -206,6 +206,19 @@ class UserRoleServiceImplSystemGuardTest {
     }
 
     @Test
+    void shouldDeduplicateUserIdsBeforeAssign() {
+        when(userService.listByIds(Set.of(NORMAL_USER_ID)))
+            .thenReturn(List.of(this.user(NORMAL_USER_ID, false)));
+        when(baseMapper.insertBatch(anyList())).thenReturn(true);
+
+        boolean result = userRoleService
+            .assignRoleToUsers(NORMAL_ROLE_ID, List.of(NORMAL_USER_ID, NORMAL_USER_ID));
+
+        assertTrue(result);
+        verify(baseMapper).insertBatch(List.of(new UserRoleDO(NORMAL_USER_ID, NORMAL_ROLE_ID)));
+    }
+
+    @Test
     void shouldRejectDeletingBySystemUserId() {
         when(userService.listByIds(Set.of(SYSTEM_USER_ID)))
             .thenReturn(List.of(this.user(SYSTEM_USER_ID, true)));
@@ -247,9 +260,10 @@ class UserRoleServiceImplSystemGuardTest {
     void shouldRejectAssigningRolesToMissingTargetUser() {
         doReturn(List.of()).when(userRoleService).listRoleIdByUserId(NORMAL_USER_ID);
         when(userService.listByIds(Set.of(NORMAL_USER_ID))).thenReturn(List.of());
+        List<Long> roleIds = List.of(NORMAL_ROLE_ID);
 
         BusinessException exception = assertThrows(BusinessException.class,
-            () -> userRoleService.assignRolesToUser(List.of(NORMAL_ROLE_ID), NORMAL_USER_ID));
+            () -> userRoleService.assignRolesToUser(roleIds, NORMAL_USER_ID));
 
         assertEquals("用户不存在", exception.getMessage());
         verify(baseMapper, never()).lambdaUpdate();

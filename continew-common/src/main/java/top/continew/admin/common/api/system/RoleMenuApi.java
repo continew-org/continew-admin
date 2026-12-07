@@ -55,7 +55,7 @@ public interface RoleMenuApi {
      *
      * <p>用于套餐收缩后的历史越界关联清理：内置角色与已删除角色不受影响。</p>
      *
-     * @param menuIds 允许的菜单 ID 列表，空列表表示删除全部授权
+     * @param menuIds 允许的菜单 ID 列表（不可为 null），空列表表示删除全部授权
      * @return 受影响的角色 ID 集合
      * @since 5.0.0
      */

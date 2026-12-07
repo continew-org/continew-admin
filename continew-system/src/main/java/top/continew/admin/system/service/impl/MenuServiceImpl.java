@@ -191,6 +191,8 @@ public class MenuServiceImpl
         return CollUtil.disjunction(allMenuIds, tenantAdminMenuIds).stream().toList();
     }
 
+    // 平台与未启用租户不设套餐上限，以 null 区别于「套餐内无菜单」的空列表
+    @SuppressWarnings("java:S1168")
     @Override
     public List<Long> listCurrentTenantMenuIds() {
         if (!TenantContextHolder.isTenantEnabled() || tenantExtensionProperties.isDefaultTenant()) {
