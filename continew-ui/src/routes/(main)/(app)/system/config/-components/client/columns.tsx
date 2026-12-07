@@ -46,6 +46,11 @@ export function getReplacedRangePresets(t: Translator) {
   ]
 }
 
+/** The built-in account type, kept selectable when the registered account types fail to load. */
+export function getAccountTypePresets(t: Translator) {
+  return [{ label: t('client.accountType.sysUser'), value: 'SYS_USER' }]
+}
+
 export function getLogoutModePresets(t: Translator) {
   return [
     { label: t('client.logout'), value: 'LOGOUT' },

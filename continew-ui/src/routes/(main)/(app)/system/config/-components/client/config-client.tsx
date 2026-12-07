@@ -22,6 +22,7 @@ import { clientKeys } from '@/lib/query-keys'
 
 import { type DictOption, toLabelMap, useDictOptions } from '../use-dict-options'
 import {
+  getAccountTypePresets,
   getAuthTypeOptions,
   createClientColumns,
   getLogoutModePresets,
@@ -91,12 +92,15 @@ export function ConfigClient() {
 
   const clientTypeOptions = useDictOptions('client_type', getClientTypePresets)
   const authTypeOptions = useDictOptions('auth_type_enum', getAuthTypeOptions)
-  // 账号类型来自后端已注册的账号体系，不是字典
+  // 账号类型来自后端已注册的账号体系，不是字典；接口失败或为空时保留内置的系统用户
   const { data: accountTypeData } = useQuery({
     queryKey: clientKeys.accountTypes(),
     queryFn: ({ signal }) => listAccountType(signal)
   })
-  const accountTypeOptions = React.useMemo(() => accountTypeData ?? [], [accountTypeData])
+  const accountTypeOptions = React.useMemo(
+    () => (accountTypeData?.length ? accountTypeData : getAccountTypePresets(t)),
+    [accountTypeData, t]
+  )
   const replacedRangeOptions = useDictOptions('replaced_range_enum', getReplacedRangePresets)
   const logoutModeOptions = useDictOptions('logout_mode_enum', getLogoutModePresets)
 
