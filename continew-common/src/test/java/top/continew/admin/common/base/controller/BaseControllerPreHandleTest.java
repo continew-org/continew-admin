@@ -118,10 +118,12 @@ class BaseControllerPreHandleTest {
     void shouldPropagatePermissionException() throws Exception {
         stpUtil.when(() -> StpUtil.checkPermission("system:demo:create"))
             .thenThrow(new IllegalStateException("denied"));
+        CrudApi createApi = api("create");
+        Method createMethod = method("create");
+        Object[] args = new Object[0];
 
         IllegalStateException exception = assertThrows(IllegalStateException.class,
-            () -> controller.preHandle(api("create"), new Object[0], method("create"),
-                DemoController.class));
+            () -> controller.preHandle(createApi, args, createMethod, DemoController.class));
         assertEquals("denied", exception.getMessage());
     }
 

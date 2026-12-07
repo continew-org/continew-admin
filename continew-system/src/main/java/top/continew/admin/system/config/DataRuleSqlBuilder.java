@@ -38,6 +38,7 @@ import top.continew.starter.extension.datapermission.exception.DataPermissionExc
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -133,7 +134,7 @@ public class DataRuleSqlBuilder {
         DataValueSourceEnum source = condition.getValueSource() == null
             ? DataValueSourceEnum.FIXED
             : condition.getValueSource();
-        DataValueTypeEnum valueType = this.valueType(source, field);
+        DataValueTypeEnum valueType = Objects.requireNonNull(this.valueType(source, field));
         boolean encrypted = Boolean.TRUE.equals(field.getEncrypted());
         this.validateOperator(field, operator, source, valueType, encrypted);
         if (operator.isValueIgnored()) {

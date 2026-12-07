@@ -52,7 +52,6 @@ import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -95,35 +94,46 @@ public class SaTokenConfiguration {
     @Bean
     public SaInterceptor saInterceptor(MessageSource messages) {
         SaSignManager.setSaSignTemplate(signTemplate);
-        return new SaExtensionInterceptor(handle -> SaRouter.match(StringConstants.PATH_PATTERN)
+        return new SaExtensionInterceptor(this::authenticate, accessSessionValidator,
+            sessionActivityService, clientPolicyCache, loginPasswordProperties, messages);
+    }
+
+    private void authenticate(Object route) {
+        SaRouter.match(StringConstants.PATH_PATTERN)
             .notMatch(properties.getSecurity().getExcludes())
-            .check(r -> {
-                // 如果包含 sign，进行 API 接口参数签名验证
-                SaRequest saRequest = SaHolder.getRequest();
-                Collection<String> paramNames = saRequest.getParamNames();
-                if (paramNames.stream().anyMatch(SaSignTemplate.sign::equals)) {
-                    try {
-                        SaSignUtil.checkRequest(saRequest);
-                    } catch (Exception e) {
-                        throw new BusinessException(e.getMessage(), e);
-                    }
-                    return;
-                }
-                // 不包含 sign 参数，进行普通登录验证
-                StpUtil.checkLogin();
-                if (SaRouter.isMatchCurrURI(loginPasswordProperties.getExcludes())) {
-                    return;
-                }
-                UserContext userContext = UserContextHolder.getContext();
-                if (userContext == null) {
-                    UserContextHolder.clearContext();
-                    throw AdminMessages.business("system.dataPermission.contextMissing");
-                }
-                if (userContext.isPasswordExpired()) {
-                    rejectExpiredPassword();
-                }
-            }), accessSessionValidator, sessionActivityService, clientPolicyCache,
-            loginPasswordProperties, messages);
+            .check(this::checkAuthentication);
+    }
+
+    private void checkAuthentication(Object route) {
+        SaRequest saRequest = SaHolder.getRequest();
+        if (hasSign(saRequest)) {
+            checkSign(saRequest);
+            return;
+        }
+        StpUtil.checkLogin();
+        if (SaRouter.isMatchCurrURI(loginPasswordProperties.getExcludes())) {
+            return;
+        }
+        UserContext userContext = UserContextHolder.getContext();
+        if (userContext == null) {
+            UserContextHolder.clearContext();
+            throw AdminMessages.business("system.dataPermission.contextMissing");
+        }
+        if (userContext.isPasswordExpired()) {
+            rejectExpiredPassword();
+        }
+    }
+
+    private static boolean hasSign(SaRequest saRequest) {
+        return saRequest.getParamNames().stream().anyMatch(SaSignTemplate.sign::equals);
+    }
+
+    private static void checkSign(SaRequest saRequest) {
+        try {
+            SaSignUtil.checkRequest(saRequest);
+        } catch (Exception e) {
+            throw new BusinessException(e.getMessage(), e);
+        }
     }
 
     /**
