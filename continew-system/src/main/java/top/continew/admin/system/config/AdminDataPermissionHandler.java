@@ -16,7 +16,10 @@
 
 package top.continew.admin.system.config;
 
+import cn.dev33.satoken.context.SaHolder;
+import cn.dev33.satoken.context.model.SaRequest;
 import cn.dev33.satoken.exception.SaTokenException;
+import cn.dev33.satoken.sign.template.SaSignTemplate;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.extension.plugins.handler.DataPermissionHandler;
@@ -59,6 +62,8 @@ import java.util.stream.Collectors;
  */
 public class AdminDataPermissionHandler implements DataPermissionHandler {
 
+    private static final String CONTEXT_MISSING = "system.dataPermission.contextMissing";
+
     private final DefaultDataPermissionHandler defaultHandler;
     private final DataResourceService dataResourceService;
     private final DataRuleService dataRuleService;
@@ -78,46 +83,79 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
 
     @Override
     public Expression getSqlSegment(Expression where, String mappedStatementId) {
+        if (this.isSignedRequest()) {
+            // 签名请求无登录用户上下文，放行由签名入口校验的 Open API 调用
+            return where;
+        }
         DataScopeResource annotation = this.findAnnotation(mappedStatementId);
         if (annotation == null) {
             return defaultHandler.getSqlSegment(where, mappedStatementId);
         }
-        // 登录、刷新令牌等场景会在未建立登录态时读取用户，此时不叠加数据范围条件
-        UserContext userContext = this.currentUserContext();
-        if (userContext == null || userContext.isSuperAdmin()) {
+        UserContext userContext = this.requireUserContext();
+        if (userContext.isSuperAdmin()) {
             return where;
         }
+        this.requireRoles(userContext);
         DataResourceDO resource = dataResourceService.getByKey(annotation.value());
         if (resource == null) {
-            return defaultHandler.getSqlSegment(where, mappedStatementId);
+            throw this.failure("system.dataResource.unavailable", annotation.value());
         }
-        boolean tenantAdmin = userContext.isTenantAdmin();
-        if (tenantAdmin && Boolean.TRUE.equals(resource.getAdminExempt())) {
-            return where;
+        if (CollUtil.isEmpty(userContext.getRoles())) {
+            return this.and(where, this.denyAll());
         }
-        Set<Long> roleIds = userContext.getRoles()
-            .stream()
-            .map(RoleContext::getId)
-            .collect(Collectors.toSet());
-        List<DataRuleDO> rules = dataRuleService.listActiveRules(resource.getId(), roleIds);
-        if (CollUtil.isEmpty(rules)) {
-            if (tenantAdmin) {
-                return this.and(where, this.parse("1 = 0"));
-            }
-            return defaultHandler.getSqlSegment(where, mappedStatementId);
-        }
-        Map<Long, List<DataRuleConditionDO>> conditionMap =
-            dataRuleService.mapConditions(rules.stream().map(DataRuleDO::getId).toList());
-        String ruleSql = dataRuleSqlBuilder.build(resource.getId(), annotation
-            .tableAlias(), rules, conditionMap);
-        Expression ruleExpression = this.parse("(" + ruleSql + ")");
-        if (tenantAdmin) {
-            return this.and(where, ruleExpression);
+        if (userContext.isTenantAdmin()) {
+            return this.tenantAdminSegment(where, annotation, resource, userContext);
         }
         if (this.hasAllDataScope(userContext)) {
             return where;
         }
+        return this.unionSegment(where, annotation, resource, userContext, mappedStatementId);
+    }
+
+    /**
+     * 构建租户管理员的规则条件，资源未豁免且无有效规则时拒绝全部
+     *
+     * @param where       原查询条件
+     * @param annotation  数据资源注解
+     * @param resource    数据资源
+     * @param userContext 用户上下文
+     * @return 过滤后的查询条件
+     */
+    private Expression tenantAdminSegment(Expression where,
+        DataScopeResource annotation,
+        DataResourceDO resource,
+        UserContext userContext) {
+        if (Boolean.TRUE.equals(resource.getAdminExempt())) {
+            return where;
+        }
+        List<DataRuleDO> rules = this.activeRules(resource, userContext);
+        if (CollUtil.isEmpty(rules)) {
+            return this.and(where, this.denyAll());
+        }
+        return this.and(where, this.ruleExpression(annotation, resource, rules));
+    }
+
+    /**
+     * 合并旧版角色范围与新数据规则，任一命中即可见
+     *
+     * @param where             原查询条件
+     * @param annotation        数据资源注解
+     * @param resource          数据资源
+     * @param userContext       用户上下文
+     * @param mappedStatementId Mapper 方法标识
+     * @return 过滤后的查询条件
+     */
+    private Expression unionSegment(Expression where,
+        DataScopeResource annotation,
+        DataResourceDO resource,
+        UserContext userContext,
+        String mappedStatementId) {
+        List<DataRuleDO> rules = this.activeRules(resource, userContext);
         Expression legacyExpression = defaultHandler.getSqlSegment(null, mappedStatementId);
+        if (CollUtil.isEmpty(rules)) {
+            return this.and(where, legacyExpression == null ? this.denyAll() : legacyExpression);
+        }
+        Expression ruleExpression = this.ruleExpression(annotation, resource, rules);
         if (legacyExpression == null) {
             return this.and(where, ruleExpression);
         }
@@ -126,15 +164,115 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         return this.and(where, union);
     }
 
-    private UserContext currentUserContext() {
+    /**
+     * 查询当前用户角色命中的有效规则
+     *
+     * @param resource    数据资源
+     * @param userContext 用户上下文
+     * @return 有效规则列表
+     */
+    private List<DataRuleDO> activeRules(DataResourceDO resource, UserContext userContext) {
+        Set<Long> roleIds = userContext.getRoles()
+            .stream()
+            .map(RoleContext::getId)
+            .collect(Collectors.toSet());
+        return dataRuleService.listActiveRules(resource.getId(), roleIds);
+    }
+
+    /**
+     * 判断当前请求是否为开放接口签名请求
+     *
+     * @return 携带 sign 参数时返回 true，非 Web 上下文返回 false
+     */
+    private boolean isSignedRequest() {
         try {
-            if (!StpUtil.isLogin()) {
-                return null;
-            }
-            return UserContextHolder.getContext();
+            SaRequest request = SaHolder.getRequest();
+            return request != null && request.getParamNames()
+                .stream()
+                .anyMatch(SaSignTemplate.sign::equals);
         } catch (SaTokenException e) {
-            return null;
+            return false;
         }
+    }
+
+    /**
+     * 获取并校验登录用户上下文，缺失时失败关闭
+     *
+     * @return 用户上下文
+     * @throws DataPermissionException 未登录或上下文缺失时抛出
+     */
+    private UserContext requireUserContext() {
+        boolean login;
+        try {
+            login = StpUtil.isLogin();
+        } catch (SaTokenException e) {
+            throw this.failure("system.dataPermission.loginRequired");
+        }
+        if (!login) {
+            throw this.failure("system.dataPermission.loginRequired");
+        }
+        UserContext userContext;
+        try {
+            userContext = UserContextHolder.getContext();
+        } catch (SaTokenException e) {
+            throw this.failure(CONTEXT_MISSING);
+        }
+        if (userContext == null || userContext.getId() == null) {
+            throw this.failure(CONTEXT_MISSING);
+        }
+        return userContext;
+    }
+
+    /**
+     * 校验角色上下文完整，角色或数据范围缺失时失败关闭
+     *
+     * @param userContext 用户上下文
+     * @throws DataPermissionException 角色上下文不完整时抛出
+     */
+    private void requireRoles(UserContext userContext) {
+        if (userContext.getRoles() == null || userContext.getRoles()
+            .stream()
+            .anyMatch(role -> role == null || role.getDataScope() == null)) {
+            throw this.failure(CONTEXT_MISSING);
+        }
+    }
+
+    /**
+     * 将数据规则构建为带括号的 SQL 条件表达式
+     *
+     * @param annotation 数据资源注解
+     * @param resource   数据资源
+     * @param rules      有效规则
+     * @return 规则条件表达式
+     */
+    private Expression ruleExpression(DataScopeResource annotation,
+        DataResourceDO resource,
+        List<DataRuleDO> rules) {
+        Map<Long, List<DataRuleConditionDO>> conditionMap =
+            dataRuleService.mapConditions(rules.stream().map(DataRuleDO::getId).toList());
+        String ruleSql = dataRuleSqlBuilder.build(resource.getId(), annotation
+            .tableAlias(), rules, conditionMap);
+        return this.parse("(" + ruleSql + ")");
+    }
+
+    /**
+     * 构建恒假条件用于失败关闭
+     *
+     * @return 恒假条件表达式
+     */
+    private Expression denyAll() {
+        return this.parse("1 = 0");
+    }
+
+    /**
+     * 创建数据权限业务异常
+     *
+     * @param key  消息键
+     * @param args 消息参数
+     * @return 数据权限业务异常
+     */
+    private DataPermissionException failure(String key, Object... args) {
+        return new DataPermissionException(AdminMessages.text(key, args));
     }
 
     private boolean hasAllDataScope(UserContext userContext) {

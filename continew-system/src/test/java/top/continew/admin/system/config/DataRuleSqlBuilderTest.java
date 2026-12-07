@@ -17,8 +17,10 @@
 package top.continew.admin.system.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -38,6 +40,7 @@ import top.continew.admin.system.model.entity.data.DataResourceFieldDO;
 import top.continew.admin.system.model.entity.data.DataRuleConditionDO;
 import top.continew.admin.system.model.entity.data.DataRuleDO;
 import top.continew.admin.system.service.DataResourceService;
+import top.continew.starter.encrypt.field.util.EncryptHelper;
 import top.continew.starter.extension.datapermission.exception.DataPermissionException;
 
 import java.util.LinkedHashSet;
@@ -150,25 +153,49 @@ class DataRuleSqlBuilderTest {
     }
 
     @Test
-    void shouldRenderEmptyInAsAlwaysFalseAndEmptyNotInAsAlwaysTrue() {
+    void shouldRejectEmptyFixedInAndNotInValues() {
         when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of("username", field(
             "username", "username", DataValueTypeEnum.STRING)));
 
-        DataRuleDO inRule = new DataRuleDO();
-        inRule.setId(1L);
-        DataRuleDO notInRule = new DataRuleDO();
-        notInRule.setId(2L);
-        List<DataRuleConditionDO> inConditions = List.of(condition("username",
-            DataRuleOperatorEnum.IN, DataValueSourceEnum.FIXED, "", DataValueTypeEnum.STRING,
-            null));
-        List<DataRuleConditionDO> notInConditions = List.of(condition("username",
-            DataRuleOperatorEnum.NOT_IN, DataValueSourceEnum.FIXED, "", DataValueTypeEnum.STRING,
-            null));
+        assertThrows(DataPermissionException.class, () -> buildSingle("username",
+            DataRuleOperatorEnum.IN, DataValueSourceEnum.FIXED, ""));
+        assertThrows(DataPermissionException.class, () -> buildSingle("username",
+            DataRuleOperatorEnum.NOT_IN, DataValueSourceEnum.FIXED, ","));
+        assertThrows(DataPermissionException.class, () -> buildSingle("username",
+            DataRuleOperatorEnum.NOT_IN, DataValueSourceEnum.FIXED, " "));
+    }
 
-        String sql = builder.build(RESOURCE_ID, null, List.of(inRule, notInRule), Map.of(1L,
-            inConditions, 2L, notInConditions));
+    @Test
+    void emptyOperatorsMeansUnrestricted() {
+        DataResourceFieldDO field = field("username", "username", DataValueTypeEnum.STRING);
+        field.setOperators(null);
+        assertTrue(field.supports(DataRuleOperatorEnum.EQ));
+        field.setOperators(" ");
+        assertTrue(field.supports(DataRuleOperatorEnum.LIKE));
+        field.setOperators("NE");
+        assertFalse(field.supports(DataRuleOperatorEnum.EQ));
+        assertTrue(field.supports(DataRuleOperatorEnum.NE));
+    }
 
-        assertEquals("((1 = 0)) OR ((1 = 1))", sql);
+    @Test
+    void shouldRejectEmptyCurrentDeptForNotIn() {
+        when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of("deptId", field("deptId",
+            "dept_id", DataValueTypeEnum.NUMBER)));
+        UserContext userContext = new UserContext();
+        userContext.setId(5L);
+        userContextHolder.when(UserContextHolder::getContext).thenReturn(userContext);
+
+        assertThrows(DataPermissionException.class, () -> buildSingle("deptId",
+            DataRuleOperatorEnum.NOT_IN, DataValueSourceEnum.CURRENT_DEPT, null));
+    }
+
+    @Test
+    void shouldRejectEmptyEncryptedNotInValues() {
+        when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of("phone",
+            encryptedField("phone", "phone", "EQ,NE,IN,NOT_IN")));
+
+        assertThrows(DataPermissionException.class, () -> buildSingle("phone",
+            DataRuleOperatorEnum.NOT_IN, DataValueSourceEnum.FIXED, ","));
     }
 
     @Test
@@ -203,6 +230,89 @@ class DataRuleSqlBuilderTest {
     }
 
     @Test
+    void shouldEncryptFixedValueForEncryptedField() {
+        when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of("phone",
+            encryptedField("phone", "phone", "EQ,NE,IN,NOT_IN")));
+        DataRuleDO rule = new DataRuleDO();
+        rule.setId(1L);
+        List<DataRuleConditionDO> conditions = List.of(condition("phone",
+            DataRuleOperatorEnum.EQ, DataValueSourceEnum.FIXED, "13800000000",
+            DataValueTypeEnum.STRING, null));
+        try (var encryptHelper = mockStatic(EncryptHelper.class)) {
+            encryptHelper.when(() -> EncryptHelper.encrypt("13800000000"))
+                .thenReturn("cipher");
+            String sql = builder.build(RESOURCE_ID, "t1", List.of(rule), Map.of(1L, conditions));
+
+            assertEquals("((t1.phone = 'cipher'))", sql);
+        }
+    }
+
+    @Test
+    void shouldThrowWhenEncryptedFieldUsesLike() {
+        when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of("phone",
+            encryptedField("phone", "phone", "EQ,NE,LIKE,IN")));
+        DataRuleDO rule = new DataRuleDO();
+        rule.setId(1L);
+        List<DataRuleConditionDO> conditions = List.of(condition("phone",
+            DataRuleOperatorEnum.LIKE, DataValueSourceEnum.FIXED, "138", DataValueTypeEnum.STRING,
+            null));
+        List<DataRuleDO> rules = List.of(rule);
+        Map<Long, List<DataRuleConditionDO>> conditionMap = Map.of(1L, conditions);
+
+        assertThrows(DataPermissionException.class,
+            () -> builder.build(RESOURCE_ID, "t1", rules, conditionMap));
+    }
+
+    @Test
+    void shouldThrowWhenOperatorNotDeclaredForField() {
+        DataResourceFieldDO field = field("status", "status", DataValueTypeEnum.NUMBER);
+        field.setOperators("EQ,NE");
+        when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of("status", field));
+        DataRuleDO rule = new DataRuleDO();
+        rule.setId(1L);
+        List<DataRuleConditionDO> conditions = List.of(condition("status",
+            DataRuleOperatorEnum.GT, DataValueSourceEnum.FIXED, "1", DataValueTypeEnum.NUMBER,
+            null));
+        List<DataRuleDO> rules = List.of(rule);
+        Map<Long, List<DataRuleConditionDO>> conditionMap = Map.of(1L, conditions);
+
+        assertThrows(DataPermissionException.class,
+            () -> builder.build(RESOURCE_ID, "t1", rules, conditionMap));
+    }
+
+    @Test
+    void shouldThrowWhenOperatorIncompatibleWithValueType() {
+        DataResourceFieldDO field = field("status", "status", DataValueTypeEnum.NUMBER);
+        when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of("status", field));
+        DataRuleDO rule = new DataRuleDO();
+        rule.setId(1L);
+        List<DataRuleConditionDO> conditions = List.of(condition("status",
+            DataRuleOperatorEnum.LIKE, DataValueSourceEnum.FIXED, "1", DataValueTypeEnum.NUMBER,
+            null));
+        List<DataRuleDO> rules = List.of(rule);
+        Map<Long, List<DataRuleConditionDO>> conditionMap = Map.of(1L, conditions);
+
+        assertThrows(DataPermissionException.class,
+            () -> builder.build(RESOURCE_ID, "t1", rules, conditionMap));
+    }
+
+    @Test
+    void shouldThrowWhenDynamicSourceUsedOnStringField() {
+        DataResourceFieldDO field = field("username", "username", DataValueTypeEnum.STRING);
+        when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of("username", field));
+        DataRuleDO rule = new DataRuleDO();
+        rule.setId(1L);
+        List<DataRuleConditionDO> conditions = List.of(condition("username",
+            DataRuleOperatorEnum.EQ, DataValueSourceEnum.CURRENT_USER, null,
+            DataValueTypeEnum.STRING, null));
+        List<DataRuleDO> rules = List.of(rule);
+        Map<Long, List<DataRuleConditionDO>> conditionMap = Map.of(1L, conditions);
+
+        assertThrows(DataPermissionException.class,
+            () -> builder.build(RESOURCE_ID, "t1", rules, conditionMap));
+    }
+
+    @Test
     void shouldRenderCurrentRoleValues() {
         when(dataResourceService.mapFields(RESOURCE_ID)).thenReturn(Map.of("createUser", field(
             "createUser", "create_user", DataValueTypeEnum.NUMBER)));
@@ -222,12 +332,34 @@ class DataRuleSqlBuilderTest {
         assertEquals("((create_user IN (3, 4)))", sql);
     }
 
+    private String buildSingle(String fieldKey,
+        DataRuleOperatorEnum operator,
+        DataValueSourceEnum valueSource,
+        String value) {
+        DataRuleDO rule = new DataRuleDO();
+        rule.setId(1L);
+        List<DataRuleConditionDO> conditions = List.of(condition(fieldKey, operator, valueSource,
+            value, null, null));
+        return builder.build(RESOURCE_ID, "t1", List.of(rule), Map.of(1L, conditions));
+    }
+
     private static DataResourceFieldDO field(String fieldKey, String columnName,
         DataValueTypeEnum valueType) {
         DataResourceFieldDO field = new DataResourceFieldDO();
         field.setFieldKey(fieldKey);
+        field.setFieldName(fieldKey);
         field.setColumnName(columnName);
         field.setValueType(valueType);
+        field.setOperators("EQ,NE,LIKE,NOT_LIKE,GT,GE,LT,LE,IN,NOT_IN,IS_NULL,IS_NOT_NULL");
+        return field;
+    }
+
+    private static DataResourceFieldDO encryptedField(String fieldKey,
+        String columnName,
+        String operators) {
+        DataResourceFieldDO field = field(fieldKey, columnName, DataValueTypeEnum.STRING);
+        field.setEncrypted(true);
+        field.setOperators(operators);
         return field;
     }
 

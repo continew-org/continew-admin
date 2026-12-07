@@ -220,6 +220,7 @@ export const validation = {
     'Use up to 255 characters for the condition value.'
   ],
   'validation.dataRuleValueRequired': ['条件值不能为空', 'Enter a condition value.'],
+  'validation.dataRuleValueListRequired': ['属于、不属于至少需要一个非空值', 'Enter at least one non-blank value.'],
   'validation.dataRuleResourceRequired': ['请选择数据资源', 'Choose a data resource'],
   'validation.dataRuleNameRequired': ['规则名称不能为空', 'Enter a rule name.'],
   'validation.dataRuleNameLength': ['规则名称长度不能超过 64 个字符', 'Use up to 64 characters for the rule name.'],

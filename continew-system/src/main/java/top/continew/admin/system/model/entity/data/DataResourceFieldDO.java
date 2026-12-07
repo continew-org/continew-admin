@@ -21,6 +21,7 @@ import lombok.Data;
 import top.continew.admin.common.base.model.entity.BaseDO;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.system.enums.DataMaskTypeEnum;
+import top.continew.admin.system.enums.DataRuleOperatorEnum;
 import top.continew.admin.system.enums.DataValueTypeEnum;
 
 import java.io.Serial;
@@ -64,9 +65,14 @@ public class DataResourceFieldDO extends BaseDO {
     private DataValueTypeEnum valueType;
 
     /**
-     * 支持的运算符（逗号分隔）
+     * 支持的运算符（逗号分隔，为空表示不限制）
      */
     private String operators;
+
+    /**
+     * 列值是否加密存储
+     */
+    private Boolean encrypted;
 
     /**
      * 脱敏类型
@@ -82,4 +88,25 @@ public class DataResourceFieldDO extends BaseDO {
      * 排序
      */
     private Integer sort;
+
+    /**
+     * 是否允许使用指定运算符
+     *
+     * @param operator 运算符
+     * @return true：允许；false：不允许
+     */
+    public boolean supports(DataRuleOperatorEnum operator) {
+        if (operator == null) {
+            return false;
+        }
+        if (this.operators == null || this.operators.isBlank()) {
+            return true;
+        }
+        for (String value : this.operators.split(",")) {
+            if (operator.getValue().equals(value.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
 }

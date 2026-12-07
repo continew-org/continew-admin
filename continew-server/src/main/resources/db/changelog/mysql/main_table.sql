@@ -598,3 +598,11 @@ VALUES
 (8, 1, 'createUser', '创建人', 'create_user', 'NUMBER', 'EQ,NE,IN', 'DEFAULT', 1, 8, 1, NOW()),
 (9, 1, 'createTime', '创建时间', 'create_time', 'DATE', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 9, 1, NOW()),
 (10, 1, 'updateTime', '更新时间', 'update_time', 'DATE', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 10, 1, NOW());
+
+-- changeset charles7c:data-permission-encrypted-field-mysql
+-- comment 标记加密字段并限制为密文可用的等值运算符
+ALTER TABLE `sys_data_resource_field`
+    ADD COLUMN `encrypted` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否加密（0：否；1：是）' AFTER `operators`;
+UPDATE `sys_data_resource_field`
+SET `encrypted` = 1, `operators` = 'EQ,NE,IN,NOT_IN'
+WHERE `resource_id` = 1 AND `field_key` IN ('phone', 'email');
