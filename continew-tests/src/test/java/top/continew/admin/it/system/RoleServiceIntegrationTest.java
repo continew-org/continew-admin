@@ -27,6 +27,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.it.BaseIntegrationTest;
 import top.continew.admin.system.model.req.RolePermissionUpdateReq;
+import top.continew.admin.system.model.resp.MenuResp;
 import top.continew.admin.system.service.RoleService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.exception.BusinessException;
@@ -116,7 +117,9 @@ class RoleServiceIntegrationTest extends BaseIntegrationTest {
     void updatePermissionShouldWriteRoleMenuAndEvictCache() {
         Long roleId = insertProbeRole();
 
-        CacheUtils.put(CacheConstants.ROLE_MENU_KEY_PREFIX, roleId, List.of("stub"));
+        MenuResp cachedMenu = new MenuResp();
+        cachedMenu.setId(SEEDED_MENU_ID);
+        CacheUtils.put(CacheConstants.ROLE_MENU_KEY_PREFIX, roleId, List.of(cachedMenu));
         RolePermissionUpdateReq req = new RolePermissionUpdateReq();
         req.setMenuIds(List.of(SEEDED_MENU_ID));
         req.setMenuCheckStrictly(true);

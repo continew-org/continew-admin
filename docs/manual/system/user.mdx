@@ -18,7 +18,7 @@ description: 系统用户的查询、新增、导入导出、重置密码与分�
 
 CRUD 接口的权限码由 `BaseController.preHandle` 按 API 类型自动生成，例如新增用户对应 `system:user:create`，删除对应 `system:user:delete`。
 
-新增、修改接口本身只要求 `system:user:create` / `system:user:update`。请求体中的 `roleIds` 一旦与用户当前角色不同，会额外校验 `system:user:updateRole`；创建用户必须分配角色，因此同样要求该权限。修改用户时原样回传当前角色不会触发额外校验。
+新增、修改接口本身只要求 `system:user:create` / `system:user:update`。请求体中的 `roleIds` 一旦与用户当前角色不同，会额外校验 `system:user:updateRole`；新增的角色还须存在、属于当前租户且非内置或保留编码角色。创建用户必须分配角色，因此同样要求该权限。修改用户时原样回传当前角色不会触发额外校验。
 
 ## 选择自己的界面语言
 

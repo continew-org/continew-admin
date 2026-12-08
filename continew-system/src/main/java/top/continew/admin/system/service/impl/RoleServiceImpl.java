@@ -16,6 +16,7 @@
 
 package top.continew.admin.system.service.impl;
 
+import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -36,6 +37,8 @@ import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.mapper.RoleMapper;
 import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
 import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
+import top.continew.admin.system.model.entity.DeptDO;
+import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.entity.data.RoleDataFieldDO;
 import top.continew.admin.system.model.entity.data.RoleDataRuleDO;
@@ -45,6 +48,7 @@ import top.continew.admin.system.model.req.RoleReq;
 import top.continew.admin.system.model.resp.MenuResp;
 import top.continew.admin.system.model.resp.role.RoleDetailResp;
 import top.continew.admin.system.model.resp.role.RoleResp;
+import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
@@ -53,10 +57,14 @@ import top.continew.admin.system.service.UserRoleService;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.extension.crud.model.query.SortQuery;
 import top.continew.starter.extension.crud.model.resp.LabelValueResp;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import jakarta.annotation.Resource;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -72,8 +80,12 @@ public class RoleServiceImpl
     extends BaseServiceImpl<RoleMapper, RoleDO, RoleResp, RoleDetailResp, RoleQuery, RoleReq>
     implements RoleService {
 
+    private static final String ROLE_UNAVAILABLE = "system.role.unavailable";
+
     @Resource
     private MenuService menuService;
+    @Resource
+    private DeptService deptService;
     @Resource
     private UserRoleService userRoleService;
     private final RoleMenuService roleMenuService;
@@ -87,39 +99,49 @@ public class RoleServiceImpl
         this.checkNameRepeat(req.getName(), null);
         String code = req.getCode();
         this.checkCodeRepeat(code, null);
-        // 防止租户添加超级管理员
-        AdminMessages.check(ObjectUtil.equal(RoleCodeEnum.SUPER_ADMIN.getCode(), code),
-            "system.role.codeReserved", code);
-        // 新增信息
-        Long roleId = super.create(req);
-        // 保存角色和部门关联
-        roleDeptService.add(req.getDeptIds(), roleId);
-        return roleId;
+        this.checkCodeReserved(code);
+        // 基础新增接口只创建角色资料：数据范围固定为仅本人，且不建立部门关联
+        RoleDO role = BeanUtil.copyProperties(req, RoleDO.class);
+        role.setIsSystem(false);
+        role.setDataScope(DataScopeEnum.SELF);
+        role.setDeptCheckStrictly(true);
+        role.setMenuCheckStrictly(true);
+        baseMapper.insert(role);
+        return role.getId();
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void update(RoleReq req, Long id) {
         this.checkNameRepeat(req.getName(), id);
-        RoleDO oldRole = super.getById(id);
+        RoleDO oldRole = this.getById(id);
+        AdminMessages.check(oldRole == null, ROLE_UNAVAILABLE);
         AdminMessages.check(ObjectUtil.notEqual(req.getCode(), oldRole.getCode()),
             "system.role.codeImmutable");
-        DataScopeEnum oldDataScope = oldRole.getDataScope();
-        if (Boolean.TRUE.equals(oldRole.getIsSystem())) {
-            AdminMessages.check(ObjectUtil.notEqual(req.getDataScope(), oldDataScope),
-                "system.role.builtInDataScope", oldRole.getName());
-        }
-        // 更新信息
+        // 数据范围、部门关联不在基础修改接口受理范围，统一走独立数据权限接口，避免普通编辑旁路篡改
         super.update(req, id);
-        if (RoleCodeEnum.isSuperRoleCode(req.getCode())) {
-            return;
-        }
-        // 保存角色和部门关联
-        boolean isSaveDeptSuccess = roleDeptService.add(req.getDeptIds(), id);
-        // 数据权限有变更时同步在线用户权限信息
-        if (isSaveDeptSuccess || ObjectUtil.notEqual(req.getDataScope(), oldDataScope)) {
-            TransactionUtils.afterCommit(() -> this.updateUserContext(id));
-        }
+    }
+
+    private void checkCodeReserved(String code) {
+        boolean reserved = ObjectUtil.equal(RoleCodeEnum.SUPER_ADMIN.getCode(), code)
+            || ObjectUtil.equal(RoleCodeEnum.TENANT_ADMIN.getCode(), code);
+        AdminMessages.check(reserved, "system.role.codeReserved", code);
+    }
+
+    /**
+     * 校验角色可以分配给用户
+     *
+     * <p>保留编码与内置标记同时判定，避免历史或导入数据中未标记内置的管理员角色被分配。</p>
+     *
+     * @param role 角色
+     */
+    private void checkAssignable(RoleDO role) {
+        AdminMessages.check(Boolean.TRUE.equals(role.getIsSystem()),
+            "system.role.builtInAssign", role.getName());
+        AdminMessages.check(ObjectUtil.equal(RoleCodeEnum.SUPER_ADMIN.getCode(), role.getCode()),
+            "system.role.superAdminAssignment");
+        AdminMessages.check(ObjectUtil.equal(RoleCodeEnum.TENANT_ADMIN.getCode(), role.getCode()),
+            "system.role.tenantAdminAssignment");
     }
 
     @Override
@@ -130,7 +152,7 @@ public class RoleServiceImpl
         Boolean deptCheckStrictly) {
         AdminMessages.check(dataScope == null, "system.role.dataScopeRequired");
         RoleDO role = this.getById(roleId);
-        AdminMessages.check(role == null, "system.role.unavailable");
+        AdminMessages.check(role == null, ROLE_UNAVAILABLE);
         AdminMessages.check(Boolean.TRUE.equals(role.getIsSystem()), "system.role.builtInDataScope",
             role.getName());
         List<Long> normalizedDeptIds = dataScope == DataScopeEnum.CUSTOM
@@ -139,6 +161,7 @@ public class RoleServiceImpl
             : Collections.emptyList();
         AdminMessages.check(dataScope == DataScopeEnum.CUSTOM && CollUtil
             .isEmpty(normalizedDeptIds), "system.role.customScopeDeptRequired");
+        this.checkDeptsAvailable(normalizedDeptIds);
         boolean strict = Boolean.TRUE.equals(deptCheckStrictly);
         boolean dataScopeChanged = ObjectUtil.notEqual(dataScope, role.getDataScope());
         boolean deptCheckStrictlyChanged = ObjectUtil.notEqual(strict, role.getDeptCheckStrictly());
@@ -199,9 +222,12 @@ public class RoleServiceImpl
     @Transactional(rollbackFor = Exception.class)
     @CacheEvict(cacheNames = CacheConstants.ROLE_MENU_KEY_PREFIX, key = "#id")
     public void updatePermission(Long id, RolePermissionUpdateReq req) {
-        RoleDO role = super.getById(id);
+        RoleDO role = this.getById(id);
+        AdminMessages.check(role == null, ROLE_UNAVAILABLE);
         AdminMessages.check(Boolean.TRUE.equals(role.getIsSystem()),
             "system.role.builtInPermissions", role.getName());
+        // system:role:updatePermission 是高信任配置权限：可配置套餐内管理权限本身，只校验套餐边界与菜单存在性
+        this.checkGrantableMenus(req.getMenuIds());
         // 保存角色和菜单关联
         boolean isSaveMenuSuccess = roleMenuService.add(req.getMenuIds(), id);
         baseMapper.lambdaUpdate()
@@ -216,9 +242,9 @@ public class RoleServiceImpl
 
     @Override
     public void assignToUsers(Long id, List<Long> userIds) {
-        RoleDO role = super.getById(id);
-        AdminMessages.check(Boolean.TRUE.equals(role.getIsSystem()), "system.role.builtInAssign",
-            role.getName());
+        RoleDO role = this.getById(id);
+        AdminMessages.check(role == null, ROLE_UNAVAILABLE);
+        this.checkAssignable(role);
         // 保存用户和角色关联
         userRoleService.assignRoleToUsers(id, userIds);
         // 更新用户上下文
@@ -226,11 +252,28 @@ public class RoleServiceImpl
     }
 
     @Override
+    public void checkAssignableRoles(Collection<Long> roleIds) {
+        Set<Long> distinctRoleIds = CollUtil.isEmpty(roleIds)
+            ? Collections.emptySet()
+            : new HashSet<>(roleIds);
+        if (distinctRoleIds.isEmpty()) {
+            return;
+        }
+        List<RoleDO> roles = this.list(Wrappers.<RoleDO>lambdaQuery()
+            .in(RoleDO::getId, distinctRoleIds));
+        AdminMessages.check(roles.size() != distinctRoleIds.size(),
+            "system.role.assignUnavailable");
+        roles.forEach(this::checkAssignable);
+    }
+
+    @Override
     public void updateUserContext(Long roleId) {
         List<Long> userIds = userRoleService.listUserIdByRoleId(roleId);
+        Long currentTenantId = TenantContextHolder.getTenantId();
         userIds.forEach(userId -> {
             UserContext userContext = UserContextHolder.getContext(userId);
-            if (userContext != null) {
+            // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
+            if (userContext != null && Objects.equals(currentTenantId, userContext.getTenantId())) {
                 userContext.setRoles(this.listByUserId(userId));
                 userContext.setPermissions(this.listPermissionByUserId(userId));
                 // 目标是他人会话，只写会话不写线程本地，否则当前请求后续会把他人的上下文当作自己的
@@ -294,6 +337,45 @@ public class RoleServiceImpl
             return 0;
         }
         return (int) this.count(Wrappers.<RoleDO>lambdaQuery().in(RoleDO::getName, roleNames));
+    }
+
+    /**
+     * 校验待授予菜单均存在且在当前租户套餐范围内
+     *
+     * @param menuIds 菜单 ID 集合
+     */
+    private void checkGrantableMenus(Collection<Long> menuIds) {
+        Set<Long> distinctMenuIds = CollUtil.isEmpty(menuIds)
+            ? Collections.emptySet()
+            : new HashSet<>(menuIds);
+        if (distinctMenuIds.isEmpty()) {
+            return;
+        }
+        List<Long> tenantMenuIds = menuService.listCurrentTenantMenuIds();
+        if (tenantMenuIds != null) {
+            Set<Long> allowed = new HashSet<>(tenantMenuIds);
+            AdminMessages.check(distinctMenuIds.stream().anyMatch(id -> !allowed.contains(id)),
+                "system.role.menuOutOfPackage");
+        }
+        List<MenuDO> menus = menuService.listByIds(distinctMenuIds);
+        AdminMessages.check(CollUtils.mapToSet(menus, MenuDO::getId).size() != distinctMenuIds
+            .size(), "system.role.menuUnavailable");
+    }
+
+    /**
+     * 校验数据权限部门均存在、未删除且属于当前租户
+     *
+     * <p>部门查询经租户行级隔离，跨租户 ID 与不存在/已删除 ID 一样查不到；任一缺失整批拒绝。</p>
+     *
+     * @param deptIds 部门 ID 列表
+     */
+    private void checkDeptsAvailable(List<Long> deptIds) {
+        if (CollUtil.isEmpty(deptIds)) {
+            return;
+        }
+        List<DeptDO> depts = deptService.listByIds(deptIds);
+        AdminMessages.check(CollUtils.mapToSet(depts, DeptDO::getId).size() != deptIds.size(),
+            "system.role.deptUnavailable");
     }
 
     /**

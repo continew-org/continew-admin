@@ -45,8 +45,10 @@ import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.system.mapper.RoleMapper;
 import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
 import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
+import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.req.RolePermissionUpdateReq;
+import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.UserRoleService;
@@ -83,8 +85,13 @@ class RoleServiceImplUpdatePermissionTimingTest {
         springUtilMock.when(() -> SpringUtil.getBean(Validator.class)).thenReturn(validator);
         userRoleService = mock(UserRoleService.class);
         roleMenuService = mock(RoleMenuService.class);
+        MenuService menuService = mock(MenuService.class);
+        // 平台侧无套餐上限；提交菜单均视为存在，聚焦会话快照写入时机
+        when(menuService.listCurrentTenantMenuIds()).thenReturn(null);
+        when(menuService.listByIds(any())).thenReturn(List.of(menu(1L), menu(2L)));
         roleService = spy(new RoleServiceImpl(roleMenuService, mock(RoleDeptService.class),
             mock(RoleDataRuleMapper.class), mock(RoleDataFieldMapper.class)));
+        ReflectionTestUtils.setField(roleService, "menuService", menuService);
         ReflectionTestUtils.setField(roleService, "userRoleService", userRoleService);
         roleMapper = mock(RoleMapper.class);
         ReflectionTestUtils.setField(roleService, "baseMapper", roleMapper);
@@ -179,5 +186,11 @@ class RoleServiceImplUpdatePermissionTimingTest {
         UserContext context = new UserContext();
         context.setId(id);
         return context;
+    }
+
+    private static MenuDO menu(Long id) {
+        MenuDO menu = new MenuDO();
+        menu.setId(id);
+        return menu;
     }
 }

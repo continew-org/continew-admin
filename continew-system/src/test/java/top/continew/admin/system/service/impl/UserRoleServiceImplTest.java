@@ -153,11 +153,11 @@ class UserRoleServiceImplTest {
     }
 
     private void mockUser(boolean isSystem) {
-        // 集中守卫按 ID 集合查询，非内置用户返回空集合使其放行，由后续角色校验给出具体拒绝原因
+        // 集中守卫按 ID 集合查询，目标用户必须存在；是否内置由后续守卫判定
         UserDO user = new UserDO();
+        user.setId(2L);
         user.setIsSystem(isSystem);
-        when(userService.listByIds(Set.of(2L)))
-            .thenReturn(isSystem ? List.of(user) : List.of());
+        when(userService.listByIds(Set.of(2L))).thenReturn(List.of(user));
     }
 
     private RoleDO mockRole(String code) {

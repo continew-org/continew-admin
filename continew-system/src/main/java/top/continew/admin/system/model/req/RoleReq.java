@@ -20,21 +20,18 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import org.hibernate.validator.constraints.Length;
 import top.continew.admin.common.constant.RegexConstants;
-import top.continew.admin.common.enums.DataScopeEnum;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import java.io.Serial;
 import java.io.Serializable;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * 角色创建或修改请求参数
  *
  * @author Charles7c
- * @since 1.0.0
+ * @since 5.0.0
  */
 @Data
 @Schema(description = "角色创建或修改请求参数")
@@ -72,22 +69,4 @@ public class RoleReq implements Serializable {
     @Schema(description = "描述", example = "测试人员描述信息")
     @Length(max = 200, message = "{validation.description.maxLength}")
     private String description;
-
-    /**
-     * 数据权限
-     */
-    @Schema(description = "数据权限", example = "5")
-    private DataScopeEnum dataScope;
-
-    /**
-     * 权限范围：部门 ID 列表
-     */
-    @Schema(description = "权限范围：部门 ID 列表", example = "5")
-    private List<Long> deptIds = new ArrayList<>();
-
-    /**
-     * 部门选择是否父子节点关联
-     */
-    @Schema(description = "部门选择是否父子节点关联", example = "false")
-    private Boolean deptCheckStrictly;
 }

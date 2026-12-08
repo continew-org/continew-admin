@@ -55,7 +55,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>
  * 聚焦黑盒接口覆盖不到的服务层点：用户名唯一冲突校验走加密列之前的明文查询、软删除
- * （deleted 置为自身 ID）后同名可重建、update 事务在角色校验失败时整体回滚。密码经
+ * （deleted 置为自身 ID）后同名可重建、update 在角色赋权校验失败时不得落库。密码经
  * RSA 公钥加密并以 Base64 输出提交，与前端加密行为一致。
  * </p>
  * <p>
@@ -180,10 +180,10 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     /**
-     * update 中 updateById 已执行后角色校验失败，事务应回滚使昵称保持原值
+     * update 中角色赋权校验失败时应拒绝，且用户信息不得落库
      */
     @Test
-    void updateFailureShouldRollbackUserChange() {
+    void updateRejectingBuiltInRoleShouldNotPersistUserChange() {
         probeUsername = "it_rollback_" + System.nanoTime();
         String originalNickname = "回滚探针原昵称";
         AtomicReference<Long> userIdRef = new AtomicReference<>();
@@ -192,17 +192,52 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
         Long userId = userIdRef.get();
 
         UserReq req = buildUserReq(probeUsername, "回滚探针新昵称");
+        req.setDescription("回滚探针新描述");
         req.setRoleIds(List.of(SUPER_ADMIN_ROLE_ID));
         assertThatThrownBy(
             () -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService.update(req, userId)))
             .as("分配超级管理员角色应被拒绝")
             .isInstanceOf(BusinessException.class)
-            .hasMessage("不允许分配超级管理员角色");
+            .hasMessage("[超级管理员] 是系统内置角色，不允许分配角色给其他用户");
 
         String nickname =
             jdbcTemplate.queryForObject("SELECT nickname FROM sys_user WHERE id = ?", String.class,
                 userId);
-        assertThat(nickname).as("事务回滚后昵称应保持原值").isEqualTo(originalNickname);
+        assertThat(nickname).as("拒绝后昵称应保持原值").isEqualTo(originalNickname);
+        String description = jdbcTemplate.queryForObject(
+            "SELECT description FROM sys_user WHERE id = ?", String.class, userId);
+        assertThat(description).as("拒绝后其他可写字段也应保持原值").isNull();
+    }
+
+    /**
+     * 用户信息已写入后角色关联失败时，整个更新应回滚
+     */
+    @Test
+    void updateFailingAfterUserWriteShouldRollback() {
+        probeUsername = "it_rollback_late_" + System.nanoTime();
+        String originalNickname = "后置失败原昵称";
+        AtomicReference<Long> userIdRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> userIdRef
+            .set(userService.create(buildUserReq(probeUsername, originalNickname))));
+        Long userId = userIdRef.get();
+
+        UserReq req = buildUserReq(probeUsername, "后置失败新昵称");
+        req.setDescription("后置失败新描述");
+        // 重复角色 ID 通过前置角色变更校验，在用户信息落库后的关联写入阶段被拒绝
+        req.setRoleIds(List.of(GENERAL_ROLE_ID, GENERAL_ROLE_ID));
+        assertThatThrownBy(
+            () -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> userService.update(req, userId)))
+            .as("重复角色 ID 应在关联写入阶段被拒绝")
+            .isInstanceOf(BusinessException.class)
+            .hasMessage("角色 ID 重复");
+
+        String nickname =
+            jdbcTemplate.queryForObject("SELECT nickname FROM sys_user WHERE id = ?", String.class,
+                userId);
+        assertThat(nickname).as("关联写入失败后昵称应回滚").isEqualTo(originalNickname);
+        String description = jdbcTemplate.queryForObject(
+            "SELECT description FROM sys_user WHERE id = ?", String.class, userId);
+        assertThat(description).as("关联写入失败后其他字段也应回滚").isNull();
     }
 
     /**

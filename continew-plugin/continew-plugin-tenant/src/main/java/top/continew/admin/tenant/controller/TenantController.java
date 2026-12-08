@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.api.system.UserApi;
 import top.continew.admin.common.base.controller.BaseController;
+import top.continew.admin.common.security.PlatformIdentityGuard;
 import top.continew.admin.common.util.SecureUtils;
 import top.continew.admin.tenant.model.entity.TenantDO;
 import top.continew.admin.tenant.model.query.TenantQuery;
@@ -34,11 +35,13 @@ import top.continew.admin.tenant.model.req.TenantReq;
 import top.continew.admin.tenant.model.resp.TenantDetailResp;
 import top.continew.admin.tenant.model.resp.TenantResp;
 import top.continew.admin.tenant.service.TenantService;
+import top.continew.starter.extension.crud.annotation.CrudApi;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 import top.continew.starter.extension.crud.enums.Api;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import jakarta.validation.Valid;
+import java.lang.reflect.Method;
 
 /**
  * 租户管理 API
@@ -57,6 +60,13 @@ public class TenantController
 
     private final UserApi userApi;
 
+    @Override
+    public void preHandle(CrudApi crudApi, Object[] args, Method targetMethod, Class<?> targetClass)
+        throws Exception {
+        PlatformIdentityGuard.requirePlatformIdentity();
+        super.preHandle(crudApi, args, targetMethod, targetClass);
+    }
+
     /**
      * 修改租户管理员密码
      *
@@ -68,6 +78,7 @@ public class TenantController
     @PutMapping("/{id}/admin/pwd")
     public void updateAdminUserPwd(@RequestBody @Valid TenantAdminUserPwdUpdateReq req,
         @PathVariable Long id) {
+        PlatformIdentityGuard.requirePlatformIdentity();
         TenantDO tenant = baseService.getById(id);
         TenantUtils.execute(id, () -> {
             String password =

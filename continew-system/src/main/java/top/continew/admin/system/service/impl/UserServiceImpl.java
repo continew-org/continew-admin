@@ -495,6 +495,7 @@ public class UserServiceImpl
         List<UserDO> usersToInsert = new ArrayList<>();
         List<UserDO> usersToUpdate = new ArrayList<>();
         List<UserRoleDO> userRoles = new ArrayList<>();
+        Set<Long> insertRoleIds = new HashSet<>();
         // ID生成器
         IdGenerator idGenerator = DefaultIdGeneratorProvider.INSTANCE.getShare();
         for (UserImportRowReq row : importRows) {
@@ -524,6 +525,8 @@ public class UserServiceImpl
                     userRoleService.listRoleIdByUserId(userId));
                 usersToUpdate.add(user);
             } else {
+                // 新增导入的赋权校验在循环外对角色集合统一执行，避免逐行重复查询角色
+                insertRoleIds.add(role.getId());
                 user.setId(idGenerator.generate());
                 user.setIsSystem(false);
                 user.setStatus(req.getDefaultStatus());
@@ -532,12 +535,16 @@ public class UserServiceImpl
             }
             userRoles.add(new UserRoleDO(user.getId(), role.getId()));
         }
+        this.checkAssignRolePermission(insertRoleIds, Collections.emptyList());
         doImportUser(usersToInsert, usersToUpdate, userRoles);
-        // 角色变更后刷新在线用户上下文，完成后恢复当前操作人的上下文
+        // 角色变更后刷新在线用户上下文，完成后恢复当前操作人的上下文；须等事务提交，
+        // 否则导入后续步骤失败回滚时，会话里会残留未落库的角色权限
         if (CollUtil.isNotEmpty(usersToUpdate)) {
-            UserContext currentContext = UserContextHolder.getContext();
-            usersToUpdate.forEach(user -> this.updateContext(user.getId()));
-            UserContextHolder.setContext(currentContext, false);
+            TransactionUtils.afterCommit(() -> {
+                UserContext currentContext = UserContextHolder.getContext();
+                usersToUpdate.forEach(user -> this.updateContext(user.getId()));
+                UserContextHolder.setContext(currentContext, false);
+            });
         }
         RedisUtils.delete(CacheConstants.DATA_IMPORT_KEY + req.getImportKey());
         return new UserImportResp(usersToInsert.size() + usersToUpdate.size(), usersToInsert.size(),
@@ -922,7 +929,8 @@ public class UserServiceImpl
     /**
      * 检查分配角色权限
      * <p>
-     * 角色发生变化时，必须具备分配角色权限，避免通过新增、修改用户接口绕过权限校验。
+     * 角色发生变化时，必须具备分配角色权限；新增的角色还必须存在、属于当前租户且非内置角色，
+     * 避免通过新增、修改、导入用户接口绕过权限校验。
      * </p>
      *
      * @param newRoleIds 新角色 ID 列表
@@ -935,8 +943,14 @@ public class UserServiceImpl
         Set<Long> distinctOldRoleIds = CollUtil.isEmpty(oldRoleIds)
             ? Collections.emptySet()
             : new HashSet<>(oldRoleIds);
-        if (!distinctNewRoleIds.equals(distinctOldRoleIds)) {
-            StpUtil.checkPermission("system:user:updateRole");
+        if (distinctNewRoleIds.equals(distinctOldRoleIds)) {
+            return;
+        }
+        StpUtil.checkPermission("system:user:updateRole");
+        Set<Long> addedRoleIds = new HashSet<>(distinctNewRoleIds);
+        addedRoleIds.removeAll(distinctOldRoleIds);
+        if (!addedRoleIds.isEmpty()) {
+            roleService.checkAssignableRoles(addedRoleIds);
         }
     }
 

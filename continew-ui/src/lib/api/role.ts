@@ -68,9 +68,6 @@ export interface RoleReq {
   code: string
   sort: number
   description?: string | null
-  dataScope: DataScope
-  deptIds?: Array<string | number>
-  deptCheckStrictly?: boolean
 }
 
 /** Tree node of `GET /system/role/permission/tree`. */

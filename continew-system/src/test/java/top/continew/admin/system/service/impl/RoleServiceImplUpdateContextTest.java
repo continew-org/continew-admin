@@ -17,6 +17,7 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -40,6 +41,7 @@ import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.UserRoleService;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import java.util.List;
 import java.util.Set;
@@ -63,6 +65,7 @@ class RoleServiceImplUpdateContextTest {
     private UserRoleService userRoleService;
     private RoleServiceImpl roleService;
     private UserContext currentContext;
+    private MockedStatic<TenantContextHolder> tenantContextHolderMock;
 
     @BeforeEach
     void setUp() {
@@ -74,6 +77,8 @@ class RoleServiceImplUpdateContextTest {
         // 权限与角色集合由被测方法内部自取，此处只关注上下文写到哪里
         doReturn(Set.of()).when(roleService).listByUserId(anyLong());
         doReturn(Set.of()).when(roleService).listPermissionByUserId(anyLong());
+        tenantContextHolderMock = mockStatic(TenantContextHolder.class);
+        tenantContextHolderMock.when(TenantContextHolder::getTenantId).thenReturn(null);
         currentContext = context(CURRENT_USER_ID);
         UserContextHolder.setContext(currentContext, false);
     }
@@ -81,6 +86,7 @@ class RoleServiceImplUpdateContextTest {
     @AfterEach
     void tearDown() {
         UserContextHolder.clearContext();
+        tenantContextHolderMock.close();
     }
 
     private static UserContext context(Long id) {
@@ -125,6 +131,23 @@ class RoleServiceImplUpdateContextTest {
             // 目标用户不在线（无会话）时不写任何数据，也不影响当前线程
             stpUtil.verify(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID), never());
             assertSame(currentContext, UserContextHolder.getContext());
+        }
+    }
+
+    @Test
+    void shouldSkipTargetUserInAnotherTenant() {
+        UserContext targetContext = context(TARGET_USER_ID);
+        targetContext.setTenantId(2L);
+        SaSession targetSession = sessionOf(targetContext);
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantContextHolderMock.when(TenantContextHolder::getTenantId).thenReturn(1L);
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
+                .thenReturn(targetSession);
+            when(userRoleService.listUserIdByRoleId(ROLE_ID)).thenReturn(List.of(TARGET_USER_ID));
+
+            roleService.updateUserContext(ROLE_ID);
+
+            verify(targetSession, never()).set(any(), any());
         }
     }
 

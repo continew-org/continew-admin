@@ -26,6 +26,8 @@ import top.continew.admin.api.support.L3FixtureSupport;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +52,8 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 @Tag("api")
 class PackageMenuRevokeApiTest extends L3FixtureSupport {
+
+    private static final Long OVER_PACKAGE_MENU_ID = 3000L;
 
     /**
      * 主流程：建套餐+租户+管理员 → 正向授权锚点 → 收缩撤销套餐菜单 → DB 断言租户角色关联清零
@@ -109,6 +113,153 @@ class PackageMenuRevokeApiTest extends L3FixtureSupport {
             }
             if (packageId != null) {
                 deleteQuietly(PACKAGE_PATH + "/" + packageId);
+            }
+        }
+    }
+
+    /**
+     * 换套餐即时收敛：租户由套餐 A 改到套餐 B，无需重启或再次启动清理，原会话即失效，重登后
+     * 权限树与授权接口都以 B 为上限，旧套餐菜单 3000 不再出现。
+     */
+    @Test
+    void tenantPackageChangeCapsMenusWithoutRestart() {
+        long timestamp = System.currentTimeMillis();
+        String adminUsername = "qa_pkgc_admin_" + timestamp;
+        String adminPassword = "QaPkgc1" + timestamp;
+        String tenantName = "qa_pkgc_t_" + timestamp;
+        String domain = "qa-pkgc-" + timestamp + ".test.local";
+        Long packageAId = null;
+        Long packageBId = null;
+        Long tenantId = null;
+        String oldToken = null;
+        Long normalRoleId = null;
+        try {
+            useTenant(DEFAULT_TENANT_ID);
+            loginAsDefaultAdmin();
+            Set<Long> packageMenuIdsA = new LinkedHashSet<>(collectFirstThirtyMenuIds());
+            packageMenuIdsA.add(MENU_ID_MONITOR_LOG_DIR);
+            packageMenuIdsA.add(MENU_ID_MONITOR_LOG_LIST);
+            packageAId = createPackageWithMenus("QA-PKGC-" + timestamp + "-A", packageMenuIdsA);
+            // 套餐 B 保留角色权限等基础菜单，仅撤销日志列表，避免重登后角色接口整体 403
+            Set<Long> packageMenuIdsB = new LinkedHashSet<>(collectFirstThirtyMenuIds());
+            packageMenuIdsB.add(MENU_ID_MONITOR_LOG_DIR);
+            packageBId = createPackageWithMenus("QA-PKGC-" + timestamp + "-B", packageMenuIdsB);
+            tenantId = createTenant(tenantName, domain, packageAId, adminUsername, adminPassword);
+
+            // 正向锚点：套餐 A 下租户管理员持有并可使用被撤销菜单
+            useTenant(tenantId);
+            oldToken = login(adminUsername, adminPassword);
+            assertBizOk(asToken(oldToken, tenantId).get(LOG_PATH));
+            Assertions.assertTrue(permissionsOf(userInfo(oldToken, tenantId))
+                .contains(PERM_MONITOR_LOG_LIST), "换套餐前权限快照应含 " + PERM_MONITOR_LOG_LIST);
+
+            // 人为写入套餐外菜单 3000，验证换套餐时即时收敛而不用等下次启动清理
+            Long adminRoleId = findRoleIdByCode("admin");
+            execMysql("INSERT INTO sys_role_menu (role_id, menu_id, tenant_id) VALUES ("
+                + adminRoleId + ", 3000, " + tenantId + ")");
+            normalRoleId = createRole("QA-PKGC-" + timestamp + "-R", "qa_pkgc_" + timestamp);
+            execMysql("INSERT INTO sys_role_menu (role_id, menu_id, tenant_id) VALUES ("
+                + normalRoleId + ", 3000, " + tenantId + ")");
+
+            // 平台侧换套餐 A → B
+            useTenant(DEFAULT_TENANT_ID);
+            loginAsDefaultAdmin();
+            Map<String, Object> updateBody = new HashMap<>();
+            updateBody.put("name", tenantName);
+            updateBody.put("domain", domain);
+            updateBody.put("expireTime", "2099-12-31 08:08:08");
+            updateBody.put("packageId", packageBId);
+            assertBizOk(givenAuth().contentType(ContentType.JSON)
+                .body(updateBody)
+                .put(TENANT_PATH + "/" + tenantId));
+
+            // 旧会话立即失效，DB 中管理员角色同步为套餐 B，旧套餐菜单 3000 被清掉
+            final String oldTokenSnapshot = oldToken;
+            final Long tenantIdSnapshot = tenantId;
+            final Long normalRoleIdSnapshot = normalRoleId;
+            awaitConsistency(() -> Assertions.assertEquals(401,
+                asToken(oldTokenSnapshot, tenantIdSnapshot).get(LOG_PATH)
+                    .statusCode(),
+                "换套餐后旧令牌应 401"));
+            awaitConsistency(() -> assertRoleMenusExactly(adminRoleId, packageMenuIdsB));
+            awaitConsistency(() -> Assertions.assertEquals("0", queryMysql(
+                "SELECT COUNT(*) FROM sys_role_menu WHERE role_id = " + normalRoleIdSnapshot
+                    + " AND menu_id = 3000")
+                .trim(), "非内置角色的套餐外菜单应一并清理"));
+
+            // 重登后的权限树/权限快照/授权接口均以套餐 B 为上限
+            useTenant(tenantIdSnapshot);
+            awaitConsistency(() -> {
+                String newToken = login(adminUsername, adminPassword);
+                Assertions.assertFalse(permissionsOf(userInfo(newToken, tenantIdSnapshot))
+                    .contains(PERM_MONITOR_LOG_LIST), "重登后权限快照不应再含 " + PERM_MONITOR_LOG_LIST);
+                int status = asToken(newToken, tenantIdSnapshot).get(LOG_PATH).statusCode();
+                Assertions.assertTrue(status == 401 || status == 403,
+                    "重登后原菜单接口应 401/403，实际 HTTP " + status);
+                Response tree = asToken(newToken, tenantIdSnapshot)
+                    .get(ROLE_PATH + "/permission/tree");
+                assertBizOk(tree);
+                List<Long> treeIds = new ArrayList<>();
+                collectRoleTreeIds(tree.jsonPath().getList("data"), treeIds);
+                Assertions.assertFalse(treeIds.contains(OVER_PACKAGE_MENU_ID),
+                    "重登后权限树不应再出现套餐外菜单 " + OVER_PACKAGE_MENU_ID + "，实际 " + treeIds);
+                Response outside = asToken(newToken, tenantIdSnapshot)
+                    .contentType(ContentType.JSON)
+                    .body(Map.of("menuIds", List.of(OVER_PACKAGE_MENU_ID)))
+                    .put(ROLE_PATH + "/" + normalRoleIdSnapshot + "/permission");
+                Assertions.assertNotEquals("0", outside.jsonPath().getString("code"),
+                    "套餐外菜单授权应被拒绝，响应体：" + sanitize(outside.getBody().asString()));
+                Assertions.assertTrue(outside.jsonPath().getString("msg")
+                    .contains("超出当前租户套餐"),
+                    "拒绝原因应为套餐上限，实际 " + outside.jsonPath()
+                        .getString("msg"));
+            });
+        } finally {
+            cleanupPlatformSide();
+            if (tenantId != null) {
+                deleteQuietly(TENANT_PATH + "/" + tenantId);
+            }
+            if (packageAId != null) {
+                deleteQuietly(PACKAGE_PATH + "/" + packageAId);
+            }
+            if (packageBId != null) {
+                deleteQuietly(PACKAGE_PATH + "/" + packageBId);
+            }
+        }
+    }
+
+    private Long findRoleIdByCode(String code) {
+        Response response = givenAuth().get(ROLE_PATH + "/list");
+        assertBizOk(response);
+        return response.jsonPath().getList("data", Map.class)
+            .stream()
+            .filter(role -> code.equals(role.get("code")))
+            .map(role -> Long.valueOf(String.valueOf(role.get("id"))))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("角色不存在：" + code));
+    }
+
+    private void assertRoleMenusExactly(Long roleId, Set<Long> expectedMenuIds) {
+        String inList = String.join(",", expectedMenuIds.stream().map(String::valueOf).toList());
+        String[] counts = queryMysql("SELECT (SELECT COUNT(*) FROM sys_role_menu WHERE role_id = "
+            + roleId + " AND menu_id NOT IN (" + inList + ")), (SELECT COUNT(*) FROM sys_role_menu "
+            + "WHERE role_id = " + roleId + ")").trim().split("\\t");
+        Assertions.assertEquals("0", counts[0].trim(), "管理员角色不应残留套餐 B 外菜单");
+        Assertions.assertEquals(String.valueOf(expectedMenuIds.size()), counts[1].trim(),
+            "管理员角色菜单应等于套餐 B");
+    }
+
+    private static void collectRoleTreeIds(List<?> nodes, List<Long> ids) {
+        if (nodes == null) {
+            return;
+        }
+        for (Object node : nodes) {
+            Map<?, ?> nodeMap = (Map<?, ?>) node;
+            if (nodeMap.get("id") instanceof Number id) {
+                ids.add(id.longValue());
+            }
+            if (nodeMap.get("children") instanceof List<?> children) {
+                collectRoleTreeIds(children, ids);
             }
         }
     }

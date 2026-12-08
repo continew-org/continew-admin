@@ -20,11 +20,14 @@ import cn.hutool.core.collection.CollUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import top.continew.admin.common.api.system.RoleMenuApi;
+import top.continew.admin.system.mapper.RoleMapper;
+import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.entity.RoleMenuDO;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.starter.core.util.CollUtils;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -38,6 +41,7 @@ import java.util.Set;
 public class RoleMenuApiImpl implements RoleMenuApi {
 
     private final RoleMenuService baseService;
+    private final RoleMapper roleMapper;
 
     @Override
     public Set<Long> listRoleIdByNotInMenuIds(List<Long> menuIds) {
@@ -58,6 +62,35 @@ public class RoleMenuApiImpl implements RoleMenuApi {
         baseService.lambdaUpdate()
             .notIn(CollUtil.isNotEmpty(menuIds), RoleMenuDO::getMenuId, menuIds)
             .remove();
+    }
+
+    @Override
+    public Set<Long> deleteOverPackageMenusForNonSystemRoles(List<Long> menuIds) {
+        Objects.requireNonNull(menuIds, "menuIds 不能为 null");
+        List<Long> roleIds = roleMapper.lambdaQuery()
+            .select(RoleDO::getId)
+            .eq(RoleDO::getIsSystem, false)
+            .list()
+            .stream()
+            .map(RoleDO::getId)
+            .toList();
+        if (CollUtil.isEmpty(roleIds)) {
+            return CollUtil.newHashSet();
+        }
+        List<RoleMenuDO> overPackageMenus = baseService.lambdaQuery()
+            .select(RoleMenuDO::getRoleId)
+            .in(RoleMenuDO::getRoleId, roleIds)
+            .notIn(CollUtil.isNotEmpty(menuIds), RoleMenuDO::getMenuId, menuIds)
+            .list();
+        Set<Long> affectedRoleIds = CollUtils.mapToSet(overPackageMenus, RoleMenuDO::getRoleId);
+        if (CollUtil.isEmpty(affectedRoleIds)) {
+            return affectedRoleIds;
+        }
+        baseService.lambdaUpdate()
+            .in(RoleMenuDO::getRoleId, affectedRoleIds)
+            .notIn(CollUtil.isNotEmpty(menuIds), RoleMenuDO::getMenuId, menuIds)
+            .remove();
+        return affectedRoleIds;
     }
 
     @Override

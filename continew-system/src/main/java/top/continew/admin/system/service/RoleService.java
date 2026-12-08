@@ -27,6 +27,7 @@ import top.continew.admin.system.model.resp.role.RoleDetailResp;
 import top.continew.admin.system.model.resp.role.RoleResp;
 import top.continew.starter.data.service.IService;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -66,6 +67,14 @@ public interface RoleService
      * @param userIds 用户 ID 列表
      */
     void assignToUsers(Long id, List<Long> userIds);
+
+    /**
+     * 校验待分配角色均存在且非内置：内置角色仅允许内部初始化分配
+     *
+     * @param roleIds 待分配角色 ID 集合
+     * @since 5.0.0
+     */
+    void checkAssignableRoles(Collection<Long> roleIds);
 
     /**
      * 更新用户上下文
