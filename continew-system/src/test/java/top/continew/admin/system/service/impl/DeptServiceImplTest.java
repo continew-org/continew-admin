@@ -116,9 +116,10 @@ class DeptServiceImplTest {
     @Test
     void shouldRejectManageableDeptMissing() {
         doReturn(List.of()).when(deptService).listByIds(Set.of(2L));
+        List<Long> deptIds = List.of(2L);
 
         BusinessException exception = assertThrows(BusinessException.class, () -> deptService
-            .checkManageableDepts(List.of(2L)));
+            .checkManageableDepts(deptIds));
         assertEquals("所选部门不存在、已删除或不属于当前租户", exception.getMessage());
     }
 
@@ -136,9 +137,10 @@ class DeptServiceImplTest {
         doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
             .listByIds(Set.of(2L));
         this.stubUserContext(DataScopeEnum.DEPT, 1L, "qa_scope");
+        List<Long> deptIds = List.of(2L);
 
         BusinessException exception = assertThrows(BusinessException.class, () -> deptService
-            .checkManageableDepts(List.of(2L)));
+            .checkManageableDepts(deptIds));
         assertEquals("所选部门超出当前用户可管理的组织范围", exception.getMessage());
     }
 
@@ -355,8 +357,9 @@ class DeptServiceImplTest {
 
     private void stubUserContext(DataScopeEnum dataScope, Long deptId, String roleCode) {
         userContextHolderMock = mockStatic(UserContextHolder.class);
+        TenantExtensionProperties tenantProperties = mock(TenantExtensionProperties.class);
         springUtilMock.when(() -> SpringUtil.getBean(TenantExtensionProperties.class))
-            .thenReturn(mock(TenantExtensionProperties.class));
+            .thenReturn(tenantProperties);
         UserContext context = new UserContext();
         context.setDeptId(deptId);
         context.setRoles(Set.of(new RoleContext(9L, roleCode, dataScope)));

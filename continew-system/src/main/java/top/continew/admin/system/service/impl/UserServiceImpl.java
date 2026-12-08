@@ -162,6 +162,7 @@ public class UserServiceImpl
      */
     private static final String OLD_CREDENTIAL_MISMATCH_MSG = "system.user.passwordIncorrect";
     private static final String USER_NOT_FOUND_MSG = "system.user.notFound";
+    private static final String FOR_UPDATE_SQL = "FOR UPDATE";
 
     @Override
     public PageResp<UserResp> page(UserQuery query, PageQuery pageQuery) {
@@ -350,7 +351,7 @@ public class UserServiceImpl
         List<UserDO> users = baseMapper.selectList(Wrappers.<UserDO>lambdaQuery()
             .select(UserDO::getId, UserDO::getNickname, UserDO::getIsSystem)
             .in(UserDO::getId, userIds)
-            .last("FOR UPDATE"));
+            .last(FOR_UPDATE_SQL));
         List<Long> existingUserIds = CollUtils.mapToList(users, UserDO::getId);
         Collection<Long> missingUserIds = CollUtil.subtract(userIds, existingUserIds);
         if (ObjectUtil.isNotEmpty(missingUserIds)) {
@@ -1075,18 +1076,6 @@ public class UserServiceImpl
     }
 
     /**
-     * 根据 ID 获取用户信息（数据权限）
-     *
-     * @param id ID
-     * @return 用户信息
-     */
-    private UserDO getById(Long id) {
-        UserDO user = this.getScopedById(id);
-        AdminMessages.check(user == null, USER_NOT_FOUND_MSG);
-        return user;
-    }
-
-    /**
      * 按数据权限查询并锁定用户
      *
      * @param id ID
@@ -1124,7 +1113,7 @@ public class UserServiceImpl
     private UserDO getScopedByIdForUpdate(Long id) {
         List<UserDO> users = baseMapper.selectList(Wrappers.<UserDO>lambdaQuery()
             .eq(UserDO::getId, id)
-            .last("FOR UPDATE"));
+            .last(FOR_UPDATE_SQL));
         return users.isEmpty() ? null : users.get(0);
     }
 
@@ -1142,7 +1131,7 @@ public class UserServiceImpl
         List<UserDO> lockedUsers = baseMapper.selectList(Wrappers.<UserDO>lambdaQuery()
             .select(UserDO::getId, UserDO::getUsername, UserDO::getIsSystem)
             .in(UserDO::getId, userIds)
-            .last("FOR UPDATE"));
+            .last(FOR_UPDATE_SQL));
         AdminMessages.check(lockedUsers.size() != userIds.size(), USER_NOT_FOUND_MSG);
         return lockedUsers;
     }

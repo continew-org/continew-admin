@@ -224,9 +224,10 @@ class UserServiceImplImportRoleGuardTest {
         hiddenUser.setId(99L);
         when(userMapper.selectUniqueConflicts(any(), any(), any()))
             .thenReturn(List.of(hiddenUser));
+        UserImportReq req = req();
 
         BusinessException exception = assertThrows(BusinessException.class,
-            () -> userService.importUser(req()));
+            () -> userService.importUser(req));
 
         assertEquals("导入数据包含当前用户无权访问的用户，已退出导入", exception.getMessage());
         verify(userRoleService, never()).saveBatch(any());
