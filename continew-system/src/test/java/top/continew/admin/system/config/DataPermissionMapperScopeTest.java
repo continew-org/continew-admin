@@ -64,6 +64,8 @@ class DataPermissionMapperScopeTest {
     void roleMemberPageIsScoped() throws Exception {
         assertThat(annotation(UserRoleMapper.class.getMethod("selectUserPage", IPage.class,
             QueryWrapper.class))).isNotNull();
+        assertThat(annotation(UserRoleMapper.class.getMethod("selectScopedUserIdByRoleId",
+            Long.class))).isNotNull();
         assertThat(annotation(UserMapper.class.getMethod("selectUniqueConflicts", List.class,
             List.class, List.class))).as("唯一字段冲突探测必须按全租户查询").isNull();
     }

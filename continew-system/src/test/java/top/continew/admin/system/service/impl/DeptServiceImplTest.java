@@ -146,23 +146,34 @@ class DeptServiceImplTest {
     void shouldAllowDeptInCustomScope() {
         doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
             .listByIds(Set.of(2L));
-        when(roleDeptService.listDeptIdByRoleId(9L)).thenReturn(List.of(2L));
+        when(roleDeptService.listDeptIdByRoleIds(Set.of(9L))).thenReturn(List.of(2L));
         this.stubUserContext(DataScopeEnum.CUSTOM, 1L, "qa_scope");
 
         deptService.checkManageableDepts(List.of(2L));
 
-        verify(roleDeptService).listDeptIdByRoleId(9L);
+        verify(roleDeptService).listDeptIdByRoleIds(Set.of(9L));
     }
 
     @Test
     void shouldAllowSuperAdminToManageAnyDept() {
         doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
             .listByIds(Set.of(2L));
-        this.stubUserContext(DataScopeEnum.ALL, 1L, "super_admin");
+        this.stubUserContext(DataScopeEnum.DEPT, 1L, "super_admin");
 
         deptService.checkManageableDepts(List.of(2L));
 
-        verify(roleDeptService, never()).listDeptIdByRoleId(any());
+        verify(roleDeptService, never()).listDeptIdByRoleIds(any());
+    }
+
+    @Test
+    void shouldAllowAllScopeToManageAnyDept() {
+        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
+            .listByIds(Set.of(2L));
+        this.stubUserContext(DataScopeEnum.ALL, 1L, "qa_scope");
+
+        deptService.checkManageableDepts(List.of(2L));
+
+        verify(roleDeptService, never()).listDeptIdByRoleIds(any());
     }
 
     @Test

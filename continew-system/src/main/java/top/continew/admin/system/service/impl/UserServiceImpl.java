@@ -106,6 +106,7 @@ import top.continew.starter.excel.util.ExcelUtils;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.query.SortQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.storage.domain.model.resp.FileInfo;
 
 import jakarta.annotation.Resource;
@@ -1042,7 +1043,9 @@ public class UserServiceImpl
      */
     private void updateContext(Long id) {
         UserContext userContext = UserContextHolder.getContext(id);
-        if (userContext == null) {
+        // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
+        if (userContext == null || !ObjectUtil.equal(TenantContextHolder.getTenantId(), userContext
+            .getTenantId())) {
             return;
         }
         userContext.setRoles(roleService.listByUserId(id));

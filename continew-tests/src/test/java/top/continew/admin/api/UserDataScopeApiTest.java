@@ -100,7 +100,8 @@ class UserDataScopeApiTest extends L3FixtureSupport {
         Response listed = asToken(token).get(USER_PATH + "/list?page=1&size=100");
         assertBizOk(listed);
         assertThat(listed.jsonPath().getList("data.id", Long.class))
-            .as("列表不得包含范围外用户")
+            .as("列表只包含范围内用户")
+            .contains(inScopeUserId)
             .doesNotContain(outScopeUserId);
         this.assertRejected(asToken(token).contentType(ContentType.JSON)
             .body(this.userBody("qa_scope_out_" + SUFFIX, SICHUAN_DEPT_ID, noopRoleId))

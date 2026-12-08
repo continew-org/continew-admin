@@ -126,6 +126,7 @@ class UserRoleServiceImplSystemGuardTest {
         userRoleService.deleteByIds(List.of(10L));
 
         verify(baseMapper).deleteByIds(List.of(10L));
+        verify(userService).refreshContext(Set.of(NORMAL_USER_ID));
     }
 
     @Test

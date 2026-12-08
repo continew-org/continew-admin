@@ -25,6 +25,7 @@ import top.continew.admin.system.model.entity.RoleDeptDO;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.starter.core.util.CollUtils;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -82,5 +83,20 @@ public class RoleDeptServiceImpl implements RoleDeptService {
     @Override
     public List<Long> listDeptIdByRoleId(Long roleId) {
         return baseMapper.selectDeptIdByRoleId(roleId);
+    }
+
+    @Override
+    public List<Long> listDeptIdByRoleIds(Collection<Long> roleIds) {
+        if (CollUtil.isEmpty(roleIds)) {
+            return List.of();
+        }
+        return baseMapper.lambdaQuery()
+            .select(RoleDeptDO::getDeptId)
+            .in(RoleDeptDO::getRoleId, roleIds)
+            .list()
+            .stream()
+            .map(RoleDeptDO::getDeptId)
+            .distinct()
+            .toList();
     }
 }

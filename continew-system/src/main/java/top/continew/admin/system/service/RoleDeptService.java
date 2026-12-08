@@ -16,6 +16,7 @@
 
 package top.continew.admin.system.service;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -56,4 +57,13 @@ public interface RoleDeptService {
      * @return 部门 ID 列表
      */
     List<Long> listDeptIdByRoleId(Long roleId);
+
+    /**
+     * 根据角色 ID 集合查询
+     *
+     * @param roleIds 角色 ID 集合
+     * @return 部门 ID 列表
+     * @since 5.0.0
+     */
+    List<Long> listDeptIdByRoleIds(Collection<Long> roleIds);
 }

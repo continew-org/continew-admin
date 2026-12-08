@@ -202,16 +202,7 @@ public class UserRoleServiceImpl implements UserRoleService {
 
     @Override
     public List<Long> listScopedUserIdByRoleId(Long roleId) {
-        List<Long> userIds = this.listUserIdByRoleId(roleId);
-        if (CollUtil.isEmpty(userIds)) {
-            return List.of();
-        }
-        return userService.list(Wrappers.<UserDO>lambdaQuery()
-            .select(UserDO::getId)
-            .in(UserDO::getId, userIds))
-            .stream()
-            .map(UserDO::getId)
-            .toList();
+        return baseMapper.selectScopedUserIdByRoleId(roleId);
     }
 
     @Override

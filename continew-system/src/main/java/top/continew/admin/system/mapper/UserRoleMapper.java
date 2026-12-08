@@ -27,6 +27,8 @@ import top.continew.admin.system.model.resp.role.RoleUserResp;
 import top.continew.starter.data.mapper.BaseMapper;
 import top.continew.starter.extension.datapermission.annotation.DataPermission;
 
+import java.util.List;
+
 /**
  * 用户和角色 Mapper
  *
@@ -46,5 +48,16 @@ public interface UserRoleMapper extends BaseMapper<UserRoleDO> {
     @DataScopeResource(value = DataResourceConstants.USER, tableAlias = "t2")
     IPage<RoleUserResp> selectUserPage(@Param("page") IPage<UserRoleDO> page,
         @Param(Constants.WRAPPER) QueryWrapper<UserRoleDO> queryWrapper);
+
+    /**
+     * 查询角色下的用户 ID
+     *
+     * @param roleId 角色 ID
+     * @return 当前数据范围内的用户 ID 列表
+     * @since 5.0.0
+     */
+    @DataPermission(tableAlias = "t2")
+    @DataScopeResource(value = DataResourceConstants.USER, tableAlias = "t2")
+    List<Long> selectScopedUserIdByRoleId(@Param("roleId") Long roleId);
 
 }

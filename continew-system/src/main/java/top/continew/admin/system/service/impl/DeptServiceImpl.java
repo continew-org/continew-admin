@@ -231,13 +231,16 @@ public class DeptServiceImpl
                     }
                     manageableDeptIds.addAll(CollUtil.emptyIfNull(childDeptIds));
                 }
-                case CUSTOM -> manageableDeptIds.addAll(roleDeptService.listDeptIdByRoleId(role
-                    .getId()));
                 default -> {
-                    // ALL 已在调用方提前放行，其余取值没有额外部门
+                    // CUSTOM 统一批量查询，ALL 已在调用方提前放行，其余取值没有额外部门
                 }
             }
         }
+        Set<Long> customRoleIds = roles.stream()
+            .filter(role -> DataScopeEnum.CUSTOM.equals(role.getDataScope()))
+            .map(RoleContext::getId)
+            .collect(Collectors.toSet());
+        manageableDeptIds.addAll(roleDeptService.listDeptIdByRoleIds(customRoleIds));
         return manageableDeptIds;
     }
 

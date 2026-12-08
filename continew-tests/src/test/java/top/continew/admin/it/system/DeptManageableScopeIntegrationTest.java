@@ -126,10 +126,10 @@ class DeptManageableScopeIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void superAdminShouldManageAnyExistingDept() {
-        this.setUpContext(DataScopeEnum.ALL, ROOT_DEPT_ID, "super_admin");
+        this.setUpContext(DataScopeEnum.DEPT, ROOT_DEPT_ID, "super_admin");
 
         this.checkAndExpectAllowed(SICHUAN_DEPT_ID);
-        this.checkAndExpectDenied(MISSING_DEPT_ID);
+        this.checkAndExpectDenied(MISSING_DEPT_ID, "所选部门不存在、已删除或不属于当前租户");
     }
 
     private void checkAndExpectAllowed(Long deptId) {
@@ -140,6 +140,12 @@ class DeptManageableScopeIntegrationTest extends BaseIntegrationTest {
     private void checkAndExpectDenied(Long deptId) {
         assertThatThrownBy(() -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> deptService
             .checkManageableDepts(List.of(deptId)))).isInstanceOf(BusinessException.class);
+    }
+
+    private void checkAndExpectDenied(Long deptId, String message) {
+        assertThatThrownBy(() -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> deptService
+            .checkManageableDepts(List.of(deptId)))).isInstanceOf(BusinessException.class)
+            .hasMessage(message);
     }
 
     private void setUpContext(DataScopeEnum dataScope, Long deptId) {
