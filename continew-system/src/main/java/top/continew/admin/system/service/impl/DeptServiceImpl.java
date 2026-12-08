@@ -26,6 +26,10 @@ import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.auth.adapter.DeptUserPolicyLockTargetResolver;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.common.base.service.BaseServiceImpl;
+import top.continew.admin.common.context.RoleContext;
+import top.continew.admin.common.context.UserContext;
+import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.enums.DataScopeEnum;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.mapper.DeptMapper;
@@ -37,17 +41,21 @@ import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.UserService;
 import top.continew.starter.auth.refresh.token.api.AuthPolicyWriteLocked;
+import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.data.enums.DatabaseType;
 import top.continew.starter.data.util.MetaUtils;
 
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 
 /**
@@ -167,6 +175,82 @@ public class DeptServiceImpl
             return 0;
         }
         return (int) this.count(Wrappers.<DeptDO>lambdaQuery().in(DeptDO::getName, deptNames));
+    }
+
+    @Override
+    public void checkManageableDepts(Collection<Long> deptIds) {
+        if (CollUtil.isEmpty(deptIds)) {
+            return;
+        }
+        Set<Long> distinctDeptIds = deptIds.stream()
+            .filter(ObjectUtil::isNotNull)
+            .collect(Collectors.toSet());
+        if (distinctDeptIds.isEmpty()) {
+            return;
+        }
+        AdminMessages.check(this.listByIds(distinctDeptIds).size() != distinctDeptIds.size(),
+            "system.dept.unavailable");
+        UserContext userContext = UserContextHolder.getContext();
+        AdminMessages.check(userContext == null, "system.dataPermission.contextMissing");
+        if (userContext.isSuperAdmin() || userContext.isTenantAdmin()) {
+            return;
+        }
+        Set<RoleContext> roles = CollUtil.emptyIfNull(userContext.getRoles());
+        if (roles.stream().anyMatch(role -> DataScopeEnum.ALL.equals(role.getDataScope()))) {
+            return;
+        }
+        Set<Long> manageableDeptIds = this.listManageableDeptIds(userContext, roles);
+        AdminMessages.check(
+            distinctDeptIds.stream().anyMatch(id -> !manageableDeptIds.contains(id)),
+            "system.user.deptOutOfScope");
+    }
+
+    /**
+     * 汇总当前用户可管理的部门集合
+     *
+     * @param userContext 用户上下文
+     * @param roles       用户角色
+     * @return 可管理的部门 ID 集合
+     */
+    private Set<Long> listManageableDeptIds(UserContext userContext, Set<RoleContext> roles) {
+        Long ownDeptId = userContext.getDeptId();
+        Set<Long> manageableDeptIds = new HashSet<>();
+        Set<Long> childDeptIds = null;
+        for (RoleContext role : roles) {
+            DataScopeEnum dataScope = role.getDataScope();
+            if (dataScope == null) {
+                continue;
+            }
+            switch (dataScope) {
+                case DEPT, SELF -> this.addOwnDept(manageableDeptIds, ownDeptId);
+                case DEPT_AND_CHILD -> {
+                    this.addOwnDept(manageableDeptIds, ownDeptId);
+                    if (childDeptIds == null && ownDeptId != null) {
+                        childDeptIds =
+                            CollUtils.mapToSet(this.listChildren(ownDeptId), DeptDO::getId);
+                    }
+                    manageableDeptIds.addAll(CollUtil.emptyIfNull(childDeptIds));
+                }
+                case CUSTOM -> manageableDeptIds.addAll(roleDeptService.listDeptIdByRoleId(role
+                    .getId()));
+                default -> {
+                    // ALL 已在调用方提前放行，其余取值没有额外部门
+                }
+            }
+        }
+        return manageableDeptIds;
+    }
+
+    /**
+     * 加入用户所属部门
+     *
+     * @param deptIds   部门 ID 集合
+     * @param ownDeptId 用户所属部门 ID
+     */
+    private void addOwnDept(Set<Long> deptIds, Long ownDeptId) {
+        if (ownDeptId != null) {
+            deptIds.add(ownDeptId);
+        }
     }
 
     /**

@@ -271,6 +271,7 @@ public class UserServiceImpl
     @Override
     public void beforeCreate(UserReq req) {
         this.checkAssignRolePermission(req.getRoleIds(), Collections.emptyList());
+        deptService.checkManageableDepts(Collections.singletonList(req.getDeptId()));
         String password =
             SecureUtils.decryptPasswordByRsaPrivateKey(req.getPassword(),
                 "auth.password.decryptFailed", true);
@@ -303,7 +304,11 @@ public class UserServiceImpl
             DisEnableStatusEnum.DISABLE.equals(newStatus) && ObjectUtil.equal(id, UserContextHolder
                 .getUserId()),
             "system.user.selfDisable");
-        UserDO oldUser = this.getById(id);
+        UserDO oldUser = this.getByIdForUpdate(id);
+        boolean deptChanged = ObjectUtil.notEqual(req.getDeptId(), oldUser.getDeptId());
+        if (deptChanged) {
+            deptService.checkManageableDepts(Collections.singletonList(req.getDeptId()));
+        }
         List<Long> oldRoleIds = userRoleService.listRoleIdByUserId(id);
         if (Boolean.TRUE.equals(oldUser.getIsSystem())) {
             AdminMessages.check(ObjectUtil.equal(DisEnableStatusEnum.DISABLE, newStatus),
@@ -328,8 +333,8 @@ public class UserServiceImpl
             onlineUserService.kickOut(id);
             return;
         }
-        // 角色有变更时同步在线用户权限信息
-        if (isSaveUserRoleSuccess) {
+        // 角色或部门有变更时同步在线用户上下文，旧令牌下一次请求即按新范围过滤
+        if (isSaveUserRoleSuccess || deptChanged) {
             TransactionUtils.afterCommit(() -> this.updateContext(id));
         }
     }
@@ -342,7 +347,8 @@ public class UserServiceImpl
             "system.user.selfDelete");
         List<UserDO> users = baseMapper.selectList(Wrappers.<UserDO>lambdaQuery()
             .select(UserDO::getId, UserDO::getNickname, UserDO::getIsSystem)
-            .in(UserDO::getId, userIds));
+            .in(UserDO::getId, userIds)
+            .last("FOR UPDATE"));
         List<Long> existingUserIds = CollUtils.mapToList(users, UserDO::getId);
         Collection<Long> missingUserIds = CollUtil.subtract(userIds, existingUserIds);
         if (ObjectUtil.isNotEmpty(missingUserIds)) {
@@ -468,6 +474,10 @@ public class UserServiceImpl
             .getPhone()), UserDO::getPhone);
         List<UserDO> existingUsers = listByUsernames(CollUtils
             .mapToList(importRows, UserImportRowReq::getUsername));
+        // 已被其他数据范围内的用户占用唯一字段时整批拒绝，避免按新增写入后触发唯一索引冲突
+        this.checkImportScopeConflicts(importRows, existingUsers);
+        // 导入更新前锁定目标用户行，防止校验后部门被并发移出当前范围
+        existingUsers = this.lockScopedUsers(existingUsers);
         List<String> existingUsernames = CollUtils.mapToList(existingUsers, UserDO::getUsername);
         AdminMessages.check(shouldExitImport(req, importRows, existingUsernames, existingEmails,
             existingPhones), "system.user.import.policyRejected");
@@ -496,6 +506,7 @@ public class UserServiceImpl
         List<UserDO> usersToUpdate = new ArrayList<>();
         List<UserRoleDO> userRoles = new ArrayList<>();
         Set<Long> insertRoleIds = new HashSet<>();
+        Set<Long> targetDeptIds = new HashSet<>();
         // ID生成器
         IdGenerator idGenerator = DefaultIdGeneratorProvider.INSTANCE.getShare();
         for (UserImportRowReq row : importRows) {
@@ -512,6 +523,7 @@ public class UserServiceImpl
             user.setGender(
                 EnumUtil.getBy(GenderEnum::getDescription, row.getGender(), GenderEnum.UNKNOWN));
             user.setDeptId(deptIdByName.get(row.getDeptName()));
+            targetDeptIds.add(user.getDeptId());
             // 修改 or 新增
             if (UPDATE.validate(req.getDuplicateUser(), row.getUsername(), existingUsernames)) {
                 AdminMessages.check(systemUsernames.contains(row.getUsername()),
@@ -535,6 +547,7 @@ public class UserServiceImpl
             }
             userRoles.add(new UserRoleDO(user.getId(), role.getId()));
         }
+        deptService.checkManageableDepts(targetDeptIds);
         this.checkAssignRolePermission(insertRoleIds, Collections.emptyList());
         doImportUser(usersToInsert, usersToUpdate, userRoles);
         // 角色变更后刷新在线用户上下文，完成后恢复当前操作人的上下文；须等事务提交，
@@ -555,7 +568,7 @@ public class UserServiceImpl
     @Transactional(rollbackFor = Exception.class)
     @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
     public void resetPassword(UserPasswordResetReq req, Long id) {
-        this.getById(id);
+        this.getByIdForUpdate(id);
         baseMapper.lambdaUpdate()
             .set(UserDO::getPassword, req.getNewPassword())
             .set(UserDO::getPwdResetTime, LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID))
@@ -566,14 +579,16 @@ public class UserServiceImpl
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
     public void updateRole(UserRoleUpdateReq req, Long id) {
-        this.getById(id);
+        this.getByIdForUpdate(id);
         List<Long> roleIds = req.getRoleIds();
         this.checkAssignRolePermission(roleIds, userRoleService.listRoleIdByUserId(id));
         // 保存用户和角色关联
         userRoleService.assignRolesToUser(roleIds, id);
-        // 更新用户上下文
-        this.updateContext(id);
+        // 角色变更须在事务提交后写入会话，回滚时不能留下新角色权限
+        TransactionUtils.afterCommit(() -> this.updateContext(id));
     }
 
     @Override
@@ -1008,18 +1023,37 @@ public class UserServiceImpl
     }
 
     /**
+     * 刷新指定用户会话中的角色、权限与部门快照
+     *
+     * @param userIds 用户 ID 集合
+     */
+    @Override
+    public void refreshContext(Collection<Long> userIds) {
+        if (CollUtil.isEmpty(userIds)) {
+            return;
+        }
+        userIds.forEach(this::updateContext);
+    }
+
+    /**
      * 更新用户上下文信息
      *
      * @param id ID
      */
     private void updateContext(Long id) {
         UserContext userContext = UserContextHolder.getContext(id);
-        if (userContext != null) {
-            userContext.setRoles(roleService.listByUserId(id));
-            userContext.setPermissions(roleService.listPermissionByUserId(id));
-            // 目标是他人会话，只写会话不写线程本地，否则当前请求后续会把他人的上下文当作自己的
-            UserContextHolder.updateSessionContext(userContext);
+        if (userContext == null) {
+            return;
         }
+        userContext.setRoles(roleService.listByUserId(id));
+        userContext.setPermissions(roleService.listPermissionByUserId(id));
+        // 部门变更后旧令牌须按新部门过滤，会话快照必须一并更新
+        UserDO user = baseMapper.selectById(id);
+        if (user != null) {
+            userContext.setDeptId(user.getDeptId());
+        }
+        // 目标是他人会话，只写会话不写线程本地，否则当前请求后续会把他人的上下文当作自己的
+        UserContextHolder.updateSessionContext(userContext);
     }
 
     /**
@@ -1030,6 +1064,18 @@ public class UserServiceImpl
      */
     private UserDO getById(Long id) {
         UserDO user = this.getScopedById(id);
+        AdminMessages.check(user == null, USER_NOT_FOUND_MSG);
+        return user;
+    }
+
+    /**
+     * 按数据权限查询并锁定用户
+     *
+     * @param id ID
+     * @return 用户信息
+     */
+    private UserDO getByIdForUpdate(Long id) {
+        UserDO user = this.getScopedByIdForUpdate(id);
         AdminMessages.check(user == null, USER_NOT_FOUND_MSG);
         return user;
     }
@@ -1047,6 +1093,89 @@ public class UserServiceImpl
         List<UserDO> users = baseMapper.selectList(Wrappers.<UserDO>lambdaQuery()
             .eq(UserDO::getId, id));
         return users.isEmpty() ? null : users.get(0);
+    }
+
+    /**
+     * 按数据权限查询并锁定用户行
+     *
+     * <p>写入前在同一事务内锁定目标行，避免校验通过后目标被并发移出当前数据范围。</p>
+     *
+     * @param id ID
+     * @return 用户信息，不存在或超出数据范围时为 null
+     */
+    private UserDO getScopedByIdForUpdate(Long id) {
+        List<UserDO> users = baseMapper.selectList(Wrappers.<UserDO>lambdaQuery()
+            .eq(UserDO::getId, id)
+            .last("FOR UPDATE"));
+        return users.isEmpty() ? null : users.get(0);
+    }
+
+    /**
+     * 锁定导入更新的目标用户
+     *
+     * @param users 按用户名命中的用户
+     * @return 锁定后的用户列表
+     */
+    private List<UserDO> lockScopedUsers(List<UserDO> users) {
+        if (CollUtil.isEmpty(users)) {
+            return users;
+        }
+        Set<Long> userIds = CollUtils.mapToSet(users, UserDO::getId);
+        List<UserDO> lockedUsers = baseMapper.selectList(Wrappers.<UserDO>lambdaQuery()
+            .select(UserDO::getId, UserDO::getUsername, UserDO::getIsSystem)
+            .in(UserDO::getId, userIds)
+            .last("FOR UPDATE"));
+        AdminMessages.check(lockedUsers.size() != userIds.size(), USER_NOT_FOUND_MSG);
+        return lockedUsers;
+    }
+
+    /**
+     * 检查导入数据是否命中当前数据范围外的用户
+     *
+     * <p>按用户名、邮箱、手机号查询全租户的占用情况，与当前可见用户比对。存在不可见占用时
+     * 整批拒绝，避免按新增处理或通过唯一索引错误暴露目标用户信息。</p>
+     *
+     * @param importRows  导入数据
+     * @param scopedUsers 按用户名命中的可见用户
+     */
+    private void checkImportScopeConflicts(List<UserImportRowReq> importRows,
+        List<UserDO> scopedUsers) {
+        List<String> usernames = importRows.stream()
+            .map(UserImportRowReq::getUsername)
+            .distinct()
+            .toList();
+        List<String> emails = importRows.stream()
+            .map(UserImportRowReq::getEmail)
+            .filter(StrUtil::isNotBlank)
+            .map(EncryptHelper::encrypt)
+            .distinct()
+            .toList();
+        List<String> phones = importRows.stream()
+            .map(UserImportRowReq::getPhone)
+            .filter(StrUtil::isNotBlank)
+            .map(EncryptHelper::encrypt)
+            .distinct()
+            .toList();
+        List<UserDO> conflicts = baseMapper.selectUniqueConflicts(usernames, emails, phones);
+        if (CollUtil.isEmpty(conflicts)) {
+            return;
+        }
+        Set<Long> scopedUserIds = new HashSet<>(CollUtils.mapToSet(scopedUsers, UserDO::getId));
+        // 唯一字段命中的可见用户可能不含在按用户名查询的结果中，再按全部字段补全可见集合
+        List<UserDO> scopedMatches = this.list(Wrappers.<UserDO>lambdaQuery()
+            .select(UserDO::getId)
+            .and(wrapper -> {
+                wrapper.in(UserDO::getUsername, usernames);
+                if (CollUtil.isNotEmpty(emails)) {
+                    wrapper.or().in(UserDO::getEmail, emails);
+                }
+                if (CollUtil.isNotEmpty(phones)) {
+                    wrapper.or().in(UserDO::getPhone, phones);
+                }
+            }));
+        scopedMatches.forEach(user -> scopedUserIds.add(user.getId()));
+        AdminMessages.check(conflicts.stream().anyMatch(user -> !scopedUserIds.contains(user
+            .getId())), "system.user.import.scopeDenied");
     }
 
     /**

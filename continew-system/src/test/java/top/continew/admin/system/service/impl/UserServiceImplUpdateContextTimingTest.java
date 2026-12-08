@@ -173,6 +173,10 @@ class UserServiceImplUpdateContextTimingTest {
         when(userMapper.selectList(any())).thenReturn(List.of(oldUser));
         when(userMapper.updateById(any(UserDO.class))).thenReturn(1);
         when(userRoleService.assignRolesToUser(any(), anyLong())).thenReturn(true);
+        UserDO refreshedUser = new UserDO();
+        refreshedUser.setId(TARGET_USER_ID);
+        refreshedUser.setDeptId(20L);
+        when(userMapper.selectById(TARGET_USER_ID)).thenReturn(refreshedUser);
         UserReq req = new UserReq();
         req.setUsername("user2");
         req.setStatus(DisEnableStatusEnum.ENABLE);
@@ -186,9 +190,10 @@ class UserServiceImplUpdateContextTimingTest {
             TransactionSynchronizationManager.getSynchronizations()
                 .forEach(TransactionSynchronization::afterCommit);
 
-            // 提交后写入快照，目标在线用户的角色与权限随会话刷新
+            // 提交后写入快照，目标在线用户的角色、权限与部门随会话刷新
             assertEquals(Set.of(), targetContext.getRoles());
             assertEquals(Set.of(), targetContext.getPermissions());
+            assertEquals(20L, targetContext.getDeptId());
         }
     }
 }

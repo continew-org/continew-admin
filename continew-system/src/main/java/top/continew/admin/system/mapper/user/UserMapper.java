@@ -127,4 +127,33 @@ public interface UserMapper extends DataPermissionMapper<UserDO> {
      */
     @Select("SELECT nickname FROM sys_user WHERE id = #{id} AND deleted = 0")
     String selectNicknameById(@Param("id") Long id);
+
+    /**
+     * 查询唯一字段已被占用的用户
+     *
+     * <p>导入需要区分占用者是否在当前数据范围内，此处按全租户查询，不带数据权限。</p>
+     *
+     * @param usernames 用户名列表
+     * @param emails    邮箱密文列表
+     * @param phones    手机号密文列表
+     * @return 命中的用户（仅含 ID）
+     * @since 5.0.0
+     */
+    @Select("""
+        <script>
+        SELECT id FROM sys_user
+        WHERE deleted = 0 AND (
+        username IN <foreach collection="usernames" item="item" open="(" separator="," close=")">#{item}</foreach>
+        <if test="emails != null and !emails.isEmpty()">
+        OR email IN <foreach collection="emails" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </if>
+        <if test="phones != null and !phones.isEmpty()">
+        OR phone IN <foreach collection="phones" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </if>
+        )
+        </script>
+        """)
+    List<UserDO> selectUniqueConflicts(@Param("usernames") List<String> usernames,
+        @Param("emails") List<String> emails,
+        @Param("phones") List<String> phones);
 }

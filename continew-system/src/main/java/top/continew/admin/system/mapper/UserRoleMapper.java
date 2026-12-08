@@ -20,9 +20,12 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Constants;
 import org.apache.ibatis.annotations.Param;
+import top.continew.admin.common.annotation.DataScopeResource;
+import top.continew.admin.common.constant.DataResourceConstants;
 import top.continew.admin.system.model.entity.UserRoleDO;
 import top.continew.admin.system.model.resp.role.RoleUserResp;
 import top.continew.starter.data.mapper.BaseMapper;
+import top.continew.starter.extension.datapermission.annotation.DataPermission;
 
 /**
  * 用户和角色 Mapper
@@ -39,6 +42,8 @@ public interface UserRoleMapper extends BaseMapper<UserRoleDO> {
      * @param queryWrapper 查询条件
      * @return 分页列表信息
      */
+    @DataPermission(tableAlias = "t2")
+    @DataScopeResource(value = DataResourceConstants.USER, tableAlias = "t2")
     IPage<RoleUserResp> selectUserPage(@Param("page") IPage<UserRoleDO> page,
         @Param(Constants.WRAPPER) QueryWrapper<UserRoleDO> queryWrapper);
 

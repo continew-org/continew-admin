@@ -176,6 +176,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 | `UserMapper.selectList(Wrapper)` | 是 | 数据范围 + 资源规则 |
 | `UserMapper.selectList(IPage, Wrapper)` | 是 | 数据范围 + 资源规则 |
 | `UserMapper.selectUserPage` / `selectUserList` | 是 | 联表查询，按 `tableAlias = "t1"` 定位主表 |
+| `UserRoleMapper.selectUserPage` | 是 | 角色成员分页，按 `tableAlias = "t2"` 定位 `sys_user` |
 | `UserMapper.deleteById` | 标注但运行不可用 | 已标注 `@DataPermission`，实际执行会在参数绑定阶段抛 `Parameter 'updateUser' not found`，不能视为已受保护；业务删除统一走 `deleteByIds`，也不在删除主路径上 |
 | `selectById`、`selectCount`、`updateById` | 否 | 未标注；详情与更新需先用带数据权限的查询校验行范围。集成测试以未过滤基线精确比对 `selectCount`，避免把缺口误写成已保护 |
 | `deleteByIds` | 否 | 服务层批量删除使用该方法，既未标注也不进入拦截，属于 Starter 尚未覆盖的缺口 |
@@ -217,6 +218,16 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 应用结果时，隐藏字段在响应对象中置空；脱敏按字段注册的 `mask_type` 调用 `DesensitizedUtil` 处理；读写与只读保留原值。列表与导出出口对注册了非默认 `mask_type` 的字段默认脱敏，角色显式授予读写或只读后才返回原值；详情出口保留原值供编辑，仅按显式字段策略处理。未登录与超级管理员直接跳过。
 
+## 用户入口的统一边界
+
+用户管理的读取入口（分页、列表、详情、导出、角色成员分页与关联用户 ID）统一按数据范围过滤；写入入口（新增、修改、删除、重置密码、分配角色、导入、角色侧绑定与解绑）在写入前用同一套受保护查询解析目标，查不到即拒绝，不使用前端提交的 ID 直接落库。更新、删除、重置密码与导入更新在同一事务内对目标行追加 `FOR UPDATE`，避免「校验时可见、写入时已被移出范围」的竞态。
+
+目标部门另行校验，不能由数据规则放宽：`DeptService.checkManageableDepts` 要求目标部门存在、属于当前租户，并落在操作人角色对应的部门集合内。`DEPT` 与 `SELF` 只包含操作人所属部门，`DEPT_AND_CHILD` 包含其全部下级，`CUSTOM` 取 `sys_role_dept` 中配置的部门，`ALL`、超级管理员与租户管理员不受限。数据规则只影响行可见性，不扩大可管理的目标部门。
+
+导入先按用户名查询范围内的已有用户，再用不带数据权限的 `UserMapper.selectUniqueConflicts` 按用户名、邮箱、手机号查询全租户占用情况，并与范围内可见用户比对。命中了范围外用户时整批拒绝，既不按新增写入触发唯一索引错误，也不通过差异化的报错暴露范围外账号。
+
+角色侧解绑只允许操作范围内的关联用户，批次内越界即整批拒绝。用户角色或部门变更、角色侧解绑成功后，均通过 `TransactionUtils.afterCommit` 刷新在线用户会话中的角色、权限与部门快照，回滚时不写入会话；旧令牌下一次请求按新范围过滤。
+
 ## 使用现状
 
 `UserMapper` 的 `selectList`（含分页重载）、`selectUserPage`、`selectUserList` 与 `deleteById` 标注了 `@DataScopeResource(DataResourceConstants.USER)`，联表查询按 `t1` 别名过滤；`deleteById` 因框架参数绑定缺陷当前运行不可用，业务删除实际走未标注的 `deleteByIds`；SQL 层 `deleteByIds` 未进入数据范围拦截，操作层由 `UserServiceImpl.delete` 先以受保护的 `selectList` 校验选择集兜底，越界 ID 会按选择集缺失拒绝删除。详情与更新通过带数据范围过滤的查询校验行范围；登录、刷新令牌与个人中心等身份读取使用不带数据权限的 `selectById`。用户业务在分页、列表、详情与导出出口调用 `DataFieldPermissionService`，因此用户管理同时具备数据范围、数据规则与字段策略。`AppMapper` 只继承 `DataPermissionMapper`，登录态下的列表查询与单 ID 删除按角色数据范围过滤；带 `sign` 的开放接口调用由签名链路认证，不套用登录用户的数据范围。
@@ -231,7 +242,9 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 | `DataRuleSqlBuilderTest` / `DataRuleServiceImplValidationTest` | 运算符与值类型、加密字段限制、非法条件拒绝 |
 | `DataPermissionEncryptedRuleIntegrationTest` | 库内确为密文；`EQ`、`NE`、`IN`、`NOT_IN` 真实密文命中；未登录、上下文缺失、资源停用失败关闭 |
 | `DataPermissionDeptScopeIntegrationTest` / `DataPermissionScopeIntegrationTest` | 五种范围中的 DEPT、DEPT_AND_CHILD、SELF、CUSTOM，多角色并集与联表分页 |
-| `DataPermissionMapperScopeTest` | 哪些 Mapper 方法真正标注并进入拦截范围 |
+| `DeptManageableScopeIntegrationTest` | 目标部门校验对五种范围、超级管理员与不存在部门的判定 |
+| `DeptServiceImplTest` | 目标部门校验的单元边界：不存在、范围内、范围外、自定义部门与超级管理员 |
+| `DataPermissionMapperScopeTest` | 哪些 Mapper 方法真正标注并进入拦截范围，含角色成员分页与唯一字段冲突探测 |
 | `DataPermissionBoundaryApiTest` | HTTP 层未认证、会话上下文缺失、资源停用、字典入口、合法/缺失/伪造签名入口的拒绝与放行及无副作用 |
 | `EntryClassificationMatrixTest` / `RouteInventoryEnabledPluginIntegrationTest` | 入口分类矩阵覆盖全部默认 Handler，调度启用/禁用状态与内部调用单独登记 |
 | `RouteInventoryIntegrationTest` | 路由快照与基线一致 |

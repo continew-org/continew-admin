@@ -109,6 +109,15 @@ public interface UserRoleService {
     List<Long> listUserIdByRoleId(Long roleId);
 
     /**
+     * 根据角色 ID 查询当前用户数据范围内的关联用户 ID
+     *
+     * @param roleId 角色 ID
+     * @return 用户 ID 列表
+     * @since 5.0.0
+     */
+    List<Long> listScopedUserIdByRoleId(Long roleId);
+
+    /**
      * 根据角色 ID 判断是否已被用户关联
      *
      * @param roleIds 角色 ID 列表

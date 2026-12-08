@@ -33,6 +33,7 @@ import top.continew.starter.data.service.IService;
 
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -83,6 +84,16 @@ public interface UserService
      * @param id        ID
      */
     void updateRole(UserRoleUpdateReq req, Long id);
+
+    /**
+     * 刷新指定用户的会话上下文
+     *
+     * <p>仅更新已登录用户会话中的角色、权限与部门快照，供角色关联变更等入口在事务提交后调用。</p>
+     *
+     * @param userIds 用户 ID 集合
+     * @since 5.0.0
+     */
+    void refreshContext(Collection<Long> userIds);
 
     /**
      * 上传头像
