@@ -1043,8 +1043,12 @@ public class UserServiceImpl
      */
     private void updateContext(Long id) {
         UserContext userContext = UserContextHolder.getContext(id);
-        // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
-        if (userContext == null || !ObjectUtil.equal(TenantContextHolder.getTenantId(), userContext
+        if (userContext == null) {
+            return;
+        }
+        // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤；提交线程缺失租户上下文时不拦截
+        Long currentTenantId = TenantContextHolder.getTenantId();
+        if (currentTenantId != null && !ObjectUtil.equal(currentTenantId, userContext
             .getTenantId())) {
             return;
         }

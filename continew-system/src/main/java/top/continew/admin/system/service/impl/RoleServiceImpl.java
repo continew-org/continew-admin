@@ -241,6 +241,7 @@ public class RoleServiceImpl
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void assignToUsers(Long id, List<Long> userIds) {
         RoleDO role = this.getById(id);
         AdminMessages.check(role == null, ROLE_UNAVAILABLE);
