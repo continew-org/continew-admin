@@ -184,19 +184,30 @@ class UserServiceImplUpdateContextTimingTest {
             .thenReturn(tenantContext);
         springUtilMock.when(() -> SpringUtil.getBean(TenantProvider.class))
             .thenReturn(tenantProvider);
-        AtomicReference<Long> queriedTenantId = new AtomicReference<>();
+        AtomicReference<Long> roleTenantId = new AtomicReference<>();
         when(roleService.listByUserId(TARGET_USER_ID)).thenAnswer(invocation -> {
-            queriedTenantId.set(TenantContextHolder.getTenantId());
+            roleTenantId.set(TenantContextHolder.getTenantId());
             return Set.of();
         });
-        UserDO refreshedUser = new UserDO();
-        refreshedUser.setId(TARGET_USER_ID);
-        when(userMapper.selectById(TARGET_USER_ID)).thenReturn(refreshedUser);
+        AtomicReference<Long> permissionTenantId = new AtomicReference<>();
+        when(roleService.listPermissionByUserId(TARGET_USER_ID)).thenAnswer(invocation -> {
+            permissionTenantId.set(TenantContextHolder.getTenantId());
+            return Set.of();
+        });
+        AtomicReference<Long> userTenantId = new AtomicReference<>();
+        when(userMapper.selectById(TARGET_USER_ID)).thenAnswer(invocation -> {
+            userTenantId.set(TenantContextHolder.getTenantId());
+            UserDO refreshedUser = new UserDO();
+            refreshedUser.setId(TARGET_USER_ID);
+            return refreshedUser;
+        });
         try (MockedStatic<StpUtil> ignored = stubOnlineTargetUser()) {
             userService.refreshContext(Set.of(TARGET_USER_ID));
 
             // 线程无租户上下文时按目标会话所属租户执行查询，刷新后恢复原上下文
-            assertEquals(sessionTenantId, queriedTenantId.get());
+            assertEquals(sessionTenantId, roleTenantId.get());
+            assertEquals(sessionTenantId, permissionTenantId.get());
+            assertEquals(sessionTenantId, userTenantId.get());
             assertNull(TenantContextHolder.getTenantId());
         }
     }
