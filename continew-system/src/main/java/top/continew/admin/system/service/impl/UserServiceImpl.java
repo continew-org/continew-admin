@@ -107,6 +107,7 @@ import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.query.SortQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
+import top.continew.starter.extension.tenant.util.TenantUtils;
 import top.continew.starter.storage.domain.model.resp.FileInfo;
 
 import jakarta.annotation.Resource;
@@ -1046,12 +1047,22 @@ public class UserServiceImpl
         if (userContext == null) {
             return;
         }
-        // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤；提交线程缺失租户上下文时不拦截
+        // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
         Long currentTenantId = TenantContextHolder.getTenantId();
         if (currentTenantId != null && !ObjectUtil.equal(currentTenantId, userContext
             .getTenantId())) {
             return;
         }
+        // 提交线程缺失租户上下文时按会话所属租户恢复，避免按默认租户查询串到其他租户数据
+        if (currentTenantId == null) {
+            TenantUtils.execute(userContext.getTenantId(),
+                () -> this.refreshSessionSnapshot(id, userContext));
+            return;
+        }
+        this.refreshSessionSnapshot(id, userContext);
+    }
+
+    private void refreshSessionSnapshot(Long id, UserContext userContext) {
         userContext.setRoles(roleService.listByUserId(id));
         userContext.setPermissions(roleService.listPermissionByUserId(id));
         // 部门变更后旧令牌须按新部门过滤，会话快照必须一并更新
