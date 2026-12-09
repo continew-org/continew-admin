@@ -59,7 +59,6 @@ import top.continew.admin.system.service.UserRoleService;
 import top.continew.admin.system.service.UserSocialService;
 import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.exception.BusinessException;
-import top.continew.starter.encrypt.field.util.EncryptHelper;
 
 import jakarta.validation.Validator;
 import java.util.List;
@@ -83,7 +82,6 @@ class UserServiceImplImportRoleGuardTest {
     private UserServiceImpl userService;
     private MockedStatic<SpringUtil> springUtilMock;
     private MockedStatic<RedisUtils> redisUtilsMock;
-    private MockedStatic<EncryptHelper> encryptHelperMock;
 
     @BeforeEach
     void setUp() {
@@ -97,9 +95,6 @@ class UserServiceImplImportRoleGuardTest {
         springUtilMock.when(() -> SpringUtil.getBean(Validator.class)).thenReturn(validator);
 
         redisUtilsMock = mockStatic(RedisUtils.class);
-        encryptHelperMock = mockStatic(EncryptHelper.class);
-        encryptHelperMock.when(() -> EncryptHelper.encrypt(any()))
-            .thenAnswer(inv -> inv.getArgument(0));
 
         // 导入走雪花 ID 生成器，单测环境向单例注入一个固定生成器
         IdGenerator idGenerator = mock(IdGenerator.class);
@@ -134,7 +129,6 @@ class UserServiceImplImportRoleGuardTest {
     @AfterEach
     void tearDown() {
         DefaultIdGeneratorProvider.INSTANCE.removeShare();
-        encryptHelperMock.close();
         redisUtilsMock.close();
         springUtilMock.close();
     }

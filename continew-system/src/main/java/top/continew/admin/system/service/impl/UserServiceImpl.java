@@ -101,7 +101,6 @@ import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.constant.StringConstants;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.core.util.FileUploadUtils;
-import top.continew.starter.encrypt.field.util.EncryptHelper;
 import top.continew.starter.excel.util.ExcelUtils;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.query.SortQuery;
@@ -432,12 +431,12 @@ public class UserServiceImpl
                 UserDO::getUsername));
         // 查询重复邮箱
         resp
-            .setDuplicateEmailRows(countExistByField(validRows, row -> EncryptHelper.encrypt(row
-                .getEmail()), UserDO::getEmail));
+            .setDuplicateEmailRows(countExistByField(validRows, UserImportRowReq::getEmail,
+                UserDO::getEmail));
         // 查询重复手机
         resp
-            .setDuplicatePhoneRows(countExistByField(validRows, row -> EncryptHelper.encrypt(row
-                .getPhone()), UserDO::getPhone));
+            .setDuplicatePhoneRows(countExistByField(validRows, UserImportRowReq::getPhone,
+                UserDO::getPhone));
 
         // 设置导入会话并缓存数据，有效期10分钟
         String importKey = UUID.fastUUID().toString(true);
@@ -462,10 +461,10 @@ public class UserServiceImpl
             throw AdminMessages.business("validation.user.import.expired");
         }
         // 已存在数据查询
-        List<String> existingEmails = listExistByField(importRows, row -> EncryptHelper.encrypt(row
-            .getEmail()), UserDO::getEmail);
-        List<String> existingPhones = listExistByField(importRows, row -> EncryptHelper.encrypt(row
-            .getPhone()), UserDO::getPhone);
+        List<String> existingEmails = listExistByField(importRows, UserImportRowReq::getEmail,
+            UserDO::getEmail);
+        List<String> existingPhones = listExistByField(importRows, UserImportRowReq::getPhone,
+            UserDO::getPhone);
         List<UserDO> existingUsers = listByUsernames(CollUtils
             .mapToList(importRows, UserImportRowReq::getUsername));
         List<String> existingUsernames = CollUtils.mapToList(existingUsers, UserDO::getUsername);
@@ -976,7 +975,7 @@ public class UserServiceImpl
      */
     private void checkEmailRepeat(String email, Long id, String messageKey) {
         AdminMessages.check(StrUtil.isNotBlank(email) && baseMapper.lambdaQuery()
-            .eq(UserDO::getEmail, EncryptHelper.encrypt(email))
+            .eq(UserDO::getEmail, email)
             .ne(ObjectUtil.isNotNull(id), UserDO::getId, id)
             .exists(), messageKey, email);
     }
@@ -990,7 +989,7 @@ public class UserServiceImpl
      */
     private void checkPhoneRepeat(String phone, Long id, String messageKey) {
         AdminMessages.check(StrUtil.isNotBlank(phone) && baseMapper.lambdaQuery()
-            .eq(UserDO::getPhone, EncryptHelper.encrypt(phone))
+            .eq(UserDO::getPhone, phone)
             .ne(ObjectUtil.isNotNull(id), UserDO::getId, id)
             .exists(), messageKey, phone);
     }

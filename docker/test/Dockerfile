@@ -11,7 +11,7 @@ COPY . .
 RUN ./mvnw -B -pl :continew-server -am package -DskipTests
 
 # 运行时镜像与生产一致（docker/continew-admin/Dockerfile），测试结论对生产运行时成立
-FROM bellsoft/liberica-openjdk-debian:17.0.14 AS runtime
+FROM bellsoft/liberica-openjdk-debian:21.0.13.1 AS runtime
 WORKDIR /app
 COPY --from=build /repo/continew-server/target/app/ /app/
 EXPOSE 18020
