@@ -41,8 +41,11 @@ import top.continew.admin.system.model.entity.data.DataRuleConditionDO;
 import top.continew.admin.system.model.entity.data.DataRuleDO;
 import top.continew.admin.system.service.DataResourceService;
 import top.continew.admin.system.service.DataRuleService;
+import top.continew.starter.extension.datapermission.enums.DataScope;
 import top.continew.starter.extension.datapermission.exception.DataPermissionException;
 import top.continew.starter.extension.datapermission.handler.DefaultDataPermissionHandler;
+import top.continew.starter.extension.datapermission.model.RoleData;
+import top.continew.starter.extension.datapermission.model.UserData;
 import top.continew.starter.extension.datapermission.provider.DataPermissionUserDataProvider;
 
 import java.util.List;
@@ -51,7 +54,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
-import javax.sql.DataSource;
 
 /**
  * 数据权限处理器
@@ -67,7 +69,7 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
     private static final String CONTEXT_MISSING = "system.dataPermission.contextMissing";
 
     private final DefaultDataPermissionHandler defaultHandler;
-    private final DeptDataPermissionHandler deptHandler;
+    private final DefaultDataPermissionHandler deptHandler;
     private final DataResourceService dataResourceService;
     private final DataRuleService dataRuleService;
     private final DataRuleSqlBuilder dataRuleSqlBuilder;
@@ -75,13 +77,14 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         new ConcurrentHashMap<>();
 
     public AdminDataPermissionHandler(DataPermissionUserDataProvider userDataProvider,
-        DataSource dataSource,
         DataResourceService dataResourceService,
         DataRuleService dataRuleService,
         DataRuleSqlBuilder dataRuleSqlBuilder) {
         this.defaultHandler = new DefaultDataPermissionHandler(userDataProvider);
-        // 部门资源以部门 id 作为组织范围比较列，SELF 指向当前主体所属部门，其他资源保持原契约
-        this.deptHandler = new DeptDataPermissionHandler(userDataProvider, dataSource);
+        // 部门资源复用 Starter 条件构造，仅将 SELF 映射为 DEPT：部门表以自身 id 作为组织列，
+        // SELF 与 DEPT 均指向当前主体所属部门。其余资源保持 Starter 原契约。
+        this.deptHandler =
+            new DefaultDataPermissionHandler(new DeptSelfScopeProvider(userDataProvider));
         this.dataResourceService = dataResourceService;
         this.dataRuleService = dataRuleService;
         this.dataRuleSqlBuilder = dataRuleSqlBuilder;
@@ -111,6 +114,10 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         }
         if (userContext.isTenantAdmin()) {
             return this.tenantAdminSegment(where, annotation, resource, userContext);
+        }
+        if (DataResourceConstants.DEPT.equals(annotation.value())) {
+            // 普通主体的部门资源即使为 ALL 也必须具备有效所属部门，避免缺组织上下文推导全租户
+            AdminMessages.check(userContext.getDeptId() == null, CONTEXT_MISSING);
         }
         if (this.hasAllDataScope(userContext)) {
             return where;
@@ -157,8 +164,8 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         UserContext userContext,
         String mappedStatementId) {
         List<DataRuleDO> rules = this.activeRules(resource, userContext);
-        Expression legacyExpression = this.scopeHandler(annotation)
-            .getSqlSegment(null, mappedStatementId);
+        Expression legacyExpression = this.legacyScopeExpression(annotation, userContext,
+            mappedStatementId);
         if (CollUtil.isEmpty(rules)) {
             return this.and(where, legacyExpression == null ? this.denyAll() : legacyExpression);
         }
@@ -313,8 +320,39 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
             .orElse(null);
     }
 
-    private DataPermissionHandler scopeHandler(DataScopeResource annotation) {
-        return DataResourceConstants.DEPT.equals(annotation.value()) ? deptHandler : defaultHandler;
+    private Expression legacyScopeExpression(DataScopeResource annotation,
+        UserContext userContext,
+        String mappedStatementId) {
+        if (!DataResourceConstants.DEPT.equals(annotation.value())) {
+            return defaultHandler.getSqlSegment(null, mappedStatementId);
+        }
+        boolean hasCustom = userContext.getRoles()
+            .stream()
+            .anyMatch(role -> DataScopeEnum.CUSTOM.equals(role.getDataScope()));
+        boolean hasOther = userContext.getRoles()
+            .stream()
+            .anyMatch(role -> !DataScopeEnum.CUSTOM.equals(role.getDataScope()));
+        // Starter 的 CUSTOM 复用 deptId 作为子查询列，部门表需要外层 id 与子查询 dept_id，
+        // 因此仅对部门资源的 CUSTOM 单独构造，其余范围仍由 Starter 生成
+        Expression starter = hasOther ? deptHandler.getSqlSegment(null, mappedStatementId) : null;
+        if (!hasCustom) {
+            return starter;
+        }
+        Expression custom = this.customDeptExpression(userContext);
+        if (starter == null) {
+            return custom;
+        }
+        return new OrExpression(this.parenthesized(starter), this.parenthesized(custom));
+    }
+
+    private Expression customDeptExpression(UserContext userContext) {
+        String roleIds = userContext.getRoles()
+            .stream()
+            .filter(role -> DataScopeEnum.CUSTOM.equals(role.getDataScope()))
+            .map(role -> String.valueOf(role.getId()))
+            .collect(Collectors.joining(","));
+        return this.parse("id IN (SELECT dept_id FROM sys_role_dept WHERE role_id IN ("
+            + roleIds + "))");
     }
 
     private Optional<DataScopeResource> loadAnnotation(String mappedStatementId) {
@@ -337,6 +375,47 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
             return Optional.empty();
         } catch (ClassNotFoundException e) {
             return Optional.empty();
+        }
+    }
+
+    /**
+     * 部门资源专用的用户数据包装：将 SELF 映射为 DEPT 后交给 Starter 构造条件
+     *
+     * <p>部门表以自身 id 作为组织列，按创建人过滤的 SELF 语义在此不适用，
+     * 故 SELF 与 DEPT 统一指向当前主体所属部门。其余数据范围保持原值。</p>
+     */
+    private static final class DeptSelfScopeProvider implements DataPermissionUserDataProvider {
+
+        private final DataPermissionUserDataProvider delegate;
+
+        private DeptSelfScopeProvider(DataPermissionUserDataProvider delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public boolean isFilter() {
+            return delegate.isFilter();
+        }
+
+        @Override
+        public UserData getUserData() {
+            UserData source = delegate.getUserData();
+            if (source == null || source.getRoles() == null) {
+                return source;
+            }
+            UserData mapped = new UserData();
+            mapped.setUserId(source.getUserId());
+            mapped.setDeptId(source.getDeptId());
+            mapped.setRoles(source.getRoles()
+                .stream()
+                // CUSTOM 由 customDeptExpression 按 dept_id 构造，Starter 在这里只处理其余范围
+                .filter(role -> !DataScope.CUSTOM.equals(role.getDataScope()))
+                .map(role -> new RoleData(role.getRoleId(),
+                    DataScope.SELF.equals(role.getDataScope())
+                        ? DataScope.DEPT
+                        : role.getDataScope()))
+                .collect(Collectors.toSet()));
+            return mapped;
         }
     }
 }

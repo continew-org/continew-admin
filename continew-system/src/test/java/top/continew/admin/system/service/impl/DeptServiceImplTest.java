@@ -18,6 +18,7 @@ package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -25,6 +26,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -79,9 +81,10 @@ import javax.sql.DataSource;
  * 部门业务实现单元测试。
  *
  * <p>覆盖目标组织范围校验（SELF/DEPT/DEPT_AND_CHILD/CUSTOM/ALL、租户管理员资源豁免与
- * 非豁免失败关闭）、新增与更新的名称查重、新增时祖先链拼接、系统内置部门禁用与变更上级保护、
- * 禁用联动下级与启用联动上级校验、自环与祖先环拒绝、移动时下级祖级链重写、禁用后提交再踢出
- * 在线用户，以及删除守卫（范围校验/系统内置/下级存在/用户关联）与角色部门关联的级联清理。</p>
+ * 非豁免失败关闭、资源不可用失败关闭、禁用目标拒绝）、对象范围与目标域分离后的同源锁定复核、
+ * 新增与更新的名称查重、新增时祖先链拼接、系统内置部门禁用与变更上级保护、禁用联动下级与
+ * 启用联动上级校验、自环与祖先环拒绝、移动时下级祖级链重写与损坏层级整笔拒绝、禁用后提交再
+ * 踢出在线用户，以及删除守卫（范围校验/系统内置/下级存在/用户关联）与角色部门关联的级联清理。</p>
  *
  * @author Charles7c
  * @since 5.0.0
@@ -118,6 +121,7 @@ class DeptServiceImplTest {
         springUtilMock = mockStatic(SpringUtil.class);
         springUtilMock.when(() -> SpringUtil.getBean(Validator.class))
             .thenReturn(Validation.buildDefaultValidatorFactory().getValidator());
+        lenient().when(dataResourceService.getByKey(anyString())).thenReturn(resource(false));
     }
 
     @AfterEach
@@ -130,7 +134,6 @@ class DeptServiceImplTest {
 
     @Test
     void shouldRejectManageableDeptMissing() {
-        doReturn(List.of()).when(deptService).listByIds(Set.of(2L));
         List<Long> deptIds = List.of(2L);
 
         BusinessException exception = assertThrows(BusinessException.class,
@@ -140,8 +143,7 @@ class DeptServiceImplTest {
 
     @Test
     void shouldAllowDeptInDeptScope() {
-        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
-            .listByIds(Set.of(2L));
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
         this.stubUserContext(DataScopeEnum.DEPT, 2L, "qa_scope");
 
         deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER);
@@ -149,8 +151,7 @@ class DeptServiceImplTest {
 
     @Test
     void shouldAllowDeptInSelfScope() {
-        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
-            .listByIds(Set.of(2L));
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
         this.stubUserContext(DataScopeEnum.SELF, 2L, "qa_scope");
 
         deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER);
@@ -158,8 +159,7 @@ class DeptServiceImplTest {
 
     @Test
     void shouldRejectDeptOutsideDeptScope() {
-        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
-            .listByIds(Set.of(2L));
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
         this.stubUserContext(DataScopeEnum.DEPT, 1L, "qa_scope");
         List<Long> deptIds = List.of(2L);
 
@@ -170,10 +170,7 @@ class DeptServiceImplTest {
 
     @Test
     void shouldAllowDescendantInDeptAndChildScope() {
-        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
-            .listByIds(Set.of(2L));
-        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
-            .listChildren(1L);
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
         this.stubUserContext(DataScopeEnum.DEPT_AND_CHILD, 1L, "qa_scope");
 
         deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER);
@@ -181,10 +178,7 @@ class DeptServiceImplTest {
 
     @Test
     void shouldRejectSiblingInDeptAndChildScope() {
-        doReturn(List.of(dept(3L, "市场部", false, DisEnableStatusEnum.ENABLE, 0L))).when(deptService)
-            .listByIds(Set.of(3L));
-        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
-            .listChildren(1L);
+        this.stubLockedDepts(dept(3L, "市场部", false, DisEnableStatusEnum.ENABLE, 0L));
         this.stubUserContext(DataScopeEnum.DEPT_AND_CHILD, 1L, "qa_scope");
 
         assertThrows(BusinessException.class,
@@ -193,54 +187,72 @@ class DeptServiceImplTest {
 
     @Test
     void shouldAllowDeptInCustomScope() {
-        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
-            .listByIds(Set.of(2L));
-        when(roleDeptService.listDeptIdByRoleIds(Set.of(9L))).thenReturn(List.of(2L));
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
+        when(roleDeptService.listDeptIdByRoleIdsForUpdate(Set.of(9L), Set.of(2L)))
+            .thenReturn(List.of(2L));
         this.stubUserContext(DataScopeEnum.CUSTOM, 1L, "qa_scope");
 
         deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER);
 
-        verify(roleDeptService).listDeptIdByRoleIds(Set.of(9L));
+        verify(roleDeptService).listDeptIdByRoleIdsForUpdate(Set.of(9L), Set.of(2L));
+    }
+
+    @Test
+    void shouldRejectDeptOutsideCustomScope() {
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
+        when(roleDeptService.listDeptIdByRoleIdsForUpdate(Set.of(9L), Set.of(2L)))
+            .thenReturn(List.of());
+        this.stubUserContext(DataScopeEnum.CUSTOM, 1L, "qa_scope");
+
+        assertThrows(BusinessException.class,
+            () -> deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER));
+    }
+
+    @Test
+    void shouldUnionCustomAndDeptScopes() {
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
+        when(roleDeptService.listDeptIdByRoleIdsForUpdate(Set.of(9L), Set.of(2L)))
+            .thenReturn(List.of(2L));
+        this.stubUserContext(1L, new RoleContext(9L, "custom", DataScopeEnum.CUSTOM),
+            new RoleContext(10L, "dept", DataScopeEnum.DEPT));
+
+        deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER);
     }
 
     @Test
     void shouldAllowSuperAdminToManageAnyDept() {
-        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
-            .listByIds(Set.of(2L));
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
         this.stubUserContext(DataScopeEnum.DEPT, 1L, "super_admin");
 
         deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER);
 
-        verify(roleDeptService, never()).listDeptIdByRoleIds(any());
+        verify(roleDeptService, never()).listDeptIdByRoleIdsForUpdate(any(), any());
     }
 
     @Test
     void shouldAllowAllScopeToManageAnyDept() {
-        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
-            .listByIds(Set.of(2L));
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
         this.stubUserContext(DataScopeEnum.ALL, 1L, "qa_scope");
 
         deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER);
 
-        verify(roleDeptService, never()).listDeptIdByRoleIds(any());
+        verify(roleDeptService, never()).listDeptIdByRoleIdsForUpdate(any(), any());
     }
 
     @Test
     void shouldAllowTenantAdminWhenResourceExempt() {
-        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
-            .listByIds(Set.of(2L));
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
         when(dataResourceService.getByKey(DataResourceConstants.USER)).thenReturn(resource(true));
         this.stubUserContext(DataScopeEnum.SELF, 1L, "admin");
 
         deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER);
 
-        verify(roleDeptService, never()).listDeptIdByRoleIds(any());
+        verify(roleDeptService, never()).listDeptIdByRoleIdsForUpdate(any(), any());
     }
 
     @Test
     void shouldRejectTenantAdminOutsideScopeWhenNotExempt() {
-        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
-            .listByIds(Set.of(2L));
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
         when(dataResourceService.getByKey(DataResourceConstants.USER)).thenReturn(resource(false));
         this.stubUserContext(DataScopeEnum.SELF, 1L, "admin");
 
@@ -249,10 +261,53 @@ class DeptServiceImplTest {
     }
 
     @Test
+    void shouldRejectTenantAdminAllScopeWithoutRules() {
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
+        when(dataResourceService.getByKey(DataResourceConstants.USER)).thenReturn(resource(false));
+        this.stubUserContext(DataScopeEnum.ALL, 1L, "admin");
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER));
+        assertEquals("所选部门超出当前用户可管理的组织范围", exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectDeptResourceAllScopeWithoutDeptId() {
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
+        this.stubUserContext(DataScopeEnum.ALL, null, "qa_scope");
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> deptService.checkManageableDepts(List.of(2L), DataResourceConstants.DEPT));
+        assertEquals("用户上下文缺失或损坏", exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectDisabledTargetDept() {
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.DISABLE, 1L));
+        this.stubUserContext(DataScopeEnum.ALL, 1L, "qa_scope");
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER));
+        assertEquals("目标部门已禁用，请选择启用状态的部门", exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectTargetWhenResourceUnavailable() {
+        this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
+        when(dataResourceService.getByKey(DataResourceConstants.USER)).thenReturn(null);
+        this.stubUserContext(DataScopeEnum.DEPT, 2L, "qa_scope");
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER));
+        assertEquals("数据资源不存在或已停用：system.user", exception.getMessage());
+    }
+
+    @Test
     void shouldBuildManageableTreeWithNavigationAncestors() {
-        when(deptMapper.selectAllInternal()).thenReturn(List.of(dept(1L, "研发中心", false,
-            DisEnableStatusEnum.ENABLE, 0L), dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L),
-            dept(3L, "市场部", false, DisEnableStatusEnum.ENABLE, 0L)));
+        when(deptMapper.selectByIdsInternal(Set.of(2L))).thenReturn(List.of(dept(2L, "研发部", false,
+            DisEnableStatusEnum.ENABLE, 1L)));
+        when(deptMapper.selectByIdsInternal(Set.of(1L))).thenReturn(List.of(dept(1L, "研发中心", false,
+            DisEnableStatusEnum.ENABLE, 0L)));
         this.stubUserContext(DataScopeEnum.DEPT, 2L, "qa_scope");
 
         List<DeptResp> tree = deptService.listManageableDeptTree(DataResourceConstants.USER);
@@ -283,6 +338,25 @@ class DeptServiceImplTest {
     }
 
     @Test
+    void shouldRejectAllScopeTreeWithoutDeptId() {
+        this.stubUserContext(DataScopeEnum.ALL, null, "qa_scope");
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> deptService.listManageableDeptTree(DataResourceConstants.DEPT));
+        assertEquals("用户上下文缺失或损坏", exception.getMessage());
+    }
+
+    @Test
+    void shouldRejectTreeWhenResourceUnavailable() {
+        when(dataResourceService.getByKey(DataResourceConstants.DEPT)).thenReturn(null);
+        this.stubUserContext(DataScopeEnum.DEPT, 2L, "qa_scope");
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> deptService.listManageableDeptTree(DataResourceConstants.DEPT));
+        assertEquals("数据资源不存在或已停用：system.dept", exception.getMessage());
+    }
+
+    @Test
     void shouldBuildFullTenantTreeForRoleConfiguration() {
         when(deptMapper.selectAllInternal()).thenReturn(List.of(dept(1L, "研发中心", false,
             DisEnableStatusEnum.ENABLE, 0L),
@@ -300,6 +374,7 @@ class DeptServiceImplTest {
         doNothing().when(deptService).checkManageableDepts(anyCollection(), anyString());
         DeptDO parent = new DeptDO();
         parent.setId(5L);
+        parent.setParentId(0L);
         parent.setAncestors("0");
         when(deptMapper.selectByIdForUpdate(5L)).thenReturn(parent);
         DeptReq req = new DeptReq();
@@ -324,10 +399,28 @@ class DeptServiceImplTest {
     }
 
     @Test
+    void shouldRejectCreateWhenParentAncestorsCorrupted() {
+        doNothing().when(deptService).checkManageableDepts(anyCollection(), anyString());
+        DeptDO parent = new DeptDO();
+        parent.setId(5L);
+        parent.setParentId(1L);
+        parent.setAncestors("broken");
+        when(deptMapper.selectByIdForUpdate(5L)).thenReturn(parent);
+        DeptReq req = new DeptReq();
+        req.setName("研发部");
+        req.setParentId(5L);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> deptService
+            .beforeCreate(req));
+        assertEquals("部门层级数据已损坏，操作已拒绝", exception.getMessage());
+    }
+
+    @Test
     void shouldRejectDuplicateNameOnCreate() {
         doNothing().when(deptService).checkManageableDepts(anyCollection(), anyString());
         DeptDO parent = new DeptDO();
         parent.setId(0L);
+        parent.setParentId(-1L);
         parent.setAncestors("-1");
         when(deptMapper.selectByIdForUpdate(0L)).thenReturn(parent);
         when(deptMapper.countByName("研发部", 0L, null)).thenReturn(1);
@@ -343,7 +436,8 @@ class DeptServiceImplTest {
     @Test
     void shouldRejectDisableSystemDept() {
         DeptDO oldDept = dept(1L, "研发中心", true, DisEnableStatusEnum.ENABLE, 0L);
-        stubVisibleAndLocked(oldDept);
+        this.stubLockedDepts(oldDept);
+        this.stubUserContext(DataScopeEnum.DEPT, 1L, "qa_scope");
         DeptReq req = deptReq("研发中心", 0L, DisEnableStatusEnum.DISABLE);
 
         BusinessException exception = assertThrows(BusinessException.class, () -> deptService
@@ -354,7 +448,8 @@ class DeptServiceImplTest {
     @Test
     void shouldRejectParentChangeForSystemDept() {
         DeptDO oldDept = dept(1L, "研发中心", true, DisEnableStatusEnum.ENABLE, 0L);
-        stubVisibleAndLocked(oldDept);
+        this.stubLockedDepts(oldDept);
+        this.stubUserContext(DataScopeEnum.DEPT, 1L, "qa_scope");
         DeptReq req = deptReq("研发中心", 2L, DisEnableStatusEnum.ENABLE);
 
         BusinessException exception = assertThrows(BusinessException.class, () -> deptService
@@ -364,8 +459,6 @@ class DeptServiceImplTest {
 
     @Test
     void shouldRejectSelfMove() {
-        DeptDO oldDept = dept(1L, "研发中心", false, DisEnableStatusEnum.ENABLE, 0L);
-        when(deptMapper.selectList(any())).thenReturn(List.of(oldDept));
         DeptReq req = deptReq("研发中心", 1L, DisEnableStatusEnum.ENABLE);
 
         BusinessException exception = assertThrows(BusinessException.class, () -> deptService
@@ -378,10 +471,9 @@ class DeptServiceImplTest {
         DeptDO oldDept = dept(1L, "研发中心", false, DisEnableStatusEnum.ENABLE, 0L);
         DeptDO newParent = dept(3L, "研发一部", false, DisEnableStatusEnum.ENABLE, 1L);
         newParent.setAncestors("0,1");
-        when(deptMapper.selectList(any())).thenReturn(List.of(oldDept));
         when(deptMapper.selectByIdsForUpdate(anyCollection()))
             .thenReturn(List.of(oldDept, newParent));
-        doNothing().when(deptService).checkManageableDepts(anyCollection(), anyString());
+        this.stubUserContext(DataScopeEnum.DEPT, 1L, "qa_scope");
         DeptReq req = deptReq("研发中心", 3L, DisEnableStatusEnum.ENABLE);
 
         BusinessException exception = assertThrows(BusinessException.class, () -> deptService
@@ -393,10 +485,8 @@ class DeptServiceImplTest {
     void shouldRejectMoveOutsideManageableScope() {
         DeptDO oldDept = dept(1L, "研发中心", false, DisEnableStatusEnum.ENABLE, 0L);
         DeptDO newParent = dept(3L, "市场部", false, DisEnableStatusEnum.ENABLE, 0L);
-        when(deptMapper.selectList(any())).thenReturn(List.of(oldDept));
         when(deptMapper.selectByIdsForUpdate(anyCollection()))
             .thenReturn(List.of(oldDept, newParent));
-        doReturn(List.of(newParent)).when(deptService).listByIds(Set.of(3L));
         this.stubUserContext(DataScopeEnum.DEPT, 1L, "qa_scope");
         DeptReq req = deptReq("研发中心", 3L, DisEnableStatusEnum.ENABLE);
 
@@ -411,10 +501,10 @@ class DeptServiceImplTest {
         oldDept.setAncestors("0,1");
         DeptDO newParent = dept(2L, "市场部", false, DisEnableStatusEnum.ENABLE, 0L);
         newParent.setAncestors("0");
-        when(deptMapper.selectList(any())).thenReturn(List.of(oldDept));
         when(deptMapper.selectByIdsForUpdate(anyCollection()))
             .thenReturn(List.of(newParent, oldDept));
-        doNothing().when(deptService).checkManageableDepts(anyCollection(), anyString());
+        this.stubScopedDepts(oldDept);
+        this.stubUserContext(DataScopeEnum.ALL, 9L, "qa_scope");
         stubDatabaseTypeFallback();
         DeptReq req = deptReq("研发部", 2L, DisEnableStatusEnum.ENABLE);
 
@@ -431,14 +521,14 @@ class DeptServiceImplTest {
         oldDept.setAncestors("0,1");
         DeptDO newParent = dept(3L, "市场部", false, DisEnableStatusEnum.ENABLE, 0L);
         newParent.setAncestors("0");
-        when(deptMapper.selectList(any())).thenReturn(List.of(oldDept));
         when(deptMapper.selectByIdsForUpdate(anyCollection()))
             .thenReturn(List.of(oldDept, newParent));
-        doNothing().when(deptService).checkManageableDepts(anyCollection(), anyString());
+        this.stubUserContext(DataScopeEnum.ALL, 2L, "qa_scope");
         stubDatabaseTypeFallback();
         DeptDO child = dept(4L, "研发一部", false, DisEnableStatusEnum.ENABLE, 2L);
         child.setAncestors("0,1,2");
         when(deptMapper.selectDescendantsMysqlForUpdate(2L)).thenReturn(List.of(child));
+        this.stubScopedDepts(oldDept, child);
         DeptReq req = deptReq("研发部", 3L, DisEnableStatusEnum.ENABLE);
 
         deptService.beforeUpdate(req, 2L);
@@ -450,9 +540,99 @@ class DeptServiceImplTest {
     }
 
     @Test
+    void shouldRejectMoveWhenDescendantOutsideObjectScope() {
+        DeptDO oldDept = dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L);
+        oldDept.setAncestors("0,1");
+        DeptDO newParent = dept(3L, "市场部", false, DisEnableStatusEnum.ENABLE, 0L);
+        newParent.setAncestors("0");
+        when(deptMapper.selectByIdsForUpdate(anyCollection()))
+            .thenReturn(List.of(oldDept, newParent));
+        when(roleDeptService.listDeptIdByRoleIdsForUpdate(Set.of(9L), Set.of(3L)))
+            .thenReturn(List.of(3L));
+        stubDatabaseTypeFallback();
+        DeptDO child = dept(4L, "研发一部", false, DisEnableStatusEnum.ENABLE, 2L);
+        child.setAncestors("0,1,2");
+        when(deptMapper.selectDescendantsMysqlForUpdate(2L)).thenReturn(List.of(child));
+        this.stubScopedDepts(oldDept);
+        this.stubUserContext(DataScopeEnum.CUSTOM, 1L, "qa_scope");
+        DeptReq req = deptReq("研发部", 3L, DisEnableStatusEnum.ENABLE);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> deptService
+            .beforeUpdate(req, 2L));
+        assertEquals("所选部门不在当前用户可操作的部门范围内", exception.getMessage());
+        verify(deptMapper, never()).updateById(anyCollection());
+        assertNull(req.getAncestors());
+    }
+
+    @Test
+    void shouldRejectMoveWhenObjectScopeMissing() {
+        DeptDO oldDept = dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L);
+        oldDept.setAncestors("0,1");
+        DeptDO newParent = dept(3L, "市场部", false, DisEnableStatusEnum.ENABLE, 0L);
+        newParent.setAncestors("0");
+        when(deptMapper.selectByIdsForUpdate(anyCollection()))
+            .thenReturn(List.of(oldDept, newParent));
+        this.stubScopedDepts();
+        this.stubUserContext(DataScopeEnum.ALL, 2L, "qa_scope");
+        stubDatabaseTypeFallback();
+        DeptReq req = deptReq("研发部", 3L, DisEnableStatusEnum.ENABLE);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> deptService
+            .beforeUpdate(req, 2L));
+        assertEquals("所选部门不在当前用户可操作的部门范围内", exception.getMessage());
+        verify(deptMapper, never()).updateById(anyCollection());
+        assertNull(req.getAncestors());
+    }
+
+    @Test
+    void shouldRejectMoveWhenDescendantHierarchyCorrupted() {
+        DeptDO oldDept = dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L);
+        oldDept.setAncestors("0,1");
+        DeptDO newParent = dept(3L, "市场部", false, DisEnableStatusEnum.ENABLE, 0L);
+        newParent.setAncestors("0");
+        when(deptMapper.selectByIdsForUpdate(anyCollection()))
+            .thenReturn(List.of(oldDept, newParent));
+        stubDatabaseTypeFallback();
+        DeptDO child = dept(4L, "研发一部", false, DisEnableStatusEnum.ENABLE, 2L);
+        child.setAncestors("0,1,3");
+        when(deptMapper.selectDescendantsMysqlForUpdate(2L)).thenReturn(List.of(child));
+        this.stubScopedDepts(oldDept, child);
+        this.stubUserContext(DataScopeEnum.ALL, 2L, "qa_scope");
+        DeptReq req = deptReq("研发部", 3L, DisEnableStatusEnum.ENABLE);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> deptService
+            .beforeUpdate(req, 2L));
+        assertEquals("部门层级数据已损坏，操作已拒绝", exception.getMessage());
+        verify(deptMapper, never()).updateById(anyCollection());
+        assertNull(req.getAncestors());
+    }
+
+    @Test
+    void shouldRejectMoveWhenMovedHierarchyCorrupted() {
+        DeptDO oldDept = dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L);
+        oldDept.setAncestors("0,2");
+        DeptDO newParent = dept(3L, "市场部", false, DisEnableStatusEnum.ENABLE, 0L);
+        newParent.setAncestors("0");
+        when(deptMapper.selectByIdsForUpdate(anyCollection()))
+            .thenReturn(List.of(oldDept, newParent));
+        stubDatabaseTypeFallback();
+        when(deptMapper.selectDescendantsMysqlForUpdate(2L)).thenReturn(List.of());
+        this.stubScopedDepts(oldDept);
+        this.stubUserContext(DataScopeEnum.ALL, 2L, "qa_scope");
+        DeptReq req = deptReq("研发部", 3L, DisEnableStatusEnum.ENABLE);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> deptService
+            .beforeUpdate(req, 2L));
+        assertEquals("部门层级数据已损坏，操作已拒绝", exception.getMessage());
+        verify(deptMapper, never()).updateById(anyCollection());
+    }
+
+    @Test
     void shouldRejectDisableWithEnabledChildren() {
         DeptDO oldDept = dept(1L, "研发中心", false, DisEnableStatusEnum.ENABLE, 0L);
-        stubVisibleAndLocked(oldDept);
+        this.stubLockedDepts(oldDept);
+        this.stubScopedDepts(oldDept);
+        this.stubUserContext(DataScopeEnum.DEPT, 1L, "qa_scope");
         stubDatabaseTypeFallback();
         when(deptMapper.selectDescendantsMysqlForUpdate(1L)).thenReturn(List.of(childDept(
             DisEnableStatusEnum.ENABLE)));
@@ -466,7 +646,9 @@ class DeptServiceImplTest {
     @Test
     void shouldRejectEnableWithDisabledParent() {
         DeptDO oldDept = dept(2L, "研发一部", false, DisEnableStatusEnum.DISABLE, 1L);
-        stubVisibleAndLocked(oldDept);
+        this.stubLockedDepts(oldDept);
+        this.stubScopedDepts(oldDept);
+        this.stubUserContext(DataScopeEnum.DEPT, 2L, "qa_scope");
         stubDatabaseTypeFallback();
         when(deptMapper.selectDescendantsMysqlForUpdate(2L)).thenReturn(List.of());
         DeptDO parent = dept(1L, "研发中心", false, DisEnableStatusEnum.DISABLE, 0L);
@@ -533,7 +715,9 @@ class DeptServiceImplTest {
     void shouldRejectDeleteSystemDept() {
         ReflectionTestUtils.setField(deptService, "userService", userService);
         DeptDO systemDept = dept(1L, "研发中心", true, DisEnableStatusEnum.ENABLE, 0L);
-        when(deptMapper.selectList(any())).thenReturn(List.of(systemDept));
+        this.stubLockedDepts(systemDept);
+        this.stubScopedDepts(systemDept);
+        this.stubUserContext(DataScopeEnum.ALL, 1L, "qa_scope");
         List<Long> ids = List.of(1L);
 
         BusinessException exception = assertThrows(BusinessException.class, () -> deptService
@@ -545,7 +729,6 @@ class DeptServiceImplTest {
     @Test
     void shouldRejectDeleteOutsideScope() {
         ReflectionTestUtils.setField(deptService, "userService", userService);
-        when(deptMapper.selectList(any())).thenReturn(List.of());
         List<Long> ids = List.of(1L);
 
         BusinessException exception = assertThrows(BusinessException.class, () -> deptService
@@ -554,11 +737,26 @@ class DeptServiceImplTest {
     }
 
     @Test
+    void shouldRejectDeleteWhenObjectScopeMissing() {
+        ReflectionTestUtils.setField(deptService, "userService", userService);
+        DeptDO dept = dept(1L, "研发中心", false, DisEnableStatusEnum.ENABLE, 0L);
+        this.stubLockedDepts(dept);
+        this.stubScopedDepts();
+        this.stubUserContext(DataScopeEnum.ALL, 1L, "qa_scope");
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> deptService
+            .beforeDelete(List.of(1L)));
+        assertEquals("所选部门不在当前用户可操作的部门范围内", exception.getMessage());
+        verifyNoInteractions(roleDeptService);
+    }
+
+    @Test
     void shouldRejectDeleteWithChildren() {
         ReflectionTestUtils.setField(deptService, "userService", userService);
         DeptDO dept = dept(1L, "研发中心", false, DisEnableStatusEnum.ENABLE, 0L);
-        when(deptMapper.selectList(any())).thenReturn(List.of(dept));
-        when(deptMapper.selectByIdsForUpdate(anyCollection())).thenReturn(List.of(dept));
+        this.stubLockedDepts(dept);
+        this.stubScopedDepts(dept);
+        this.stubUserContext(DataScopeEnum.ALL, 1L, "qa_scope");
         stubDatabaseTypeFallback();
         when(deptMapper.selectDescendantsMysqlForUpdate(1L)).thenReturn(List.of(childDept(
             DisEnableStatusEnum.ENABLE)));
@@ -574,8 +772,9 @@ class DeptServiceImplTest {
         ReflectionTestUtils.setField(deptService, "userService", userService);
         ReflectionTestUtils.setField(deptService, "onlineUserService", onlineUserService);
         DeptDO dept = dept(1L, "研发中心", false, DisEnableStatusEnum.ENABLE, 0L);
-        when(deptMapper.selectList(any())).thenReturn(List.of(dept));
-        when(deptMapper.selectByIdsForUpdate(anyCollection())).thenReturn(List.of(dept));
+        this.stubLockedDepts(dept);
+        this.stubScopedDepts(dept);
+        this.stubUserContext(DataScopeEnum.ALL, 1L, "qa_scope");
         stubDatabaseTypeFallback();
         when(deptMapper.selectDescendantsMysqlForUpdate(1L)).thenReturn(List.of());
         when(userService.countByDeptIds(List.of(1L))).thenReturn(3L);
@@ -591,8 +790,9 @@ class DeptServiceImplTest {
     void shouldDeleteRoleDeptRelationAfterChecksPass() {
         ReflectionTestUtils.setField(deptService, "userService", userService);
         DeptDO dept = dept(1L, "研发中心", false, DisEnableStatusEnum.ENABLE, 0L);
-        when(deptMapper.selectList(any())).thenReturn(List.of(dept));
-        when(deptMapper.selectByIdsForUpdate(anyCollection())).thenReturn(List.of(dept));
+        this.stubLockedDepts(dept);
+        this.stubScopedDepts(dept);
+        this.stubUserContext(DataScopeEnum.ALL, 1L, "qa_scope");
         stubDatabaseTypeFallback();
         when(deptMapper.selectDescendantsMysqlForUpdate(1L)).thenReturn(List.of());
         when(userService.countByDeptIds(List.of(1L))).thenReturn(0L);
@@ -609,6 +809,10 @@ class DeptServiceImplTest {
     }
 
     private void stubUserContext(DataScopeEnum dataScope, Long deptId, String roleCode) {
+        this.stubUserContext(deptId, new RoleContext(9L, roleCode, dataScope));
+    }
+
+    private void stubUserContext(Long deptId, RoleContext... roles) {
         userContextHolderMock = mockStatic(UserContextHolder.class);
         TenantExtensionProperties tenantProperties = mock(TenantExtensionProperties.class);
         springUtilMock.when(() -> SpringUtil.getBean(TenantExtensionProperties.class))
@@ -616,7 +820,7 @@ class DeptServiceImplTest {
         UserContext context = new UserContext();
         context.setId(1L);
         context.setDeptId(deptId);
-        context.setRoles(Set.of(new RoleContext(9L, roleCode, dataScope)));
+        context.setRoles(Set.of(roles));
         userContextHolderMock.when(UserContextHolder::getContext).thenReturn(context);
     }
 
@@ -647,9 +851,12 @@ class DeptServiceImplTest {
         return req;
     }
 
-    private void stubVisibleAndLocked(DeptDO... depts) {
-        when(deptMapper.selectList(any())).thenReturn(List.of(depts));
+    private void stubLockedDepts(DeptDO... depts) {
         when(deptMapper.selectByIdsForUpdate(anyCollection())).thenReturn(List.of(depts));
+    }
+
+    private void stubScopedDepts(DeptDO... depts) {
+        when(deptMapper.selectByIdsForUpdateScoped(anyCollection())).thenReturn(List.of(depts));
     }
 
     private void stubDatabaseTypeFallback() {

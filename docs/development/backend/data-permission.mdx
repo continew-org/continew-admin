@@ -25,7 +25,7 @@ description: 角色数据范围、数据规则与字段访问策略如何在 Map
 
 `CUSTOM` 的部门集合来自角色「数据权限」页签中的自定义部门，保存时写入 `sys_role_dept` 关联表。用户持多个角色时，各角色的条件按 OR 归并；任一角色为 `ALL` 时直接放行全部数据。
 
-上表的 `dept_id` 是用户资源的组织列。部门资源（`system.dept`）以部门表自身的 `id` 作为组织列：`SELF` 与 `DEPT` 都表示当前用户所属部门，`DEPT_AND_CHILD` 匹配该部门及其完整子树，`CUSTOM` 取 `sys_role_dept.dept_id`。因此 `DeptDataPermissionHandler` 单独构建 `id = ?`、`id IN (SELECT id FROM sys_dept ...)` 与 `id IN (SELECT dept_id FROM sys_role_dept ...)`，不复用用户资源的列假设。
+上表的 `dept_id` 是用户资源的组织列。部门资源（`system.dept`）以部门表自身的 `id` 作为组织列，`AdminDataPermissionHandler` 复用 Starter 的 `DefaultDataPermissionHandler` 并覆盖 `@DataPermission(deptId = "id")`，再通过局部包装把 `SELF` 映射为 `DEPT`（两者都指向当前用户所属部门）；`DEPT`、`DEPT_AND_CHILD`、`SELF`、`ALL` 由 Starter 生成。`CUSTOM` 由 admin 单独构造 `id IN (SELECT dept_id FROM sys_role_dept WHERE role_id IN (...))`：Starter 的 CUSTOM 模板对内外两侧使用同一个 `deptId` 列，而部门资源外侧是 `id`、子查询内侧是 `sys_role_dept.dept_id`，不能共用。普通主体访问部门资源时必须具备所属部门，即使角色范围为 `ALL` 也失败关闭，避免缺少组织上下文时推导出全租户。
 
 ## 过滤入口
 
@@ -238,7 +238,9 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 角色侧解绑只允许操作范围内的关联用户，批次内越界即整批拒绝。用户角色或部门变更、角色侧解绑成功后，均通过 `TransactionUtils.afterCommit` 刷新在线用户会话中的角色、权限与部门快照，回滚时不写入会话；旧令牌下一次请求按新范围过滤。
 
-部门写入同样先解析完整影响集再落库。`DeptMapper.selectList`（含分页重载）标注部门资源，业务读取与写入前的范围校验走受保护查询；`selectAllInternal`、`selectByIdForUpdate`、`selectByIdsForUpdate`、`selectDescendants*` 等固定用途查询不套业务数据范围，只保留租户边界，用于导航祖先、锁定行、校验层级与枚举影响集。移动部门时按 ID 升序锁定当前行与目标上级，拒绝移动到自身或下级，并在同一事务内重写完整子树的 `ancestors`；禁用、删除前锁定完整子树，分别要求先禁用下级、先清空下级与直属用户。锁定 ID 统一排序以避免双事务交叉移动/删除时形成环，认证策略锁只负责会话刷新目标，不替代业务行的 `FOR UPDATE`。部门禁用成功后在事务提交后踢出直属用户，回滚不刷新会话。
+部门写入同样先解析完整影响集再落库。`DeptMapper.selectList`（含分页重载）标注部门资源，业务读取与写入前的范围校验走受保护查询；`selectAllInternal`、`selectByIdsInternal`、`selectByIdForUpdate`、`selectByIdsForUpdate`、`selectDescendants*` 等固定用途查询不套业务数据范围，只保留租户边界，用于导航祖先、锁定行、校验层级与枚举影响集；业务读取后的导航祖先补全按 ID 分批取行，不读取整租户部门表。移动部门时先按 ID 升序锁定当前行与目标上级，再锁定完整子树并逐节点核对可管理范围，任一节点越界即拒绝整个移动，事务内重写整棵子树的 `ancestors`；禁用、删除前锁定完整子树，分别要求先禁用下级、先清空下级与直属用户。锁后范围复核使用锁定读到的当前行，不依赖锁前查询或一级缓存结果；锁定 ID 统一排序以避免双事务交叉移动/删除时形成环，认证策略锁只负责会话刷新目标，不替代业务行的 `FOR UPDATE`。部门禁用成功后在事务提交后失效直属用户的刷新会话，回滚不刷新会话；`jwt-simple` 模式下已签发的 Access Token 仍会按原有效期可用。
+
+编辑部门或用户时，若原上级/原所属部门不在当前可操作树内，前端会在选择数据中补一个禁用的原归属节点用于回显；未改动归属时按原值提交，后端只在归属实际变化时校验新目标的可管理范围。
 
 ## 使用现状
 
@@ -252,14 +254,13 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 | 测试 | 锁定的行为 |
 |:-----|:-----------|
-| `AdminDataPermissionHandlerTest` | 身份真值表、ALL 短路、规则与数据范围 OR 合并、失败关闭 |
+| `AdminDataPermissionHandlerTest` | 身份真值表、ALL 短路、规则与数据范围 OR 合并、部门资源 SELF→DEPT 映射、CUSTOM 子查询列与缺失部门上下文失败关闭 |
 | `DataRuleSqlBuilderTest` / `DataRuleServiceImplValidationTest` | 运算符与值类型、加密字段限制、非法条件拒绝 |
 | `DataPermissionEncryptedRuleIntegrationTest` | 库内确为密文；`EQ`、`NE`、`IN`、`NOT_IN` 真实密文命中；未登录、上下文缺失、资源停用失败关闭 |
 | `DataPermissionDeptScopeIntegrationTest` / `DataPermissionScopeIntegrationTest` | 五种范围中的 DEPT、DEPT_AND_CHILD、SELF、CUSTOM，多角色并集与联表分页 |
 | `DataPermissionDeptResourceIntegrationTest` | 部门资源以 `sys_dept.id` 过滤：DEPT/SELF 本部门、DEPT_AND_CHILD 子树、CUSTOM 取 `sys_role_dept`；内部查询保留租户边界且不套数据范围 |
-| `DeptDataPermissionHandlerTest` | 部门资源 SELF/DEPT/子树/CUSTOM 的 SQL 片段、MySQL 与 PostgreSQL 方言、ALL 短路与无可用角色失败关闭 |
 | `DeptManageableScopeIntegrationTest` | 目标部门校验对五种范围、超级管理员、租户管理员豁免与不存在部门的判定；三类树的可选节点与导航节点标记 |
-| `DeptServiceImplTest` | 目标部门校验、选树导航、创建/移动/禁用/删除边界、子树祖先重写与提交后会话刷新 |
+| `DeptServiceImplTest` | 目标部门校验、选树导航、创建/移动/禁用/删除边界、移动影响集越界整单拒绝、子树祖先重写与提交后会话刷新 |
 | `DataPermissionMapperScopeTest` | 哪些 Mapper 方法真正标注并进入拦截范围，含角色成员分页与唯一字段冲突探测 |
 | `DataPermissionBoundaryApiTest` | HTTP 层未认证、会话上下文缺失、资源停用、字典入口、合法/缺失/伪造签名入口的拒绝与放行及无副作用 |
 | `EntryClassificationMatrixTest` / `RouteInventoryEnabledPluginIntegrationTest` | 入口分类矩阵覆盖全部默认 Handler，调度启用/禁用状态与内部调用单独登记 |

@@ -37,6 +37,7 @@ import {
   type UserStatus
 } from '@/lib/api/user'
 import { encryptByRsa } from '@/lib/crypto'
+import { withOriginalDept } from '@/lib/dept-tree'
 import { PASSWORD_PATTERN } from '@/lib/password'
 
 import { genderLabel } from './user-display'
@@ -204,6 +205,17 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
     queryFn: ({ signal }) => getUserDeptTargetTree(signal),
     enabled: open
   })
+
+  // 原所属部门可能不在可分配域内，补一个禁用节点让编辑态显示原归属而不是空值
+  const deptTreeData = React.useMemo(() => {
+    const originalName = detail.data?.deptName?.trim()
+
+    return withOriginalDept(
+      depts.data ?? [],
+      detail.data?.deptId,
+      originalName ? t('user.deptOutsideScopeNamed', { name: originalName }) : t('user.deptOutsideScope')
+    )
+  }, [depts.data, detail.data?.deptId, detail.data?.deptName, t])
 
   const toUserReq = (values: FormValues): UserReq => ({
     nickname: values.nickname.trim(),
@@ -422,7 +434,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
                     {isRequired('deptId') && <RequiredMark />}
                   </FieldLabel>
                   <DeptTreeSelect
-                    data={depts.data}
+                    data={deptTreeData}
                     loading={depts.isPending}
                     disabled={depts.isPending || depts.isError}
                     value={field.state.value}

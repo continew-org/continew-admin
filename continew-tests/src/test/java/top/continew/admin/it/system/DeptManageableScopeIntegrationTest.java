@@ -29,6 +29,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.common.constant.DataResourceConstants;
 import top.continew.admin.common.context.RoleContext;
@@ -68,9 +69,13 @@ class DeptManageableScopeIntegrationTest extends BaseIntegrationTest {
     private static final Long SICHUAN_DEPT_ID = 547887852587843597L;
     private static final Long CUSTOM_ROLE_ID = 547888897925840927L;
     private static final Long MISSING_DEPT_ID = 990000000000000099L;
+    private static final Long DISABLED_DEPT_ID = 990000000000000098L;
 
     @Autowired
     private DeptService deptService;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private SaTokenContext originalSaTokenContext;
 
@@ -88,6 +93,7 @@ class DeptManageableScopeIntegrationTest extends BaseIntegrationTest {
         SaTokenContextMockUtil.clearContext();
         SaManager.setSaTokenContext(originalSaTokenContext);
         UserContextHolder.clearContext();
+        jdbcTemplate.update("DELETE FROM sys_dept WHERE id = ?", DISABLED_DEPT_ID);
     }
 
     @Test
@@ -172,6 +178,46 @@ class DeptManageableScopeIntegrationTest extends BaseIntegrationTest {
         assertThat(this.findDept(tree, TIANJIN_DEPT_ID).getNavigationOnly()).isNull();
         assertThat(this.findDept(tree, SICHUAN_DEPT_ID).getNavigationOnly()).isNull();
         assertThat(this.findDept(tree, TEST_DEPT_ID).getNavigationOnly()).isNull();
+    }
+
+    @Test
+    void allScopeTreeWithoutDeptShouldFailClosed() {
+        setUpContext(DataScopeEnum.ALL, null);
+
+        assertThatThrownBy(() -> this.loadTree(() -> deptService
+            .listManageableDeptTree(DataResourceConstants.USER)))
+            .isInstanceOf(BusinessException.class)
+            .hasMessage("用户上下文缺失或损坏");
+    }
+
+    @Test
+    void treeShouldRejectUnavailableResource() {
+        setUpContext(DataScopeEnum.DEPT, ROOT_DEPT_ID);
+
+        assertThatThrownBy(() -> this.loadTree(() -> deptService
+            .listManageableDeptTree("system.unknown")))
+            .isInstanceOf(BusinessException.class)
+            .hasMessage("数据资源不存在或已停用：system.unknown");
+    }
+
+    @Test
+    void disabledTargetDeptShouldBeRejected() {
+        this.insertDisabledDept();
+        setUpContext(DataScopeEnum.ALL, ROOT_DEPT_ID);
+
+        assertThatThrownBy(() -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> deptService
+            .checkManageableDepts(List.of(DISABLED_DEPT_ID), DataResourceConstants.USER)))
+            .isInstanceOf(BusinessException.class)
+            .hasMessage("目标部门已禁用，请选择启用状态的部门");
+    }
+
+    private void insertDisabledDept() {
+        jdbcTemplate.update(
+            "INSERT INTO sys_dept (id, name, parent_id, ancestors, sort, status, is_system, "
+                + "create_user, create_time, deleted, tenant_id) "
+                + "VALUES (?, ?, ?, ?, 999, 2, b'0', 1, NOW(), 0, 0)",
+            DISABLED_DEPT_ID, "qa_disabled_" + System.nanoTime(), ROOT_DEPT_ID, "0,"
+                + ROOT_DEPT_ID);
     }
 
     private List<DeptResp> loadTree(Supplier<List<DeptResp>> loader) {

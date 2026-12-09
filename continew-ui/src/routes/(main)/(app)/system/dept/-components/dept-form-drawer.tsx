@@ -32,7 +32,7 @@ import {
   type DeptResp,
   updateDept
 } from '@/lib/api/dept'
-import { toDeptNodeData } from '@/lib/dept-tree'
+import { toDeptNodeData, withOriginalDept } from '@/lib/dept-tree'
 
 const formSchema = z.object({
   parentId: z
@@ -92,7 +92,12 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, onClose }: DeptF
     queryFn: ({ signal }) => getDeptTargetTree(signal),
     enabled: open
   })
-  const targetTreeData = targetTree.data ?? []
+  const targetTreeData = React.useMemo(() => targetTree.data ?? [], [targetTree.data])
+  // 原上级可能不在可操作域内，补一个禁用节点让编辑态显示原归属而不是空值
+  const parentTreeData = React.useMemo(
+    () => withOriginalDept(targetTreeData, detailQuery.data?.parentId, t('dept.originalParentOutsideScope')),
+    [targetTreeData, detailQuery.data?.parentId, t]
+  )
 
   const form = useForm({
     defaultValues: EMPTY_FORM,
@@ -217,7 +222,7 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, onClose }: DeptF
                         <ParentTreeSelect
                           value={field.state.value}
                           onChange={next => field.handleChange(next ?? '')}
-                          data={targetTreeData}
+                          data={parentTreeData}
                           currentId={deptId}
                           toNodeData={toDeptNodeData}
                           disabled={isSubmitting || targetTree.isPending}

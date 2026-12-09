@@ -142,6 +142,27 @@ class DataPermissionDeptResourceIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void scopedLockingQueryShouldKeepDeptScope() {
+        this.insertProbeData();
+        this.setUpContext(DataScopeEnum.DEPT, parentId);
+
+        List<DeptDO> visible = this.selectVisibleForUpdate();
+
+        assertThat(visible).extracting(DeptDO::getId).containsExactly(parentId);
+    }
+
+    @Test
+    void scopedLockingQueryShouldKeepCustomScope() {
+        this.insertProbeData();
+        this.insertRole(DataScopeEnum.CUSTOM, childId);
+        this.setUpContext(DataScopeEnum.CUSTOM, parentId);
+
+        List<DeptDO> visible = this.selectVisibleForUpdate();
+
+        assertThat(visible).extracting(DeptDO::getId).containsExactly(childId);
+    }
+
+    @Test
     void internalQueriesShouldKeepTenantBoundaryWithoutDataScope() {
         this.insertProbeData();
         this.setUpContext(DataScopeEnum.DEPT, parentId);
@@ -158,6 +179,13 @@ class DataPermissionDeptResourceIntegrationTest extends BaseIntegrationTest {
     private List<DeptDO> selectVisible() {
         AtomicReference<List<DeptDO>> visibleRef = new AtomicReference<>();
         TenantUtils.execute(DEFAULT_TENANT_ID, () -> visibleRef.set(deptMapper.selectList(null)));
+        return visibleRef.get();
+    }
+
+    private List<DeptDO> selectVisibleForUpdate() {
+        AtomicReference<List<DeptDO>> visibleRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> visibleRef.set(deptMapper
+            .selectByIdsForUpdateScoped(List.of(parentId, childId, siblingId))));
         return visibleRef.get();
     }
 

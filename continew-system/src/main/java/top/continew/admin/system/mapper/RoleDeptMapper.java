@@ -21,6 +21,7 @@ import org.apache.ibatis.annotations.Select;
 import top.continew.admin.system.model.entity.RoleDeptDO;
 import top.continew.starter.data.mapper.BaseMapper;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -39,4 +40,24 @@ public interface RoleDeptMapper extends BaseMapper<RoleDeptDO> {
      */
     @Select("SELECT dept_id FROM sys_role_dept WHERE role_id = #{roleId}")
     List<Long> selectDeptIdByRoleId(@Param("roleId") Long roleId);
+
+    /**
+     * 按角色与部门集合锁定查询关联
+     *
+     * @param roleIds 角色 ID 集合
+     * @param deptIds 部门 ID 集合
+     * @return 部门 ID 列表
+     * @since 5.0.0
+     */
+    @Select("""
+        <script>
+        SELECT dept_id FROM sys_role_dept WHERE role_id IN
+        <foreach collection="roleIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+        AND dept_id IN
+        <foreach collection="deptIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+        FOR UPDATE
+        </script>
+        """)
+    List<Long> selectDeptIdsByRoleIdsAndDeptIdsForUpdate(@Param("roleIds") Collection<Long> roleIds,
+        @Param("deptIds") Collection<Long> deptIds);
 }

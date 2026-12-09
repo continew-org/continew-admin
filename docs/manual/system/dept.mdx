@@ -27,10 +27,10 @@ description: 树形组织架构的维护，支撑用户归属、数据权限与�
 
 部门支持任意层级嵌套。`ancestors` 字段在新增、调整层级时由后端重算，数据权限取值为「本部门及以下」（`DataScopeEnum.DEPT_AND_CHILD`）时依赖该字段做前缀匹配，避免逐层递归查询。
 
-新增或调整部门时，上级部门选项目录由 `GET /system/dept/target/tree` 提供，只包含当前用户可管理的部门；为保持层级可达而补全的祖先标记为 `navigationOnly`，在前端不可选择。用户新增或迁移时的部门选项使用 `GET /system/user/dept/tree`，两者都不等同于部门列表的可见范围。
+新增或调整部门时，上级部门选项目录由 `GET /system/dept/target/tree` 提供，只包含当前用户可管理的部门；为保持层级可达而补全的祖先标记为 `navigationOnly`，在前端不可选择。用户新增或迁移时的部门选项使用 `GET /system/user/dept/tree`，两者都不等同于部门列表的可见范围。编辑已存在的部门或用户时，如果原上级/原所属部门不在当前可操作树内，前端会补一个禁用的原归属节点用于回显，归属未改动时按原值提交，只有实际改动归属才校验新目标。
 
 <Callout type="warn">
-删除部门前需要确认两件事：部门下没有子部门，且没有用户挂在该部门（`sys_user.dept_id`）。禁用部门会立即强退其直属用户的在线会话（`DeptServiceImpl`），且登录、令牌刷新时都会校验部门状态（`AuthTokenServiceImpl#checkUserStatus`），所属部门被禁用的账号无法登录。该部门也会在部门下拉树中不再可选。
+删除部门前需要确认两件事：部门下没有子部门，且没有用户挂在该部门（`sys_user.dept_id`）。禁用部门后，其直属用户的刷新会话在事务提交后失效（`DeptServiceImpl`），登录与令牌刷新都会校验部门状态（`AuthTokenServiceImpl#checkUserStatus`），所属部门被禁用的账号无法登录；`jwt-simple` 模式下已签发的 Access Token 不依赖刷新会话，在有效期内仍会被接受，需等待其过期。该部门也会在部门下拉树中不再可选。
 </Callout>
 
 ## 与数据权限的关系

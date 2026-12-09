@@ -64,8 +64,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
 
@@ -96,6 +94,8 @@ public class DeptServiceImpl
         this.checkManageableDepts(List.of(req.getParentId()), DataResourceConstants.DEPT);
         DeptDO parent = baseMapper.selectByIdForUpdate(req.getParentId());
         AdminMessages.check(parent == null, "system.dept.parentMissing");
+        AdminMessages.check(!this.ancestorsEndWith(parent.getAncestors(), parent.getParentId()),
+            "system.dept.hierarchyCorrupted");
         this.checkNameRepeat(req.getName(), req.getParentId(), null);
         req.setAncestors("%s,%s".formatted(parent.getAncestors(), parent.getId()));
     }
@@ -109,10 +109,6 @@ public class DeptServiceImpl
 
     @Override
     public void beforeUpdate(DeptReq req, Long id) {
-        // 对象范围决定能否操作已有部门，数据规则可额外放行，但不扩大目标组织域
-        boolean visible = !baseMapper.selectList(Wrappers.<DeptDO>lambdaQuery()
-            .eq(DeptDO::getId, id)).isEmpty();
-        AdminMessages.check(!visible, "system.dept.outOfScope");
         AdminMessages.check(ObjectUtil.equal(req.getParentId(), id), "system.dept.cycle");
         List<Long> lockIds = new ArrayList<>(List.of(id, req.getParentId()));
         lockIds = lockIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
@@ -131,10 +127,25 @@ public class DeptServiceImpl
             AdminMessages.check(ObjectUtil.notEqual(req.getParentId(), oldParentId),
                 "system.dept.builtInMove", oldName);
         }
-        if (ObjectUtil.notEqual(newStatus, oldDept.getStatus())) {
-            // 锁定完整子树，避免检查通过后并发新增启用中的下级
-            List<DeptDO> children = this.queryDescendants(id, true);
-            long enabledChildrenCount = children.stream()
+        boolean statusChanged = ObjectUtil.notEqual(newStatus, oldDept.getStatus());
+        String newAncestors = null;
+        if (parentChanged) {
+            DeptDO newParent = lockedDepts.get(req.getParentId());
+            AdminMessages.check(newParent == null, "system.dept.parentMissing");
+            AdminMessages.check(this.containsDept(newParent.getAncestors(), id),
+                "system.dept.cycle");
+            AdminMessages.check(!this.ancestorsEndWith(newParent.getAncestors(), newParent
+                .getParentId()), "system.dept.hierarchyCorrupted");
+            this.assertTargetDomain(List.of(newParent), DataResourceConstants.DEPT);
+            newAncestors = "%s,%s".formatted(newParent.getAncestors(), newParent.getId());
+        }
+        List<DeptDO> lockedDescendants = statusChanged || parentChanged
+            ? this.queryDescendants(id, true)
+            : Collections.emptyList();
+        // 迁移会重写整棵子树，影响集锁定后按同源业务条件整笔复核，任一节点不可见即拒绝
+        this.assertObjectScope(this.impactDeptIds(id, lockedDescendants, parentChanged));
+        if (statusChanged) {
+            long enabledChildrenCount = lockedDescendants.stream()
                 .filter(dept -> DisEnableStatusEnum.ENABLE.equals(dept.getStatus()))
                 .count();
             AdminMessages.check(DisEnableStatusEnum.DISABLE
@@ -147,13 +158,7 @@ public class DeptServiceImpl
                     "system.dept.enableParentsFirst", oldName);
         }
         if (parentChanged) {
-            this.checkManageableDepts(List.of(req.getParentId()), DataResourceConstants.DEPT);
-            DeptDO newParent = lockedDepts.get(req.getParentId());
-            AdminMessages.check(newParent == null, "system.dept.parentMissing");
-            AdminMessages.check(this.containsDept(newParent.getAncestors(), id),
-                "system.dept.cycle");
-            String newAncestors = "%s,%s".formatted(newParent.getAncestors(), newParent.getId());
-            this.updateDescendantsAncestors(id, oldDept.getAncestors(), newAncestors);
+            this.updateDescendantsAncestors(lockedDescendants, oldDept, newAncestors);
             req.setAncestors(newAncestors);
         }
         this.checkNameRepeat(req.getName(), req.getParentId(), id);
@@ -179,17 +184,16 @@ public class DeptServiceImpl
         if (distinctIds.isEmpty()) {
             return;
         }
-        List<DeptDO> visibleDepts = baseMapper.selectList(Wrappers.<DeptDO>lambdaQuery()
-            .in(DeptDO::getId, distinctIds));
-        AdminMessages.check(visibleDepts.size() != distinctIds.size(), "system.dept.outOfScope");
-        Optional<DeptDO> isSystemData = visibleDepts.stream()
+        // 以锁定后的当前行同时完成存在性与同源范围复核，避免锁前过滤结果在等待期间过期
+        List<DeptDO> lockedDepts = baseMapper.selectByIdsForUpdate(distinctIds);
+        AdminMessages.check(lockedDepts.size() != distinctIds.size(), "system.dept.outOfScope");
+        this.assertObjectScope(distinctIds);
+        Optional<DeptDO> isSystemData = lockedDepts.stream()
             .filter(dept -> Boolean.TRUE.equals(dept.getIsSystem()))
             .findFirst();
         AdminMessages.check(isSystemData.isPresent(), "system.dept.builtInDelete",
             isSystemData.orElseGet(DeptDO::new)
                 .getName());
-        List<DeptDO> lockedDepts = baseMapper.selectByIdsForUpdate(distinctIds);
-        AdminMessages.check(lockedDepts.size() != distinctIds.size(), "system.dept.outOfScope");
         for (Long deptId : distinctIds) {
             AdminMessages.check(!this.queryDescendants(deptId, true).isEmpty(),
                 "system.dept.hasChildren");
@@ -249,23 +253,111 @@ public class DeptServiceImpl
         if (distinctDeptIds.isEmpty()) {
             return;
         }
-        AdminMessages.check(this.listByIds(distinctDeptIds).size() != distinctDeptIds.size(),
+        // 与部门删除、禁用、移动共享行锁：用户归属变更先锁定目标部门，再写入归属
+        List<DeptDO> lockedDepts = baseMapper.selectByIdsForUpdate(distinctDeptIds);
+        AdminMessages.check(lockedDepts.size() != distinctDeptIds.size(),
             "system.dept.unavailable");
+        this.assertTargetDomain(lockedDepts, resourceKey);
+    }
+
+    /**
+     * 汇总迁移操作的对象影响集
+     *
+     * @param id             被迁移部门 ID
+     * @param descendants    已锁定的下级部门
+     * @param parentChanged  是否发生上级变更
+     * @return 影响集部门 ID
+     */
+    private Set<Long> impactDeptIds(Long id, List<DeptDO> descendants, boolean parentChanged) {
+        Set<Long> impactDeptIds = new HashSet<>();
+        impactDeptIds.add(id);
+        if (parentChanged) {
+            descendants.forEach(dept -> impactDeptIds.add(dept.getId()));
+        }
+        return impactDeptIds;
+    }
+
+    /**
+     * 按业务读取同源的范围条件复核对象可见性（调用方须已锁定完整影响集）
+     *
+     * <p>该查询携带与列表读取相同的资源注解与行锁，在 RR 下为当前读，并复用 Starter
+     * 角色范围与数据规则，不依赖锁前的普通查询或事务快照。</p>
+     *
+     * @param deptIds 影响集部门 ID
+     */
+    private void assertObjectScope(Collection<Long> deptIds) {
+        if (CollUtil.isEmpty(deptIds)) {
+            return;
+        }
+        Set<Long> distinctDeptIds = new HashSet<>(deptIds);
+        List<DeptDO> visibleDepts = baseMapper.selectByIdsForUpdateScoped(distinctDeptIds);
+        AdminMessages.check(visibleDepts.size() != distinctDeptIds.size(),
+            "system.dept.outOfScope");
+    }
+
+    /**
+     * 校验目标部门是否位于当前用户可写入的组织域（调用方须已锁定目标行）
+     *
+     * <p>组织域只由角色数据范围与所属部门界定；数据规则可扩大读取面，不能扩张写入目标。
+     * 目标行来自锁定查询，祖先链与状态均为当前读。</p>
+     *
+     * @param targets     已锁定的目标部门
+     * @param resourceKey 资源标识
+     */
+    private void assertTargetDomain(Collection<DeptDO> targets, String resourceKey) {
+        if (CollUtil.isEmpty(targets)) {
+            return;
+        }
+        this.checkTargetEnabled(targets);
         UserContext userContext = this.requireUserContext();
         if (userContext.isSuperAdmin()) {
             return;
         }
         Set<RoleContext> roles = this.requireAssignedRoles(userContext);
-        if (userContext.isTenantAdmin() && this.isAdminExempt(resourceKey)) {
+        boolean adminExempt = this.isAdminExempt(resourceKey);
+        if (userContext.isTenantAdmin() && adminExempt) {
             return;
         }
-        if (this.hasAllDataScope(roles)) {
+        // 未豁免的租户管理员由资源规则决定行可见性，ALL 角色范围不能据此扩张写入目标
+        boolean allAllowed = this.hasAllDataScope(roles) && !userContext.isTenantAdmin();
+        AdminMessages.check((DataResourceConstants.DEPT.equals(resourceKey) || allAllowed)
+            && userContext.getDeptId() == null, "system.dataPermission.contextMissing");
+        if (allAllowed) {
             return;
         }
-        Set<Long> manageableDeptIds = this.listManageableDeptIds(userContext, roles);
-        AdminMessages.check(
-            distinctDeptIds.stream().anyMatch(id -> !manageableDeptIds.contains(id)),
-            "system.user.deptOutOfScope");
+        Set<Long> targetIds = targets.stream().map(DeptDO::getId).collect(Collectors.toSet());
+        Set<Long> allowedDeptIds = new HashSet<>();
+        Long ownDeptId = userContext.getDeptId();
+        for (RoleContext role : roles) {
+            DataScopeEnum dataScope = role.getDataScope();
+            if (DataScopeEnum.DEPT.equals(dataScope) || DataScopeEnum.SELF.equals(dataScope)) {
+                this.addOwnDept(allowedDeptIds, ownDeptId);
+            } else if (DataScopeEnum.DEPT_AND_CHILD.equals(dataScope) && ownDeptId != null) {
+                allowedDeptIds.add(ownDeptId);
+                for (DeptDO target : targets) {
+                    if (this.isWithinAncestors(target.getAncestors(), ownDeptId)) {
+                        allowedDeptIds.add(target.getId());
+                    }
+                }
+            }
+        }
+        Set<Long> customRoleIds = roles.stream()
+            .filter(role -> DataScopeEnum.CUSTOM.equals(role.getDataScope()))
+            .map(RoleContext::getId)
+            .collect(Collectors.toSet());
+        if (CollUtil.isNotEmpty(customRoleIds)) {
+            // 锁定关联行：并发移除自定义范围时，目标校验立即感知而非读取旧快照
+            allowedDeptIds.addAll(roleDeptService.listDeptIdByRoleIdsForUpdate(customRoleIds,
+                targetIds));
+        }
+        AdminMessages.check(targetIds.stream().anyMatch(targetId -> !allowedDeptIds.contains(
+            targetId)), "system.user.deptOutOfScope");
+    }
+
+    private void checkTargetEnabled(Collection<DeptDO> targets) {
+        AdminMessages.check(targets.stream()
+            .anyMatch(target -> DisEnableStatusEnum.DISABLE.equals(target.getStatus())),
+            "system.dept.targetDisabled");
     }
 
     @Override
@@ -275,8 +367,14 @@ public class DeptServiceImpl
             return this.buildDeptTree(null);
         }
         Set<RoleContext> roles = this.requireAssignedRoles(userContext);
-        if ((userContext.isTenantAdmin() && this.isAdminExempt(resourceKey))
-            || this.hasAllDataScope(roles)) {
+        boolean adminExempt = this.isAdminExempt(resourceKey);
+        if (userContext.isTenantAdmin() && adminExempt) {
+            return this.buildDeptTree(null);
+        }
+        boolean allAllowed = this.hasAllDataScope(roles) && !userContext.isTenantAdmin();
+        AdminMessages.check((DataResourceConstants.DEPT.equals(resourceKey) || allAllowed)
+            && userContext.getDeptId() == null, "system.dataPermission.contextMissing");
+        if (allAllowed) {
             return this.buildDeptTree(null);
         }
         return this.buildDeptTree(this.listManageableDeptIds(userContext, roles));
@@ -411,6 +509,48 @@ public class DeptServiceImpl
     }
 
     /**
+     * 判断祖级列表中是否包含指定部门，路径损坏时拒绝
+     *
+     * @param ancestors 祖级列表
+     * @param deptId    部门 ID
+     * @return 是否包含
+     */
+    private boolean isWithinAncestors(String ancestors, Long deptId) {
+        if (ancestors == null || deptId == null) {
+            return false;
+        }
+        for (String segment : ancestors.split(",")) {
+            if (segment.isBlank()) {
+                continue;
+            }
+            try {
+                if (Long.parseLong(segment) == deptId) {
+                    return true;
+                }
+            } catch (NumberFormatException e) {
+                throw AdminMessages.business("system.dept.hierarchyCorrupted");
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 判断祖级列表末段是否等于上级 ID
+     *
+     * @param ancestors 祖级列表
+     * @param parentId  上级 ID
+     * @return 是否一致
+     */
+    private boolean ancestorsEndWith(String ancestors, Long parentId) {
+        if (ancestors == null || ancestors.isBlank() || parentId == null) {
+            return false;
+        }
+        int lastComma = ancestors.lastIndexOf(',');
+        String lastSegment = lastComma < 0 ? ancestors : ancestors.substring(lastComma + 1);
+        return String.valueOf(parentId).equals(lastSegment);
+    }
+
+    /**
      * 为已过滤的部门补全最小导航祖先
      *
      * @param scopedDepts 业务范围内的部门
@@ -420,38 +560,30 @@ public class DeptServiceImpl
         if (CollUtil.isEmpty(scopedDepts)) {
             return scopedDepts;
         }
-        Map<Long, DeptDO> allDepts = baseMapper.selectAllInternal()
-            .stream()
-            .collect(Collectors.toMap(DeptDO::getId, Function.identity()));
         Set<Long> presentIds =
             scopedDepts.stream().map(DeptResp::getId).collect(Collectors.toSet());
+        Map<Long, DeptDO> scopedEntities = baseMapper.selectByIdsInternal(presentIds)
+            .stream()
+            .collect(Collectors.toMap(DeptDO::getId, Function.identity()));
         Set<Long> navigationIds = new LinkedHashSet<>();
         for (DeptResp dept : scopedDepts) {
-            DeptDO entity = allDepts.get(dept.getId());
-            if (entity == null || entity.getAncestors() == null) {
+            DeptDO entity = scopedEntities.get(dept.getId());
+            if (entity == null) {
                 continue;
             }
-            for (String segment : entity.getAncestors().split(",")) {
-                if (segment.isBlank()) {
-                    continue;
-                }
-                try {
-                    Long ancestorId = Long.parseLong(segment);
-                    if (ancestorId > 0 && !presentIds.contains(ancestorId)) {
-                        navigationIds.add(ancestorId);
-                    }
-                } catch (NumberFormatException e) {
-                    // 忽略损坏的祖级路径，不扩大导航节点
-                }
-            }
+            this.collectAncestorIds(entity.getAncestors(), navigationIds);
         }
+        navigationIds.removeAll(presentIds);
         if (navigationIds.isEmpty()) {
             return scopedDepts;
         }
+        Map<Long, DeptDO> navigationDepts = baseMapper.selectByIdsInternal(navigationIds)
+            .stream()
+            .collect(Collectors.toMap(DeptDO::getId, Function.identity()));
         List<DeptResp> result = new ArrayList<>(scopedDepts.size() + navigationIds.size());
         result.addAll(scopedDepts);
         for (Long deptId : navigationIds) {
-            DeptDO navigationDept = allDepts.get(deptId);
+            DeptDO navigationDept = navigationDepts.get(deptId);
             if (navigationDept != null) {
                 result.add(this.toNavigationResp(navigationDept));
             }
@@ -468,6 +600,18 @@ public class DeptServiceImpl
         return resp;
     }
 
+    private DeptResp toDeptResp(DeptDO dept) {
+        DeptResp resp = new DeptResp();
+        resp.setId(dept.getId());
+        resp.setParentId(dept.getParentId());
+        resp.setName(dept.getName());
+        resp.setStatus(dept.getStatus());
+        resp.setSort(dept.getSort());
+        resp.setIsSystem(dept.getIsSystem());
+        resp.setDescription(dept.getDescription());
+        return resp;
+    }
+
     /**
      * 构建部门树
      *
@@ -475,56 +619,24 @@ public class DeptServiceImpl
      * @return 部门树
      */
     private List<DeptResp> buildDeptTree(Set<Long> allowedDeptIds) {
-        List<DeptDO> allDepts = baseMapper.selectAllInternal();
-        if (CollUtil.isEmpty(allDepts)) {
+        Map<Long, DeptDO> deptMap;
+        if (allowedDeptIds == null) {
+            deptMap = baseMapper.selectAllInternal()
+                .stream()
+                .collect(Collectors.toMap(DeptDO::getId, Function.identity()));
+        } else {
+            deptMap = this.loadDeptsWithAncestors(allowedDeptIds);
+        }
+        if (CollUtil.isEmpty(deptMap)) {
             return Collections.emptyList();
         }
-        Map<Long, DeptDO> deptMap = allDepts.stream()
-            .collect(Collectors.toMap(DeptDO::getId, Function.identity()));
-        Set<Long> includedIds = new HashSet<>();
-        if (allowedDeptIds == null) {
-            includedIds.addAll(deptMap.keySet());
-        } else {
-            includedIds.addAll(allowedDeptIds);
-            for (Long allowedId : allowedDeptIds) {
-                DeptDO dept = deptMap.get(allowedId);
-                if (dept == null || dept.getAncestors() == null) {
-                    continue;
-                }
-                for (String segment : dept.getAncestors().split(",")) {
-                    if (segment.isBlank()) {
-                        continue;
-                    }
-                    try {
-                        Long ancestorId = Long.parseLong(segment);
-                        if (ancestorId > 0) {
-                            includedIds.add(ancestorId);
-                        }
-                    } catch (NumberFormatException e) {
-                        // 忽略损坏的祖级路径
-                    }
-                }
-            }
-        }
         Map<Long, DeptResp> nodes = new LinkedHashMap<>();
-        for (DeptDO dept : allDepts) {
-            if (!includedIds.contains(dept.getId())) {
-                continue;
-            }
+        for (DeptDO dept : deptMap.values()) {
             boolean navigationOnly =
                 allowedDeptIds != null && !allowedDeptIds.contains(dept.getId());
-            DeptResp resp = new DeptResp();
-            resp.setId(dept.getId());
-            resp.setParentId(dept.getParentId());
-            resp.setName(dept.getName());
-            resp.setStatus(dept.getStatus());
-            resp.setSort(dept.getSort());
-            resp.setIsSystem(dept.getIsSystem());
-            resp.setDescription(dept.getDescription());
-            if (navigationOnly) {
-                resp.setNavigationOnly(true);
-            }
-            nodes.put(dept.getId(), resp);
+            nodes.put(dept.getId(), navigationOnly
+                ? this.toNavigationResp(dept)
+                : this.toDeptResp(dept));
         }
         List<DeptResp> roots = new ArrayList<>();
         for (DeptResp node : nodes.values()) {
@@ -540,6 +652,52 @@ public class DeptServiceImpl
         }
         this.sortDeptTree(roots);
         return roots;
+    }
+
+    /**
+     * 按给定部门加载自身与祖级节点
+     *
+     * @param deptIds 部门 ID
+     * @return 部门及祖级节点映射
+     */
+    private Map<Long, DeptDO> loadDeptsWithAncestors(Collection<Long> deptIds) {
+        Map<Long, DeptDO> deptMap = new LinkedHashMap<>();
+        if (CollUtil.isEmpty(deptIds)) {
+            return deptMap;
+        }
+        for (DeptDO dept : baseMapper.selectByIdsInternal(deptIds)) {
+            deptMap.put(dept.getId(), dept);
+        }
+        Set<Long> ancestorIds = new LinkedHashSet<>();
+        for (DeptDO dept : deptMap.values()) {
+            this.collectAncestorIds(dept.getAncestors(), ancestorIds);
+        }
+        ancestorIds.removeAll(deptMap.keySet());
+        if (CollUtil.isNotEmpty(ancestorIds)) {
+            for (DeptDO dept : baseMapper.selectByIdsInternal(ancestorIds)) {
+                deptMap.put(dept.getId(), dept);
+            }
+        }
+        return deptMap;
+    }
+
+    private void collectAncestorIds(String ancestors, Set<Long> target) {
+        if (ancestors == null) {
+            return;
+        }
+        for (String segment : ancestors.split(",")) {
+            if (segment.isBlank()) {
+                continue;
+            }
+            try {
+                Long ancestorId = Long.parseLong(segment);
+                if (ancestorId > 0) {
+                    target.add(ancestorId);
+                }
+            } catch (NumberFormatException e) {
+                // 忽略损坏的祖级路径，不扩大导航节点
+            }
+        }
     }
 
     private void sortDeptTree(List<DeptResp> nodes) {
@@ -568,26 +726,50 @@ public class DeptServiceImpl
     }
 
     /**
-     * 更新子部门祖级列表
+     * 更新已锁定子部门的祖级列表
      *
-     * @param id           部门 ID
-     * @param oldAncestors 原祖级列表
-     * @param newAncestors 新祖级列表
+     * <p>先校验被迁移部门与全部下级的祖级路径均可边界匹配，任一损坏都在写入前拒绝
+     * 整笔操作，避免半迁移的层级残留。</p>
+     *
+     * @param lockedChildren 已锁定并完成范围校验的子部门
+     * @param movedDept      已锁定的被迁移部门
+     * @param newAncestors   新祖级列表
      */
-    private void updateDescendantsAncestors(Long id, String oldAncestors, String newAncestors) {
-        List<DeptDO> children = this.queryDescendants(id, true);
-        if (CollUtil.isEmpty(children)) {
+    private void updateDescendantsAncestors(List<DeptDO> lockedChildren,
+        DeptDO movedDept,
+        String newAncestors) {
+        AdminMessages.check(!this.ancestorsEndWith(movedDept.getAncestors(), movedDept
+            .getParentId()), "system.dept.hierarchyCorrupted");
+        if (CollUtil.isEmpty(lockedChildren)) {
             return;
         }
-        List<DeptDO> updatedDepts = new ArrayList<>(children.size());
-        for (DeptDO child : children) {
+        String oldPrefix = movedDept.getAncestors() + "," + movedDept.getId();
+        String newPrefix = newAncestors + "," + movedDept.getId();
+        List<DeptDO> updatedDepts = new ArrayList<>(lockedChildren.size());
+        for (DeptDO child : lockedChildren) {
+            AdminMessages.check(!this.ancestorPathValid(child.getAncestors(), oldPrefix, child
+                .getParentId()), "system.dept.hierarchyCorrupted");
             DeptDO dept = new DeptDO();
             dept.setId(child.getId());
-            dept.setAncestors(child.getAncestors()
-                .replaceFirst(Pattern.quote(oldAncestors), Matcher.quoteReplacement(newAncestors)));
+            dept.setAncestors(newPrefix + child.getAncestors().substring(oldPrefix.length()));
             updatedDepts.add(dept);
         }
         baseMapper.updateById(updatedDepts);
+    }
+
+    /**
+     * 判断下级祖级列表是否完整位于原前缀之下且末段等于其上级
+     *
+     * @param ancestors    下级祖级列表
+     * @param oldPrefix    被迁移部门的原祖级前缀
+     * @param parentId     下级当前上级 ID
+     * @return 是否有效
+     */
+    private boolean ancestorPathValid(String ancestors, String oldPrefix, Long parentId) {
+        if (!this.ancestorsEndWith(ancestors, parentId)) {
+            return false;
+        }
+        return ancestors.equals(oldPrefix) || ancestors.startsWith(oldPrefix + ",");
     }
 
     /**
