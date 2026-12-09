@@ -45,6 +45,11 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.auth.service.OnlineUserService;
+import top.continew.admin.common.config.TenantExtensionProperties;
+import top.continew.admin.common.context.RoleContext;
+import top.continew.admin.common.context.UserContext;
+import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.enums.DataScopeEnum;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.system.mapper.DeptMapper;
 import top.continew.admin.system.model.entity.DeptDO;
@@ -89,6 +94,7 @@ class DeptServiceImplTest {
     private DeptServiceImpl deptService;
 
     private MockedStatic<SpringUtil> springUtilMock;
+    private MockedStatic<UserContextHolder> userContextHolderMock;
 
     @BeforeEach
     void setUp() {
@@ -102,6 +108,74 @@ class DeptServiceImplTest {
     @AfterEach
     void tearDown() {
         springUtilMock.close();
+        if (userContextHolderMock != null) {
+            userContextHolderMock.close();
+        }
+    }
+
+    @Test
+    void shouldRejectManageableDeptMissing() {
+        doReturn(List.of()).when(deptService).listByIds(Set.of(2L));
+        List<Long> deptIds = List.of(2L);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> deptService
+            .checkManageableDepts(deptIds));
+        assertEquals("所选部门不存在、已删除或不属于当前租户", exception.getMessage());
+    }
+
+    @Test
+    void shouldAllowDeptInDeptScope() {
+        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
+            .listByIds(Set.of(2L));
+        this.stubUserContext(DataScopeEnum.DEPT, 2L, "qa_scope");
+
+        deptService.checkManageableDepts(List.of(2L));
+    }
+
+    @Test
+    void shouldRejectDeptOutsideDeptScope() {
+        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
+            .listByIds(Set.of(2L));
+        this.stubUserContext(DataScopeEnum.DEPT, 1L, "qa_scope");
+        List<Long> deptIds = List.of(2L);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> deptService
+            .checkManageableDepts(deptIds));
+        assertEquals("所选部门超出当前用户可管理的组织范围", exception.getMessage());
+    }
+
+    @Test
+    void shouldAllowDeptInCustomScope() {
+        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
+            .listByIds(Set.of(2L));
+        when(roleDeptService.listDeptIdByRoleIds(Set.of(9L))).thenReturn(List.of(2L));
+        this.stubUserContext(DataScopeEnum.CUSTOM, 1L, "qa_scope");
+
+        deptService.checkManageableDepts(List.of(2L));
+
+        verify(roleDeptService).listDeptIdByRoleIds(Set.of(9L));
+    }
+
+    @Test
+    void shouldAllowSuperAdminToManageAnyDept() {
+        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
+            .listByIds(Set.of(2L));
+        this.stubUserContext(DataScopeEnum.DEPT, 1L, "super_admin");
+
+        deptService.checkManageableDepts(List.of(2L));
+
+        verify(roleDeptService, never()).listDeptIdByRoleIds(any());
+    }
+
+    @Test
+    void shouldAllowAllScopeToManageAnyDept() {
+        doReturn(List.of(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L))).when(deptService)
+            .listByIds(Set.of(2L));
+        this.stubUserContext(DataScopeEnum.ALL, 1L, "qa_scope");
+
+        deptService.checkManageableDepts(List.of(2L));
+
+        verify(roleDeptService, never()).listDeptIdByRoleIds(any());
     }
 
     @Test
@@ -279,6 +353,17 @@ class DeptServiceImplTest {
     void shouldReturnEmptyListForEmptyDeptNames() {
         assertEquals(List.of(), deptService.listByNames(List.of()));
         assertEquals(0, deptService.countByNames(Set.of()));
+    }
+
+    private void stubUserContext(DataScopeEnum dataScope, Long deptId, String roleCode) {
+        userContextHolderMock = mockStatic(UserContextHolder.class);
+        TenantExtensionProperties tenantProperties = mock(TenantExtensionProperties.class);
+        springUtilMock.when(() -> SpringUtil.getBean(TenantExtensionProperties.class))
+            .thenReturn(tenantProperties);
+        UserContext context = new UserContext();
+        context.setDeptId(deptId);
+        context.setRoles(Set.of(new RoleContext(9L, roleCode, dataScope)));
+        userContextHolderMock.when(UserContextHolder::getContext).thenReturn(context);
     }
 
     private DeptDO dept(Long id, String name, boolean isSystem, DisEnableStatusEnum status,

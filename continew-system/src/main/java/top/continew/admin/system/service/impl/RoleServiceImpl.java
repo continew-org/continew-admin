@@ -241,14 +241,15 @@ public class RoleServiceImpl
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void assignToUsers(Long id, List<Long> userIds) {
         RoleDO role = this.getById(id);
         AdminMessages.check(role == null, ROLE_UNAVAILABLE);
         this.checkAssignable(role);
         // 保存用户和角色关联
         userRoleService.assignRoleToUsers(id, userIds);
-        // 更新用户上下文
-        this.updateUserContext(id);
+        // 关联落库后刷新会话，事务回滚时不写入未提交的角色
+        TransactionUtils.afterCommit(() -> this.updateUserContext(id));
     }
 
     @Override

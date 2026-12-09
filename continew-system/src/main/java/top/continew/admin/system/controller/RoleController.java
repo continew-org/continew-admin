@@ -141,6 +141,6 @@ public class RoleController
     @SaCheckPermission("system:role:list")
     @GetMapping("/{id}/user/id")
     public List<Long> listUserId(@PathVariable("id") Long id) {
-        return userRoleService.listUserIdByRoleId(id);
+        return userRoleService.listScopedUserIdByRoleId(id);
     }
 }

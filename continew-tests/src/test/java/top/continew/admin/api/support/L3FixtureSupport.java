@@ -545,6 +545,21 @@ public abstract class L3FixtureSupport extends ApiTestSupport {
      * @return 查询结果
      */
     protected static int queryMysqlInt(String sql) {
+        return Integer.parseInt(queryMysqlScalar(sql));
+    }
+
+    /**
+     * 在测试实例 MySQL 容器内执行单值查询并返回长整数结果（仅限隔离 project continew-admin-test）。
+     *
+     * @param sql
+     *            返回单个长整数的查询 SQL（如雪花 ID）
+     * @return 查询结果
+     */
+    protected static long queryMysqlLong(String sql) {
+        return Long.parseLong(queryMysqlScalar(sql));
+    }
+
+    private static String queryMysqlScalar(String sql) {
         String shellCommand =
             "MYSQL_PWD=\"$MYSQL_ROOT_PASSWORD\" mysql -uroot -N -B continew_admin -e \"" + sql
                 + "\"";
@@ -560,7 +575,7 @@ public abstract class L3FixtureSupport extends ApiTestSupport {
             boolean finished = process.waitFor(60, TimeUnit.SECONDS);
             Assertions.assertTrue(finished, "MySQL 查询 60 秒未结束: " + sql);
             Assertions.assertEquals(0, process.exitValue(), "MySQL 查询执行失败: " + output.trim());
-            return Integer.parseInt(output.trim());
+            return output.trim();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             Assertions.fail("MySQL 查询等待被中断: " + sql);

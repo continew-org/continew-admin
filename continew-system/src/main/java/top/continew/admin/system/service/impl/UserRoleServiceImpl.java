@@ -22,6 +22,7 @@ import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Lazy;
@@ -29,6 +30,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.common.i18n.AdminMessages;
+import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.mapper.UserRoleMapper;
 import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.entity.UserRoleDO;
@@ -94,7 +96,9 @@ public class UserRoleServiceImpl implements UserRoleService {
         boolean isRoleChanged = CollUtil
             .isNotEmpty(CollUtil.disjunction(roleIds, existingRoleIds));
         // 角色无变更的幂等重放不触发系统内置用户守卫
-        this.checkAssignableUsers(isRoleChanged ? Set.of(userId) : Set.of());
+        if (isRoleChanged) {
+            this.checkAssignableUser(userId);
+        }
         // 超级管理员和租户管理员角色不允许分配
         AdminMessages.check(ObjectUtil.isEmpty(roleIds), "validation.user.roles.required");
         AdminMessages.check(roleIds.stream().anyMatch(Objects::isNull), "system.role.unavailable");
@@ -152,8 +156,10 @@ public class UserRoleServiceImpl implements UserRoleService {
     public void deleteByIds(List<Long> ids) {
         List<UserRoleDO> userRoles = baseMapper.selectByIds(ids);
         Set<Long> userIds = CollUtils.mapToSet(userRoles, UserRoleDO::getUserId);
-        this.checkSystemUserChange(userIds);
+        this.checkAssignableUsers(userIds);
         baseMapper.deleteByIds(ids);
+        // 取消关联后在线用户仍带着旧角色权限，须在事务提交后刷新会话
+        TransactionUtils.afterCommit(() -> userService.refreshContext(userIds));
     }
 
     @Override
@@ -195,6 +201,11 @@ public class UserRoleServiceImpl implements UserRoleService {
     }
 
     @Override
+    public List<Long> listScopedUserIdByRoleId(Long roleId) {
+        return baseMapper.selectScopedUserIdByRoleId(roleId);
+    }
+
+    @Override
     public boolean isRoleIdExists(List<Long> roleIds) {
         if (CollUtil.isEmpty(roleIds)) {
             return false;
@@ -219,10 +230,25 @@ public class UserRoleServiceImpl implements UserRoleService {
     }
 
     /**
+     * 校验角色分配的目标用户。
+     * <p>
+     * 用户侧入口已在调用前按数据权限锁定目标用户，此处仅校验存在性与系统内置状态；不带数据权限的
+     * 查询保证社交登录等尚未建立上下文的注册流程可用。
+     * </p>
+     *
+     * @param userId 目标用户 ID
+     */
+    private void checkAssignableUser(Long userId) {
+        List<UserDO> users = userService.listByIds(Set.of(userId));
+        AdminMessages.check(users.isEmpty(), "system.user.notFound");
+        this.checkSystemUsers(users);
+    }
+
+    /**
      * 校验角色分配目标用户。
      * <p>
-     * 目标用户必须全部存在、属于当前租户且非系统内置用户。租户行级隔离下，跨租户或不存在的 ID
-     * 不会出现在查询结果中，以数量相等判定整批归属，避免越权关联后刷新到外租户会话。
+     * 目标用户必须全部存在、属于当前租户、落在当前用户数据范围内且非系统内置用户。租户行级隔离
+     * 下，跨租户、不存在或范围外的 ID 不会出现在查询结果中，以数量相等判定整批归属。
      * </p>
      *
      * @param userIds 目标用户 ID 集合
@@ -231,9 +257,21 @@ public class UserRoleServiceImpl implements UserRoleService {
         if (CollUtil.isEmpty(userIds)) {
             return;
         }
-        List<UserDO> users = userService.listByIds(userIds);
+        List<UserDO> users = this.listScopedUsers(userIds);
         AdminMessages.check(users.size() != userIds.size(), "system.user.notFound");
         this.checkSystemUsers(users);
+    }
+
+    /**
+     * 按当前用户数据范围查询目标用户
+     *
+     * @param userIds 用户 ID 集合
+     * @return 范围内的用户
+     */
+    private List<UserDO> listScopedUsers(Set<Long> userIds) {
+        return userService.list(Wrappers.<UserDO>lambdaQuery()
+            .select(UserDO::getId, UserDO::getNickname, UserDO::getIsSystem)
+            .in(UserDO::getId, userIds));
     }
 
     /**

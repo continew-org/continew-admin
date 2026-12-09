@@ -23,6 +23,7 @@ import top.continew.admin.system.model.req.DeptReq;
 import top.continew.admin.system.model.resp.DeptResp;
 import top.continew.starter.data.service.IService;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -58,4 +59,15 @@ public interface DeptService
      * @return 部门数量
      */
     int countByNames(Set<String> deptNames);
+
+    /**
+     * 校验部门是否属于当前用户可管理的组织范围
+     *
+     * <p>目标部门须存在且属于当前租户，并落在操作人角色数据范围对应的部门集合内。超级管理员与
+     * 租户管理员不受部门范围限制。数据规则只放宽数据行可见性，不放宽可管理的目标部门。</p>
+     *
+     * @param deptIds 部门 ID 集合
+     * @since 5.0.0
+     */
+    void checkManageableDepts(Collection<Long> deptIds);
 }

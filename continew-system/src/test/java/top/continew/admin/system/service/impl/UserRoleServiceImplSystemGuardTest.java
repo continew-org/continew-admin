@@ -31,12 +31,17 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cn.hutool.extra.spring.SpringUtil;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWrapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -79,6 +84,8 @@ class UserRoleServiceImplSystemGuardTest {
 
     @BeforeEach
     void setUp() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(),
+            UserDO.class.getName()), UserDO.class);
         // 校验工具的校验器实例取自 Spring 上下文，单测环境以 mock 供给
         springUtilMock = mockStatic(SpringUtil.class);
         Validator validator = mock(Validator.class);
@@ -91,13 +98,14 @@ class UserRoleServiceImplSystemGuardTest {
     @AfterEach
     void tearDown() {
         springUtilMock.close();
+        TableInfoHelper.remove(UserDO.class);
     }
 
     @Test
     void shouldRejectDeletingAssociationOfSystemUser() {
         when(baseMapper.selectByIds(List.of(10L)))
             .thenReturn(List.of(new UserRoleDO(SYSTEM_USER_ID, NORMAL_ROLE_ID)));
-        when(userService.listByIds(Set.of(SYSTEM_USER_ID)))
+        when(userService.list(ArgumentMatchers.<Wrapper<UserDO>>any()))
             .thenReturn(List.of(this.user(SYSTEM_USER_ID, true)));
 
         List<Long> associationIds = List.of(10L);
@@ -112,12 +120,13 @@ class UserRoleServiceImplSystemGuardTest {
     void shouldDeleteNormalAssociation() {
         when(baseMapper.selectByIds(List.of(10L)))
             .thenReturn(List.of(new UserRoleDO(NORMAL_USER_ID, NORMAL_ROLE_ID)));
-        when(userService.listByIds(Set.of(NORMAL_USER_ID)))
+        when(userService.list(ArgumentMatchers.<Wrapper<UserDO>>any()))
             .thenReturn(List.of(this.user(NORMAL_USER_ID, false)));
 
         userRoleService.deleteByIds(List.of(10L));
 
         verify(baseMapper).deleteByIds(List.of(10L));
+        verify(userService).refreshContext(Set.of(NORMAL_USER_ID));
     }
 
     @Test
@@ -125,7 +134,7 @@ class UserRoleServiceImplSystemGuardTest {
         when(baseMapper.selectByIds(List.of(10L, 11L))).thenReturn(List
             .of(new UserRoleDO(NORMAL_USER_ID, NORMAL_ROLE_ID), new UserRoleDO(SYSTEM_USER_ID,
                 NORMAL_ROLE_ID)));
-        when(userService.listByIds(Set.of(NORMAL_USER_ID, SYSTEM_USER_ID)))
+        when(userService.list(ArgumentMatchers.<Wrapper<UserDO>>any()))
             .thenReturn(List.of(this.user(NORMAL_USER_ID, false), this.user(SYSTEM_USER_ID, true)));
 
         List<Long> associationIds = List.of(10L, 11L);
@@ -166,7 +175,7 @@ class UserRoleServiceImplSystemGuardTest {
 
     @Test
     void shouldRejectAssigningRoleToSystemUserViaRoleSide() {
-        when(userService.listByIds(Set.of(SYSTEM_USER_ID)))
+        when(userService.list(ArgumentMatchers.<Wrapper<UserDO>>any()))
             .thenReturn(List.of(this.user(SYSTEM_USER_ID, true)));
 
         List<Long> userIds = List.of(SYSTEM_USER_ID);
@@ -179,7 +188,7 @@ class UserRoleServiceImplSystemGuardTest {
 
     @Test
     void shouldRejectAssignWhenAnyTargetUserMissingOrOutsideCurrentTenant() {
-        when(userService.listByIds(Set.of(NORMAL_USER_ID, SYSTEM_USER_ID)))
+        when(userService.list(ArgumentMatchers.<Wrapper<UserDO>>any()))
             .thenReturn(List.of(this.user(NORMAL_USER_ID, false)));
 
         List<Long> userIds = List.of(NORMAL_USER_ID, SYSTEM_USER_ID);
@@ -192,7 +201,7 @@ class UserRoleServiceImplSystemGuardTest {
 
     @Test
     void shouldAssignRoleToSameTenantUsers() {
-        when(userService.listByIds(Set.of(NORMAL_USER_ID, 3L)))
+        when(userService.list(ArgumentMatchers.<Wrapper<UserDO>>any()))
             .thenReturn(List.of(this.user(NORMAL_USER_ID, false), this.user(3L, false)));
         when(baseMapper.insertBatch(anyList())).thenReturn(true);
 
@@ -207,7 +216,7 @@ class UserRoleServiceImplSystemGuardTest {
 
     @Test
     void shouldDeduplicateUserIdsBeforeAssign() {
-        when(userService.listByIds(Set.of(NORMAL_USER_ID)))
+        when(userService.list(ArgumentMatchers.<Wrapper<UserDO>>any()))
             .thenReturn(List.of(this.user(NORMAL_USER_ID, false)));
         when(baseMapper.insertBatch(anyList())).thenReturn(true);
 

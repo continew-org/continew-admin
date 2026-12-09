@@ -17,6 +17,7 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -52,10 +53,15 @@ import top.continew.admin.system.service.RoleService;
 import top.continew.admin.system.service.UserPasswordHistoryService;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.admin.system.service.UserSocialService;
+import top.continew.starter.extension.tenant.autoconfigure.TenantProperties;
+import top.continew.starter.extension.tenant.config.TenantProvider;
+import top.continew.starter.extension.tenant.context.TenantContext;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import jakarta.validation.Validator;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 用户信息变更时会话快照同步时机的测试。
@@ -164,6 +170,49 @@ class UserServiceImplUpdateContextTimingTest {
     }
 
     @Test
+    void shouldRestoreSessionTenantWhenThreadTenantMissing() {
+        long sessionTenantId = 8L;
+        targetContext.setTenantId(sessionTenantId);
+        TenantProperties properties = new TenantProperties();
+        properties.setEnabled(true);
+        springUtilMock.when(() -> SpringUtil.getBean(TenantProperties.class))
+            .thenReturn(properties);
+        TenantProvider tenantProvider = mock(TenantProvider.class);
+        TenantContext tenantContext = new TenantContext();
+        tenantContext.setTenantId(sessionTenantId);
+        when(tenantProvider.getByTenantId(String.valueOf(sessionTenantId), false))
+            .thenReturn(tenantContext);
+        springUtilMock.when(() -> SpringUtil.getBean(TenantProvider.class))
+            .thenReturn(tenantProvider);
+        AtomicReference<Long> roleTenantId = new AtomicReference<>();
+        when(roleService.listByUserId(TARGET_USER_ID)).thenAnswer(invocation -> {
+            roleTenantId.set(TenantContextHolder.getTenantId());
+            return Set.of();
+        });
+        AtomicReference<Long> permissionTenantId = new AtomicReference<>();
+        when(roleService.listPermissionByUserId(TARGET_USER_ID)).thenAnswer(invocation -> {
+            permissionTenantId.set(TenantContextHolder.getTenantId());
+            return Set.of();
+        });
+        AtomicReference<Long> userTenantId = new AtomicReference<>();
+        when(userMapper.selectById(TARGET_USER_ID)).thenAnswer(invocation -> {
+            userTenantId.set(TenantContextHolder.getTenantId());
+            UserDO refreshedUser = new UserDO();
+            refreshedUser.setId(TARGET_USER_ID);
+            return refreshedUser;
+        });
+        try (MockedStatic<StpUtil> ignored = stubOnlineTargetUser()) {
+            userService.refreshContext(Set.of(TARGET_USER_ID));
+
+            // 线程无租户上下文时按目标会话所属租户执行查询，刷新后恢复原上下文
+            assertEquals(sessionTenantId, roleTenantId.get());
+            assertEquals(sessionTenantId, permissionTenantId.get());
+            assertEquals(sessionTenantId, userTenantId.get());
+            assertNull(TenantContextHolder.getTenantId());
+        }
+    }
+
+    @Test
     void shouldWriteSessionSnapshotAfterCommit() {
         UserDO oldUser = new UserDO();
         oldUser.setId(TARGET_USER_ID);
@@ -173,6 +222,10 @@ class UserServiceImplUpdateContextTimingTest {
         when(userMapper.selectList(any())).thenReturn(List.of(oldUser));
         when(userMapper.updateById(any(UserDO.class))).thenReturn(1);
         when(userRoleService.assignRolesToUser(any(), anyLong())).thenReturn(true);
+        UserDO refreshedUser = new UserDO();
+        refreshedUser.setId(TARGET_USER_ID);
+        refreshedUser.setDeptId(20L);
+        when(userMapper.selectById(TARGET_USER_ID)).thenReturn(refreshedUser);
         UserReq req = new UserReq();
         req.setUsername("user2");
         req.setStatus(DisEnableStatusEnum.ENABLE);
@@ -186,9 +239,10 @@ class UserServiceImplUpdateContextTimingTest {
             TransactionSynchronizationManager.getSynchronizations()
                 .forEach(TransactionSynchronization::afterCommit);
 
-            // 提交后写入快照，目标在线用户的角色与权限随会话刷新
+            // 提交后写入快照，目标在线用户的角色、权限与部门随会话刷新
             assertEquals(Set.of(), targetContext.getRoles());
             assertEquals(Set.of(), targetContext.getPermissions());
+            assertEquals(20L, targetContext.getDeptId());
         }
     }
 }

@@ -17,4 +17,10 @@
         LEFT JOIN sys_dept AS t3 ON t3.id = t2.dept_id
         ${ew.customSqlSegment}
     </select>
+    <select id="selectScopedUserIdByRoleId" resultType="java.lang.Long">
+        SELECT t2.id
+        FROM sys_user_role AS t1
+        INNER JOIN sys_user AS t2 ON t2.id = t1.user_id
+        WHERE t1.role_id = #{roleId} AND t2.deleted = 0
+    </select>
 </mapper>
