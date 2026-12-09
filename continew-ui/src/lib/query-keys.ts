@@ -27,6 +27,7 @@ export const userKeys = {
   // query reads that entry as `{ pages, pageParams }` and a single page would crash it.
   pickers: () => [...userKeys.lists(), 'picker'] as const,
   picker: (query?: UserPageQuery) => [...userKeys.pickers(), query] as const,
+  deptTrees: () => [...userKeys.all, 'dept-tree'] as const,
   details: () => [...userKeys.all, 'detail'] as const,
   detail: (id: string | number | null) => [...userKeys.details(), id] as const
 }
@@ -35,6 +36,7 @@ export const deptKeys = {
   all: ['system', 'dept'] as const,
   trees: () => [...deptKeys.all, 'tree'] as const,
   tree: (query?: { description?: string; status?: number }) => [...deptKeys.trees(), query] as const,
+  targetTrees: () => [...deptKeys.all, 'target-tree'] as const,
   details: () => [...deptKeys.all, 'detail'] as const,
   detail: (id: string | number | null) => [...deptKeys.details(), id] as const
 }
@@ -56,6 +58,7 @@ export const roleKeys = {
   details: () => [...roleKeys.all, 'detail'] as const,
   detail: (id: string | number | null) => [...roleKeys.details(), id] as const,
   permissions: () => [...roleKeys.all, 'permission-tree'] as const,
+  deptTrees: () => [...roleKeys.all, 'dept-tree'] as const,
   dataPermission: (id: string | number | null) => [...roleKeys.all, 'data-permission', id] as const,
   // Prefix key for one role's member list. Invalidation must use this key rather than `users(id)`:
   // `users(id)` appends `undefined` as the query slot, and TanStack Query's `partialMatchKey`

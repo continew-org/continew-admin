@@ -13,7 +13,7 @@ export function toDeptNodeData(nodes: DeptResp[], disabledIds?: ReadonlySet<stri
       parentId: node.parentId ? String(node.parentId) : null,
       label: node.name,
       icon: Building2,
-      disabled: disabledIds?.has(id) || undefined,
+      disabled: disabledIds?.has(id) || node.navigationOnly || undefined,
       data: node,
       children: node.children && node.children.length > 0 ? toDeptNodeData(node.children, disabledIds) : undefined
     }

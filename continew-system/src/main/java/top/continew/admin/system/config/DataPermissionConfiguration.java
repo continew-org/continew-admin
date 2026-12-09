@@ -25,6 +25,8 @@ import top.continew.admin.system.service.DataResourceService;
 import top.continew.admin.system.service.DataRuleService;
 import top.continew.starter.extension.datapermission.provider.DataPermissionUserDataProvider;
 
+import javax.sql.DataSource;
+
 /**
  * 数据权限配置
  *
@@ -43,6 +45,7 @@ public class DataPermissionConfiguration {
      * <p>数据服务以懒加载代理注入：处理器直接依赖它们会让 Mapper 层与 SQL 会话工厂形成启动期
      * 循环依赖，导致数据权限拦截器来不及加入 MyBatis-Plus 拦截链。</p>
      *
+     * @param dataSource          数据源
      * @param dataResourceService 数据资源服务
      * @param dataRuleService     数据规则服务
      * @param dataRuleSqlBuilder  数据规则 SQL 构建器
@@ -50,10 +53,11 @@ public class DataPermissionConfiguration {
      */
     @Bean
     public DataPermissionHandler dataPermissionHandler(
+        DataSource dataSource,
         @Lazy DataResourceService dataResourceService,
         @Lazy DataRuleService dataRuleService,
         @Lazy DataRuleSqlBuilder dataRuleSqlBuilder) {
-        return new AdminDataPermissionHandler(userDataProvider, dataResourceService,
-            dataRuleService, dataRuleSqlBuilder);
+        return new AdminDataPermissionHandler(userDataProvider, dataSource,
+            dataResourceService, dataRuleService, dataRuleSqlBuilder);
     }
 }

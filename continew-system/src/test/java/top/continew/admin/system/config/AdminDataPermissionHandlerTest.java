@@ -54,6 +54,7 @@ import top.continew.starter.extension.datapermission.provider.DataPermissionUser
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import javax.sql.DataSource;
 
 /**
  * 数据权限处理器测试。
@@ -82,8 +83,8 @@ class AdminDataPermissionHandlerTest {
         dataResourceService = mock(DataResourceService.class);
         dataRuleService = mock(DataRuleService.class);
         dataRuleSqlBuilder = mock(DataRuleSqlBuilder.class);
-        handler = new AdminDataPermissionHandler(provider, dataResourceService, dataRuleService,
-            dataRuleSqlBuilder);
+        handler = new AdminDataPermissionHandler(provider, mock(DataSource.class),
+            dataResourceService, dataRuleService, dataRuleSqlBuilder);
         stpUtil = mockStatic(StpUtil.class);
         userContextHolder = mockStatic(UserContextHolder.class);
     }

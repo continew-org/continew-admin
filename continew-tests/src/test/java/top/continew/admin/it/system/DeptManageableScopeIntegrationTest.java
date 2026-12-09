@@ -16,6 +16,7 @@
 
 package top.continew.admin.it.system;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -29,17 +30,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import top.continew.admin.common.constant.DataResourceConstants;
 import top.continew.admin.common.context.RoleContext;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.enums.DataScopeEnum;
 import top.continew.admin.it.BaseIntegrationTest;
+import top.continew.admin.system.model.resp.DeptResp;
 import top.continew.admin.system.service.DeptService;
 import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /**
  * 用户可管理部门范围集成测试
@@ -132,19 +137,80 @@ class DeptManageableScopeIntegrationTest extends BaseIntegrationTest {
         this.checkAndExpectDenied(MISSING_DEPT_ID, "所选部门不存在、已删除或不属于当前租户");
     }
 
+    @Test
+    void deptScopeTargetTreeShouldMarkAncestorsAsNavigationOnly() {
+        setUpContext(DataScopeEnum.DEPT, TEST_DEPT_ID);
+
+        List<DeptResp> tree = this.loadTree(() -> deptService
+            .listManageableDeptTree(DataResourceConstants.USER));
+
+        assertThat(this.findDept(tree, TEST_DEPT_ID).getNavigationOnly()).isNotEqualTo(true);
+        assertThat(this.findDept(tree, TIANJIN_DEPT_ID).getNavigationOnly()).isTrue();
+        assertThat(this.findDept(tree, ROOT_DEPT_ID).getNavigationOnly()).isTrue();
+        assertThat(this.findDept(tree, SICHUAN_DEPT_ID)).isNull();
+    }
+
+    @Test
+    void allScopeTargetTreeShouldSelectEveryNode() {
+        setUpContext(DataScopeEnum.ALL, ROOT_DEPT_ID);
+
+        List<DeptResp> tree = this.loadTree(() -> deptService
+            .listManageableDeptTree(DataResourceConstants.USER));
+
+        assertThat(this.findDept(tree, ROOT_DEPT_ID).getNavigationOnly()).isNull();
+        assertThat(this.findDept(tree, TIANJIN_DEPT_ID).getNavigationOnly()).isNull();
+        assertThat(this.findDept(tree, SICHUAN_DEPT_ID).getNavigationOnly()).isNull();
+    }
+
+    @Test
+    void roleConfigTreeShouldIgnoreOperatorScope() {
+        setUpContext(DataScopeEnum.DEPT, TEST_DEPT_ID);
+
+        List<DeptResp> tree = this.loadTree(() -> deptService.listTenantDeptTree());
+
+        assertThat(this.findDept(tree, ROOT_DEPT_ID).getNavigationOnly()).isNull();
+        assertThat(this.findDept(tree, TIANJIN_DEPT_ID).getNavigationOnly()).isNull();
+        assertThat(this.findDept(tree, SICHUAN_DEPT_ID).getNavigationOnly()).isNull();
+        assertThat(this.findDept(tree, TEST_DEPT_ID).getNavigationOnly()).isNull();
+    }
+
+    private List<DeptResp> loadTree(Supplier<List<DeptResp>> loader) {
+        AtomicReference<List<DeptResp>> treeRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> treeRef.set(loader.get()));
+        return treeRef.get();
+    }
+
+    private DeptResp findDept(List<DeptResp> nodes, Long deptId) {
+        for (DeptResp node : nodes) {
+            if (deptId.equals(node.getId())) {
+                return node;
+            }
+            DeptResp found = this.findDept(node.getChildren() == null
+                ? List.of()
+                : node.getChildren(), deptId);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
     private void checkAndExpectAllowed(Long deptId) {
         assertThatCode(() -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> deptService
-            .checkManageableDepts(List.of(deptId)))).doesNotThrowAnyException();
+            .checkManageableDepts(List.of(deptId), DataResourceConstants.USER)))
+            .doesNotThrowAnyException();
     }
 
     private void checkAndExpectDenied(Long deptId) {
         assertThatThrownBy(() -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> deptService
-            .checkManageableDepts(List.of(deptId)))).isInstanceOf(BusinessException.class);
+            .checkManageableDepts(List.of(deptId), DataResourceConstants.USER)))
+            .isInstanceOf(BusinessException.class);
     }
 
     private void checkAndExpectDenied(Long deptId, String message) {
         assertThatThrownBy(() -> TenantUtils.execute(DEFAULT_TENANT_ID, () -> deptService
-            .checkManageableDepts(List.of(deptId)))).isInstanceOf(BusinessException.class)
+            .checkManageableDepts(List.of(deptId), DataResourceConstants.USER)))
+            .isInstanceOf(BusinessException.class)
             .hasMessage(message);
     }
 

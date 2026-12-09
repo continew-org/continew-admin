@@ -26,9 +26,9 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toast'
 import { useFillFormOnce } from '@/hooks/use-fill-form-once'
-import { deptKeys, getDeptTree } from '@/lib/api/dept'
 import {
   createUser,
+  getUserDeptTargetTree,
   updateUser,
   userKeys,
   type UserDetailResp,
@@ -200,8 +200,8 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
   const detail = useUserDetail(userId, { enabled: open })
 
   const depts = useQuery({
-    queryKey: deptKeys.trees(),
-    queryFn: ({ signal }) => getDeptTree(undefined, signal),
+    queryKey: userKeys.deptTrees(),
+    queryFn: ({ signal }) => getUserDeptTargetTree(signal),
     enabled: open
   })
 

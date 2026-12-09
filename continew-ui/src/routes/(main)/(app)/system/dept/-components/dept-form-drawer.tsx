@@ -23,7 +23,15 @@ import { useFillFormOnce } from '@/hooks/use-fill-form-once'
 import { LocalFieldError } from '@/components/local-field-error'
 import { useI18n } from '@/lib/i18n'
 import { t as translateNow } from '@/lib/i18n/messages'
-import { createDept, deptKeys, getDept, type DeptReq, type DeptResp, updateDept } from '@/lib/api/dept'
+import {
+  createDept,
+  deptKeys,
+  getDept,
+  getDeptTargetTree,
+  type DeptReq,
+  type DeptResp,
+  updateDept
+} from '@/lib/api/dept'
 import { toDeptNodeData } from '@/lib/dept-tree'
 
 const formSchema = z.object({
@@ -46,15 +54,27 @@ const EMPTY_FORM: FormValues = {
   description: ''
 }
 
+function firstSelectableDeptId(nodes: DeptResp[]): string | number | null {
+  for (const node of nodes) {
+    if (!node.navigationOnly) {
+      return node.id
+    }
+    const childId = firstSelectableDeptId(node.children ?? [])
+    if (childId !== null) {
+      return childId
+    }
+  }
+  return null
+}
+
 interface DeptFormDrawerProps {
   readonly deptId: string | number | null
   readonly defaultParentId?: string | number | null
   readonly open: boolean
-  readonly deptTree: DeptResp[]
   readonly onClose: () => void
 }
 
-export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClose }: DeptFormDrawerProps) {
+export function DeptFormDrawer({ deptId, defaultParentId, open, onClose }: DeptFormDrawerProps) {
   const { t } = useI18n()
   const isEdit = deptId !== null
   const queryClient = useQueryClient()
@@ -65,6 +85,14 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
     queryFn: ({ signal }) => getDept(deptId!, signal),
     enabled: open && isEdit
   })
+
+  // 目标组织域只包含可操作的部门，导航节点只是用来保持层级可达
+  const targetTree = useQuery({
+    queryKey: deptKeys.targetTrees(),
+    queryFn: ({ signal }) => getDeptTargetTree(signal),
+    enabled: open
+  })
+  const targetTreeData = targetTree.data ?? []
 
   const form = useForm({
     defaultValues: EMPTY_FORM,
@@ -105,14 +133,14 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
 
   // A create waits until it has a parent to default to, then fills once: a tree that arrives after
   // the drawer opened must not overwrite what the user already typed.
-  const createParentId = defaultParentId ?? (deptTree.length > 0 ? deptTree[0].id : null)
+  const createParentId = defaultParentId ?? firstSelectableDeptId(targetTreeData)
   useFillFormOnce({
     open,
     isEdit,
     entityKey: deptId,
     record: detailQuery.data,
     version: detailQuery.dataUpdatedAt,
-    ready: isEdit || createParentId !== null,
+    ready: isEdit || (targetTree.data !== undefined && createParentId !== null),
     buildValues: ({ isEdit: editing, record }) =>
       editing && record
         ? {
@@ -189,15 +217,23 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
                         <ParentTreeSelect
                           value={field.state.value}
                           onChange={next => field.handleChange(next ?? '')}
-                          data={deptTree}
+                          data={targetTreeData}
                           currentId={deptId}
                           toNodeData={toDeptNodeData}
-                          disabled={isSubmitting}
+                          disabled={isSubmitting || targetTree.isPending}
                           invalid={invalid}
                           placeholder={t('dept.selectParent')}
                           searchPlaceholder={t('dept.searchParent')}
                           emptyText={t('crud.noMatchingDepts')}
                         />
+                        {targetTree.isError && (
+                          <QueryState
+                            state="error"
+                            title={t('crud.deptError')}
+                            onRetry={() => void targetTree.refetch()}
+                            className="p-2"
+                          />
+                        )}
                         <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )

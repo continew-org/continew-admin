@@ -38,12 +38,14 @@ import top.continew.admin.system.model.query.RoleUserQuery;
 import top.continew.admin.system.model.req.RolePermissionUpdateReq;
 import top.continew.admin.system.model.req.RoleReq;
 import top.continew.admin.system.model.req.data.RoleDataPermissionReq;
+import top.continew.admin.system.model.resp.DeptResp;
 import top.continew.admin.system.model.resp.data.RoleDataPermissionResp;
 import top.continew.admin.system.model.resp.role.RoleDetailResp;
 import top.continew.admin.system.model.resp.role.RolePermissionResp;
 import top.continew.admin.system.model.resp.role.RoleResp;
 import top.continew.admin.system.model.resp.role.RoleUserResp;
 import top.continew.admin.system.service.DataRuleService;
+import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleService;
 import top.continew.admin.system.service.UserRoleService;
@@ -75,6 +77,14 @@ public class RoleController
     private final UserRoleService userRoleService;
     private final MenuService menuService;
     private final DataRuleService dataRuleService;
+    private final DeptService deptService;
+
+    @Operation(summary = "查询角色数据权限部门树", description = "查询角色数据权限配置可选的当前租户部门树")
+    @SaCheckPermission("system:role:dataPermission")
+    @GetMapping("/dept/tree")
+    public List<DeptResp> listDeptTree() {
+        return deptService.listTenantDeptTree();
+    }
 
     @Operation(summary = "查询数据权限", description = "查询角色数据权限")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)

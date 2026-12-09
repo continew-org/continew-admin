@@ -19,12 +19,12 @@ import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { usePermission } from '@/hooks/use-permission'
 import type { DataResourceResp, DataRuleResp } from '@/lib/api/data-rule'
-import { deptKeys, getDeptTree } from '@/lib/api/dept'
 import {
   DATA_FIELD_ACCESS_OPTIONS,
   DATA_SCOPE_OPTIONS,
   type DataFieldAccess,
   getRoleDataPermission,
+  getRoleDeptTree,
   roleKeys,
   type RoleResp,
   updateRoleDataPermission
@@ -82,7 +82,6 @@ export function RoleDataPermissionPanel({
   const navigate = useNavigate()
   const { hasPermission } = usePermission()
 
-  const canReadDepts = hasPermission('system:dept:list')
   const canOpenMenu = hasPermission('system:menu:list')
 
   const [values, setValues] = React.useState<DataPermissionFormValues>(EMPTY_FORM_VALUES)
@@ -104,9 +103,8 @@ export function RoleDataPermissionPanel({
   })
 
   const depts = useQuery({
-    queryKey: deptKeys.trees(),
-    queryFn: ({ signal }) => getDeptTree(undefined, signal),
-    enabled: canReadDepts
+    queryKey: roleKeys.deptTrees(),
+    queryFn: ({ signal }) => getRoleDeptTree(signal)
   })
 
   React.useEffect(() => {
@@ -146,11 +144,11 @@ export function RoleDataPermissionPanel({
 
   const scopeItems = React.useMemo(
     () =>
-      DATA_SCOPE_OPTIONS.filter(option => option.value !== 5 || canReadDepts || values.dataScope === 5).map(option => ({
+      DATA_SCOPE_OPTIONS.map(option => ({
         value: String(option.value),
         label: t(option.labelKey)
       })),
-    [canReadDepts, t, values.dataScope]
+    [t]
   )
 
   const fieldAccessItems = React.useMemo(
@@ -257,30 +255,33 @@ export function RoleDataPermissionPanel({
 
             {values.dataScope === 5 && (
               <div className="flex flex-col gap-3 pt-1">
-                {canReadDepts ? (
-                  <CheckableTree
-                    data={deptTreeData}
-                    checkedKeys={values.deptIds}
-                    onCheckedChange={keys => setValues(current => ({ ...current, deptIds: keys.map(String) }))}
-                    checkStrictly={values.deptCheckStrictly}
-                    loading={depts.isPending}
-                    searchPlaceholder={t('crud.searchDepts')}
-                    emptyText={t('crud.noMatchingDepts')}
-                    showSelectActions={!readOnly}
-                    showExpandActions
-                    readOnly={readOnly || isSaving}
-                    toolbarExtra={
-                      <RoleLinkageSwitch
-                        checked={!values.deptCheckStrictly}
-                        disabled={readOnly || isSaving}
-                        onCheckedChange={checked => setValues(current => ({ ...current, deptCheckStrictly: !checked }))}
-                      />
-                    }
+                <CheckableTree
+                  data={deptTreeData}
+                  checkedKeys={values.deptIds}
+                  onCheckedChange={keys => setValues(current => ({ ...current, deptIds: keys.map(String) }))}
+                  checkStrictly={values.deptCheckStrictly}
+                  loading={depts.isPending}
+                  searchPlaceholder={t('crud.searchDepts')}
+                  emptyText={t('crud.noMatchingDepts')}
+                  showSelectActions={!readOnly}
+                  showExpandActions
+                  readOnly={readOnly || isSaving}
+                  toolbarExtra={
+                    <RoleLinkageSwitch
+                      checked={!values.deptCheckStrictly}
+                      disabled={readOnly || isSaving}
+                      onCheckedChange={checked => setValues(current => ({ ...current, deptCheckStrictly: !checked }))}
+                    />
+                  }
+                />
+
+                {depts.isError && (
+                  <QueryState
+                    state="error"
+                    title={t('crud.deptError')}
+                    onRetry={() => void depts.refetch()}
+                    className="p-2"
                   />
-                ) : (
-                  <p className="rounded-md border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">
-                    {t('role.noDeptAccess')}
-                  </p>
                 )}
 
                 {customScopeMissingDept && (

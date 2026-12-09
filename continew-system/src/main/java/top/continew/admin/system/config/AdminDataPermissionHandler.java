@@ -30,6 +30,7 @@ import net.sf.jsqlparser.expression.operators.conditional.OrExpression;
 import net.sf.jsqlparser.expression.operators.relational.ParenthesedExpressionList;
 import net.sf.jsqlparser.parser.CCJSqlParserUtil;
 import top.continew.admin.common.annotation.DataScopeResource;
+import top.continew.admin.common.constant.DataResourceConstants;
 import top.continew.admin.common.context.RoleContext;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
@@ -50,6 +51,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import javax.sql.DataSource;
 
 /**
  * 数据权限处理器
@@ -65,6 +67,7 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
     private static final String CONTEXT_MISSING = "system.dataPermission.contextMissing";
 
     private final DefaultDataPermissionHandler defaultHandler;
+    private final DeptDataPermissionHandler deptHandler;
     private final DataResourceService dataResourceService;
     private final DataRuleService dataRuleService;
     private final DataRuleSqlBuilder dataRuleSqlBuilder;
@@ -72,10 +75,13 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         new ConcurrentHashMap<>();
 
     public AdminDataPermissionHandler(DataPermissionUserDataProvider userDataProvider,
+        DataSource dataSource,
         DataResourceService dataResourceService,
         DataRuleService dataRuleService,
         DataRuleSqlBuilder dataRuleSqlBuilder) {
         this.defaultHandler = new DefaultDataPermissionHandler(userDataProvider);
+        // 部门资源以部门 id 作为组织范围比较列，SELF 指向当前主体所属部门，其他资源保持原契约
+        this.deptHandler = new DeptDataPermissionHandler(userDataProvider, dataSource);
         this.dataResourceService = dataResourceService;
         this.dataRuleService = dataRuleService;
         this.dataRuleSqlBuilder = dataRuleSqlBuilder;
@@ -151,7 +157,8 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         UserContext userContext,
         String mappedStatementId) {
         List<DataRuleDO> rules = this.activeRules(resource, userContext);
-        Expression legacyExpression = defaultHandler.getSqlSegment(null, mappedStatementId);
+        Expression legacyExpression = this.scopeHandler(annotation)
+            .getSqlSegment(null, mappedStatementId);
         if (CollUtil.isEmpty(rules)) {
             return this.and(where, legacyExpression == null ? this.denyAll() : legacyExpression);
         }
@@ -304,6 +311,10 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
     private DataScopeResource findAnnotation(String mappedStatementId) {
         return annotationCache.computeIfAbsent(mappedStatementId, this::loadAnnotation)
             .orElse(null);
+    }
+
+    private DataPermissionHandler scopeHandler(DataScopeResource annotation) {
+        return DataResourceConstants.DEPT.equals(annotation.value()) ? deptHandler : defaultHandler;
     }
 
     private Optional<DataScopeResource> loadAnnotation(String mappedStatementId) {
