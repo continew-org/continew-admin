@@ -246,7 +246,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 `UserMapper` 的 `selectList`（含分页重载）、`selectUserPage`、`selectUserList` 与 `deleteById` 标注了 `@DataScopeResource(DataResourceConstants.USER)`，联表查询按 `t1` 别名过滤；`deleteById` 因框架参数绑定缺陷当前运行不可用，业务删除实际走未标注的 `deleteByIds`；SQL 层 `deleteByIds` 未进入数据范围拦截，操作层由 `UserServiceImpl.delete` 先以受保护的 `selectList` 校验选择集兜底，越界 ID 会按选择集缺失拒绝删除。详情与更新通过带数据范围过滤的查询校验行范围；登录、刷新令牌与个人中心等身份读取使用不带数据权限的 `selectById`。用户业务在分页、列表、详情与导出出口调用 `DataFieldPermissionService`，因此用户管理同时具备数据范围、数据规则与字段策略。`AppMapper` 只继承 `DataPermissionMapper`，登录态下的列表查询与单 ID 删除按角色数据范围过滤；带 `sign` 的开放接口调用由签名链路认证，不套用登录用户的数据范围。
 
-`DeptMapper.selectList`（含分页重载）标注 `@DataPermission(deptId = "id")` 与 `@DataScopeResource(DataResourceConstants.DEPT)`，部门详情与列表按部门资源范围过滤，并为过滤后的结果补全最小导航祖先。`UserMapper.selectIdsByDeptId`、`selectIdsByDeptIds` 与 `DeptMapper` 的锁定/影响集查询不带数据权限注解，供登录初始化、完整性校验、策略锁目标与写入影响集使用；它们仍受租户行级隔离约束，不能用来替代业务读取。
+`DeptMapper.selectList`（含分页重载）标注 `@DataPermission(deptId = "id")` 与 `@DataScopeResource(DataResourceConstants.DEPT)`，部门详情与列表按部门资源范围过滤，并为过滤后的结果补全最小导航祖先。`UserMapper.selectIdsByDeptId`、`countByDeptIds` 与 `DeptMapper` 的锁定/影响集查询不带数据权限注解，供登录初始化、完整性校验、策略锁目标与写入影响集使用；它们仍受租户行级隔离约束，不能用来替代业务读取。
 
 后续业务模块按上面的接入步骤套用即可，不需要在 Service 里手写过滤逻辑。规则与绑定关系的管理接口位于 `/system/data/rule` 与 `/system/role/{id}/dataPermission`，使用说明见[数据规则](/docs/admin/manual/system/data-rule)与[角色管理](/docs/admin/manual/system/role)。
 

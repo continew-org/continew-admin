@@ -74,6 +74,7 @@ class DataPermissionDeptResourceIntegrationTest extends BaseIntegrationTest {
     private final Long childId = PROBE_BASE_ID + 1;
     private final Long siblingId = PROBE_BASE_ID + 2;
     private final Long otherTenantId = PROBE_BASE_ID + 3;
+    private final Long otherDeptId = PROBE_BASE_ID + 4;
 
     private SaTokenContext originalSaTokenContext;
     private Long roleId;
@@ -95,8 +96,8 @@ class DataPermissionDeptResourceIntegrationTest extends BaseIntegrationTest {
         jdbcTemplate.update("DELETE FROM sys_role_dept WHERE role_id IN "
             + "(SELECT id FROM sys_role WHERE code = ?)", PROBE_ROLE_CODE);
         jdbcTemplate.update("DELETE FROM sys_role WHERE code = ?", PROBE_ROLE_CODE);
-        jdbcTemplate.update("DELETE FROM sys_dept WHERE id IN (?, ?, ?, ?)", parentId, childId,
-            siblingId, otherTenantId);
+        jdbcTemplate.update("DELETE FROM sys_dept WHERE id IN (?, ?, ?, ?, ?)", parentId, childId,
+            siblingId, otherTenantId, otherDeptId);
         roleId = null;
     }
 
@@ -200,6 +201,9 @@ class DataPermissionDeptResourceIntegrationTest extends BaseIntegrationTest {
         this.insertDept(otherTenantId, "qa_dpr_other_" + (System.nanoTime() % 100000000000L), 0L,
             "0",
             OTHER_TENANT_ID);
+        this.insertDept(otherDeptId, "qa_dpr_role_" + (System.nanoTime() % 100000000000L), 0L,
+            "0",
+            DEFAULT_TENANT_ID);
     }
 
     private void insertDept(Long id, String name, Long parentId, String ancestors, Long tenantId) {
@@ -223,7 +227,9 @@ class DataPermissionDeptResourceIntegrationTest extends BaseIntegrationTest {
 
     private void setUpContext(DataScopeEnum dataScope, Long deptId) {
         if (roleId == null) {
-            this.insertRole(dataScope, deptId);
+            // 非自定义范围不应读取 sys_role_dept，把关联指到另一部门以区分数据来源
+            this.insertRole(dataScope,
+                DataScopeEnum.CUSTOM.equals(dataScope) ? deptId : otherDeptId);
         }
         UserContext context = new UserContext();
         context.setId(OPERATOR_ID);

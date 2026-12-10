@@ -32,6 +32,8 @@ import {
   type DeptResp,
   updateDept
 } from '@/lib/api/dept'
+import { roleKeys } from '@/lib/api/role'
+import { userKeys } from '@/lib/api/user'
 import { toDeptNodeData, withOriginalDept } from '@/lib/dept-tree'
 
 const formSchema = z.object({
@@ -98,6 +100,23 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, onClose }: DeptF
     () => withOriginalDept(targetTreeData, detailQuery.data?.parentId, t('dept.originalParentOutsideScope')),
     [targetTreeData, detailQuery.data?.parentId, t]
   )
+  // 禁用部门仍可能出现在目标域里，选中后提交会被后端拒绝，这里直接置灰
+  const disabledParentIds = React.useMemo(() => {
+    const ids = new Set<string>()
+    const visit = (nodes: DeptResp[]) => {
+      for (const node of nodes) {
+        if (node.status === 2) ids.add(String(node.id))
+        if (node.children?.length) visit(node.children)
+      }
+    }
+    visit(parentTreeData)
+    return ids
+  }, [parentTreeData])
+  const toParentNodeData = React.useCallback(
+    (nodes: DeptResp[], disabledIds: ReadonlySet<string>) =>
+      toDeptNodeData(nodes, new Set([...disabledIds, ...disabledParentIds])),
+    [disabledParentIds]
+  )
 
   const form = useForm({
     defaultValues: EMPTY_FORM,
@@ -125,6 +144,8 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, onClose }: DeptF
 
       onClose()
       void queryClient.invalidateQueries({ queryKey: deptKeys.all })
+      void queryClient.invalidateQueries({ queryKey: userKeys.deptTrees() })
+      void queryClient.invalidateQueries({ queryKey: roleKeys.deptTrees() })
       toast.add({ title: isEdit ? translateNow('dept.updated') : translateNow('dept.created'), type: 'success' })
     }
   })
@@ -224,7 +245,7 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, onClose }: DeptF
                           onChange={next => field.handleChange(next ?? '')}
                           data={parentTreeData}
                           currentId={deptId}
-                          toNodeData={toDeptNodeData}
+                          toNodeData={toParentNodeData}
                           disabled={isSubmitting || targetTree.isPending}
                           invalid={invalid}
                           placeholder={t('dept.selectParent')}

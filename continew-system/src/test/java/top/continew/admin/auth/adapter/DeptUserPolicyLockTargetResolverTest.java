@@ -47,7 +47,10 @@ class DeptUserPolicyLockTargetResolverTest {
 
         Collection<AuthPolicyLockTarget> targets = resolver.resolve(new Object[] {null, 5L});
 
-        assertThat(targets).hasSize(2);
+        assertThat(targets).extracting(AuthPolicyLockTarget::type)
+            .containsOnly(AuthPolicyLockTarget.Type.USER);
+        assertThat(targets).extracting(AuthPolicyLockTarget::key)
+            .containsExactlyInAnyOrder("1", "2");
         verify(userMapper).selectIdsByDeptId(5L);
     }
 

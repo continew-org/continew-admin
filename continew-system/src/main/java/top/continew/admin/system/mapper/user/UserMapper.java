@@ -105,20 +105,24 @@ public interface UserMapper extends DataPermissionMapper<UserDO> {
     List<Long> selectIdsByDeptId(@Param("deptId") Long deptId);
 
     /**
-     * 查询多个部门的直属用户 ID
+     * 统计多个部门的直属用户数
      *
      * @param deptIds 部门 ID 列表
-     * @return 用户 ID 列表
+     * @return 用户数
      * @since 5.0.0
      */
     @Select("""
         <script>
-        SELECT id FROM sys_user WHERE deleted = 0 AND dept_id IN
+        SELECT COUNT(*) FROM sys_user WHERE deleted = 0 AND
+        <choose>
+        <when test="deptIds != null and deptIds.size() > 0">dept_id IN
         <foreach collection="deptIds" item="item" open="(" separator="," close=")">#{item}</foreach>
-        ORDER BY id
+        </when>
+        <otherwise>1 = 0</otherwise>
+        </choose>
         </script>
         """)
-    List<Long> selectIdsByDeptIds(@Param("deptIds") List<Long> deptIds);
+    long countByDeptIds(@Param("deptIds") List<Long> deptIds);
 
     /**
      * 根据用户名查询

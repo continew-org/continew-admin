@@ -91,7 +91,8 @@ public class DeptServiceImpl
 
     @Override
     public void beforeCreate(DeptReq req) {
-        this.checkManageableDepts(List.of(req.getParentId()), DataResourceConstants.DEPT);
+        this.checkManageableDepts(Collections.singletonList(req.getParentId()),
+            DataResourceConstants.DEPT);
         DeptDO parent = baseMapper.selectByIdForUpdate(req.getParentId());
         AdminMessages.check(parent == null, "system.dept.parentMissing");
         AdminMessages.check(!this.ancestorsEndWith(parent.getAncestors(), parent.getParentId()),

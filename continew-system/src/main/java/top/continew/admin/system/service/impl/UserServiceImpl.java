@@ -716,7 +716,7 @@ public class UserServiceImpl
         if (CollUtil.isEmpty(deptIds)) {
             return 0L;
         }
-        return (long) baseMapper.selectIdsByDeptIds(deptIds).size();
+        return baseMapper.countByDeptIds(deptIds);
     }
 
     @Override

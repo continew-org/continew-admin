@@ -729,11 +729,16 @@ class DeptServiceImplTest {
     @Test
     void shouldRejectDeleteOutsideScope() {
         ReflectionTestUtils.setField(deptService, "userService", userService);
-        List<Long> ids = List.of(1L);
+        DeptDO dept = dept(1L, "研发中心", false, DisEnableStatusEnum.ENABLE, 0L);
+        this.stubLockedDepts(dept);
+        this.stubScopedDepts();
+        this.stubUserContext(DataScopeEnum.DEPT, 2L, "qa_scope");
 
         BusinessException exception = assertThrows(BusinessException.class, () -> deptService
-            .beforeDelete(ids));
+            .beforeDelete(List.of(1L)));
         assertEquals("所选部门不在当前用户可操作的部门范围内", exception.getMessage());
+        verify(deptMapper).selectByIdsForUpdateScoped(anyCollection());
+        verifyNoInteractions(roleDeptService);
     }
 
     @Test

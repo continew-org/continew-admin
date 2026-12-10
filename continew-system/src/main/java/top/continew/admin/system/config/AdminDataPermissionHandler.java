@@ -22,6 +22,7 @@ import cn.dev33.satoken.exception.SaTokenException;
 import cn.dev33.satoken.sign.template.SaSignTemplate;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.extension.plugins.handler.DataPermissionHandler;
 import net.sf.jsqlparser.JSQLParserException;
 import net.sf.jsqlparser.expression.Expression;
@@ -338,21 +339,24 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         if (!hasCustom) {
             return starter;
         }
-        Expression custom = this.customDeptExpression(userContext);
+        Expression custom = this.customDeptExpression(annotation, userContext);
         if (starter == null) {
             return custom;
         }
         return new OrExpression(this.parenthesized(starter), this.parenthesized(custom));
     }
 
-    private Expression customDeptExpression(UserContext userContext) {
+    private Expression customDeptExpression(DataScopeResource annotation,
+        UserContext userContext) {
         String roleIds = userContext.getRoles()
             .stream()
             .filter(role -> DataScopeEnum.CUSTOM.equals(role.getDataScope()))
             .map(role -> String.valueOf(role.getId()))
             .collect(Collectors.joining(","));
-        return this.parse("id IN (SELECT dept_id FROM sys_role_dept WHERE role_id IN ("
-            + roleIds + "))");
+        String idColumn = StrUtil.isBlank(annotation.tableAlias()) ? "id"
+            : annotation.tableAlias() + ".id";
+        return this.parse(idColumn
+            + " IN (SELECT dept_id FROM sys_role_dept WHERE role_id IN (" + roleIds + "))");
     }
 
     private Optional<DataScopeResource> loadAnnotation(String mappedStatementId) {

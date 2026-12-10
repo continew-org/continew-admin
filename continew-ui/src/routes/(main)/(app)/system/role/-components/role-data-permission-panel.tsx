@@ -104,7 +104,8 @@ export function RoleDataPermissionPanel({
 
   const depts = useQuery({
     queryKey: roleKeys.deptTrees(),
-    queryFn: ({ signal }) => getRoleDeptTree(signal)
+    queryFn: ({ signal }) => getRoleDeptTree(signal),
+    enabled: values.dataScope === 5
   })
 
   React.useEffect(() => {

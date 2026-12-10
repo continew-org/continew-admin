@@ -101,6 +101,7 @@ public class RoleDeptServiceImpl implements RoleDeptService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public List<Long> listDeptIdByRoleIdsForUpdate(Collection<Long> roleIds,
         Collection<Long> deptIds) {
         if (CollUtil.isEmpty(roleIds) || CollUtil.isEmpty(deptIds)) {

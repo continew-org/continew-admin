@@ -169,9 +169,12 @@ class DeptRowLockBarrierIntegrationTest extends BaseIntegrationTest {
                         secondLocked.countDown();
                     })));
             assertThat(secondAttempting.await(5, TimeUnit.SECONDS)).isTrue();
-            assertThat(secondLocked.await(700, TimeUnit.MILLISECONDS))
+            Awaitility.await()
+                .atMost(Duration.ofSeconds(10))
+                .until(() -> this.waitingDeptLockCount() > 0);
+            assertThat(secondLocked.getCount())
                 .as("先持有行锁的事务提交前后开始的事务应被阻塞")
-                .isFalse();
+                .isEqualTo(1L);
 
             releaseFirst.countDown();
             first.get(5, TimeUnit.SECONDS);
@@ -284,6 +287,15 @@ class DeptRowLockBarrierIntegrationTest extends BaseIntegrationTest {
         Integer count = jdbcTemplate.queryForObject(
             "SELECT COUNT(*) FROM information_schema.processlist WHERE ID <> CONNECTION_ID() "
                 + "AND INFO LIKE '%sys_user%' AND INFO LIKE '%tenant_id%' "
+                + "AND INFO LIKE '%FOR UPDATE%'",
+            Integer.class);
+        return count == null ? 0 : count;
+    }
+
+    private int waitingDeptLockCount() {
+        Integer count = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM information_schema.processlist WHERE ID <> CONNECTION_ID() "
+                + "AND INFO LIKE '%sys_dept%' AND INFO LIKE '%tenant_id%' "
                 + "AND INFO LIKE '%FOR UPDATE%'",
             Integer.class);
         return count == null ? 0 : count;

@@ -2,6 +2,8 @@ import { DeleteConfirmDialog } from '@/components/delete-confirm-dialog'
 import { useLastRecord } from '@/hooks/use-last-record'
 import { useI18n } from '@/lib/i18n'
 import { deleteDept, deptKeys, type DeptResp } from '@/lib/api/dept'
+import { roleKeys } from '@/lib/api/role'
+import { userKeys } from '@/lib/api/user'
 
 interface DeptDeleteDialogProps {
   readonly dept: DeptResp | null
@@ -47,7 +49,7 @@ export function DeptDeleteDialog({ dept, open, onClose }: DeptDeleteDialogProps)
       action={async () => {
         if (dept && !cannotDelete) await deleteDept(dept.id)
       }}
-      invalidateKeys={[deptKeys.all]}
+      invalidateKeys={[deptKeys.all, userKeys.deptTrees(), roleKeys.deptTrees()]}
       errorMessage={t('crud.deleteRetry')}
       successMessage={dept ? t('dept.deleted', { name: dept.name }) : null}
     />
