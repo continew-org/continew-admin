@@ -16,6 +16,7 @@
 
 package top.continew.admin.system.config;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,6 +30,7 @@ import static org.mockito.Mockito.when;
 import cn.dev33.satoken.context.SaHolder;
 import cn.dev33.satoken.context.model.SaRequest;
 import cn.dev33.satoken.stp.StpUtil;
+import cn.hutool.extra.spring.SpringUtil;
 import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.parser.CCJSqlParserUtil;
 import org.junit.jupiter.api.AfterEach;
@@ -44,6 +46,7 @@ import top.continew.admin.system.model.entity.data.DataResourceDO;
 import top.continew.admin.system.model.entity.data.DataRuleDO;
 import top.continew.admin.system.service.DataResourceService;
 import top.continew.admin.system.service.DataRuleService;
+import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.extension.datapermission.annotation.DataPermission;
 import top.continew.starter.extension.datapermission.enums.DataScope;
 import top.continew.starter.extension.datapermission.exception.DataPermissionException;
@@ -51,9 +54,12 @@ import top.continew.starter.extension.datapermission.model.RoleData;
 import top.continew.starter.extension.datapermission.model.UserData;
 import top.continew.starter.extension.datapermission.provider.DataPermissionUserDataProvider;
 
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import javax.sql.DataSource;
 
 /**
  * 数据权限处理器测试。
@@ -65,17 +71,20 @@ class AdminDataPermissionHandlerTest {
 
     private static final String MAPPED_STATEMENT_ID =
         TestMapper.class.getName() + ".selectList";
+    private static final String DEPT_MAPPED_STATEMENT_ID =
+        TestMapper.class.getName() + ".selectDeptList";
 
     private DataResourceService dataResourceService;
     private DataRuleService dataRuleService;
     private DataRuleSqlBuilder dataRuleSqlBuilder;
+    private DataPermissionUserDataProvider provider;
     private AdminDataPermissionHandler handler;
     private MockedStatic<StpUtil> stpUtil;
     private MockedStatic<UserContextHolder> userContextHolder;
 
     @BeforeEach
     void setUp() {
-        DataPermissionUserDataProvider provider = mock(DataPermissionUserDataProvider.class);
+        provider = mock(DataPermissionUserDataProvider.class);
         when(provider.isFilter()).thenReturn(true);
         when(provider.getUserData()).thenReturn(new UserData(1L, 1L, Set.of(new RoleData(1L,
             DataScope.SELF))));
@@ -254,6 +263,104 @@ class AdminDataPermissionHandlerTest {
         assertTrue(expression.toString().contains(" OR "));
     }
 
+    @Test
+    void shouldMapSelfScopeToDeptForDeptResource() {
+        UserContext context = context(false, false, new RoleContext(1L, "role",
+            DataScopeEnum.SELF));
+        when(context.getDeptId()).thenReturn(1L);
+        stubLogin(context);
+        when(dataResourceService.getByKey("system.dept")).thenReturn(resource(false));
+        when(dataRuleService.listActiveRules(anyLong(), any())).thenReturn(List.of());
+
+        Expression expression = handler.getSqlSegment(null, DEPT_MAPPED_STATEMENT_ID);
+
+        assertTrue(expression.toString().contains("id = 1"));
+        assertFalse(expression.toString().contains("create_user"));
+    }
+
+    @Test
+    void shouldBuildDeptCustomScopeWithDeptIdSubquery() {
+        when(provider.getUserData()).thenReturn(new UserData(1L, 1L, Set.of(new RoleData(1L,
+            DataScope.CUSTOM))));
+        UserContext context = context(false, false, new RoleContext(1L, "role",
+            DataScopeEnum.CUSTOM));
+        when(context.getDeptId()).thenReturn(1L);
+        stubLogin(context);
+        when(dataResourceService.getByKey("system.dept")).thenReturn(resource(false));
+        when(dataRuleService.listActiveRules(anyLong(), any())).thenReturn(List.of());
+
+        Expression expression = handler.getSqlSegment(null, DEPT_MAPPED_STATEMENT_ID);
+
+        assertTrue(expression.toString().contains("SELECT dept_id FROM sys_role_dept"));
+        assertFalse(expression.toString().contains("SELECT id FROM sys_role_dept"));
+    }
+
+    @Test
+    void shouldDenyTenantAdminWithAllScopeAndNoRules() {
+        stubLogin(context(false, true, new RoleContext(1L, "admin", DataScopeEnum.ALL)));
+        when(dataResourceService.getByKey("system.user")).thenReturn(resource(false));
+        when(dataRuleService.listActiveRules(anyLong(), any())).thenReturn(List.of());
+
+        Expression expression = handler.getSqlSegment(null, MAPPED_STATEMENT_ID);
+
+        assertTrue(expression.toString().contains("1 = 0"));
+    }
+
+    @Test
+    void shouldUnionCustomAndRoleScopeForDeptResource() {
+        when(provider.getUserData()).thenReturn(new UserData(1L, 1L, Set.of(new RoleData(1L,
+            DataScope.CUSTOM), new RoleData(2L, DataScope.SELF))));
+        stubLogin(context(false, false, new RoleContext(1L, "custom", DataScopeEnum.CUSTOM),
+            new RoleContext(2L, "self", DataScopeEnum.SELF)));
+        when(dataResourceService.getByKey("system.dept")).thenReturn(resource(false));
+        when(dataRuleService.listActiveRules(anyLong(), any())).thenReturn(List.of());
+
+        Expression expression = handler.getSqlSegment(null, DEPT_MAPPED_STATEMENT_ID);
+
+        String sql = expression.toString();
+        assertTrue(sql.contains("SELECT dept_id FROM sys_role_dept"));
+        assertTrue(sql.contains("id = 1"));
+        assertTrue(sql.contains(" OR "));
+    }
+
+    @Test
+    void shouldUnionMultipleRoleScopesForDeptResource() throws Exception {
+        when(provider.getUserData()).thenReturn(new UserData(1L, 1L, Set.of(new RoleData(1L,
+            DataScope.DEPT), new RoleData(2L, DataScope.DEPT_AND_CHILD))));
+        stubLogin(context(false, false, new RoleContext(1L, "dept", DataScopeEnum.DEPT),
+            new RoleContext(2L, "child", DataScopeEnum.DEPT_AND_CHILD)));
+        when(dataResourceService.getByKey("system.dept")).thenReturn(resource(false));
+        when(dataRuleService.listActiveRules(anyLong(), any())).thenReturn(List.of());
+        try (MockedStatic<SpringUtil> springUtil = mockStatic(SpringUtil.class)) {
+            DataSource dataSource = mock(DataSource.class);
+            Connection connection = mock(Connection.class);
+            DatabaseMetaData metaData = mock(DatabaseMetaData.class);
+            when(connection.getMetaData()).thenReturn(metaData);
+            when(metaData.getDatabaseProductName()).thenReturn("MySQL");
+            when(dataSource.getConnection()).thenReturn(connection);
+            springUtil.when(() -> SpringUtil.getBean(DataSource.class)).thenReturn(dataSource);
+
+            Expression expression = handler.getSqlSegment(null, DEPT_MAPPED_STATEMENT_ID);
+
+            String sql = expression.toString();
+            assertTrue(sql.contains("find_in_set"));
+            assertTrue(sql.contains(" OR "));
+            assertFalse(sql.contains("SELECT dept_id FROM sys_role_dept"));
+        }
+    }
+
+    @Test
+    void shouldRejectDeptResourceWhenDeptIdMissing() {
+        UserContext context = context(false, false, new RoleContext(1L, "role",
+            DataScopeEnum.ALL));
+        when(context.getDeptId()).thenReturn(null);
+        stubLogin(context);
+        when(dataResourceService.getByKey("system.dept")).thenReturn(resource(false));
+
+        assertThrows(BusinessException.class,
+            () -> handler.getSqlSegment(null, DEPT_MAPPED_STATEMENT_ID));
+    }
+
     private void stubLogin(UserContext context) {
         stpUtil.when(StpUtil::isLogin).thenReturn(true);
         userContextHolder.when(UserContextHolder::getContext).thenReturn(context);
@@ -289,5 +396,9 @@ class AdminDataPermissionHandlerTest {
         @DataPermission
         @DataScopeResource(value = "system.user", tableAlias = "t1")
         List<Object> selectList();
+
+        @DataPermission(deptId = "id")
+        @DataScopeResource(value = "system.dept")
+        List<Object> selectDeptList();
     }
 }

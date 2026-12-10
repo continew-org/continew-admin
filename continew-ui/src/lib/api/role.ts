@@ -1,5 +1,6 @@
 import { http, type Query } from '@/lib/http'
 import type { DataResourceResp, DataRuleResp } from '@/lib/api/data-rule'
+import type { DeptResp } from '@/lib/api/dept'
 import type { PageResp } from '@/lib/api/types'
 import type { LabelKey } from '@/lib/i18n/messages'
 
@@ -233,6 +234,11 @@ export interface RoleDataPermissionUpdateReq {
 /** Fetches rows, rules and field policies bound to one role. */
 export function getRoleDataPermission(id: string | number, signal?: AbortSignal) {
   return http.get<RoleDataPermissionResp>(`/system/role/${id}/dataPermission`, { signal })
+}
+
+/** Departments selectable while configuring a role's custom data scope. */
+export function getRoleDeptTree(signal?: AbortSignal) {
+  return http.get<DeptResp[]>('/system/role/dept/tree', { signal })
 }
 
 /** Replaces the role's data rules and field policies. */

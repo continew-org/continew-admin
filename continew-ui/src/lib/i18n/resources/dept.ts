@@ -28,6 +28,7 @@ export const dept = {
   'dept.created': ['新增部门成功', 'Department created'],
   'dept.create': ['新增部门', 'Create department'],
   'dept.parent': ['上级部门', 'Parent department'],
+  'dept.originalParentOutsideScope': ['原上级部门（不在可管理范围）', 'Saved parent department (outside your scope)'],
   'dept.selectParent': ['选择上级部门', 'Choose a parent department'],
   'dept.searchParent': ['搜索上级部门', 'Search parent departments'],
   'dept.root': ['顶级部门（根机构）', 'Top-level department (root)'],

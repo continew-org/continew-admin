@@ -10,6 +10,8 @@ export const user = {
   'user.edit': ['修改用户', 'Edit user'],
   'user.resetPassword': ['重置密码', 'Reset password'],
   'user.department': ['所属部门', 'Department'],
+  'user.deptOutsideScope': ['原所属部门（不在可管理范围）', 'Saved department (outside your scope)'],
+  'user.deptOutsideScopeNamed': ['{name}（不在可管理范围）', '{name} (outside your scope)'],
   'user.mobile': ['手机号', 'Mobile number'],
   'user.email': ['邮箱', 'Email'],
   'user.delete': ['删除用户', 'Delete user'],

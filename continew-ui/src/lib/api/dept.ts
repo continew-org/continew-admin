@@ -9,6 +9,8 @@ export interface DeptResp {
   sort: number
   isSystem: boolean
   description: string | null
+  /** Ancestor added only to keep the tree connected; it is not part of the readable range. */
+  navigationOnly?: boolean
   createUserString?: string | null
   createTime?: string | null
   updateUserString?: string | null
@@ -41,6 +43,11 @@ export interface DeptReq {
 /** Fetches the whole department tree from `GET /system/dept/tree`. */
 export function getDeptTree(query?: DeptQuery, signal?: AbortSignal) {
   return http.get<DeptResp[]>('/system/dept/tree', { query: query as Query, signal })
+}
+
+/** Fetches the departments the current user may create or move a department into. */
+export function getDeptTargetTree(signal?: AbortSignal) {
+  return http.get<DeptResp[]>('/system/dept/target/tree', { signal })
 }
 
 export function getDept(id: string | number, signal?: AbortSignal) {

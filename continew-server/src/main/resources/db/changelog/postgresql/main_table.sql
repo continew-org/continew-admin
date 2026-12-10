@@ -893,3 +893,22 @@ COMMENT ON COLUMN "sys_data_resource_field"."encrypted" IS '是否加密（false
 UPDATE "sys_data_resource_field"
 SET "encrypted" = TRUE, "operators" = 'EQ,NE,IN,NOT_IN'
 WHERE "resource_id" = 1 AND "field_key" IN ('phone', 'email');
+
+-- changeset charles7c:data-permission-dept-resource-postgresql
+-- comment 初始化部门数据资源
+INSERT INTO "sys_data_resource"
+("id", "resource_key", "name", "menu_id", "table_name", "id_column", "dept_column", "owner_column", "admin_exempt", "description", "status", "sort", "create_user", "create_time")
+VALUES
+(2, 'system.dept', '部门管理', 1070, 'sys_dept', 'id', 'id', 'create_user', true, '部门数据行权限', 1, 2, 1, NOW());
+
+INSERT INTO "sys_data_resource_field"
+("id", "resource_id", "field_key", "field_name", "column_name", "value_type", "operators", "mask_type", "status", "sort", "create_user", "create_time")
+VALUES
+(11, 2, 'name', '部门名称', 'name', 'STRING', 'EQ,NE,LIKE,IN', 'DEFAULT', 1, 1, 1, NOW()),
+(12, 2, 'parentId', '上级部门', 'parent_id', 'NUMBER', 'EQ,NE,IN', 'DEFAULT', 1, 2, 1, NOW()),
+(13, 2, 'description', '描述', 'description', 'STRING', 'EQ,NE,LIKE', 'DEFAULT', 1, 3, 1, NOW()),
+(14, 2, 'status', '状态', 'status', 'NUMBER', 'EQ,NE,IN', 'DEFAULT', 1, 4, 1, NOW()),
+(15, 2, 'sort', '排序', 'sort', 'NUMBER', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 5, 1, NOW()),
+(16, 2, 'createUser', '创建人', 'create_user', 'NUMBER', 'EQ,NE,IN', 'DEFAULT', 1, 6, 1, NOW()),
+(17, 2, 'createTime', '创建时间', 'create_time', 'DATE', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 7, 1, NOW()),
+(18, 2, 'updateTime', '更新时间', 'update_time', 'DATE', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 8, 1, NOW());

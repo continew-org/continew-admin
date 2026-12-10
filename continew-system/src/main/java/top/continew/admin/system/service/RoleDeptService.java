@@ -66,4 +66,14 @@ public interface RoleDeptService {
      * @since 5.0.0
      */
     List<Long> listDeptIdByRoleIds(Collection<Long> roleIds);
+
+    /**
+     * 按角色与部门集合锁定查询关联
+     *
+     * @param roleIds 角色 ID 集合
+     * @param deptIds 部门 ID 集合
+     * @return 部门 ID 列表
+     * @since 5.0.0
+     */
+    List<Long> listDeptIdByRoleIdsForUpdate(Collection<Long> roleIds, Collection<Long> deptIds);
 }
