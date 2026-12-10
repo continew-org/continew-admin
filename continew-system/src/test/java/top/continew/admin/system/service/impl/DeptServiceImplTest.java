@@ -17,7 +17,7 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -181,8 +181,7 @@ class DeptServiceImplTest {
         this.stubLockedDepts(dept(3L, "市场部", false, DisEnableStatusEnum.ENABLE, 0L));
         this.stubUserContext(DataScopeEnum.DEPT_AND_CHILD, 1L, "qa_scope");
 
-        assertThrows(BusinessException.class,
-            () -> deptService.checkManageableDepts(List.of(3L), DataResourceConstants.USER));
+        this.expectManageableRejected(3L, DataResourceConstants.USER);
     }
 
     @Test
@@ -204,8 +203,7 @@ class DeptServiceImplTest {
             .thenReturn(List.of());
         this.stubUserContext(DataScopeEnum.CUSTOM, 1L, "qa_scope");
 
-        assertThrows(BusinessException.class,
-            () -> deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER));
+        this.expectManageableRejected(2L, DataResourceConstants.USER);
     }
 
     @Test
@@ -256,8 +254,7 @@ class DeptServiceImplTest {
         when(dataResourceService.getByKey(DataResourceConstants.USER)).thenReturn(resource(false));
         this.stubUserContext(DataScopeEnum.SELF, 1L, "admin");
 
-        assertThrows(BusinessException.class,
-            () -> deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER));
+        this.expectManageableRejected(2L, DataResourceConstants.USER);
     }
 
     @Test
@@ -266,8 +263,8 @@ class DeptServiceImplTest {
         when(dataResourceService.getByKey(DataResourceConstants.USER)).thenReturn(resource(false));
         this.stubUserContext(DataScopeEnum.ALL, 1L, "admin");
 
-        BusinessException exception = assertThrows(BusinessException.class,
-            () -> deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER));
+        BusinessException exception = this.expectManageableRejected(2L,
+            DataResourceConstants.USER);
         assertEquals("所选部门超出当前用户可管理的组织范围", exception.getMessage());
     }
 
@@ -276,8 +273,8 @@ class DeptServiceImplTest {
         this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L));
         this.stubUserContext(DataScopeEnum.ALL, null, "qa_scope");
 
-        BusinessException exception = assertThrows(BusinessException.class,
-            () -> deptService.checkManageableDepts(List.of(2L), DataResourceConstants.DEPT));
+        BusinessException exception = this.expectManageableRejected(2L,
+            DataResourceConstants.DEPT);
         assertEquals("用户上下文缺失或损坏", exception.getMessage());
     }
 
@@ -286,8 +283,8 @@ class DeptServiceImplTest {
         this.stubLockedDepts(dept(2L, "研发部", false, DisEnableStatusEnum.DISABLE, 1L));
         this.stubUserContext(DataScopeEnum.ALL, 1L, "qa_scope");
 
-        BusinessException exception = assertThrows(BusinessException.class,
-            () -> deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER));
+        BusinessException exception = this.expectManageableRejected(2L,
+            DataResourceConstants.USER);
         assertEquals("目标部门已禁用，请选择启用状态的部门", exception.getMessage());
     }
 
@@ -297,8 +294,8 @@ class DeptServiceImplTest {
         when(dataResourceService.getByKey(DataResourceConstants.USER)).thenReturn(null);
         this.stubUserContext(DataScopeEnum.DEPT, 2L, "qa_scope");
 
-        BusinessException exception = assertThrows(BusinessException.class,
-            () -> deptService.checkManageableDepts(List.of(2L), DataResourceConstants.USER));
+        BusinessException exception = this.expectManageableRejected(2L,
+            DataResourceConstants.USER);
         assertEquals("数据资源不存在或已停用：system.user", exception.getMessage());
     }
 
@@ -319,7 +316,7 @@ class DeptServiceImplTest {
         assertEquals(1, root.getChildren().size());
         DeptResp leaf = root.getChildren().get(0);
         assertEquals(2L, leaf.getId());
-        assertFalse(Boolean.TRUE.equals(leaf.getNavigationOnly()));
+        assertNotEquals(Boolean.TRUE, leaf.getNavigationOnly());
     }
 
     @Test
@@ -333,7 +330,7 @@ class DeptServiceImplTest {
         List<DeptResp> tree = deptService.listManageableDeptTree(DataResourceConstants.USER);
 
         assertEquals(1, tree.size());
-        assertFalse(Boolean.TRUE.equals(tree.get(0).getNavigationOnly()));
+        assertNotEquals(Boolean.TRUE, tree.get(0).getNavigationOnly());
         assertEquals(1, tree.get(0).getChildren().size());
     }
 
@@ -366,7 +363,7 @@ class DeptServiceImplTest {
 
         assertEquals(1, tree.size());
         assertEquals(1L, tree.get(0).getId());
-        assertFalse(Boolean.TRUE.equals(tree.get(0).getNavigationOnly()));
+        assertNotEquals(Boolean.TRUE, tree.get(0).getNavigationOnly());
     }
 
     @Test
@@ -734,8 +731,9 @@ class DeptServiceImplTest {
         this.stubScopedDepts();
         this.stubUserContext(DataScopeEnum.DEPT, 2L, "qa_scope");
 
+        List<Long> ids = List.of(1L);
         BusinessException exception = assertThrows(BusinessException.class, () -> deptService
-            .beforeDelete(List.of(1L)));
+            .beforeDelete(ids));
         assertEquals("所选部门不在当前用户可操作的部门范围内", exception.getMessage());
         verify(deptMapper).selectByIdsForUpdateScoped(anyCollection());
         verifyNoInteractions(roleDeptService);
@@ -749,8 +747,9 @@ class DeptServiceImplTest {
         this.stubScopedDepts();
         this.stubUserContext(DataScopeEnum.ALL, 1L, "qa_scope");
 
+        List<Long> ids = List.of(1L);
         BusinessException exception = assertThrows(BusinessException.class, () -> deptService
-            .beforeDelete(List.of(1L)));
+            .beforeDelete(ids));
         assertEquals("所选部门不在当前用户可操作的部门范围内", exception.getMessage());
         verifyNoInteractions(roleDeptService);
     }
@@ -811,6 +810,12 @@ class DeptServiceImplTest {
     void shouldReturnEmptyListForEmptyDeptNames() {
         assertEquals(List.of(), deptService.listByNames(List.of()));
         assertEquals(0, deptService.countByNames(Set.of()));
+    }
+
+    private BusinessException expectManageableRejected(long deptId, String resourceKey) {
+        List<Long> deptIds = List.of(deptId);
+        return assertThrows(BusinessException.class, () -> deptService.checkManageableDepts(deptIds,
+            resourceKey));
     }
 
     private void stubUserContext(DataScopeEnum dataScope, Long deptId, String roleCode) {

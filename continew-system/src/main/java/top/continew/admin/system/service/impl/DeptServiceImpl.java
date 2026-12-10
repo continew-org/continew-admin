@@ -79,6 +79,10 @@ public class DeptServiceImpl
     extends BaseServiceImpl<DeptMapper, DeptDO, DeptResp, DeptResp, DeptQuery, DeptReq>
     implements DeptService {
 
+    private static final String MSG_HIERARCHY_CORRUPTED = "system.dept.hierarchyCorrupted";
+    private static final String MSG_OUT_OF_SCOPE = "system.dept.outOfScope";
+    private static final String MSG_CONTEXT_MISSING = "system.dataPermission.contextMissing";
+
     private final RoleDeptService roleDeptService;
     private final DataSource dataSource;
     private final DataResourceService dataResourceService;
@@ -96,7 +100,7 @@ public class DeptServiceImpl
         DeptDO parent = baseMapper.selectByIdForUpdate(req.getParentId());
         AdminMessages.check(parent == null, "system.dept.parentMissing");
         AdminMessages.check(!this.ancestorsEndWith(parent.getAncestors(), parent.getParentId()),
-            "system.dept.hierarchyCorrupted");
+            MSG_HIERARCHY_CORRUPTED);
         this.checkNameRepeat(req.getName(), req.getParentId(), null);
         req.setAncestors("%s,%s".formatted(parent.getAncestors(), parent.getId()));
     }
@@ -117,7 +121,7 @@ public class DeptServiceImpl
             .stream()
             .collect(Collectors.toMap(DeptDO::getId, Function.identity()));
         DeptDO oldDept = lockedDepts.get(id);
-        AdminMessages.check(oldDept == null, "system.dept.outOfScope");
+        AdminMessages.check(oldDept == null, MSG_OUT_OF_SCOPE);
         String oldName = oldDept.getName();
         DisEnableStatusEnum newStatus = req.getStatus();
         Long oldParentId = oldDept.getParentId();
@@ -136,7 +140,7 @@ public class DeptServiceImpl
             AdminMessages.check(this.containsDept(newParent.getAncestors(), id),
                 "system.dept.cycle");
             AdminMessages.check(!this.ancestorsEndWith(newParent.getAncestors(), newParent
-                .getParentId()), "system.dept.hierarchyCorrupted");
+                .getParentId()), MSG_HIERARCHY_CORRUPTED);
             this.assertTargetDomain(List.of(newParent), DataResourceConstants.DEPT);
             newAncestors = "%s,%s".formatted(newParent.getAncestors(), newParent.getId());
         }
@@ -187,7 +191,7 @@ public class DeptServiceImpl
         }
         // 以锁定后的当前行同时完成存在性与同源范围复核，避免锁前过滤结果在等待期间过期
         List<DeptDO> lockedDepts = baseMapper.selectByIdsForUpdate(distinctIds);
-        AdminMessages.check(lockedDepts.size() != distinctIds.size(), "system.dept.outOfScope");
+        AdminMessages.check(lockedDepts.size() != distinctIds.size(), MSG_OUT_OF_SCOPE);
         this.assertObjectScope(distinctIds);
         Optional<DeptDO> isSystemData = lockedDepts.stream()
             .filter(dept -> Boolean.TRUE.equals(dept.getIsSystem()))
@@ -293,7 +297,7 @@ public class DeptServiceImpl
         Set<Long> distinctDeptIds = new HashSet<>(deptIds);
         List<DeptDO> visibleDepts = baseMapper.selectByIdsForUpdateScoped(distinctDeptIds);
         AdminMessages.check(visibleDepts.size() != distinctDeptIds.size(),
-            "system.dept.outOfScope");
+            MSG_OUT_OF_SCOPE);
     }
 
     /**
@@ -322,25 +326,25 @@ public class DeptServiceImpl
         // 未豁免的租户管理员由资源规则决定行可见性，ALL 角色范围不能据此扩张写入目标
         boolean allAllowed = this.hasAllDataScope(roles) && !userContext.isTenantAdmin();
         AdminMessages.check((DataResourceConstants.DEPT.equals(resourceKey) || allAllowed)
-            && userContext.getDeptId() == null, "system.dataPermission.contextMissing");
+            && userContext.getDeptId() == null, MSG_CONTEXT_MISSING);
         if (allAllowed) {
             return;
         }
         Set<Long> targetIds = targets.stream().map(DeptDO::getId).collect(Collectors.toSet());
+        Set<Long> allowedDeptIds = this.resolveAllowedDeptIds(userContext, roles, targets,
+            targetIds);
+        AdminMessages.check(targetIds.stream().anyMatch(targetId -> !allowedDeptIds.contains(
+            targetId)), "system.user.deptOutOfScope");
+    }
+
+    private Set<Long> resolveAllowedDeptIds(UserContext userContext,
+        Set<RoleContext> roles,
+        Collection<DeptDO> targets,
+        Set<Long> targetIds) {
         Set<Long> allowedDeptIds = new HashSet<>();
         Long ownDeptId = userContext.getDeptId();
         for (RoleContext role : roles) {
-            DataScopeEnum dataScope = role.getDataScope();
-            if (DataScopeEnum.DEPT.equals(dataScope) || DataScopeEnum.SELF.equals(dataScope)) {
-                this.addOwnDept(allowedDeptIds, ownDeptId);
-            } else if (DataScopeEnum.DEPT_AND_CHILD.equals(dataScope) && ownDeptId != null) {
-                allowedDeptIds.add(ownDeptId);
-                for (DeptDO target : targets) {
-                    if (this.isWithinAncestors(target.getAncestors(), ownDeptId)) {
-                        allowedDeptIds.add(target.getId());
-                    }
-                }
-            }
+            this.addRoleDeptScope(allowedDeptIds, role.getDataScope(), ownDeptId, targets);
         }
         Set<Long> customRoleIds = roles.stream()
             .filter(role -> DataScopeEnum.CUSTOM.equals(role.getDataScope()))
@@ -351,8 +355,23 @@ public class DeptServiceImpl
             allowedDeptIds.addAll(roleDeptService.listDeptIdByRoleIdsForUpdate(customRoleIds,
                 targetIds));
         }
-        AdminMessages.check(targetIds.stream().anyMatch(targetId -> !allowedDeptIds.contains(
-            targetId)), "system.user.deptOutOfScope");
+        return allowedDeptIds;
+    }
+
+    private void addRoleDeptScope(Set<Long> allowedDeptIds,
+        DataScopeEnum dataScope,
+        Long ownDeptId,
+        Collection<DeptDO> targets) {
+        if (DataScopeEnum.DEPT.equals(dataScope) || DataScopeEnum.SELF.equals(dataScope)) {
+            this.addOwnDept(allowedDeptIds, ownDeptId);
+        } else if (DataScopeEnum.DEPT_AND_CHILD.equals(dataScope) && ownDeptId != null) {
+            allowedDeptIds.add(ownDeptId);
+            for (DeptDO target : targets) {
+                if (this.isWithinAncestors(target.getAncestors(), ownDeptId)) {
+                    allowedDeptIds.add(target.getId());
+                }
+            }
+        }
     }
 
     private void checkTargetEnabled(Collection<DeptDO> targets) {
@@ -374,7 +393,7 @@ public class DeptServiceImpl
         }
         boolean allAllowed = this.hasAllDataScope(roles) && !userContext.isTenantAdmin();
         AdminMessages.check((DataResourceConstants.DEPT.equals(resourceKey) || allAllowed)
-            && userContext.getDeptId() == null, "system.dataPermission.contextMissing");
+            && userContext.getDeptId() == null, MSG_CONTEXT_MISSING);
         if (allAllowed) {
             return this.buildDeptTree(null);
         }
@@ -447,7 +466,7 @@ public class DeptServiceImpl
     private UserContext requireUserContext() {
         UserContext userContext = UserContextHolder.getContext();
         AdminMessages.check(userContext == null || userContext.getId() == null,
-            "system.dataPermission.contextMissing");
+            MSG_CONTEXT_MISSING);
         return userContext;
     }
 
@@ -461,7 +480,7 @@ public class DeptServiceImpl
         Set<RoleContext> roles = CollUtil.emptyIfNull(userContext.getRoles());
         AdminMessages.check(roles.stream()
             .anyMatch(role -> role == null || role.getDataScope() == null),
-            "system.dataPermission.contextMissing");
+            MSG_CONTEXT_MISSING);
         AdminMessages.check(roles.isEmpty(), "system.user.deptOutOfScope");
         return roles;
     }
@@ -529,7 +548,7 @@ public class DeptServiceImpl
                     return true;
                 }
             } catch (NumberFormatException e) {
-                throw AdminMessages.business("system.dept.hierarchyCorrupted");
+                throw AdminMessages.business(MSG_HIERARCHY_CORRUPTED);
             }
         }
         return false;
@@ -620,25 +639,39 @@ public class DeptServiceImpl
      * @return 部门树
      */
     private List<DeptResp> buildDeptTree(Set<Long> allowedDeptIds) {
-        Map<Long, DeptDO> deptMap;
-        if (allowedDeptIds == null) {
-            deptMap = baseMapper.selectAllInternal()
-                .stream()
-                .collect(Collectors.toMap(DeptDO::getId, Function.identity()));
-        } else {
-            deptMap = this.loadDeptsWithAncestors(allowedDeptIds);
-        }
+        Map<Long, DeptDO> deptMap = this.loadDeptMap(allowedDeptIds);
         if (CollUtil.isEmpty(deptMap)) {
             return Collections.emptyList();
         }
+        Map<Long, DeptResp> nodes = this.toDeptTreeNodes(deptMap, allowedDeptIds);
+        List<DeptResp> roots = this.linkDeptTreeNodes(nodes);
+        this.sortDeptTree(roots);
+        return roots;
+    }
+
+    private Map<Long, DeptDO> loadDeptMap(Set<Long> allowedDeptIds) {
+        if (allowedDeptIds == null) {
+            return baseMapper.selectAllInternal()
+                .stream()
+                .collect(Collectors.toMap(DeptDO::getId, Function.identity()));
+        }
+        return this.loadDeptsWithAncestors(allowedDeptIds);
+    }
+
+    private Map<Long, DeptResp> toDeptTreeNodes(Map<Long, DeptDO> deptMap,
+        Set<Long> allowedDeptIds) {
         Map<Long, DeptResp> nodes = new LinkedHashMap<>();
         for (DeptDO dept : deptMap.values()) {
-            boolean navigationOnly =
-                allowedDeptIds != null && !allowedDeptIds.contains(dept.getId());
+            boolean navigationOnly = allowedDeptIds != null && !allowedDeptIds.contains(dept
+                .getId());
             nodes.put(dept.getId(), navigationOnly
                 ? this.toNavigationResp(dept)
                 : this.toDeptResp(dept));
         }
+        return nodes;
+    }
+
+    private List<DeptResp> linkDeptTreeNodes(Map<Long, DeptResp> nodes) {
         List<DeptResp> roots = new ArrayList<>();
         for (DeptResp node : nodes.values()) {
             DeptResp parent = node.getParentId() == null ? null : nodes.get(node.getParentId());
@@ -651,7 +684,6 @@ public class DeptServiceImpl
                 parent.getChildren().add(node);
             }
         }
-        this.sortDeptTree(roots);
         return roots;
     }
 
@@ -740,7 +772,7 @@ public class DeptServiceImpl
         DeptDO movedDept,
         String newAncestors) {
         AdminMessages.check(!this.ancestorsEndWith(movedDept.getAncestors(), movedDept
-            .getParentId()), "system.dept.hierarchyCorrupted");
+            .getParentId()), MSG_HIERARCHY_CORRUPTED);
         if (CollUtil.isEmpty(lockedChildren)) {
             return;
         }
@@ -749,7 +781,7 @@ public class DeptServiceImpl
         List<DeptDO> updatedDepts = new ArrayList<>(lockedChildren.size());
         for (DeptDO child : lockedChildren) {
             AdminMessages.check(!this.ancestorPathValid(child.getAncestors(), oldPrefix, child
-                .getParentId()), "system.dept.hierarchyCorrupted");
+                .getParentId()), MSG_HIERARCHY_CORRUPTED);
             DeptDO dept = new DeptDO();
             dept.setId(child.getId());
             dept.setAncestors(newPrefix + child.getAncestors().substring(oldPrefix.length()));
