@@ -2,6 +2,7 @@ import { Smartphone } from 'lucide-react'
 
 import { CopyableText } from '@/components/copyable-text'
 import { DetailField, DetailGrid } from '@/components/detail-field'
+import { TagList } from '@/components/data-badge'
 import { EntityDrawer } from '@/components/entity-drawer'
 import { StatusCell } from '@/components/status-cell'
 import { Badge } from '@/components/ui/badge'
@@ -56,6 +57,26 @@ export function ClientDetailDrawer({
                 successMessage={t('client.idCopied')}
                 className="break-all"
               />
+            </DetailField>
+            <DetailField label={t('client.name')}>
+              <span>{detail.name || EMPTY_PLACEHOLDER}</span>
+            </DetailField>
+            <DetailField label={t('client.key')}>
+              <span>{detail.clientKey || EMPTY_PLACEHOLDER}</span>
+            </DetailField>
+            <DetailField label={t('client.accessPath')} className="sm:col-span-2">
+              <TagList items={detail.accessPath ?? []} />
+            </DetailField>
+            <DetailField label={t('client.denyPath')} className="sm:col-span-2">
+              <TagList items={detail.denyPath ?? []} />
+            </DetailField>
+            <DetailField label={t('client.ipWhitelist')} className="sm:col-span-2">
+              <TagList items={detail.ipWhitelist ?? []} />
+            </DetailField>
+            <DetailField label={t('client.strictBinding')}>
+              <Badge variant={detail.strictClientBinding ? 'default' : 'secondary'} className="font-normal">
+                {detail.strictClientBinding ? t('crud.enabled') : t('crud.disabled')}
+              </Badge>
             </DetailField>
             <DetailField label={t('client.type')} className="sm:col-span-2">
               <Badge variant="outline">{clientTypeMap[detail.clientType] || detail.clientType}</Badge>

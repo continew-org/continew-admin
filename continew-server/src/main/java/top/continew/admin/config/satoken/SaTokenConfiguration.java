@@ -38,6 +38,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.AnnotationUtils;
 import top.continew.admin.auth.service.SessionActivityService;
+import top.continew.admin.auth.support.ClientIpResolver;
 import top.continew.admin.auth.support.ClientPolicyCache;
 import top.continew.admin.common.config.crud.CrudApiPermissionPrefixCache;
 import top.continew.admin.common.context.UserContext;
@@ -76,6 +77,7 @@ public class SaTokenConfiguration {
     private final AccessSessionValidator accessSessionValidator;
     private final SessionActivityService sessionActivityService;
     private final ClientPolicyCache clientPolicyCache;
+    private final ClientIpResolver clientIpResolver;
 
     /**
      * Sa-Token 权限认证配置
@@ -95,7 +97,8 @@ public class SaTokenConfiguration {
     public SaInterceptor saInterceptor(MessageSource messages) {
         SaSignManager.setSaSignTemplate(signTemplate);
         return new SaExtensionInterceptor(this::authenticate, accessSessionValidator,
-            sessionActivityService, clientPolicyCache, loginPasswordProperties, messages);
+            sessionActivityService, clientPolicyCache, clientIpResolver, loginPasswordProperties,
+            messages);
     }
 
     /**

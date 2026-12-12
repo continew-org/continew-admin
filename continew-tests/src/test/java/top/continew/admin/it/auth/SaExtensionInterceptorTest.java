@@ -83,7 +83,7 @@ class SaExtensionInterceptorTest {
 
     private SaExtensionInterceptor interceptor(
         cn.dev33.satoken.fun.SaParamFunction<Object> auth) {
-        return new SaExtensionInterceptor(auth, null, null, null, null, null);
+        return new SaExtensionInterceptor(auth, null, null, null, null, null, null);
     }
 
     private void setContext() {

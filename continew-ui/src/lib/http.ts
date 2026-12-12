@@ -210,6 +210,11 @@ function buildHeaders(path: string, body?: unknown, extra?: HeadersInit) {
     headers.set('X-Tenant-Id', tenantId)
   }
 
+  const clientId = import.meta.env.VITE_CLIENT_ID
+  if (clientId) {
+    headers.set('X-Client-Id', clientId)
+  }
+
   return headers
 }
 

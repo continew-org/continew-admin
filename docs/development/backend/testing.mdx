@@ -64,7 +64,7 @@ bash scripts/test/down.sh        # 停环境并清卷
 `up.sh` 支持三种模式，默认模式无需 Docker 之外的任何构建环境：
 
 1. 默认（宿主构建 + 挂载）：先执行 `./mvnw -pl :continew-server -am package -DskipTests` 构建瘦包，产物目录 `continew-server/target/app` 挂载进容器启动，速度最快。
-2. `--build`（自包含镜像）：经 `docker/test/Dockerfile` 多阶段构建，build 阶段用 `maven:3.9-eclipse-temurin-25`，运行时镜像 `bellsoft/liberica-openjdk-debian:17.0.14` 与生产部署一致。首次较慢，适合没有本地 Maven 缓存的环境。
+2. `--build`（自包含镜像）：经 `docker/test/Dockerfile` 多阶段构建，build 阶段用 `maven:3.9-eclipse-temurin-25`，运行时镜像 `bellsoft/liberica-openjdk-debian:21.0.13.1` 与生产部署一致。首次较慢，适合没有本地 Maven 缓存的环境。
 3. `--keep`（复用健康容器）：现有容器全部健康时直接复用，沿用 `docker/test/.ports.env` 中记录的端口。仅用于本地人工调试，不参与验收与 CI。容器存在但不健康时 `--keep` 直接报错退出，需先执行 `down.sh` 或 `reset.sh`。
 
 默认模式与 `--build` 每次启动都会重建环境（清理旧容器与数据卷后全新启动），测试数据不跨轮残留。

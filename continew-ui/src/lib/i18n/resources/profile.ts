@@ -34,6 +34,33 @@ export const profile = {
   'profile.avatarImage': ['请选择有效的图片文件', 'Choose a valid image file.'],
   'profile.avatarUpdated': ['头像已更新', 'Profile picture updated'],
   'profile.changeAvatar': ['更换头像', 'Change photo'],
+  'profile.devices.title': ['登录设备', 'Sign-in devices'],
+  'profile.devices.help': [
+    '这些设备当前持有你的登录会话，下线后需要重新登录。',
+    'These devices hold your sign-in sessions. Signing a device out requires signing in again.'
+  ],
+  'profile.devices.current': ['当前设备', 'This device'],
+  'profile.devices.meta': [
+    '{ip} · {address} · 登录于 {loginTime} · 最近活跃 {lastActive}',
+    '{ip} · {address} · Signed in {loginTime} · Last active {lastActive}'
+  ],
+  'profile.devices.revoke': ['下线', 'Sign out'],
+  'profile.devices.revoked': ['设备已下线', 'Device signed out'],
+  'profile.devices.revokeConfirmTitle': ['下线该设备', 'Sign out this device'],
+  'profile.devices.revokeConfirm': [
+    '是否确定下线该设备？下线后该设备上的登录立即失效。',
+    'Sign out this device? Its sign-in session ends immediately.'
+  ],
+  'profile.devices.revokeOthers': ['下线其他设备', 'Sign out other devices'],
+  'profile.devices.revokeOthersConfirmTitle': ['下线其他设备', 'Sign out other devices'],
+  'profile.devices.revokeOthersConfirm': [
+    '是否确定下线除当前设备外的全部设备？这些设备上的登录会立即失效。',
+    'Sign out every device except this one? Their sign-in sessions end immediately.'
+  ],
+  'profile.devices.othersRevoked': ['已下线 {count} 台设备', 'Signed out {count} device(s)'],
+  'profile.devices.revoking': ['下线中', 'Signing out…'],
+  'profile.devices.empty': ['暂无其他登录设备', 'No other sign-in devices'],
+  'profile.devices.error': ['登录设备加载失败', 'Couldn’t load sign-in devices'],
   'profile.currentPassword': ['当前密码', 'Current password'],
   'profile.newPassword': ['新密码', 'New password'],
   'profile.confirmPassword': ['确认新密码', 'Confirm new password'],

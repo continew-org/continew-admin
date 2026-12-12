@@ -2,6 +2,7 @@
 AUTH-01	账号登录与社交登录发起	AuthController#login;AuthController#authorize	默认	-	匿名	仅建立或发起当前登录身份	不涉及	登录前无身份；社交来源由枚举限制	EntryClassificationMatrixTest；现有认证测试
 AUTH-02	读取当前登录用户信息与路由	AuthController#getUserInfo;AuthController#listRoute	默认	-	已认证用户本人	身份读取专用路径，不套管理数据范围	不涉及	不按 system.user 行规则过滤	DataPermissionEncryptedRuleIntegrationTest#identityReadsRemainAvailable
 SESSION-01	刷新令牌与退出登录	SessionController#refresh;SessionController#logout	默认	-	合法刷新令牌或登录态	仅当前会话身份	不涉及	未登录退出为幂等操作	EntryClassificationMatrixTest；现有会话测试
+SESSION-02	查询与下线当前用户的登录设备	MySessionController#list;MySessionController#revoke;MySessionController#revokeOthers	默认	-	已认证用户本人	仅限本人会话，下线前按会话归属复查	不涉及	当前会话不可自助下线；他人会话返回不存在	EntryClassificationMatrixTest；MySessionsApiTest
 CAPTCHA-01	图形、短信、邮件与行为验证码	CaptchaController#getImageCaptcha;CaptchaController#getSmsCaptcha;CaptchaController#getMailCaptcha;CaptchaController#getBehaviorCaptcha;CaptchaController#checkBehaviorCaptcha	默认	-	匿名	仅验证码会话	不涉及	@SaIgnore 且 @TenantIgnore	EntryClassificationMatrixTest
 ROOT-01	应用首页探活	ContiNewAdminApplication#index	默认	-	匿名	无业务对象	不涉及	-	EntryClassificationMatrixTest
 DASH-01	仪表盘公告、访问趋势与访客分析	DashboardController#listNotice;DashboardController#listAccessTrend;DashboardController#getOverviewPv;DashboardController#getOverviewIp;DashboardController#getAnalysisGeo;DashboardController#getAnalysisTimeslot;DashboardController#getAnalysisModule;DashboardController#getAnalysisOs;DashboardController#getAnalysisBrowser	默认	-	已认证用户	当前租户统计口径	不涉及	-	EntryClassificationMatrixTest

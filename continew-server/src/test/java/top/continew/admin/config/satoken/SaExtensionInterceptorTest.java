@@ -58,6 +58,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import top.continew.admin.auth.service.SessionActivityService;
+import top.continew.admin.auth.support.ClientIpResolver;
 import top.continew.admin.auth.support.ClientPolicyCache;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
@@ -81,6 +82,7 @@ import java.util.Locale;
  *
  * @author luoqiz
  * @author Charles7c
+ * @author KAI
  * @since 4.2.0
  */
 class SaExtensionInterceptorTest {
@@ -88,6 +90,7 @@ class SaExtensionInterceptorTest {
     private AccessSessionValidator accessSessionValidator;
     private SessionActivityService sessionActivityService;
     private ClientPolicyCache clientPolicyCache;
+    private ClientIpResolver clientIpResolver;
     private SaExtensionInterceptor interceptor;
     private final ResourceBundleMessageSource messages = new ResourceBundleMessageSource();
     private MockedStatic<StpUtil> stpUtil;
@@ -105,17 +108,21 @@ class SaExtensionInterceptorTest {
         clientPolicyCache = mock(ClientPolicyCache.class);
         when(clientPolicyCache.get(any()))
             .thenReturn(ClientPolicyCache.ClientPolicy.DEFAULT);
+        when(clientPolicyCache.getBoundary(any()))
+            .thenReturn(ClientPolicyCache.ClientBoundary.DEFAULT);
+        clientIpResolver = mock(ClientIpResolver.class);
         LoginPasswordProperties passwordProperties = new LoginPasswordProperties();
         passwordProperties.setExcludes(new String[] {"/user/profile/password", "/auth/user/info"});
         interceptor = new SaExtensionInterceptor(handle -> {
-        }, accessSessionValidator, sessionActivityService, clientPolicyCache, passwordProperties,
-            messages);
+        }, accessSessionValidator, sessionActivityService, clientPolicyCache, clientIpResolver,
+            passwordProperties, messages);
         // 路由匹配策略由 sa-token 的 Spring 集成注入，纯单元测试需要自己给出结果
         saRouter = mockStatic(SaRouter.class);
         saRouter.when(() -> SaRouter.isMatchCurrURI(any(String[].class))).thenReturn(false);
         stpUtil = mockStatic(StpUtil.class);
         stpUtil.when(StpUtil::isLogin).thenReturn(true);
         stpUtil.when(StpUtil::getTokenValue).thenReturn("access-token");
+        stpUtil.when(() -> StpUtil.getExtra("access-token", "clientId")).thenReturn("client-a");
         cachedContext = new UserContext();
         SaSession saSession = mock(SaSession.class);
         when(saSession.getModel(SaSession.USER, UserContext.class)).thenReturn(cachedContext);
@@ -209,8 +216,8 @@ class SaExtensionInterceptorTest {
             // 认证函数已把上下文写入线程本地，随后抛异常中断请求（密码过期拦截即此形态）
             UserContextHolder.setContext(residualContext, false);
             throw new NotLoginException("sys", "未提供有效 token", NotLoginException.NOT_TOKEN);
-        }, accessSessionValidator, sessionActivityService, clientPolicyCache, passwordProperties,
-            messages);
+        }, accessSessionValidator, sessionActivityService, clientPolicyCache, clientIpResolver,
+            passwordProperties, messages);
         MockHttpServletRequest request = this.request("/system/user");
         MockHttpServletResponse response = new MockHttpServletResponse();
         // assertThrows 的 lambda 内只保留可能抛异常的被测调用，参数对象提前构造
@@ -410,7 +417,7 @@ class SaExtensionInterceptorTest {
             SaExtensionInterceptor denied = new SaExtensionInterceptor(handle -> {
                 throw reason;
             }, accessSessionValidator, sessionActivityService, clientPolicyCache,
-                new LoginPasswordProperties(), messages);
+                clientIpResolver, new LoginPasswordProperties(), messages);
             MockHttpServletRequest request = request("/system/user");
             request.addHeader("Accept-Language", "en-US");
             MockHttpServletResponse response = new MockHttpServletResponse();

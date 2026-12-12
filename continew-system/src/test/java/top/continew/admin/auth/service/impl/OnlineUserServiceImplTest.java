@@ -36,6 +36,7 @@ import org.mockito.Mockito;
 import top.continew.admin.auth.config.OnlineUserProperties;
 import top.continew.admin.auth.model.query.OnlineUserQuery;
 import top.continew.admin.auth.model.resp.OnlineUserResp;
+import top.continew.admin.auth.service.SessionPresenceResolver;
 import top.continew.admin.auth.support.ClientPolicyCache;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
@@ -108,7 +109,8 @@ class OnlineUserServiceImplTest {
         OnlineUserProperties properties = new OnlineUserProperties();
         properties.setPresenceWindow(Duration.ofMinutes(5));
         onlineUserService = new OnlineUserServiceImpl(sessionInvalidationService,
-            sessionQueryService, sessionActivityService, clientPolicyCache, properties);
+            sessionQueryService, new SessionPresenceResolver(sessionActivityService,
+                clientPolicyCache, properties));
         // TenantContextHolder.isTenantEnabled 经 SpringUtil 取 TenantProperties Bean，
         // 纯单测不启动 Spring，改由静态桩供给
         springUtilMock = Mockito.mockStatic(SpringUtil.class);

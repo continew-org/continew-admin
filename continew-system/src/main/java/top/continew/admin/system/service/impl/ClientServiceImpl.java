@@ -20,6 +20,7 @@ import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.codec.Base64;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.SecureUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.auth.adapter.ClientPolicyLockTargetResolver;
 import top.continew.admin.auth.model.query.OnlineUserQuery;
 import top.continew.admin.auth.service.OnlineUserService;
+import top.continew.admin.auth.support.IpRange;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.mapper.ClientMapper;
@@ -41,6 +43,9 @@ import top.continew.starter.core.constant.StringConstants;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 客户端业务实现
@@ -55,6 +60,8 @@ public class ClientServiceImpl
     extends BaseServiceImpl<ClientMapper, ClientDO, ClientResp, ClientResp, ClientQuery, ClientReq>
     implements ClientService {
 
+    private static final Pattern PATH_WHITESPACE = Pattern.compile("\\s");
+
     private final OnlineUserService onlineUserService;
     private final SessionInvalidationService sessionInvalidationService;
 
@@ -64,11 +71,59 @@ public class ClientServiceImpl
             .replace(StringConstants.SLASH, StringConstants.EMPTY)
             .replace(StringConstants.PLUS, StringConstants.EMPTY)));
         this.checkIdleTimeout(req);
+        this.normalizeBoundary(req);
+        req.setClientKey(StrUtil.emptyToNull(req.getClientKey()));
+        this.checkClientKeyRepeat(req.getClientKey(), null);
     }
 
     @Override
     protected void beforeUpdate(ClientReq req, Long id) {
         this.checkIdleTimeout(req);
+        this.normalizeBoundary(req);
+        this.checkClientKeyRepeat(req.getClientKey(), id);
+    }
+
+    /**
+     * 规范化并校验访问边界字段
+     *
+     * <p>与其他字段一致，修改时未提交（null）的字段保持原值：列表提交空列表表示清除规则，客户端标识
+     * 提交空串表示清除。列表去除首尾空白并去重。</p>
+     *
+     * @param req 客户端请求参数
+     */
+    private void normalizeBoundary(ClientReq req) {
+        req.setClientKey(StrUtil.trim(req.getClientKey()));
+        req.setAccessPath(this.normalizeList(req.getAccessPath(), this::checkPath));
+        req.setDenyPath(this.normalizeList(req.getDenyPath(), this::checkPath));
+        req.setIpWhitelist(this.normalizeList(req.getIpWhitelist(), ip -> AdminMessages
+            .check(IpRange.parse(ip) == null, "auth.client.ipInvalid", ip)));
+    }
+
+    private List<String> normalizeList(List<String> values, Consumer<String> validator) {
+        if (values == null) {
+            return null;
+        }
+        List<String> normalized = values.stream()
+            .map(value -> value == null ? StringConstants.EMPTY : value.trim())
+            .distinct()
+            .collect(Collectors.toCollection(ArrayList::new));
+        normalized.forEach(validator);
+        return normalized;
+    }
+
+    private void checkPath(String path) {
+        AdminMessages.check(!path.startsWith(StringConstants.SLASH) || PATH_WHITESPACE.matcher(path)
+            .find(), "auth.client.pathInvalid", path);
+    }
+
+    private void checkClientKeyRepeat(String clientKey, Long id) {
+        if (StrUtil.isEmpty(clientKey)) {
+            return;
+        }
+        AdminMessages.check(baseMapper.lambdaQuery()
+            .eq(ClientDO::getClientKey, clientKey)
+            .ne(id != null, ClientDO::getId, id)
+            .exists(), "auth.client.keyDuplicate", clientKey);
     }
 
     /**
@@ -119,6 +174,13 @@ public class ClientServiceImpl
 
     @Override
     public void afterUpdate(ClientReq req, ClientDO entity) {
+        if (StringConstants.EMPTY.equals(req.getClientKey())) {
+            // updateById 按 NOT_EMPTY 跳过空串，清除标识在这里写入 NULL
+            baseMapper.lambdaUpdate()
+                .set(ClientDO::getClientKey, null)
+                .eq(ClientDO::getId, entity.getId())
+                .update();
+        }
         // 客户端配置全部属于认证策略。传输模式、有效期、并发规则或状态发生修改后，
         // 旧 Session 不能继续按历史策略运行，统一要求重新登录。
         sessionInvalidationService.invalidateClient(entity.getClientId());

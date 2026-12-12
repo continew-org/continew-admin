@@ -27,6 +27,7 @@ import top.continew.starter.auth.refresh.token.model.RefreshClientPolicy;
  * 系统客户端配置到认证会话策略的边界转换器。
  *
  * @author luoqiz
+ * @author KAI
  */
 public final class RefreshClientPolicyMapper {
 
@@ -59,9 +60,11 @@ public final class RefreshClientPolicyMapper {
         if (replacedRange == null) {
             return null;
         }
-        return ReplacedRangeEnum.ALL_DEVICE_TYPE.equals(replacedRange)
-            ? SessionReplacementScope.ALL_CLIENT_TYPES
-            : SessionReplacementScope.CURRENT_CLIENT_TYPE;
+        return switch (replacedRange) {
+            case CURR_DEVICE_TYPE -> SessionReplacementScope.CURRENT_CLIENT_TYPE;
+            case ALL_DEVICE_TYPE -> SessionReplacementScope.ALL_CLIENT_TYPES;
+            case CURR_CLIENT_ID -> SessionReplacementScope.CURRENT_CLIENT_ID;
+        };
     }
 
     /**

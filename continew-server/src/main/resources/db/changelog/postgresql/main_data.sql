@@ -313,3 +313,16 @@ VALUES
 (1058, '新增数据规则', 1050, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:dataRule:create', 8, 1, 1, NOW()),
 (1059, '修改数据规则', 1050, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:dataRule:update', 9, 1, 1, NOW()),
 (1060, '删除数据规则', 1050, 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'system:dataRule:delete', 10, 1, 1, NOW());
+
+-- changeset kai:client-name-backfill-postgresql
+-- comment 回填客户端名称：存量客户端与初始化客户端按客户端类型取可读名称
+-- preconditions onFail:MARK_RAN
+-- precondition-sql-check expectedResult:1 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'sys_client' AND column_name = 'name'
+UPDATE "sys_client"
+    SET "name" = CASE "client_type"
+        WHEN 'PC' THEN '桌面端'
+        WHEN 'ANDROID' THEN '安卓'
+        WHEN 'XCX' THEN '小程序'
+        ELSE "client_type"
+    END
+    WHERE "name" = '';

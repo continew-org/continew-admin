@@ -119,6 +119,12 @@ export const profileKeys = {
   social: () => [...profileKeys.all, 'social'] as const
 }
 
+export const mySessionKeys = {
+  all: ['auth', 'sessions'] as const,
+  lists: () => [...mySessionKeys.all, 'list'] as const,
+  list: () => [...mySessionKeys.lists()] as const
+}
+
 export const smsKeys = {
   all: ['system', 'sms'] as const,
   lists: () => [...smsKeys.all, 'list'] as const,
