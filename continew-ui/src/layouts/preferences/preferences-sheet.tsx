@@ -37,7 +37,7 @@ const TABS = [
  * zeroes both durations.
  */
 const TAB_TRIGGER_CLASS =
-  'relative z-10 inline-flex h-full shrink-0 items-center justify-center rounded-md px-2 text-xs font-medium whitespace-nowrap text-foreground/60 transition-colors duration-200 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none data-active:text-foreground'
+  'relative z-10 inline-flex h-full min-w-fit flex-1 items-center justify-center rounded-md px-2 text-xs font-medium whitespace-nowrap text-foreground/60 transition-colors duration-200 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none data-active:text-foreground'
 
 const TAB_INDICATOR_CLASS =
   'absolute top-(--active-tab-top) left-(--active-tab-left) h-(--active-tab-height) w-(--active-tab-width) rounded-md bg-background shadow-sm transition-[left,width] duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] dark:bg-input/30'
@@ -146,7 +146,7 @@ export function PreferencesSheet() {
         >
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className={cn('bg-popover px-4 pt-3 pb-2', sticky && 'sticky top-0 z-10')}>
-              <Tabs.List className="relative flex h-8 w-fit max-w-full [scrollbar-width:none] items-center overflow-x-auto rounded-lg bg-muted p-0.5 text-xs text-muted-foreground">
+              <Tabs.List className="relative flex h-8 w-full [scrollbar-width:none] items-center overflow-x-auto rounded-lg bg-muted p-0.5 text-xs text-muted-foreground">
                 {TABS.map(tab => (
                   <Tabs.Tab key={tab.value} value={tab.value} className={TAB_TRIGGER_CLASS}>
                     {t(tab.labelKey)}
