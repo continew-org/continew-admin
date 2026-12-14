@@ -56,6 +56,7 @@ public interface DeptMapper extends BaseMapper<DeptDO> {
      * 查询当前租户全部部门，用于补全导航层级与目标组织域
      *
      * @return 部门列表
+     * @since 5.0.0
      */
     @Select("SELECT * FROM sys_dept WHERE deleted = 0")
     List<DeptDO> selectAllInternal();
@@ -65,6 +66,7 @@ public interface DeptMapper extends BaseMapper<DeptDO> {
      *
      * @param ids ID 列表
      * @return 部门列表
+     * @since 5.0.0
      */
     @Select("""
         <script>
@@ -80,6 +82,7 @@ public interface DeptMapper extends BaseMapper<DeptDO> {
      *
      * @param id ID
      * @return 部门信息
+     * @since 5.0.0
      */
     @Select("SELECT * FROM sys_dept WHERE deleted = 0 AND id = #{id} FOR UPDATE")
     DeptDO selectByIdForUpdate(@Param("id") Long id);
@@ -89,6 +92,7 @@ public interface DeptMapper extends BaseMapper<DeptDO> {
      *
      * @param ids ID 列表
      * @return 过滤后的部门列表
+     * @since 5.0.0
      */
     @DataPermission(deptId = "id")
     @DataScopeResource(DataResourceConstants.DEPT)
@@ -106,6 +110,7 @@ public interface DeptMapper extends BaseMapper<DeptDO> {
      *
      * @param ids ID 列表
      * @return 被锁定的部门
+     * @since 5.0.0
      */
     @Select("""
         <script>
@@ -123,6 +128,7 @@ public interface DeptMapper extends BaseMapper<DeptDO> {
      * @param parentId  上级 ID
      * @param excludeId 排除的 ID
      * @return 重复数量
+     * @since 5.0.0
      */
     @Select("""
         <script>
@@ -140,6 +146,7 @@ public interface DeptMapper extends BaseMapper<DeptDO> {
      *
      * @param id ID
      * @return 下级部门列表
+     * @since 5.0.0
      */
     @Select("SELECT * FROM sys_dept WHERE deleted = 0 AND FIND_IN_SET(#{id}, ancestors)")
     List<DeptDO> selectDescendantsMysql(@Param("id") Long id);
@@ -149,6 +156,7 @@ public interface DeptMapper extends BaseMapper<DeptDO> {
      *
      * @param id ID
      * @return 下级部门列表
+     * @since 5.0.0
      */
     @Select("SELECT * FROM sys_dept WHERE deleted = 0 AND FIND_IN_SET(#{id}, ancestors) "
         + "ORDER BY id FOR UPDATE")
@@ -159,6 +167,7 @@ public interface DeptMapper extends BaseMapper<DeptDO> {
      *
      * @param id ID
      * @return 下级部门列表
+     * @since 5.0.0
      */
     @Select("""
         SELECT * FROM sys_dept
@@ -171,6 +180,7 @@ public interface DeptMapper extends BaseMapper<DeptDO> {
      *
      * @param id ID
      * @return 下级部门列表
+     * @since 5.0.0
      */
     @Select("""
         SELECT * FROM sys_dept

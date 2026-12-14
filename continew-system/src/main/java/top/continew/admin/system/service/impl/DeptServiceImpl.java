@@ -165,6 +165,9 @@ public class DeptServiceImpl
         if (parentChanged) {
             this.updateDescendantsAncestors(lockedDescendants, oldDept, newAncestors);
             req.setAncestors(newAncestors);
+        } else {
+            // 祖级列表只能由服务端拼接，未移动时置空，避免客户端提交值随属性拷贝落库
+            req.setAncestors(null);
         }
         this.checkNameRepeat(req.getName(), req.getParentId(), id);
     }

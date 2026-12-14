@@ -308,10 +308,13 @@ class AdminDataPermissionHandlerTest {
 
     @Test
     void shouldUnionCustomAndRoleScopeForDeptResource() {
-        when(provider.getUserData()).thenReturn(new UserData(1L, 1L, Set.of(new RoleData(1L,
+        when(provider.getUserData()).thenReturn(new UserData(1L, 11L, Set.of(new RoleData(1L,
             DataScope.CUSTOM), new RoleData(2L, DataScope.SELF))));
-        stubLogin(context(false, false, new RoleContext(1L, "custom", DataScopeEnum.CUSTOM),
-            new RoleContext(2L, "self", DataScopeEnum.SELF)));
+        UserContext context =
+            context(false, false, new RoleContext(1L, "custom", DataScopeEnum.CUSTOM),
+                new RoleContext(2L, "self", DataScopeEnum.SELF));
+        when(context.getDeptId()).thenReturn(11L);
+        stubLogin(context);
         when(dataResourceService.getByKey("system.dept")).thenReturn(resource(false));
         when(dataRuleService.listActiveRules(anyLong(), any())).thenReturn(List.of());
 
@@ -319,16 +322,18 @@ class AdminDataPermissionHandlerTest {
 
         String sql = expression.toString();
         assertTrue(sql.contains("SELECT dept_id FROM sys_role_dept"));
-        assertTrue(sql.contains("id = 1"));
+        assertTrue(sql.contains("id = 11"));
         assertTrue(sql.contains(" OR "));
     }
 
     @Test
     void shouldUnionMultipleRoleScopesForDeptResource() throws Exception {
-        when(provider.getUserData()).thenReturn(new UserData(1L, 1L, Set.of(new RoleData(1L,
+        when(provider.getUserData()).thenReturn(new UserData(1L, 11L, Set.of(new RoleData(1L,
             DataScope.DEPT), new RoleData(2L, DataScope.DEPT_AND_CHILD))));
-        stubLogin(context(false, false, new RoleContext(1L, "dept", DataScopeEnum.DEPT),
-            new RoleContext(2L, "child", DataScopeEnum.DEPT_AND_CHILD)));
+        UserContext context = context(false, false, new RoleContext(1L, "dept", DataScopeEnum.DEPT),
+            new RoleContext(2L, "child", DataScopeEnum.DEPT_AND_CHILD));
+        when(context.getDeptId()).thenReturn(11L);
+        stubLogin(context);
         when(dataResourceService.getByKey("system.dept")).thenReturn(resource(false));
         when(dataRuleService.listActiveRules(anyLong(), any())).thenReturn(List.of());
         try (MockedStatic<SpringUtil> springUtil = mockStatic(SpringUtil.class)) {

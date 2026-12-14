@@ -82,7 +82,7 @@ import javax.sql.DataSource;
  *
  * <p>覆盖目标组织范围校验（SELF/DEPT/DEPT_AND_CHILD/CUSTOM/ALL、租户管理员资源豁免与
  * 非豁免失败关闭、资源不可用失败关闭、禁用目标拒绝）、对象范围与目标域分离后的同源锁定复核、
- * 新增与更新的名称查重、新增时祖先链拼接、系统内置部门禁用与变更上级保护、禁用联动下级与
+ * 新增与更新的名称查重、新增时祖先链拼接、更新时祖级列表只由服务端拼接、系统内置部门禁用与变更上级保护、禁用联动下级与
  * 启用联动上级校验、自环与祖先环拒绝、移动时下级祖级链重写与损坏层级整笔拒绝、禁用后提交再
  * 踢出在线用户，以及删除守卫（范围校验/系统内置/下级存在/用户关联）与角色部门关联的级联清理。</p>
  *
@@ -534,6 +534,23 @@ class DeptServiceImplTest {
         ArgumentCaptor<Collection<DeptDO>> captor = ArgumentCaptor.forClass(Collection.class);
         verify(deptMapper).updateById(captor.capture());
         assertEquals("0,3,2", captor.getValue().iterator().next().getAncestors());
+    }
+
+    @Test
+    void shouldIgnoreClientAncestorsWhenParentUnchanged() {
+        DeptDO oldDept = dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L);
+        oldDept.setAncestors("0,1");
+        DeptDO parent = dept(1L, "研发中心", false, DisEnableStatusEnum.ENABLE, 0L);
+        parent.setAncestors("0");
+        when(deptMapper.selectByIdsForUpdate(anyCollection())).thenReturn(List.of(parent, oldDept));
+        this.stubUserContext(DataScopeEnum.ALL, 2L, "qa_scope");
+        this.stubScopedDepts(oldDept);
+        DeptReq req = deptReq("研发一部", 1L, DisEnableStatusEnum.ENABLE);
+        req.setAncestors("0,99999");
+
+        deptService.beforeUpdate(req, 2L);
+
+        assertNull(req.getAncestors());
     }
 
     @Test
