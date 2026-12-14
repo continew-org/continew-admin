@@ -58,7 +58,7 @@ const EMPTY_FORM: FormValues = {
 
 function firstSelectableDeptId(nodes: DeptResp[]): string | number | null {
   for (const node of nodes) {
-    if (!node.navigationOnly) {
+    if (!node.navigationOnly && node.status !== 2) {
       return node.id
     }
     const childId = firstSelectableDeptId(node.children ?? [])

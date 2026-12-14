@@ -5,11 +5,11 @@ export interface DeptResp {
   id: string | number
   parentId: string | number | null
   name: string
-  status: 1 | 2
-  sort: number
-  isSystem: boolean
-  description: string | null
-  /** Ancestor added only to keep the tree connected; it is not part of the readable range. */
+  status?: 1 | 2
+  sort?: number
+  isSystem?: boolean
+  description?: string | null
+  /** Ancestor added only to keep the tree connected; it is not part of the readable range, so its business fields stay absent. */
   navigationOnly?: boolean
   createUserString?: string | null
   createTime?: string | null
