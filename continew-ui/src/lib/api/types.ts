@@ -101,7 +101,8 @@ export interface RouteResp {
   title: string
   /** 1: directory, 2: menu, 3: button. */
   type: RouteType
-  path: string
+  /** Omitted for directories created without a route path. */
+  path?: string | null
   name: string
   component: string
   redirect?: string | null
