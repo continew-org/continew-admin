@@ -56,9 +56,26 @@ const EMPTY_FORM: FormValues = {
   description: ''
 }
 
+function isSelectableDept(node: DeptResp): boolean {
+  return !node.navigationOnly && node.status !== 2
+}
+
+function findDept(nodes: DeptResp[], id: string): DeptResp | null {
+  for (const node of nodes) {
+    if (String(node.id) === id) {
+      return node
+    }
+    const found = findDept(node.children ?? [], id)
+    if (found) {
+      return found
+    }
+  }
+  return null
+}
+
 function firstSelectableDeptId(nodes: DeptResp[]): string | number | null {
   for (const node of nodes) {
-    if (!node.navigationOnly && node.status !== 2) {
+    if (isSelectableDept(node)) {
       return node.id
     }
     const childId = firstSelectableDeptId(node.children ?? [])
@@ -157,16 +174,25 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, onClose }: DeptF
 
   const isRootDept = isEdit && (detailQuery.data?.parentId === 0 || detailQuery.data?.parentId === null)
 
-  // A create waits until it has a parent to default to, then fills once: a tree that arrives after
-  // the drawer opened must not overwrite what the user already typed.
-  const createParentId = defaultParentId ?? firstSelectableDeptId(targetTreeData)
+  // A create waits for the target tree, then fills once: a tree that arrives after the drawer
+  // opened must not overwrite what the user already typed. An explicit default parent is kept only
+  // when it is selectable in the target tree; otherwise fall back to the first selectable dept.
+  const createParentId = React.useMemo(() => {
+    if (defaultParentId !== null && defaultParentId !== undefined && defaultParentId !== '') {
+      const defaultNode = findDept(targetTreeData, String(defaultParentId))
+      if (defaultNode && isSelectableDept(defaultNode)) {
+        return defaultNode.id
+      }
+    }
+    return firstSelectableDeptId(targetTreeData)
+  }, [defaultParentId, targetTreeData])
   useFillFormOnce({
     open,
     isEdit,
     entityKey: deptId,
     record: detailQuery.data,
     version: detailQuery.dataUpdatedAt,
-    ready: isEdit || (targetTree.data !== undefined && createParentId !== null),
+    ready: isEdit || targetTree.data !== undefined,
     buildValues: ({ isEdit: editing, record }) =>
       editing && record
         ? {
