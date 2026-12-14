@@ -49,7 +49,8 @@ const TYPE_MENU = 2
 const TYPE_BUTTON = 3
 
 /** The backend stores paths with an optional query string, for example `?tab=site`. */
-export function toPathname(path: string) {
+export function toPathname(path: string | null | undefined) {
+  if (!path) return ''
   const queryIndex = path.indexOf('?')
   return queryIndex === -1 ? path : path.slice(0, queryIndex)
 }
@@ -63,7 +64,7 @@ function toMenuItem(node: RouteResp): MenuItem {
   return {
     id: String(node.id),
     title: node.title,
-    url: node.path,
+    url: node.path ?? '',
     icon: resolveMenuIcon(node.icon),
     external: Boolean(node.isExternal)
   }
@@ -73,10 +74,11 @@ function toMenuItem(node: RouteResp): MenuItem {
 function toMenuSubItems(nodes: readonly RouteResp[]): MenuItem[] {
   return nodes.filter(isVisible).flatMap(node => {
     if (node.type !== TYPE_MENU && node.children?.length) {
-      return toMenuSubItems(node.children)
+      const subItems = toMenuSubItems(node.children)
+      if (subItems.length > 0) return subItems
     }
 
-    return [toMenuItem(node)]
+    return node.path ? [toMenuItem(node)] : []
   })
 }
 
@@ -108,17 +110,18 @@ export function toMenuGroups(nodes: readonly RouteResp[], locale = getLocale()):
 
   for (const node of nodes.filter(isVisible)) {
     if (node.type === TYPE_MENU || !node.children?.length) {
-      looseItems.push(toMenuItem(node))
+      if (node.path) looseItems.push(toMenuItem(node))
       continue
     }
 
-    const items = node.children
-      .filter(isVisible)
-      .map(child =>
-        child.type !== TYPE_MENU && child.children?.length
-          ? { ...toMenuItem(child), subItems: toMenuSubItems(child.children) }
-          : toMenuItem(child)
-      )
+    const items = node.children.filter(isVisible).flatMap(child => {
+      if (child.type !== TYPE_MENU && child.children?.length) {
+        const subItems = toMenuSubItems(child.children)
+        if (subItems.length > 0) return [{ ...toMenuItem(child), subItems }]
+      }
+
+      return child.path ? [toMenuItem(child)] : []
+    })
 
     if (items.length > 0) {
       groups.push({ id: String(node.id), label: node.title, icon: resolveMenuIcon(node.icon), items })
