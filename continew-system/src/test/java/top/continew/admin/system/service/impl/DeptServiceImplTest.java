@@ -380,6 +380,7 @@ class DeptServiceImplTest {
 
         deptService.beforeCreate(req);
 
+        verify(deptService).checkManageableDepts(List.of(5L), DataResourceConstants.DEPT);
         assertEquals("0,5", req.getAncestors());
     }
 

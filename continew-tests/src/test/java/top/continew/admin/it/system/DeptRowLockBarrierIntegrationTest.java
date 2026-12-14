@@ -431,7 +431,7 @@ class DeptRowLockBarrierIntegrationTest extends BaseIntegrationTest {
 
     private void await(CountDownLatch latch) {
         try {
-            latch.await(5, TimeUnit.SECONDS);
+            assertThat(latch.await(15, TimeUnit.SECONDS)).as("等待屏障释放超时").isTrue();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);

@@ -55,6 +55,7 @@ public interface RoleDeptMapper extends BaseMapper<RoleDeptDO> {
         <foreach collection="roleIds" item="item" open="(" separator="," close=")">#{item}</foreach>
         AND dept_id IN
         <foreach collection="deptIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+        ORDER BY role_id, dept_id
         FOR UPDATE
         </script>
         """)
