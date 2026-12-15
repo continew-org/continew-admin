@@ -17,6 +17,7 @@
 package top.continew.admin.system.config;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,6 +33,7 @@ import cn.dev33.satoken.context.model.SaRequest;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.extra.spring.SpringUtil;
 import net.sf.jsqlparser.expression.Expression;
+import net.sf.jsqlparser.expression.operators.conditional.OrExpression;
 import net.sf.jsqlparser.parser.CCJSqlParserUtil;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -320,10 +322,12 @@ class AdminDataPermissionHandlerTest {
 
         Expression expression = handler.getSqlSegment(null, DEPT_MAPPED_STATEMENT_ID);
 
-        String sql = expression.toString();
-        assertTrue(sql.contains("SELECT dept_id FROM sys_role_dept"));
-        assertTrue(sql.contains("id = 11"));
-        assertTrue(sql.contains(" OR "));
+        OrExpression union = assertInstanceOf(OrExpression.class, expression);
+        assertTrue(union.getLeftExpression().toString().contains("id = 11"));
+        assertTrue(union.getRightExpression()
+            .toString()
+            .contains("SELECT dept_id FROM sys_role_dept"));
+        assertFalse(expression.toString().contains("SELECT id FROM sys_role_dept"));
     }
 
     @Test
