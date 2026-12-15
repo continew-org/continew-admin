@@ -121,7 +121,7 @@ public class DeptServiceImpl
             .stream()
             .collect(Collectors.toMap(DeptDO::getId, Function.identity()));
         DeptDO oldDept = lockedDepts.get(id);
-        AdminMessages.check(oldDept == null, MSG_OUT_OF_SCOPE);
+        AdminMessages.check(oldDept == null, "system.dept.unavailable");
         String oldName = oldDept.getName();
         DisEnableStatusEnum newStatus = req.getStatus();
         Long oldParentId = oldDept.getParentId();
@@ -194,7 +194,8 @@ public class DeptServiceImpl
         }
         // 以锁定后的当前行同时完成存在性与同源范围复核，避免锁前过滤结果在等待期间过期
         List<DeptDO> lockedDepts = baseMapper.selectByIdsForUpdate(distinctIds);
-        AdminMessages.check(lockedDepts.size() != distinctIds.size(), MSG_OUT_OF_SCOPE);
+        AdminMessages.check(lockedDepts.size() != distinctIds.size(),
+            "system.dept.unavailable");
         this.assertObjectScope(distinctIds);
         Optional<DeptDO> isSystemData = lockedDepts.stream()
             .filter(dept -> Boolean.TRUE.equals(dept.getIsSystem()))

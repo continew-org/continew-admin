@@ -494,6 +494,16 @@ class DeptServiceImplTest {
     }
 
     @Test
+    void shouldRejectUpdateWhenDeptMissing() {
+        this.stubLockedDepts();
+        DeptReq req = deptReq("研发部", 2L, DisEnableStatusEnum.ENABLE);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> deptService
+            .beforeUpdate(req, 9L));
+        assertEquals("所选部门不存在、已删除或不属于当前租户", exception.getMessage());
+    }
+
+    @Test
     void shouldLockMoveRowsInAscendingOrder() {
         DeptDO oldDept = dept(9L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L);
         oldDept.setAncestors("0,1");
@@ -754,6 +764,17 @@ class DeptServiceImplTest {
             .beforeDelete(ids));
         assertEquals("所选部门不在当前用户可操作的部门范围内", exception.getMessage());
         verify(deptMapper).selectByIdsForUpdateScoped(anyCollection());
+        verifyNoInteractions(roleDeptService);
+    }
+
+    @Test
+    void shouldRejectDeleteWhenDeptMissing() {
+        ReflectionTestUtils.setField(deptService, "userService", userService);
+        this.stubLockedDepts();
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> deptService
+            .beforeDelete(List.of(9L)));
+        assertEquals("所选部门不存在、已删除或不属于当前租户", exception.getMessage());
         verifyNoInteractions(roleDeptService);
     }
 
