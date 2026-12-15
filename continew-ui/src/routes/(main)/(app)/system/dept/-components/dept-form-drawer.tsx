@@ -34,7 +34,7 @@ import {
 } from '@/lib/api/dept'
 import { roleKeys } from '@/lib/api/role'
 import { userKeys } from '@/lib/api/user'
-import { toDeptNodeData, withOriginalDept } from '@/lib/dept-tree'
+import { findDept, toDeptNodeData, withOriginalDept } from '@/lib/dept-tree'
 
 const formSchema = z.object({
   parentId: z
@@ -58,19 +58,6 @@ const EMPTY_FORM: FormValues = {
 
 function isSelectableDept(node: DeptResp): boolean {
   return !node.navigationOnly && node.status !== 2
-}
-
-function findDept(nodes: DeptResp[], id: string): DeptResp | null {
-  for (const node of nodes) {
-    if (String(node.id) === id) {
-      return node
-    }
-    const found = findDept(node.children ?? [], id)
-    if (found) {
-      return found
-    }
-  }
-  return null
 }
 
 function firstSelectableDeptId(nodes: DeptResp[]): string | number | null {

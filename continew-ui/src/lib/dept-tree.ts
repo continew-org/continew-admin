@@ -3,8 +3,18 @@ import { Building2 } from 'lucide-react'
 import type { TreeNodeData } from '@/components/ui/tree'
 import type { DeptResp } from '@/lib/api/dept'
 
-function containsDept(nodes: DeptResp[], id: string): boolean {
-  return nodes.some(node => String(node.id) === id || (node.children ? containsDept(node.children, id) : false))
+/** Finds the department with the given stringified id anywhere in the tree. */
+export function findDept(nodes: DeptResp[], id: string): DeptResp | null {
+  for (const node of nodes) {
+    if (String(node.id) === id) {
+      return node
+    }
+    const found = findDept(node.children ?? [], id)
+    if (found) {
+      return found
+    }
+  }
+  return null
 }
 
 /**
@@ -22,7 +32,7 @@ export function withOriginalDept(
     return nodes
   }
 
-  if (containsDept(nodes, String(value))) {
+  if (findDept(nodes, String(value))) {
     return nodes
   }
 
