@@ -266,7 +266,6 @@ export function DeptList() {
         deptId={formTarget?.deptId ?? null}
         defaultParentId={formTarget?.parentId ?? null}
         open={formTarget !== null}
-        deptTree={rawTree}
         onClose={() => setFormTarget(null)}
       />
 

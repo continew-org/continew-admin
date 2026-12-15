@@ -274,7 +274,8 @@ public class UserServiceImpl
     @Override
     public void beforeCreate(UserReq req) {
         this.checkAssignRolePermission(req.getRoleIds(), Collections.emptyList());
-        deptService.checkManageableDepts(Collections.singletonList(req.getDeptId()));
+        deptService.checkManageableDepts(Collections.singletonList(req.getDeptId()),
+            DataResourceConstants.USER);
         String password =
             SecureUtils.decryptPasswordByRsaPrivateKey(req.getPassword(),
                 "auth.password.decryptFailed", true);
@@ -310,7 +311,8 @@ public class UserServiceImpl
         UserDO oldUser = this.getByIdForUpdate(id);
         boolean deptChanged = ObjectUtil.notEqual(req.getDeptId(), oldUser.getDeptId());
         if (deptChanged) {
-            deptService.checkManageableDepts(Collections.singletonList(req.getDeptId()));
+            deptService.checkManageableDepts(Collections.singletonList(req.getDeptId()),
+                DataResourceConstants.USER);
         }
         List<Long> oldRoleIds = userRoleService.listRoleIdByUserId(id);
         if (Boolean.TRUE.equals(oldUser.getIsSystem())) {
@@ -550,7 +552,7 @@ public class UserServiceImpl
             }
             userRoles.add(new UserRoleDO(user.getId(), role.getId()));
         }
-        deptService.checkManageableDepts(targetDeptIds);
+        deptService.checkManageableDepts(targetDeptIds, DataResourceConstants.USER);
         this.checkAssignRolePermission(insertRoleIds, Collections.emptyList());
         doImportUser(usersToInsert, usersToUpdate, userRoles);
         // 角色变更后刷新在线用户上下文，完成后恢复当前操作人的上下文；须等事务提交，
@@ -714,18 +716,12 @@ public class UserServiceImpl
         if (CollUtil.isEmpty(deptIds)) {
             return 0L;
         }
-        return baseMapper.lambdaQuery().in(UserDO::getDeptId, deptIds).count();
+        return baseMapper.countByDeptIds(deptIds);
     }
 
     @Override
     public List<Long> listIdByDeptId(Long deptId) {
-        return baseMapper.lambdaQuery()
-            .select(UserDO::getId)
-            .eq(UserDO::getDeptId, deptId)
-            .list()
-            .stream()
-            .map(UserDO::getId)
-            .toList();
+        return baseMapper.selectIdsByDeptId(deptId);
     }
 
     /**

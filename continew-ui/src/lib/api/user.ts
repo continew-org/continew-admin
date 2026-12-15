@@ -1,4 +1,5 @@
 import { http, downloadFile } from '@/lib/http'
+import type { DeptResp } from '@/lib/api/dept'
 
 /** `DisEnableStatusEnum`: 1 启用, 2 禁用. */
 export type UserStatus = 1 | 2
@@ -58,6 +59,11 @@ export type UserPageQuery = {
 /** One page of users. */
 export function listUsers(query: UserPageQuery, signal?: AbortSignal) {
   return http.get<PageResp<UserResp>>('/system/user', { query, signal })
+}
+
+/** Departments the current user may assign a user to when creating or moving one. */
+export function getUserDeptTargetTree(signal?: AbortSignal) {
+  return http.get<DeptResp[]>('/system/user/dept/tree', { signal })
 }
 
 /** Every user matching the filter, as a file download. */

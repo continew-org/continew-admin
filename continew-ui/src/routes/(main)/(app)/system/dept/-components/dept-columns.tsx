@@ -40,6 +40,10 @@ function RowActions({ dept, onAction }: { dept: DeptResp; onAction: (action: Dep
   const canCreate = hasPermission('system:dept:create')
   const canDelete = hasPermission('system:dept:delete')
 
+  if (dept.navigationOnly) {
+    return <div className="h-8" />
+  }
+
   return (
     <div className="flex items-center justify-center">
       <RowActionsMenu
@@ -129,19 +133,23 @@ export function createDeptColumns(
     {
       accessorKey: 'status',
       header: t('crud.status'),
-      cell: ({ row }) => <StatusCell status={row.original.status} />
+      cell: ({ row }) =>
+        row.original.navigationOnly ? <span>{EMPTY_PLACEHOLDER}</span> : <StatusCell status={row.original.status} />
     },
     {
       accessorKey: 'sort',
       header: t('crud.sort'),
-      cell: ({ row }) => <span>{row.original.sort}</span>
+      cell: ({ row }) => <span>{row.original.navigationOnly ? EMPTY_PLACEHOLDER : row.original.sort}</span>
     },
     {
       accessorKey: 'isSystem',
       header: t('crud.systemBuiltIn'),
-      cell: ({ row }) => (
-        <FlagBadge active={row.original.isSystem} activeLabel={t('crud.builtIn')} inactiveLabel={t('crud.custom')} />
-      )
+      cell: ({ row }) =>
+        row.original.navigationOnly ? (
+          <span>{EMPTY_PLACEHOLDER}</span>
+        ) : (
+          <FlagBadge active={row.original.isSystem} activeLabel={t('crud.builtIn')} inactiveLabel={t('crud.custom')} />
+        )
     },
     textColumn('description', t('crud.description')),
     textColumn('createUserString', t('crud.createdBy')),

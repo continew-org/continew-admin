@@ -99,4 +99,17 @@ public class RoleDeptServiceImpl implements RoleDeptService {
             .distinct()
             .toList();
     }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public List<Long> listDeptIdByRoleIdsForUpdate(Collection<Long> roleIds,
+        Collection<Long> deptIds) {
+        if (CollUtil.isEmpty(roleIds) || CollUtil.isEmpty(deptIds)) {
+            return List.of();
+        }
+        return baseMapper.selectDeptIdsByRoleIdsAndDeptIdsForUpdate(roleIds, deptIds)
+            .stream()
+            .distinct()
+            .toList();
+    }
 }

@@ -93,6 +93,38 @@ public interface UserMapper extends DataPermissionMapper<UserDO> {
     List<Long> selectIdsByTenantId(@Param("tenantId") Long tenantId);
 
     /**
+     * 查询部门的直属用户 ID
+     *
+     * <p>部门删除、禁用与会话锁目标解析需要完整影响集，不能按操作者的业务数据范围过滤。</p>
+     *
+     * @param deptId 部门 ID
+     * @return 用户 ID 列表
+     * @since 5.0.0
+     */
+    @Select("SELECT id FROM sys_user WHERE dept_id = #{deptId} AND deleted = 0 ORDER BY id")
+    List<Long> selectIdsByDeptId(@Param("deptId") Long deptId);
+
+    /**
+     * 统计多个部门的直属用户数
+     *
+     * @param deptIds 部门 ID 列表
+     * @return 用户数
+     * @since 5.0.0
+     */
+    @Select("""
+        <script>
+        SELECT COUNT(*) FROM sys_user WHERE deleted = 0 AND
+        <choose>
+        <when test="deptIds != null and deptIds.size() > 0">dept_id IN
+        <foreach collection="deptIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </when>
+        <otherwise>1 = 0</otherwise>
+        </choose>
+        </script>
+        """)
+    long countByDeptIds(@Param("deptIds") List<Long> deptIds);
+
+    /**
      * 根据用户名查询
      *
      * @param username 用户名

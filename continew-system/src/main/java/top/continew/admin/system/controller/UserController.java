@@ -17,6 +17,7 @@
 package top.continew.admin.system.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaMode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -33,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import top.continew.admin.common.base.controller.BaseController;
+import top.continew.admin.common.constant.DataResourceConstants;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.util.SecureUtils;
 import top.continew.admin.system.model.query.UserQuery;
@@ -40,10 +42,12 @@ import top.continew.admin.system.model.req.user.UserImportReq;
 import top.continew.admin.system.model.req.user.UserPasswordResetReq;
 import top.continew.admin.system.model.req.user.UserReq;
 import top.continew.admin.system.model.req.user.UserRoleUpdateReq;
+import top.continew.admin.system.model.resp.DeptResp;
 import top.continew.admin.system.model.resp.user.UserDetailResp;
 import top.continew.admin.system.model.resp.user.UserImportParseResp;
 import top.continew.admin.system.model.resp.user.UserImportResp;
 import top.continew.admin.system.model.resp.user.UserResp;
+import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.UserService;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 import top.continew.starter.extension.crud.enums.Api;
@@ -52,6 +56,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
+import java.util.List;
 
 /**
  * 用户管理 API
@@ -68,6 +73,15 @@ import java.io.IOException;
         Api.BATCH_DELETE, Api.EXPORT, Api.DICT})
 public class UserController
     extends BaseController<UserService, UserResp, UserDetailResp, UserQuery, UserReq> {
+
+    private final DeptService deptService;
+
+    @Operation(summary = "查询用户目标组织树", description = "查询当前用户新增或迁移用户时可选择的目标组织树")
+    @SaCheckPermission(value = {"system:user:create", "system:user:update"}, mode = SaMode.OR)
+    @GetMapping("/dept/tree")
+    public List<DeptResp> listDeptTargetTree() {
+        return deptService.listManageableDeptTree(DataResourceConstants.USER);
+    }
 
     @Operation(summary = "下载导入模板", description = "下载导入模板")
     @SaCheckPermission("system:user:import")

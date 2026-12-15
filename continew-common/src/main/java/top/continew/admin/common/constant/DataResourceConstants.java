@@ -29,6 +29,11 @@ public final class DataResourceConstants {
      */
     public static final String USER = "system.user";
 
+    /**
+     * 部门资源
+     */
+    public static final String DEPT = "system.dept";
+
     private DataResourceConstants() {
     }
 }

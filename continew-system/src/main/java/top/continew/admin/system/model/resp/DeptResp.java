@@ -26,6 +26,7 @@ import top.continew.starter.excel.converter.ExcelBaseEnumConverter;
 import top.continew.starter.extension.crud.annotation.TreeField;
 
 import java.io.Serial;
+import java.util.List;
 
 /**
  * 部门响应参数
@@ -83,4 +84,16 @@ public class DeptResp extends BaseDetailResp {
     @Schema(description = "描述", example = "测试部描述信息")
     @ExcelProperty(value = "描述", order = 8)
     private String description;
+
+    /**
+     * 是否为仅用于补全层级的导航节点
+     */
+    @Schema(description = "是否为仅用于补全层级的导航节点", example = "false")
+    private Boolean navigationOnly;
+
+    /**
+     * 子部门
+     */
+    @Schema(description = "子部门")
+    private List<DeptResp> children;
 }

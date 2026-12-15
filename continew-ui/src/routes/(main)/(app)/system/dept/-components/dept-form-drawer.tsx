@@ -23,8 +23,18 @@ import { useFillFormOnce } from '@/hooks/use-fill-form-once'
 import { LocalFieldError } from '@/components/local-field-error'
 import { useI18n } from '@/lib/i18n'
 import { t as translateNow } from '@/lib/i18n/messages'
-import { createDept, deptKeys, getDept, type DeptReq, type DeptResp, updateDept } from '@/lib/api/dept'
-import { toDeptNodeData } from '@/lib/dept-tree'
+import {
+  createDept,
+  deptKeys,
+  getDept,
+  getDeptTargetTree,
+  type DeptReq,
+  type DeptResp,
+  updateDept
+} from '@/lib/api/dept'
+import { roleKeys } from '@/lib/api/role'
+import { userKeys } from '@/lib/api/user'
+import { findDept, toDeptNodeData, withOriginalDept } from '@/lib/dept-tree'
 
 const formSchema = z.object({
   parentId: z
@@ -46,15 +56,31 @@ const EMPTY_FORM: FormValues = {
   description: ''
 }
 
+function isSelectableDept(node: DeptResp): boolean {
+  return !node.navigationOnly && node.status !== 2
+}
+
+function firstSelectableDeptId(nodes: DeptResp[]): string | number | null {
+  for (const node of nodes) {
+    if (isSelectableDept(node)) {
+      return node.id
+    }
+    const childId = firstSelectableDeptId(node.children ?? [])
+    if (childId !== null) {
+      return childId
+    }
+  }
+  return null
+}
+
 interface DeptFormDrawerProps {
   readonly deptId: string | number | null
   readonly defaultParentId?: string | number | null
   readonly open: boolean
-  readonly deptTree: DeptResp[]
   readonly onClose: () => void
 }
 
-export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClose }: DeptFormDrawerProps) {
+export function DeptFormDrawer({ deptId, defaultParentId, open, onClose }: DeptFormDrawerProps) {
   const { t } = useI18n()
   const isEdit = deptId !== null
   const queryClient = useQueryClient()
@@ -65,6 +91,36 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
     queryFn: ({ signal }) => getDept(deptId!, signal),
     enabled: open && isEdit
   })
+
+  // 目标组织域只包含可操作的部门，导航节点只是用来保持层级可达
+  const targetTree = useQuery({
+    queryKey: deptKeys.targetTrees(),
+    queryFn: ({ signal }) => getDeptTargetTree(signal),
+    enabled: open
+  })
+  const targetTreeData = React.useMemo(() => targetTree.data ?? [], [targetTree.data])
+  // 原上级可能不在可操作域内，补一个禁用节点让编辑态显示原归属而不是空值
+  const parentTreeData = React.useMemo(
+    () => withOriginalDept(targetTreeData, detailQuery.data?.parentId, t('dept.originalParentOutsideScope')),
+    [targetTreeData, detailQuery.data?.parentId, t]
+  )
+  // 禁用部门仍可能出现在目标域里，选中后提交会被后端拒绝，这里直接置灰
+  const disabledParentIds = React.useMemo(() => {
+    const ids = new Set<string>()
+    const visit = (nodes: DeptResp[]) => {
+      for (const node of nodes) {
+        if (node.status === 2) ids.add(String(node.id))
+        if (node.children?.length) visit(node.children)
+      }
+    }
+    visit(parentTreeData)
+    return ids
+  }, [parentTreeData])
+  const toParentNodeData = React.useCallback(
+    (nodes: DeptResp[], disabledIds: ReadonlySet<string>) =>
+      toDeptNodeData(nodes, new Set([...disabledIds, ...disabledParentIds])),
+    [disabledParentIds]
+  )
 
   const form = useForm({
     defaultValues: EMPTY_FORM,
@@ -92,6 +148,8 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
 
       onClose()
       void queryClient.invalidateQueries({ queryKey: deptKeys.all })
+      void queryClient.invalidateQueries({ queryKey: userKeys.deptTrees() })
+      void queryClient.invalidateQueries({ queryKey: roleKeys.deptTrees() })
       toast.add({ title: isEdit ? translateNow('dept.updated') : translateNow('dept.created'), type: 'success' })
     }
   })
@@ -103,16 +161,25 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
 
   const isRootDept = isEdit && (detailQuery.data?.parentId === 0 || detailQuery.data?.parentId === null)
 
-  // A create waits until it has a parent to default to, then fills once: a tree that arrives after
-  // the drawer opened must not overwrite what the user already typed.
-  const createParentId = defaultParentId ?? (deptTree.length > 0 ? deptTree[0].id : null)
+  // A create waits for the target tree, then fills once: a tree that arrives after the drawer
+  // opened must not overwrite what the user already typed. An explicit default parent is kept only
+  // when it is selectable in the target tree; otherwise fall back to the first selectable dept.
+  const createParentId = React.useMemo(() => {
+    if (defaultParentId !== null && defaultParentId !== undefined && defaultParentId !== '') {
+      const defaultNode = findDept(targetTreeData, String(defaultParentId))
+      if (defaultNode && isSelectableDept(defaultNode)) {
+        return defaultNode.id
+      }
+    }
+    return firstSelectableDeptId(targetTreeData)
+  }, [defaultParentId, targetTreeData])
   useFillFormOnce({
     open,
     isEdit,
     entityKey: deptId,
     record: detailQuery.data,
     version: detailQuery.dataUpdatedAt,
-    ready: isEdit || createParentId !== null,
+    ready: isEdit || targetTree.data !== undefined,
     buildValues: ({ isEdit: editing, record }) =>
       editing && record
         ? {
@@ -189,15 +256,23 @@ export function DeptFormDrawer({ deptId, defaultParentId, open, deptTree, onClos
                         <ParentTreeSelect
                           value={field.state.value}
                           onChange={next => field.handleChange(next ?? '')}
-                          data={deptTree}
+                          data={parentTreeData}
                           currentId={deptId}
-                          toNodeData={toDeptNodeData}
-                          disabled={isSubmitting}
+                          toNodeData={toParentNodeData}
+                          disabled={isSubmitting || targetTree.isPending}
                           invalid={invalid}
                           placeholder={t('dept.selectParent')}
                           searchPlaceholder={t('dept.searchParent')}
                           emptyText={t('crud.noMatchingDepts')}
                         />
+                        {targetTree.isError && (
+                          <QueryState
+                            state="error"
+                            title={t('crud.deptError')}
+                            onRetry={() => void targetTree.refetch()}
+                            className="p-2"
+                          />
+                        )}
                         <LocalFieldError errors={field.state.meta.errors} />
                       </Field>
                     )
