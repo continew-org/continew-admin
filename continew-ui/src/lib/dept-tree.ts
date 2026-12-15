@@ -32,10 +32,6 @@ export function withOriginalDept(
       id: value,
       parentId: 0,
       name: label,
-      status: 2,
-      sort: 0,
-      isSystem: false,
-      description: null,
       navigationOnly: true
     }
   ]
