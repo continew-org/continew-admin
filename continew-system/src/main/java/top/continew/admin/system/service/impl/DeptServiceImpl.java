@@ -65,6 +65,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 
 /**
@@ -115,8 +116,11 @@ public class DeptServiceImpl
     @Override
     public void beforeUpdate(DeptReq req, Long id) {
         AdminMessages.check(ObjectUtil.equal(req.getParentId(), id), "system.dept.cycle");
-        List<Long> lockIds = new ArrayList<>(List.of(id, req.getParentId()));
-        lockIds = lockIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
+        List<Long> lockIds = Stream.of(id, req.getParentId())
+            .filter(Objects::nonNull)
+            .distinct()
+            .sorted()
+            .toList();
         Map<Long, DeptDO> lockedDepts = baseMapper.selectByIdsForUpdate(lockIds)
             .stream()
             .collect(Collectors.toMap(DeptDO::getId, Function.identity()));

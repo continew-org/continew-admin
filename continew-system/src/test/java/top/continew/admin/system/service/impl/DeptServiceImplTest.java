@@ -504,6 +504,18 @@ class DeptServiceImplTest {
     }
 
     @Test
+    void shouldRejectNullParentOnUpdate() {
+        DeptDO oldDept = dept(2L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L);
+        oldDept.setAncestors("0,1");
+        this.stubLockedDepts(oldDept);
+        DeptReq req = deptReq("研发部", null, DisEnableStatusEnum.ENABLE);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> deptService
+            .beforeUpdate(req, 2L));
+        assertEquals("上级部门不存在", exception.getMessage());
+    }
+
+    @Test
     void shouldLockMoveRowsInAscendingOrder() {
         DeptDO oldDept = dept(9L, "研发部", false, DisEnableStatusEnum.ENABLE, 1L);
         oldDept.setAncestors("0,1");
