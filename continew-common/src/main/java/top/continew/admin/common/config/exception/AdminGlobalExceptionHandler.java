@@ -41,6 +41,7 @@ import top.continew.starter.ratelimiter.exception.RateLimiterException;
 import top.continew.starter.web.model.R;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -227,6 +228,29 @@ public class AdminGlobalExceptionHandler {
         }
         return R.fail(String.valueOf(HttpStatus.BAD_REQUEST.value()),
             firstError.getDefaultMessage());
+    }
+
+    /**
+     * 分组参数校验不通过异常
+     * <p>
+     * 控制器方法声明 {@code @Validated} 分组校验时，方法校验代理抛出此异常而非
+     * {@code BindException}
+     * </p>
+     *
+     * @param e       分组参数校验不通过异常
+     * @param request 当前请求
+     * @return 统一错误响应
+     */
+    @ExceptionHandler(ConstraintViolationException.class)
+    public R handleConstraintViolationException(ConstraintViolationException e,
+        HttpServletRequest request) {
+        log.warn(LOG_CLIENT_ERROR_TEMPLATE, request.getMethod(), request.getRequestURI(), e
+            .getMessage());
+        var firstViolation = e.getConstraintViolations().stream().findFirst().orElse(null);
+        if (firstViolation == null) {
+            return R.fail(CODE_BODY_INVALID, AdminMessages.text(CODE_BODY_INVALID));
+        }
+        return R.fail(String.valueOf(HttpStatus.BAD_REQUEST.value()), firstViolation.getMessage());
     }
 
     /**

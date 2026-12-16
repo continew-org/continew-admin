@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.MapPropertySource;
@@ -35,6 +36,8 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.validation.beanvalidation.MethodValidationPostProcessor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -137,6 +140,18 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("分组参数校验异常返回字段提示")
+    void shouldKeepGroupedValidationMessage() throws Exception {
+        mockMvc
+            .perform(post("/test/exception/grouped-validation")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value("400"))
+            .andExpect(jsonPath("$.msg").value("用户名不能为空"));
+    }
+
+    @Test
     @DisplayName("未分类异常仍由 Starter 兜底处理器接管")
     void shouldFallbackToStarterHandler() throws Exception {
         mockMvc
@@ -153,9 +168,15 @@ class GlobalExceptionHandlerTest {
     @ComponentScan(basePackageClasses = AdminGlobalExceptionHandler.class)
     static class TestConfiguration {
 
+        @Bean
+        static MethodValidationPostProcessor methodValidationPostProcessor() {
+            return new MethodValidationPostProcessor();
+        }
+
         /**
          * 抛出各类异常的测试接口
          */
+        @Validated
         @RestController
         static class FailingController {
 
@@ -183,6 +204,12 @@ class GlobalExceptionHandlerTest {
             R validation(@Valid @RequestBody ValidationReq req) {
                 return R.ok();
             }
+
+            @PostMapping("/test/exception/grouped-validation")
+            @Validated(CreateGroup.class)
+            R groupedValidation(@Valid @RequestBody GroupedValidationReq req) {
+                return R.ok();
+            }
         }
     }
 
@@ -192,5 +219,17 @@ class GlobalExceptionHandlerTest {
      * @param username 用户名
      */
     record ValidationReq(@NotBlank(message = "用户名不能为空") String username) {
+    }
+
+    /**
+     * 分组校验请求体
+     *
+     * @param username 用户名
+     */
+    record GroupedValidationReq(
+        @NotBlank(message = "用户名不能为空", groups = CreateGroup.class) String username) {
+    }
+
+    interface CreateGroup {
     }
 }
