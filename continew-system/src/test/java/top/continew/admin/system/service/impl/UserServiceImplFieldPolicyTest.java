@@ -277,7 +277,8 @@ class UserServiceImplFieldPolicyTest {
         incomplete.remove("email");
         UserDO originalUser = oldUser();
         List<Long> originalRoles = List.of(2L);
-        assertThatThrownBy(() -> compose(new UserReq(), originalUser, originalRoles, incomplete))
+        UserReq req = new UserReq();
+        assertThatThrownBy(() -> compose(req, originalUser, originalRoles, incomplete))
             .isInstanceOf(BusinessException.class)
             .hasMessageContaining("字段权限元数据不可用");
         assertThatThrownBy(() -> checkCreateValues(incomplete, Map.of()))

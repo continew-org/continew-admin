@@ -171,6 +171,8 @@ public class UserServiceImpl
     private static final String FIELD_EMAIL = "email";
     private static final String FIELD_PHONE = "phone";
     private static final String FIELD_DESCRIPTION = "description";
+    private static final String FIELD_GENDER = "gender";
+    private static final String FIELD_STATUS = "status";
     private static final String FIELD_DEPT_ID = "deptId";
     private static final String FIELD_ROLE_IDS = "roleIds";
     private static final String DATA_FIELD_HIDDEN_WRITE_MSG = "system.dataField.hiddenWrite";
@@ -179,13 +181,13 @@ public class UserServiceImpl
         "system.dataField.readOnlyWrite";
     private static final Set<String> USER_NULLABLE_FIELDS = Set.of(FIELD_EMAIL, FIELD_PHONE,
         FIELD_DESCRIPTION);
-    private static final List<String> USER_REQUIRED_REGISTERED_FIELDS = List.of(FIELD_USERNAME,
-        FIELD_NICKNAME, "gender", FIELD_DEPT_ID, FIELD_ROLE_IDS);
+    private static final List<String> USER_CREATE_REQUIRED_FIELDS = List.of(FIELD_USERNAME,
+        FIELD_NICKNAME, FIELD_GENDER, FIELD_DEPT_ID, FIELD_ROLE_IDS);
     private static final List<String> USER_METADATA_FIELDS = List.of(FIELD_USERNAME,
-        FIELD_NICKNAME, FIELD_EMAIL, FIELD_PHONE, FIELD_DESCRIPTION, FIELD_DEPT_ID, "status");
+        FIELD_NICKNAME, FIELD_EMAIL, FIELD_PHONE, FIELD_DESCRIPTION, FIELD_DEPT_ID, FIELD_STATUS);
     private static final List<String> USER_UPDATE_FIELDS = List.of(FIELD_USERNAME,
-        FIELD_NICKNAME, FIELD_EMAIL, FIELD_PHONE, "gender", FIELD_DEPT_ID, FIELD_ROLE_IDS,
-        FIELD_DESCRIPTION, "status");
+        FIELD_NICKNAME, FIELD_EMAIL, FIELD_PHONE, FIELD_GENDER, FIELD_DEPT_ID, FIELD_ROLE_IDS,
+        FIELD_DESCRIPTION, FIELD_STATUS);
 
     @Override
     public PageResp<UserResp> page(UserQuery query, PageQuery pageQuery) {
@@ -1021,7 +1023,7 @@ public class UserServiceImpl
     private void checkCreateFieldValues(Map<String, DataFieldPermissionResp> permissions,
         Map<String, Object> submittedValues) {
         this.checkRequiredFieldPermissionsPresent(permissions);
-        for (String fieldKey : USER_REQUIRED_REGISTERED_FIELDS) {
+        for (String fieldKey : USER_CREATE_REQUIRED_FIELDS) {
             DataFieldPermissionResp permission = permissions.get(fieldKey);
             if (permission != null && permission.getAccess() != DataFieldAccessEnum.READ_WRITE) {
                 throw AdminMessages.badRequest("system.dataField.createDenied",
@@ -1108,7 +1110,7 @@ public class UserServiceImpl
         switch (fieldKey) {
             case FIELD_USERNAME -> AdminMessages.reject(true, "validation.username.required");
             case FIELD_NICKNAME -> AdminMessages.reject(true, "validation.nickname.required");
-            case "gender" -> AdminMessages.reject(true, "validation.user.gender.invalid");
+            case FIELD_GENDER -> AdminMessages.reject(true, "validation.user.gender.invalid");
             case FIELD_DEPT_ID -> AdminMessages.reject(true, "validation.user.dept.required");
             case FIELD_ROLE_IDS -> AdminMessages.reject(true, "validation.user.roles.required");
             default -> AdminMessages.reject(true, "system.dataField.nullNotAllowed",
@@ -1144,7 +1146,7 @@ public class UserServiceImpl
         }
         if (!update) {
             if (req.getDefaultStatus() != null) {
-                submittedValues.put("status", req.getDefaultStatus());
+                submittedValues.put(FIELD_STATUS, req.getDefaultStatus());
             }
             this.checkCreateFieldValues(permissions, submittedValues);
             return;
