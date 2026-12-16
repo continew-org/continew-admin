@@ -28,6 +28,7 @@ export const userKeys = {
   pickers: () => [...userKeys.lists(), 'picker'] as const,
   picker: (query?: UserPageQuery) => [...userKeys.pickers(), query] as const,
   deptTrees: () => [...userKeys.all, 'dept-tree'] as const,
+  fieldPermissions: () => [...userKeys.all, 'field-permission'] as const,
   details: () => [...userKeys.all, 'detail'] as const,
   detail: (id: string | number | null) => [...userKeys.details(), id] as const
 }

@@ -207,6 +207,7 @@ export interface RoleDataFieldResp {
   resourceFieldId: number
   fieldKey: string
   fieldName: string
+  writable?: boolean
   maskType: string
   access: DataFieldAccess
 }

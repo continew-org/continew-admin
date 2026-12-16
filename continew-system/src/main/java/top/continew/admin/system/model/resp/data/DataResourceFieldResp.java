@@ -55,6 +55,9 @@ public class DataResourceFieldResp implements Serializable {
     @Schema(description = "列值是否加密存储")
     private Boolean encrypted;
 
+    @Schema(description = "是否允许写入（系统维护字段不可写）")
+    private Boolean writable;
+
     @Schema(description = "脱敏类型")
     private DataMaskTypeEnum maskType;
 

@@ -347,6 +347,7 @@ public class DataRuleServiceImpl implements DataRuleService {
                 entity.setId(field.getId());
                 entity.setFieldKey(field.getFieldKey());
                 entity.setFieldName(field.getFieldName());
+                entity.setWritable(field.getWritable());
                 entity.setMaskType(field.getMaskType());
                 return entity;
             }, (a, b) -> a));
@@ -360,16 +361,23 @@ public class DataRuleServiceImpl implements DataRuleService {
             resp.setFieldKey(field.getFieldKey());
             resp.setFieldName(field.getFieldName());
             resp.setMaskType(field.getMaskType());
+            boolean writable = !Boolean.FALSE.equals(field.getWritable());
+            resp.setWritable(writable);
             RoleDataFieldDO roleField = roleFieldMap.get(field.getId());
-            resp.setAccess(
-                roleField == null ? DataFieldAccessEnum.READ_WRITE : roleField.getAccess());
+            DataFieldAccessEnum access = roleField == null || roleField.getAccess() == null
+                ? (writable ? DataFieldAccessEnum.READ_WRITE : DataFieldAccessEnum.READ_ONLY)
+                : roleField.getAccess();
+            if (!writable && access == DataFieldAccessEnum.READ_WRITE) {
+                access = DataFieldAccessEnum.READ_ONLY;
+            }
+            resp.setAccess(access);
             return resp;
         }).toList();
     }
 
     private void saveRoleFields(Long roleId, List<RoleDataFieldReq> fields) {
-        roleDataFieldMapper.lambdaUpdate().eq(RoleDataFieldDO::getRoleId, roleId).remove();
         if (CollUtil.isEmpty(fields)) {
+            roleDataFieldMapper.lambdaUpdate().eq(RoleDataFieldDO::getRoleId, roleId).remove();
             return;
         }
         Set<Long> fieldIds = fields.stream()
@@ -378,6 +386,16 @@ public class DataRuleServiceImpl implements DataRuleService {
         List<DataResourceFieldDO> existingFields = dataResourceService.listFieldsByIds(fieldIds);
         this.checkAllExists(fieldIds, CollUtils
             .mapToSet(existingFields, DataResourceFieldDO::getId), "system.dataRule.fieldsMissing");
+        Map<Long, DataResourceFieldDO> fieldMap = existingFields.stream()
+            .collect(
+                Collectors.toMap(DataResourceFieldDO::getId, Function.identity(), (a, b) -> a));
+        fields.forEach(req -> {
+            DataResourceFieldDO field = fieldMap.get(req.getResourceFieldId());
+            boolean writable = !Boolean.FALSE.equals(field.getWritable());
+            AdminMessages.check(!writable && req.getAccess() == DataFieldAccessEnum.READ_WRITE,
+                "system.dataRule.nonWritableAccess", field.getFieldName());
+        });
+        roleDataFieldMapper.lambdaUpdate().eq(RoleDataFieldDO::getRoleId, roleId).remove();
         fields.forEach(req -> {
             RoleDataFieldDO roleField = new RoleDataFieldDO();
             roleField.setRoleId(roleId);

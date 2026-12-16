@@ -17,17 +17,40 @@
 package top.continew.admin.system.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
+import cn.dev33.satoken.stp.StpUtil;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
+import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
+import top.continew.admin.common.context.RoleContext;
+import top.continew.admin.common.context.UserContext;
+import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.system.enums.DataFieldAccessEnum;
 import top.continew.admin.system.enums.DataMaskTypeEnum;
 import top.continew.admin.system.enums.DataValueTypeEnum;
+import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
+import top.continew.admin.system.model.entity.data.DataResourceDO;
 import top.continew.admin.system.model.entity.data.DataResourceFieldDO;
+import top.continew.admin.system.model.entity.data.RoleDataFieldDO;
+import top.continew.admin.system.model.resp.data.DataFieldPermissionResp;
 import top.continew.admin.system.model.resp.user.UserDetailResp;
+import top.continew.admin.system.service.DataResourceService;
+import top.continew.starter.core.exception.BusinessException;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 数据字段权限合并测试。
@@ -37,8 +60,19 @@ import java.util.Map;
  */
 class DataFieldPermissionServiceImplTest {
 
-    private final DataFieldPermissionServiceImpl service =
-        new DataFieldPermissionServiceImpl(null, null);
+    private static final String RESOURCE_KEY = "system.user";
+    private static final Long RESOURCE_ID = 1L;
+
+    private DataResourceService dataResourceService;
+    private RoleDataFieldMapper roleDataFieldMapper;
+    private DataFieldPermissionServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        dataResourceService = mock(DataResourceService.class);
+        roleDataFieldMapper = mock(RoleDataFieldMapper.class);
+        service = new DataFieldPermissionServiceImpl(dataResourceService, roleDataFieldMapper);
+    }
 
     @Test
     void shouldPreferHiddenOverEveryOtherAccess() {
@@ -102,6 +136,148 @@ class DataFieldPermissionServiceImplTest {
             DataFieldAccessEnum.READ_ONLY), fieldMap, true);
 
         assertThat(resp.getEmail()).isEqualTo("zhangsan@example.com");
+    }
+
+    @Test
+    void shouldListDefaultsForSuperAdminWithSystemFieldsReadOnly() {
+        DataResourceDO resource = resource();
+        when(dataResourceService.getByKey(RESOURCE_KEY)).thenReturn(resource);
+        when(dataResourceService.listFields(RESOURCE_ID)).thenReturn(List.of(
+            resourceField(11L, "email", "邮箱", true),
+            resourceField(12L, "createUser", "创建人", false)));
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<UserContextHolder> holder = mockStatic(UserContextHolder.class)) {
+            stpUtil.when(StpUtil::isLogin).thenReturn(true);
+            holder.when(UserContextHolder::getContext).thenReturn(context(Set.of(7L)));
+            holder.when(UserContextHolder::isSuperAdmin).thenReturn(true);
+
+            Map<String, DataFieldPermissionResp> result = service
+                .listFieldPermissions(RESOURCE_KEY)
+                .stream()
+                .collect(Collectors.toMap(DataFieldPermissionResp::getFieldKey,
+                    Function.identity()));
+
+            assertThat(result.get("email").getAccess()).isEqualTo(DataFieldAccessEnum.READ_WRITE);
+            assertThat(result.get("email").getWritable()).isTrue();
+            assertThat(result.get("createUser").getAccess())
+                .isEqualTo(DataFieldAccessEnum.READ_ONLY);
+            assertThat(result.get("createUser").getWritable()).isFalse();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void shouldMergeRoleAccessAndNormalizeLegacyWritableForNonWritableField() {
+        DataResourceDO resource = resource();
+        when(dataResourceService.getByKey(RESOURCE_KEY)).thenReturn(resource);
+        List<DataResourceFieldDO> fields = List.of(
+            resourceField(11L, "email", "邮箱", true),
+            resourceField(12L, "username", "用户名", false),
+            resourceField(13L, "description", "描述", false),
+            resourceField(14L, "createUser", "创建人", false));
+        when(dataResourceService.listFields(RESOURCE_ID)).thenReturn(fields);
+        LambdaQueryChainWrapper<RoleDataFieldDO> chain =
+            mock(LambdaQueryChainWrapper.class);
+        when(chain.in(any(SFunction.class), any(Collection.class))).thenReturn(chain);
+        when(chain.list()).thenAnswer(invocation -> List.of(
+            roleField(11L, DataFieldAccessEnum.MASK),
+            roleField(12L, DataFieldAccessEnum.READ_WRITE),
+            roleField(13L, DataFieldAccessEnum.HIDDEN)));
+        when(roleDataFieldMapper.lambdaQuery()).thenReturn(chain);
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<UserContextHolder> holder = mockStatic(UserContextHolder.class)) {
+            stpUtil.when(StpUtil::isLogin).thenReturn(true);
+            holder.when(UserContextHolder::getContext).thenReturn(context(Set.of(7L)));
+            holder.when(UserContextHolder::isSuperAdmin).thenReturn(false);
+
+            Map<String, DataFieldPermissionResp> result = service
+                .listFieldPermissions(RESOURCE_KEY)
+                .stream()
+                .collect(Collectors.toMap(DataFieldPermissionResp::getFieldKey,
+                    Function.identity()));
+
+            assertThat(result.get("email").getAccess()).isEqualTo(DataFieldAccessEnum.MASK);
+            assertThat(result.get("username").getAccess())
+                .isEqualTo(DataFieldAccessEnum.READ_ONLY);
+            assertThat(result.get("description").getAccess())
+                .isEqualTo(DataFieldAccessEnum.HIDDEN);
+            assertThat(result.get("createUser").getAccess())
+                .isEqualTo(DataFieldAccessEnum.READ_ONLY);
+        }
+    }
+
+    @Test
+    void shouldFailClosedWhenNotLoggedIn() {
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            stpUtil.when(StpUtil::isLogin).thenReturn(false);
+
+            assertThatThrownBy(() -> service.listFieldPermissions(RESOURCE_KEY))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("已认证用户");
+        }
+    }
+
+    @Test
+    void shouldFailClosedWhenContextMissing() {
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<UserContextHolder> holder = mockStatic(UserContextHolder.class)) {
+            stpUtil.when(StpUtil::isLogin).thenReturn(true);
+            holder.when(UserContextHolder::getContext).thenReturn(null);
+
+            assertThatThrownBy(() -> service.listFieldPermissions(RESOURCE_KEY))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("上下文缺失");
+        }
+    }
+
+    @Test
+    void shouldFailClosedWhenResourceMissing() {
+        when(dataResourceService.getByKey(RESOURCE_KEY)).thenReturn(null);
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<UserContextHolder> holder = mockStatic(UserContextHolder.class)) {
+            stpUtil.when(StpUtil::isLogin).thenReturn(true);
+            holder.when(UserContextHolder::getContext).thenReturn(context(Set.of(7L)));
+
+            assertThatThrownBy(() -> service.listFieldPermissions(RESOURCE_KEY))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("数据资源不存在");
+        }
+    }
+
+    private DataResourceDO resource() {
+        DataResourceDO resource = new DataResourceDO();
+        resource.setId(RESOURCE_ID);
+        resource.setResourceKey(RESOURCE_KEY);
+        return resource;
+    }
+
+    private DataResourceFieldDO resourceField(Long id, String fieldKey, String fieldName,
+        boolean writable) {
+        DataResourceFieldDO field = new DataResourceFieldDO();
+        field.setId(id);
+        field.setFieldKey(fieldKey);
+        field.setFieldName(fieldName);
+        field.setColumnName(fieldKey);
+        field.setValueType(DataValueTypeEnum.STRING);
+        field.setWritable(writable);
+        return field;
+    }
+
+    private RoleDataFieldDO roleField(Long fieldId, DataFieldAccessEnum access) {
+        RoleDataFieldDO roleField = new RoleDataFieldDO();
+        roleField.setRoleId(7L);
+        roleField.setResourceFieldId(fieldId);
+        roleField.setAccess(access);
+        return roleField;
+    }
+
+    private UserContext context(Set<Long> roleIds) {
+        UserContext context = new UserContext();
+        context.setId(1L);
+        context.setRoles(roleIds.stream()
+            .map(roleId -> new RoleContext(roleId, "role" + roleId, null))
+            .collect(Collectors.toSet()));
+        return context;
     }
 
     private UserDetailResp detailResp() {

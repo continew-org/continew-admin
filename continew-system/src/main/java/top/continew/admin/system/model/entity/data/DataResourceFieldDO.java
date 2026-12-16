@@ -75,6 +75,11 @@ public class DataResourceFieldDO extends BaseDO {
     private Boolean encrypted;
 
     /**
+     * 是否允许写入（系统维护字段不可写）
+     */
+    private Boolean writable;
+
+    /**
      * 脱敏类型
      */
     private DataMaskTypeEnum maskType;

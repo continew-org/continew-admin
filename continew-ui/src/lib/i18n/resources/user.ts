@@ -67,5 +67,10 @@ export const user = {
   'user.confirmPassword': ['确认密码', 'Confirm password'],
   'user.chooseRoles': ['请选择角色', 'Choose roles'],
   'user.roleLoadError': ['角色加载失败', 'Couldn’t load roles'],
-  'user.noRoles': ['暂无可选角色', 'No roles available']
+  'user.noRoles': ['暂无可选角色', 'No roles available'],
+  'user.fieldPermissionError': ['字段权限加载失败，无法保存', 'Couldn’t load field permissions; saving is disabled'],
+  'user.fieldCreateBlocked': [
+    '字段「{fields}」不可写，无法创建用户',
+    'Fields “{fields}” aren’t writable, so this user can’t be created'
+  ]
 } as const

@@ -35,8 +35,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.common.config.RsaProperties;
+import top.continew.admin.common.context.RoleContext;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.enums.DataScopeEnum;
 import top.continew.admin.common.enums.GenderEnum;
 import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.it.BaseIntegrationTest;
@@ -98,7 +100,8 @@ class UserServiceIntegrationTest extends BaseIntegrationTest {
         UserContext operator = new UserContext();
         operator.setId(1L);
         operator.setUsername("admin");
-        operator.setRoleCodes(Set.of(RoleCodeEnum.SUPER_ADMIN.getCode()));
+        operator.setRoles(Set.of(new RoleContext(SUPER_ADMIN_ROLE_ID,
+            RoleCodeEnum.SUPER_ADMIN.getCode(), DataScopeEnum.ALL)));
         // 真实登录上下文由 AuthTokenServiceImpl 一并装入权限集合，超管持有 ALL_PERMISSION；
         // 补齐该字段，避免用户创建接口的分配角色权限校验读取到 null
         operator.setPermissions(Set.of(SystemConstants.ALL_PERMISSION));

@@ -66,7 +66,7 @@ Starter 的 `DefaultDataPermissionHandler` 对标注 `@DataPermission` 的 Mappe
 | 表 | 作用 | 租户隔离 |
 |:---|:-----|:---------|
 | `sys_data_resource` | 资源定义，记录资源标识、表名、部门列、归属人列、租户管理员是否豁免 | 平台全局 |
-| `sys_data_resource_field` | 资源字段，记录字段标识、列名、值类型、支持的运算符、是否加密、脱敏类型 | 平台全局 |
+| `sys_data_resource_field` | 资源字段，记录字段标识、列名、值类型、支持的运算符、是否加密、是否允许写入、脱敏类型 | 平台全局 |
 | `sys_data_rule` | 规则主体，按资源分组 | 租户内 |
 | `sys_data_rule_condition` | 规则条件，按顺序保存逻辑关系与值来源 | 租户内 |
 | `sys_role_data_rule` | 角色与规则的绑定 | 租户内 |
@@ -102,9 +102,9 @@ Starter 的 `DefaultDataPermissionHandler` 对标注 `@DataPermission` 的 Mappe
 | `deptIds` | 自定义范围下已选部门 |
 | `deptCheckStrictly` | 部门选择是否独立勾选（不联动） |
 | `resources` / `rules` | 当前租户可用的资源与规则（含已停用规则） |
-| `ruleIds` / `fields` | 已绑定的规则与字段策略 |
+| `ruleIds` / `fields` | 已绑定的规则与字段策略；`fields` 每项含 `writable`，系统维护字段固定为不可写 |
 
-修改请求 `RoleDataPermissionReq` 提交同一个聚合体：`dataScope`、`deptIds`、`deptCheckStrictly`、`ruleIds` 与 `fields`。`DataRuleServiceImpl.updateRolePermission` 在同一事务内先调用 `RoleService.updateDataScope` 更新范围与 `sys_role_dept`，再替换 `sys_role_data_rule` 与 `sys_role_data_field`，因此界面上的「保存」不会出现只写入一部分的状态。
+修改请求 `RoleDataPermissionReq` 提交同一个聚合体：`dataScope`、`deptIds`、`deptCheckStrictly`、`ruleIds` 与 `fields`。`DataRuleServiceImpl.updateRolePermission` 在同一事务内先调用 `RoleService.updateDataScope` 更新范围与 `sys_role_dept`，再替换 `sys_role_data_rule` 与 `sys_role_data_field`，因此界面上的「保存」不会出现只写入一部分的状态。`sys_data_resource_field.writable = 0` 的系统维护字段（用户、部门的创建人、创建时间、更新时间）只能配置为只读、脱敏或隐藏，提交读写会被拒绝；读取角色字段权限时也会把历史上遗留的读写值归一化为只读。
 
 `CUSTOM` 至少需要一个部门，非 `CUSTOM` 会把部门关联清空；系统内置角色直接拒绝修改。数据范围变更在事务提交后刷新该角色下用户的 `UserContext`，在线会话需重新登录或刷新令牌后生效；规则与字段策略在每次查询时读取数据库，保存后下一次请求即生效。
 
@@ -220,6 +220,19 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 应用结果时，隐藏字段在响应对象中置空；脱敏按字段注册的 `mask_type` 调用 `DesensitizedUtil` 处理；读写与只读保留原值。列表与导出出口对注册了非默认 `mask_type` 的字段默认脱敏，角色显式授予读写或只读后才返回原值；详情出口保留原值供编辑，仅按显式字段策略处理。未登录与超级管理员直接跳过。
 
+### 写入协议与字段元数据
+
+`sys_data_resource_field.writable` 标识该字段是否允许业务写入，系统维护字段固定为不可写，即便角色策略配置为读写也不会因此变成可修改字段。未显式配置字段策略时沿用现有默认脱敏与业务 DTO 可写性，默认列表脱敏不等同于禁止写入；字段策略对写入的约束由业务入口强制校验，不能只依赖前端禁用输入框。
+
+更新请求需要区分「未传」与「显式提交 null」：
+
+- 未传字段保留原值，不能因为客户端省略只读或隐藏字段而覆盖或清空数据。
+- 显式提交 `null` 只能清空业务允许为空的字段（用户为 `email`、`phone`、`description`）；必填或非空字段提交 `null` 直接被拒绝。
+- `READ_WRITE` 字段按原业务 DTO 允许范围写入；`READ_ONLY` 字段省略时保留原值，提交与原值相同的值可接受，提交不同值拒绝整笔请求；`MASK`、`HIDDEN` 字段视为客户端应省略的字段，主动提交（包括脱敏占位符、空串或 `null`）直接拒绝，不通过识别星号或占位字符串猜测意图，也不静默丢弃修改。
+- 服务端合并合法可写值后，用包含原值与新值的有效对象重新执行完整性校验，不以放宽必填注解替代完整性校验。创建请求保留原本的必填契约；必填字段被配置为不可写且服务端没有合法默认值时，明确拒绝创建，不能借必填要求绕过字段权限。导入创建与导入更新遵守同一套字段约束。
+
+用户资源提供 `GET /system/user/field/permission` 返回当前登录主体合并后的有效字段权限（`fieldKey`、`fieldName`、`writable`、`access`），要求 `system:user:create` 或 `system:user:update` 任一权限。接口按当前主体的角色在服务端合并策略，不放开角色管理接口，也不让前端自行拼接所有角色策略；超级管理员与未配置字段均按字段默认可写性返回（不可写字段默认只读）。前端表单的输入框可用性、必填标记、校验与提交载荷都使用这份元数据，元数据请求失败或为空时失败关闭，不恢复为全字段可写。个人中心与身份初始化使用各自的字段契约，不做管理页面字段写入校验。
+
 ## 用户入口的统一边界
 
 用户管理的读取入口（分页、列表、详情、导出、角色成员分页与关联用户 ID）统一按数据范围过滤；写入入口（新增、修改、删除、重置密码、分配角色、导入、角色侧绑定与解绑）在写入前用同一套受保护查询解析目标，查不到即拒绝，不使用前端提交的 ID 直接落库。更新、删除、重置密码与导入更新在同一事务内对目标行追加 `FOR UPDATE`，避免「校验时可见、写入时已被移出范围」的竞态。
@@ -255,7 +268,9 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 | 测试 | 锁定的行为 |
 |:-----|:-----------|
 | `AdminDataPermissionHandlerTest` | 身份真值表、ALL 短路、规则与数据范围 OR 合并、部门资源 SELF→DEPT 映射、CUSTOM 子查询列与缺失部门上下文失败关闭 |
-| `DataRuleSqlBuilderTest` / `DataRuleServiceImplValidationTest` | 运算符与值类型、加密字段限制、非法条件拒绝 |
+| `DataRuleSqlBuilderTest` / `DataRuleServiceImplValidationTest` | 运算符与值类型、加密字段限制、非法条件拒绝、不可写字段列表归一化与读写配置拒绝 |
+| `DataFieldPermissionServiceImplTest` | 多角色字段策略合并、元数据默认值与系统字段只读、未登录/上下文缺失/资源缺失失败关闭 |
+| `UserServiceImplFieldPolicyTest` | 未传与显式 null、只读同值放行与改值拒绝、脱敏/隐藏写入拒绝、必填字段创建拒绝、导入字段约束与元数据缺失失败关闭 |
 | `DataPermissionEncryptedRuleIntegrationTest` | 库内确为密文；`EQ`、`NE`、`IN`、`NOT_IN` 真实密文命中；未登录、上下文缺失、资源停用失败关闭 |
 | `DataPermissionDeptScopeIntegrationTest` / `DataPermissionScopeIntegrationTest` | 五种范围中的 DEPT、DEPT_AND_CHILD、SELF、CUSTOM，多角色并集与联表分页 |
 | `DataPermissionDeptResourceIntegrationTest` | 部门资源以 `sys_dept.id` 过滤：DEPT/SELF 本部门、DEPT_AND_CHILD 子树、CUSTOM 取 `sys_role_dept`；内部查询保留租户边界且不套数据范围 |
@@ -271,7 +286,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 ## 数据库升级验证
 
-`data-permission-encrypted-field-mysql` 是增量变更集，不修改已合并的建表或初始化数据变更集。已在 MySQL 8.4.13 测试库上验证旧结构升级：删除 `sys_data_resource_field.encrypted` 列并移除该变更集的 `DATABASECHANGELOG` 记录后启动应用，Liquibase 仅重放该增量变更集，列被重新添加，`phone`、`email` 的 `encrypted` 置为 1、`operators` 收敛为 `EQ,NE,IN,NOT_IN`。PostgreSQL SQL 已同步提供并做静态核对，尚未在真实 PostgreSQL 实例执行，发布前需在 PG 环境补跑同一升级路径。
+`data-permission-encrypted-field-mysql` 与 `data-permission-field-writable-mysql` 均为增量变更集，不修改已合并的建表或初始化数据变更集。`writable` 变更集新增字段可写标记并把用户、部门的系统维护字段置为不可写，MySQL 与 PostgreSQL 两套 SQL 同步提供；PostgreSQL 侧已做静态核对，尚未在真实 PostgreSQL 实例执行。已在 MySQL 8.4.13 测试库上验证旧结构升级：删除 `sys_data_resource_field.encrypted` 列并移除该变更集的 `DATABASECHANGELOG` 记录后启动应用，Liquibase 仅重放该增量变更集，列被重新添加，`phone`、`email` 的 `encrypted` 置为 1、`operators` 收敛为 `EQ,NE,IN,NOT_IN`。PostgreSQL SQL 已同步提供并做静态核对，尚未在真实 PostgreSQL 实例执行，发布前需在 PG 环境补跑同一升级路径。
 
 ## 完整参考实现
 

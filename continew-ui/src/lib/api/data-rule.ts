@@ -65,6 +65,8 @@ export interface DataResourceFieldResp {
   operators: string | null
   /** Whether the column stores ciphertext and only supports equality operators with fixed values. */
   encrypted?: boolean
+  /** Whether the field may be configured read-write; system-maintained fields are false. */
+  writable?: boolean
   maskType: string
   sort: number
 }
