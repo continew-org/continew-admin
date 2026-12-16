@@ -29,8 +29,11 @@ import static org.mockito.Mockito.when;
 import cn.dev33.satoken.session.SaSession;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.extra.spring.SpringUtil;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -87,6 +90,8 @@ class UserServiceImplUpdateContextTimingTest {
 
     @BeforeEach
     void setUp() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(),
+            UserDO.class.getName()), UserDO.class);
         // 校验工具的校验器实例取自 Spring 上下文，单测环境以 mock 供给
         springUtilMock = mockStatic(SpringUtil.class);
         Validator validator = mock(Validator.class);
@@ -121,6 +126,7 @@ class UserServiceImplUpdateContextTimingTest {
         }
         UserContextHolder.clearContext();
         springUtilMock.close();
+        TableInfoHelper.remove(UserDO.class);
     }
 
     @SuppressWarnings("unchecked")
