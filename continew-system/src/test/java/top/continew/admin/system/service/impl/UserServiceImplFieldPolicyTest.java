@@ -245,12 +245,43 @@ class UserServiceImplFieldPolicyTest {
     }
 
     @Test
+    void shouldRejectCreateWhenRequiredRoleIdsNotWritable() {
+        Map<String, DataFieldPermissionResp> permissions = basePermissions();
+        permissions.put("roleIds", permission("roleIds", DataFieldAccessEnum.READ_ONLY));
+
+        assertThatThrownBy(() -> checkCreateValues(permissions, Map.of()))
+            .isInstanceOf(BadRequestException.class)
+            .hasMessageContaining("无法创建数据");
+    }
+
+    @Test
     void shouldFailClosedWhenFieldPermissionsUnavailable() {
         when(dataFieldPermissionService.listFieldPermissions(anyString()))
             .thenReturn(Collections.emptyList());
 
         assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(userService,
             "getUserFieldPermissions")).isInstanceOf(BusinessException.class)
+            .hasMessageContaining("字段权限元数据不可用");
+    }
+
+    @Test
+    void shouldFailClosedWhenAnyRegisteredFieldPermissionMissing() {
+        when(dataFieldPermissionService.listFieldPermissions(anyString()))
+            .thenReturn(List.of(permission("username", DataFieldAccessEnum.READ_WRITE)));
+
+        assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(userService,
+            "getUserFieldPermissions")).isInstanceOf(BusinessException.class)
+            .hasMessageContaining("字段权限元数据不可用");
+
+        Map<String, DataFieldPermissionResp> incomplete = basePermissions();
+        incomplete.remove("email");
+        UserDO originalUser = oldUser();
+        List<Long> originalRoles = List.of(2L);
+        assertThatThrownBy(() -> compose(new UserReq(), originalUser, originalRoles, incomplete))
+            .isInstanceOf(BusinessException.class)
+            .hasMessageContaining("字段权限元数据不可用");
+        assertThatThrownBy(() -> checkCreateValues(incomplete, Map.of()))
+            .isInstanceOf(BusinessException.class)
             .hasMessageContaining("字段权限元数据不可用");
     }
 

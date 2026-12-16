@@ -53,10 +53,17 @@ describe('create field policy', () => {
     const map = toUserFieldPermissionMap([
       permission('username', 2),
       permission('nickname', 1),
-      permission('deptId', 3)
+      permission('gender', 3),
+      permission('deptId', 3),
+      permission('roleIds', 2)
     ])
 
-    expect(getBlockedCreateFields(map).map(field => field.fieldKey)).toEqual(['username', 'deptId'])
+    expect(getBlockedCreateFields(map).map(field => field.fieldKey)).toEqual([
+      'username',
+      'gender',
+      'deptId',
+      'roleIds'
+    ])
     expect(isUserFieldRequired('username', true, map)).toBe(false)
     expect(isUserFieldRequired('nickname', true, map)).toBe(true)
   })
@@ -124,9 +131,12 @@ describe('createUserFormSchema', () => {
   it('keeps create password and writable field rules', () => {
     const map = toUserFieldPermissionMap([permission('username', 1), permission('nickname', 1)])
     const schema = createUserFormSchema(true, map)
+    const maxLengthUsername = 'a' + 'b'.repeat(63)
 
     expect(schema.safeParse({ ...values, password: '' }).success).toBe(false)
     expect(schema.safeParse({ ...values, username: '' }).success).toBe(false)
+    expect(schema.safeParse({ ...values, username: maxLengthUsername }).success).toBe(true)
+    expect(schema.safeParse({ ...values, username: `${maxLengthUsername}c` }).success).toBe(false)
   })
 
   it('leaves non-writable required fields lenient so create blocking owns the decision', () => {

@@ -180,7 +180,9 @@ public class UserServiceImpl
     private static final Set<String> USER_NULLABLE_FIELDS = Set.of(FIELD_EMAIL, FIELD_PHONE,
         FIELD_DESCRIPTION);
     private static final List<String> USER_REQUIRED_REGISTERED_FIELDS = List.of(FIELD_USERNAME,
-        FIELD_NICKNAME, FIELD_DEPT_ID);
+        FIELD_NICKNAME, "gender", FIELD_DEPT_ID, FIELD_ROLE_IDS);
+    private static final List<String> USER_METADATA_FIELDS = List.of(FIELD_USERNAME,
+        FIELD_NICKNAME, FIELD_EMAIL, FIELD_PHONE, FIELD_DESCRIPTION, FIELD_DEPT_ID, "status");
     private static final List<String> USER_UPDATE_FIELDS = List.of(FIELD_USERNAME,
         FIELD_NICKNAME, FIELD_EMAIL, FIELD_PHONE, "gender", FIELD_DEPT_ID, FIELD_ROLE_IDS,
         FIELD_DESCRIPTION, "status");
@@ -990,9 +992,19 @@ public class UserServiceImpl
             .listFieldPermissions(DataResourceConstants.USER);
         AdminMessages.check(CollUtil.isEmpty(permissions),
             "system.dataField.permissionUnavailable");
-        return permissions.stream()
+        Map<String, DataFieldPermissionResp> permissionMap = permissions.stream()
             .collect(Collectors.toMap(DataFieldPermissionResp::getFieldKey, Function.identity(),
                 (a, b) -> a, LinkedHashMap::new));
+        this.checkRequiredFieldPermissionsPresent(permissionMap);
+        return permissionMap;
+    }
+
+    private void checkRequiredFieldPermissionsPresent(
+        Map<String, DataFieldPermissionResp> permissions) {
+        for (String fieldKey : USER_METADATA_FIELDS) {
+            AdminMessages.check(!permissions.containsKey(fieldKey),
+                "system.dataField.permissionUnavailable");
+        }
     }
 
     private void checkCreateFieldPermissions(UserReq req) {
@@ -1008,6 +1020,7 @@ public class UserServiceImpl
 
     private void checkCreateFieldValues(Map<String, DataFieldPermissionResp> permissions,
         Map<String, Object> submittedValues) {
+        this.checkRequiredFieldPermissionsPresent(permissions);
         for (String fieldKey : USER_REQUIRED_REGISTERED_FIELDS) {
             DataFieldPermissionResp permission = permissions.get(fieldKey);
             if (permission != null && permission.getAccess() != DataFieldAccessEnum.READ_WRITE) {
@@ -1038,6 +1051,7 @@ public class UserServiceImpl
 
     private UserReq composeEffectiveUpdate(UserReq req, UserDO oldUser, List<Long> oldRoleIds,
         Map<String, DataFieldPermissionResp> permissions) {
+        this.checkRequiredFieldPermissionsPresent(permissions);
         UserReq effectiveReq = new UserReq();
         effectiveReq.setUsername(oldUser.getUsername());
         effectiveReq.setNickname(oldUser.getNickname());
@@ -1118,6 +1132,7 @@ public class UserServiceImpl
     private void checkImportRowFieldPermissions(UserImportRowReq row, Long targetDeptId,
         boolean update, UserImportReq req, UserDO existingUser,
         Map<String, DataFieldPermissionResp> permissions) {
+        this.checkRequiredFieldPermissionsPresent(permissions);
         Map<String, Object> submittedValues = new LinkedHashMap<>();
         putImportValue(submittedValues, FIELD_USERNAME, row.getUsername());
         putImportValue(submittedValues, FIELD_NICKNAME, row.getNickname());

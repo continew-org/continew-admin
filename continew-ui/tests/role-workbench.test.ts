@@ -217,6 +217,14 @@ describe('countDataPermissionChanges', () => {
     expect(countDataPermissionChanges(current, baseline)).toBe(4)
   })
 
+  it('counts non-writable field changes relative to its read-only default', () => {
+    const baseline: DataPermissionFormValues = { ...baseValues, fieldAccess: { 1: 1, 8: 2 } }
+
+    expect(countDataPermissionChanges(baseline, baseline)).toBe(0)
+    expect(countDataPermissionChanges({ ...baseline, fieldAccess: { 1: 1, 8: 3 } }, baseline)).toBe(1)
+    expect(countDataPermissionChanges({ ...baseline, fieldAccess: { 1: 1, 8: 4 } }, baseline)).toBe(1)
+  })
+
   it('does not count department changes while the scope is not custom', () => {
     const baseline: DataPermissionFormValues = { ...baseValues, dataScope: 3, deptIds: ['1'] }
     const current: DataPermissionFormValues = { ...baseValues, dataScope: 3, deptIds: ['2'] }

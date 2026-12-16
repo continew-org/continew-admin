@@ -21,6 +21,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import cn.dev33.satoken.stp.StpUtil;
@@ -46,6 +49,7 @@ import top.continew.admin.system.service.DataResourceService;
 import top.continew.starter.core.exception.BusinessException;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -127,6 +131,18 @@ class DataFieldPermissionServiceImplTest {
     }
 
     @Test
+    void shouldMaskExplicitlyConfiguredFieldWhenDefaultMaskingDisabled() {
+        UserDetailResp resp = detailResp();
+        DataResourceFieldDO emailField = field("email", DataMaskTypeEnum.EMAIL);
+        Map<String, DataResourceFieldDO> fieldMap = Map.of("email", emailField);
+
+        ReflectionTestUtils.invokeMethod(service, "applyItem", resp, Map.of("email",
+            DataFieldAccessEnum.MASK), fieldMap, false);
+
+        assertThat(resp.getEmail()).isEqualTo(service.mask(emailField, "zhangsan@example.com"));
+    }
+
+    @Test
     void shouldKeepFieldWhenRoleGrantsReadAccess() {
         UserDetailResp resp = detailResp();
         Map<String, DataResourceFieldDO> fieldMap = Map.of("email", field("email",
@@ -203,6 +219,74 @@ class DataFieldPermissionServiceImplTest {
                 .isEqualTo(DataFieldAccessEnum.HIDDEN);
             assertThat(result.get("createUser").getAccess())
                 .isEqualTo(DataFieldAccessEnum.READ_ONLY);
+            verify(dataResourceService, times(1)).listFields(RESOURCE_ID);
+        }
+    }
+
+    @Test
+    void shouldTreatNullWritableAsReadOnly() {
+        DataResourceFieldDO nullWritable = resourceField(12L, "createUser", "创建人", false);
+        nullWritable.setWritable(null);
+        when(dataResourceService.getByKey(RESOURCE_KEY)).thenReturn(resource());
+        when(dataResourceService.listFields(RESOURCE_ID)).thenReturn(List.of(nullWritable));
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<UserContextHolder> holder = mockStatic(UserContextHolder.class)) {
+            stpUtil.when(StpUtil::isLogin).thenReturn(true);
+            holder.when(UserContextHolder::getContext).thenReturn(context(Set.of(7L)));
+            holder.when(UserContextHolder::isSuperAdmin).thenReturn(true);
+
+            List<DataFieldPermissionResp> result = service.listFieldPermissions(RESOURCE_KEY);
+
+            assertThat(result).hasSize(1);
+            assertThat(result.get(0).getWritable()).isFalse();
+            assertThat(result.get(0).getAccess()).isEqualTo(DataFieldAccessEnum.READ_ONLY);
+            verifyNoInteractions(roleDataFieldMapper);
+        }
+    }
+
+    @Test
+    void shouldListDefaultsWhenRolesAreEmpty() {
+        when(dataResourceService.getByKey(RESOURCE_KEY)).thenReturn(resource());
+        when(dataResourceService.listFields(RESOURCE_ID)).thenReturn(List.of(
+            resourceField(11L, "email", "邮箱", true),
+            resourceField(12L, "createUser", "创建人", false)));
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<UserContextHolder> holder = mockStatic(UserContextHolder.class)) {
+            stpUtil.when(StpUtil::isLogin).thenReturn(true);
+            holder.when(UserContextHolder::getContext).thenReturn(context(Set.of()));
+            holder.when(UserContextHolder::isSuperAdmin).thenReturn(false);
+
+            Map<String, DataFieldPermissionResp> result = service
+                .listFieldPermissions(RESOURCE_KEY)
+                .stream()
+                .collect(Collectors.toMap(DataFieldPermissionResp::getFieldKey,
+                    Function.identity()));
+
+            assertThat(result.get("email").getAccess()).isEqualTo(DataFieldAccessEnum.READ_WRITE);
+            assertThat(result.get("createUser").getAccess())
+                .isEqualTo(DataFieldAccessEnum.READ_ONLY);
+            verifyNoInteractions(roleDataFieldMapper);
+        }
+    }
+
+    @Test
+    void shouldFailClosedWhenRoleContextContainsInvalidRole() {
+        UserContext nullRoleContext = context(Set.of(7L));
+        nullRoleContext.setRoles(Collections.singleton(null));
+        UserContext nullRoleIdContext = context(Set.of(7L));
+        nullRoleIdContext.setRoles(Set.of(new RoleContext(null, "role", null)));
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<UserContextHolder> holder = mockStatic(UserContextHolder.class)) {
+            stpUtil.when(StpUtil::isLogin).thenReturn(true);
+            holder.when(UserContextHolder::isSuperAdmin).thenReturn(false);
+            holder.when(UserContextHolder::getContext).thenReturn(nullRoleContext);
+            assertThatThrownBy(() -> service.listFieldPermissions(RESOURCE_KEY))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("上下文缺失");
+            holder.when(UserContextHolder::getContext).thenReturn(nullRoleIdContext);
+            assertThatThrownBy(() -> service.listFieldPermissions(RESOURCE_KEY))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("上下文缺失");
         }
     }
 

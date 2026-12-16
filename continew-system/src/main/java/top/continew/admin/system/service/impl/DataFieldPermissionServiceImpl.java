@@ -65,8 +65,12 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
         if (CollUtil.isEmpty(roleIds)) {
             return Collections.emptyMap();
         }
-        List<DataResourceFieldDO> fields = dataResourceService.listFields(resourceId);
-        if (CollUtil.isEmpty(fields)) {
+        return this.getAccessMap(dataResourceService.listFields(resourceId), roleIds);
+    }
+
+    private Map<String, DataFieldAccessEnum> getAccessMap(List<DataResourceFieldDO> fields,
+        Collection<Long> roleIds) {
+        if (CollUtil.isEmpty(roleIds) || CollUtil.isEmpty(fields)) {
             return Collections.emptyMap();
         }
         Set<Long> fieldIds =
@@ -95,9 +99,9 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
         List<DataResourceFieldDO> fields = dataResourceService.listFields(resource.getId());
         Map<String, DataFieldAccessEnum> accessMap = UserContextHolder.isSuperAdmin()
             ? Collections.emptyMap()
-            : this.getAccessMap(resource.getId(), roleIds);
+            : this.getAccessMap(fields, roleIds);
         return fields.stream().map(field -> {
-            boolean writable = !Boolean.FALSE.equals(field.getWritable());
+            boolean writable = Boolean.TRUE.equals(field.getWritable());
             DataFieldAccessEnum access = accessMap.get(field.getFieldKey());
             if (access == null) {
                 access = writable ? DataFieldAccessEnum.READ_WRITE : DataFieldAccessEnum.READ_ONLY;

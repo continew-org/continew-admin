@@ -29,6 +29,7 @@ import {
   type RoleResp,
   updateRoleDataPermission
 } from '@/lib/api/role'
+import { userKeys } from '@/lib/api/user'
 import { describeDataRule } from '@/lib/data-rule-summary'
 import { useI18n } from '@/lib/i18n'
 
@@ -189,6 +190,7 @@ export function RoleDataPermissionPanel({
       setBaseline(values)
       toast.add({ title: t('role.dataSaved'), type: 'success' })
       void queryClient.invalidateQueries({ queryKey: roleKeys.all })
+      void queryClient.invalidateQueries({ queryKey: userKeys.fieldPermissions() })
     } catch {
       // The HTTP layer already reported the failure.
     } finally {

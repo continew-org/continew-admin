@@ -41,7 +41,9 @@ import top.continew.starter.ratelimiter.exception.RateLimiterException;
 import top.continew.starter.web.model.R;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import java.util.Comparator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -246,7 +248,14 @@ public class AdminGlobalExceptionHandler {
         HttpServletRequest request) {
         log.warn(LOG_CLIENT_ERROR_TEMPLATE, request.getMethod(), request.getRequestURI(), e
             .getMessage());
-        var firstViolation = e.getConstraintViolations().stream().findFirst().orElse(null);
+        var firstViolation = e.getConstraintViolations()
+            .stream()
+            .sorted(Comparator
+                .comparing((ConstraintViolation<?> violation) -> violation.getPropertyPath()
+                    .toString())
+                .thenComparing(ConstraintViolation::getMessage))
+            .findFirst()
+            .orElse(null);
         if (firstViolation == null) {
             return R.fail(CODE_BODY_INVALID, AdminMessages.text(CODE_BODY_INVALID));
         }

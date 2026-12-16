@@ -127,6 +127,8 @@ public class GoodsController extends BaseController<GoodsService, GoodsResp, Goo
 | 枚举字典 | 在 `i18n/business` 加 `enum.<字典编码>.<枚举常量名>`，例如 `enum.dis_enable_status_enum.ENABLE` 的值是「启用」/ `Enabled`。缺译时用原描述，不改枚举 `value`。 |
 | 错误码 | 应用自有异常的业务 `code` 就是消息键（如 `system.menu.titleDuplicate`），中英文下 `code` 不变、`msg` 随语言变化；前端按 `code` 做分支，不匹配 `msg` 文案。Bean Validation 仍返回 `400`，未知外部异常保留 `400/500` 和原文。 |
 
+`BaseController` 的创建、修改端点分别在方法上声明 `@Validated(CrudValidationGroup.Create.class)` 与 `Update.class`，按分组触发的约束失败由方法校验抛出 `ConstraintViolationException`，全局异常处理器按字段路径排序后取首条消息，同样返回业务码 `400` 与字段提示；未分组的格式与长度约束仍由请求体 `@Valid` 校验。分组约束与默认分组约束可能在同一请求中同时存在，错误响应契约保持一致。
+
 对同一条失败请求分别指定 `?locale=zh-CN` 和 `?locale=en-US`，检查 `msg` 的文字、插入的参数和字段长度上限，再核对 HTTP 状态及业务 `code` 相同。消息语言不控制接口的成功与否；请求参数与请求头的协商顺序见 [HTTP 请求](/docs/admin/development/frontend/request)。
 
 ## 自定义接口

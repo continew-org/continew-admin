@@ -1,10 +1,17 @@
 import { z } from 'zod'
 
-import type { UserFieldAccess, UserFieldPermissionResp, UserGender, UserReq, UserStatus } from '@/lib/api/user'
+import type {
+  UserCreateReq,
+  UserFieldAccess,
+  UserFieldPermissionResp,
+  UserGender,
+  UserReq,
+  UserStatus
+} from '@/lib/api/user'
 import { PASSWORD_PATTERN } from '@/lib/password'
 
 /** Mirrors the backend username rule: 4-64 chars, letter first, letters/digits/underscore. */
-const USERNAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{3,64}$/
+const USERNAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{3,63}$/
 
 /** Mirrors the backend name rule: 2-30 CJK/letters/digits/`_`/`-`. */
 const NAME_PATTERN = /^[\u4e00-\u9fa5a-zA-Z0-9_-]{2,30}$/
@@ -15,7 +22,7 @@ const PHONE_PATTERN = /^(?:0|86|\+86)?1[3-9]\d{9}$/
 /** The backend's `@Email` accepts single-label domains, so only reject malformed input. */
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+$/
 
-const CREATE_REQUIRED_FIELDS = ['username', 'nickname', 'deptId'] as const
+const CREATE_REQUIRED_FIELDS = ['username', 'nickname', 'gender', 'deptId', 'roleIds'] as const
 const FORM_REQUIRED_FIELDS = new Set(['username', 'nickname', 'deptId', 'roleIds'])
 
 export interface UserFormValues {
@@ -94,6 +101,12 @@ export function createUserFormSchema(isCreate: boolean, permissions: UserFieldPe
 /**
  * 仅提交当前可写字段：不可写字段省略以保留原值；修改态清空可空字段时显式发送 null。
  */
+export function buildUserReq(
+  values: UserFormValues,
+  isCreate: true,
+  permissions: UserFieldPermissions
+): Omit<UserCreateReq, 'password'>
+export function buildUserReq(values: UserFormValues, isCreate: false, permissions: UserFieldPermissions): UserReq
 export function buildUserReq(values: UserFormValues, isCreate: boolean, permissions: UserFieldPermissions): UserReq {
   const req: UserReq = {}
 
@@ -117,5 +130,5 @@ export function buildUserReq(values: UserFormValues, isCreate: boolean, permissi
   assignOptional('phone', values.phone)
   assignOptional('description', values.description)
 
-  return req
+  return req as Omit<UserCreateReq, 'password'>
 }

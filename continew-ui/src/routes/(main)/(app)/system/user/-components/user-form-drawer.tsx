@@ -77,7 +77,7 @@ function toFormValues(user: UserDetailResp): UserFormValues {
     phone: user.phone ?? '',
     email: user.email ?? '',
     gender: user.gender ?? 0,
-    deptId: user.deptId == null ? '' : String(user.deptId),
+    deptId: user.deptId === null || user.deptId === undefined ? '' : String(user.deptId),
     roleIds: (user.roleIds ?? []).map(String),
     description: user.description ?? '',
     status: user.status ?? 1
@@ -165,7 +165,9 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
   const fieldPermissionsQuery = useQuery({
     queryKey: userKeys.fieldPermissions(),
     queryFn: ({ signal }) => getUserFieldPermissions(signal),
-    enabled: open
+    enabled: open,
+    staleTime: 0,
+    refetchOnMount: 'always'
   })
   const fieldPermissions = React.useMemo<UserFieldPermissions | null>(() => {
     const data = fieldPermissionsQuery.data
@@ -617,6 +619,22 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
     </form>
   )
 
+  const renderContent = () => {
+    if (fieldPermissionsQuery.isPending) return <UserFormSkeleton onClose={onClose} />
+    if (permissionsError || !fieldPermissions) return renderPermissionsError()
+    if (isCreate) return renderForm(fieldPermissions)
+    return (
+      <DetailGate
+        query={detail}
+        errorTitle={t('user.loadError')}
+        errorClassName="p-6"
+        skeleton={<UserFormSkeleton onClose={onClose} />}
+      >
+        {() => renderForm(fieldPermissions)}
+      </DetailGate>
+    )
+  }
+
   return (
     <EntityDrawer
       open={open}
@@ -625,22 +643,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
       icon={isCreate ? <User2 className="size-4" /> : <Pen className="size-4" />}
       canClose={() => !form.state.isSubmitting}
     >
-      {fieldPermissionsQuery.isPending ? (
-        <UserFormSkeleton onClose={onClose} />
-      ) : permissionsError || !fieldPermissions ? (
-        renderPermissionsError()
-      ) : isCreate ? (
-        renderForm(fieldPermissions)
-      ) : (
-        <DetailGate
-          query={detail}
-          errorTitle={t('user.loadError')}
-          errorClassName="p-6"
-          skeleton={<UserFormSkeleton onClose={onClose} />}
-        >
-          {() => renderForm(fieldPermissions)}
-        </DetailGate>
-      )}
+      {renderContent()}
     </EntityDrawer>
   )
 }

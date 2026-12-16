@@ -45,6 +45,7 @@ import top.continew.starter.web.model.R;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Path;
 import java.util.Set;
 
 /**
@@ -162,14 +163,37 @@ class AdminGlobalExceptionHandlerTest {
 
     @Test
     void shouldReturnFirstMessageForConstraintViolationException() {
-        ConstraintViolation<?> violation = mock(ConstraintViolation.class);
-        when(violation.getMessage()).thenReturn("用户名不能为空");
+        ConstraintViolation<?> violation = violation("groupedValidation.req.username",
+            "用户名不能为空");
 
         R result = handler.handleConstraintViolationException(
             new ConstraintViolationException(Set.of(violation)), request);
 
         assertEquals("400", result.getCode());
         assertEquals("用户名不能为空", result.getMsg());
+    }
+
+    @Test
+    void shouldSelectDeterministicViolationByPropertyPath() {
+        ConstraintViolation<?> username = violation("groupedValidation.req.username",
+            "用户名不能为空");
+        ConstraintViolation<?> nickname = violation("groupedValidation.req.nickname",
+            "昵称不能为空");
+
+        R result = handler.handleConstraintViolationException(
+            new ConstraintViolationException(Set.of(username, nickname)), request);
+
+        assertEquals("400", result.getCode());
+        assertEquals("昵称不能为空", result.getMsg());
+    }
+
+    private static ConstraintViolation<?> violation(String path, String message) {
+        ConstraintViolation<?> violation = mock(ConstraintViolation.class);
+        Path propertyPath = mock(Path.class);
+        when(propertyPath.toString()).thenReturn(path);
+        when(violation.getPropertyPath()).thenReturn(propertyPath);
+        when(violation.getMessage()).thenReturn(message);
+        return violation;
     }
 
     @Test

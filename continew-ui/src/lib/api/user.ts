@@ -134,6 +134,11 @@ export function updateUser(id: string | number, body: UserReq) {
  * `@/lib/crypto`); `UserServiceImpl.beforeCreate` decrypts it with the private key.
  */
 export type UserCreateReq = UserReq & {
+  username: string
+  nickname: string
+  gender: UserGender
+  deptId: string | number
+  roleIds: (string | number)[]
   password: string
 }
 

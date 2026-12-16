@@ -22,15 +22,20 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import cn.hutool.extra.spring.SpringUtil;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
+import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWrapper;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.auth.handler.StarterValidatorOverwrite;
@@ -243,6 +248,46 @@ class DataRuleServiceImplValidationTest {
         assertThat(byKey.get("username").getWritable()).isTrue();
         assertThat(byKey.get("username").getAccess()).isEqualTo(DataFieldAccessEnum.READ_WRITE);
         assertThat(byKey.get("createTime").getAccess()).isEqualTo(DataFieldAccessEnum.MASK);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void shouldSaveAllowedFieldAccessForWritableAndNonWritableFields() {
+        DataResourceFieldDO readOnlyField = new DataResourceFieldDO();
+        readOnlyField.setId(31L);
+        readOnlyField.setFieldName("创建人");
+        readOnlyField.setWritable(false);
+        DataResourceFieldDO writableField = new DataResourceFieldDO();
+        writableField.setId(32L);
+        writableField.setFieldName("用户名");
+        writableField.setWritable(true);
+        when(dataResourceService.listFieldsByIds(any()))
+            .thenReturn(List.of(readOnlyField, writableField));
+        LambdaUpdateChainWrapper<RoleDataFieldDO> updateChain =
+            mock(LambdaUpdateChainWrapper.class);
+        when(updateChain.eq(any(SFunction.class), any())).thenReturn(updateChain);
+        when(updateChain.remove()).thenReturn(true);
+        when(roleDataFieldMapper.lambdaUpdate()).thenReturn(updateChain);
+        RoleDataFieldReq readOnlyReq = new RoleDataFieldReq();
+        readOnlyReq.setResourceFieldId(31L);
+        readOnlyReq.setAccess(DataFieldAccessEnum.READ_ONLY);
+        RoleDataFieldReq readWriteReq = new RoleDataFieldReq();
+        readWriteReq.setResourceFieldId(32L);
+        readWriteReq.setAccess(DataFieldAccessEnum.READ_WRITE);
+
+        List<RoleDataFieldReq> fields = List.of(readOnlyReq, readWriteReq);
+        assertThatCode(() -> ReflectionTestUtils.invokeMethod(dataRuleService,
+            "saveRoleFields", 7L, fields)).doesNotThrowAnyException();
+
+        verify(updateChain).remove();
+        ArgumentCaptor<RoleDataFieldDO> captor = ArgumentCaptor.forClass(RoleDataFieldDO.class);
+        verify(roleDataFieldMapper, times(2)).insert(captor.capture());
+        assertThat(captor.getAllValues())
+            .extracting(RoleDataFieldDO::getResourceFieldId, RoleDataFieldDO::getAccess)
+            .containsExactly(Tuple.tuple(31L,
+                DataFieldAccessEnum.READ_ONLY),
+                Tuple.tuple(32L,
+                    DataFieldAccessEnum.READ_WRITE));
     }
 
     @Test

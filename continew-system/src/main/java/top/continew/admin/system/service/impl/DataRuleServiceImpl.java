@@ -361,7 +361,7 @@ public class DataRuleServiceImpl implements DataRuleService {
             resp.setFieldKey(field.getFieldKey());
             resp.setFieldName(field.getFieldName());
             resp.setMaskType(field.getMaskType());
-            boolean writable = !Boolean.FALSE.equals(field.getWritable());
+            boolean writable = Boolean.TRUE.equals(field.getWritable());
             resp.setWritable(writable);
             RoleDataFieldDO roleField = roleFieldMap.get(field.getId());
             DataFieldAccessEnum access = roleField == null ? null : roleField.getAccess();
@@ -396,7 +396,9 @@ public class DataRuleServiceImpl implements DataRuleService {
                 Collectors.toMap(DataResourceFieldDO::getId, Function.identity(), (a, b) -> a));
         fields.forEach(req -> {
             DataResourceFieldDO field = fieldMap.get(req.getResourceFieldId());
-            boolean writable = !Boolean.FALSE.equals(field.getWritable());
+            AdminMessages.check(field == null, "system.dataRule.fieldsMissing",
+                req.getResourceFieldId());
+            boolean writable = Boolean.TRUE.equals(field.getWritable());
             AdminMessages.check(!writable && req.getAccess() == DataFieldAccessEnum.READ_WRITE,
                 "system.dataRule.nonWritableAccess", field.getFieldName());
         });
