@@ -114,8 +114,11 @@ class UserServiceImplFieldPolicyTest {
 
         UserReq nonNullable = new UserReq();
         nonNullable.setNickname(null);
-        assertThatThrownBy(() -> compose(nonNullable, oldUser(), List.of(2L),
-            basePermissions())).isInstanceOf(BadRequestException.class);
+        UserDO originalUser = oldUser();
+        List<Long> originalRoles = List.of(2L);
+        Map<String, DataFieldPermissionResp> permissions = basePermissions();
+        assertThatThrownBy(() -> compose(nonNullable, originalUser, originalRoles, permissions))
+            .isInstanceOf(BadRequestException.class);
     }
 
     @Test
@@ -126,20 +129,23 @@ class UserServiceImplFieldPolicyTest {
         UserReq same = new UserReq();
         same.setEmail("user2@example.com");
         same.setRoleIds(List.of(3L, 2L));
+        UserDO originalUser = oldUser();
+        List<Long> originalRoles = List.of(2L, 3L);
 
-        UserReq effective = compose(same, oldUser(), List.of(2L, 3L), permissions);
+        UserReq effective = compose(same, originalUser, originalRoles, permissions);
         assertThat(effective.getEmail()).isEqualTo("user2@example.com");
         assertThat(effective.getRoleIds()).containsExactly(2L, 3L);
 
         UserReq different = new UserReq();
         different.setEmail("other@example.com");
-        assertThatThrownBy(() -> compose(different, oldUser(), List.of(2L), permissions))
+        List<Long> singleRole = List.of(2L);
+        assertThatThrownBy(() -> compose(different, originalUser, singleRole, permissions))
             .isInstanceOf(BadRequestException.class)
             .hasMessageContaining("只读");
 
         UserReq differentRoles = new UserReq();
         differentRoles.setRoleIds(List.of(2L, 3L));
-        assertThatThrownBy(() -> compose(differentRoles, oldUser(), List.of(2L), permissions))
+        assertThatThrownBy(() -> compose(differentRoles, originalUser, singleRole, permissions))
             .isInstanceOf(BadRequestException.class)
             .hasMessageContaining("只读");
     }
@@ -149,22 +155,24 @@ class UserServiceImplFieldPolicyTest {
         Map<String, DataFieldPermissionResp> permissions = basePermissions();
         permissions.put("email", permission("email", DataFieldAccessEnum.MASK));
         permissions.put("nickname", permission("nickname", DataFieldAccessEnum.HIDDEN));
+        UserDO originalUser = oldUser();
+        List<Long> originalRoles = List.of(2L);
 
         UserReq masked = new UserReq();
         masked.setEmail("us***@example.com");
-        assertThatThrownBy(() -> compose(masked, oldUser(), List.of(2L), permissions))
+        assertThatThrownBy(() -> compose(masked, originalUser, originalRoles, permissions))
             .isInstanceOf(BadRequestException.class)
             .hasMessageContaining("脱敏");
 
         UserReq maskedNull = new UserReq();
         maskedNull.setEmail(null);
-        assertThatThrownBy(() -> compose(maskedNull, oldUser(), List.of(2L), permissions))
+        assertThatThrownBy(() -> compose(maskedNull, originalUser, originalRoles, permissions))
             .isInstanceOf(BadRequestException.class)
             .hasMessageContaining("脱敏");
 
         UserReq hidden = new UserReq();
         hidden.setNickname("用户2");
-        assertThatThrownBy(() -> compose(hidden, oldUser(), List.of(2L), permissions))
+        assertThatThrownBy(() -> compose(hidden, originalUser, originalRoles, permissions))
             .isInstanceOf(BadRequestException.class)
             .hasMessageContaining("隐藏");
     }
@@ -186,13 +194,16 @@ class UserServiceImplFieldPolicyTest {
         permissions.put("phone", permission("phone", DataFieldAccessEnum.MASK));
         permissions.put("description", permission("description", DataFieldAccessEnum.HIDDEN));
 
-        assertThatThrownBy(() -> checkCreateValues(permissions, Map.of("email", "a@b.com")))
+        Map<String, Object> emailValues = Map.of("email", "a@b.com");
+        assertThatThrownBy(() -> checkCreateValues(permissions, emailValues))
             .isInstanceOf(BadRequestException.class)
             .hasMessageContaining("只读");
-        assertThatThrownBy(() -> checkCreateValues(permissions, Map.of("phone", "13800138000")))
+        Map<String, Object> phoneValues = Map.of("phone", "13800138000");
+        assertThatThrownBy(() -> checkCreateValues(permissions, phoneValues))
             .isInstanceOf(BadRequestException.class)
             .hasMessageContaining("脱敏");
-        assertThatThrownBy(() -> checkCreateValues(permissions, Map.of("description", "")))
+        Map<String, Object> descriptionValues = Map.of("description", "");
+        assertThatThrownBy(() -> checkCreateValues(permissions, descriptionValues))
             .isInstanceOf(BadRequestException.class)
             .hasMessageContaining("隐藏");
     }

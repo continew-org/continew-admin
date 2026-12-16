@@ -166,12 +166,24 @@ public class UserServiceImpl
     private static final String OLD_CREDENTIAL_MISMATCH_MSG = "system.user.passwordIncorrect";
     private static final String USER_NOT_FOUND_MSG = "system.user.notFound";
     private static final String FOR_UPDATE_SQL = "FOR UPDATE";
-    private static final Set<String> USER_NULLABLE_FIELDS = Set.of("email", "phone",
-        "description");
-    private static final List<String> USER_REQUIRED_REGISTERED_FIELDS = List.of("username",
-        "nickname", "deptId");
-    private static final List<String> USER_UPDATE_FIELDS = List.of("username", "nickname",
-        "email", "phone", "gender", "deptId", "roleIds", "description", "status");
+    private static final String FIELD_USERNAME = "username";
+    private static final String FIELD_NICKNAME = "nickname";
+    private static final String FIELD_EMAIL = "email";
+    private static final String FIELD_PHONE = "phone";
+    private static final String FIELD_DESCRIPTION = "description";
+    private static final String FIELD_DEPT_ID = "deptId";
+    private static final String FIELD_ROLE_IDS = "roleIds";
+    private static final String DATA_FIELD_HIDDEN_WRITE_MSG = "system.dataField.hiddenWrite";
+    private static final String DATA_FIELD_MASK_WRITE_MSG = "system.dataField.maskWrite";
+    private static final String DATA_FIELD_READ_ONLY_WRITE_MSG =
+        "system.dataField.readOnlyWrite";
+    private static final Set<String> USER_NULLABLE_FIELDS = Set.of(FIELD_EMAIL, FIELD_PHONE,
+        FIELD_DESCRIPTION);
+    private static final List<String> USER_REQUIRED_REGISTERED_FIELDS = List.of(FIELD_USERNAME,
+        FIELD_NICKNAME, FIELD_DEPT_ID);
+    private static final List<String> USER_UPDATE_FIELDS = List.of(FIELD_USERNAME,
+        FIELD_NICKNAME, FIELD_EMAIL, FIELD_PHONE, "gender", FIELD_DEPT_ID, FIELD_ROLE_IDS,
+        FIELD_DESCRIPTION, "status");
 
     @Override
     public PageResp<UserResp> page(UserQuery query, PageQuery pageQuery) {
@@ -1010,15 +1022,15 @@ public class UserServiceImpl
             }
             DataFieldAccessEnum access = permission.getAccess();
             if (access == DataFieldAccessEnum.HIDDEN) {
-                throw AdminMessages.badRequest("system.dataField.hiddenWrite",
+                throw AdminMessages.badRequest(DATA_FIELD_HIDDEN_WRITE_MSG,
                     permission.getFieldName());
             }
             if (access == DataFieldAccessEnum.MASK) {
-                throw AdminMessages.badRequest("system.dataField.maskWrite",
+                throw AdminMessages.badRequest(DATA_FIELD_MASK_WRITE_MSG,
                     permission.getFieldName());
             }
             if (access == DataFieldAccessEnum.READ_ONLY && value != null) {
-                throw AdminMessages.badRequest("system.dataField.readOnlyWrite",
+                throw AdminMessages.badRequest(DATA_FIELD_READ_ONLY_WRITE_MSG,
                     permission.getFieldName());
             }
         });
@@ -1046,30 +1058,28 @@ public class UserServiceImpl
             DataFieldAccessEnum access =
                 permission == null ? DataFieldAccessEnum.READ_WRITE : permission.getAccess();
             if (access == DataFieldAccessEnum.HIDDEN) {
-                throw AdminMessages.badRequest("system.dataField.hiddenWrite",
+                throw AdminMessages.badRequest(DATA_FIELD_HIDDEN_WRITE_MSG,
                     permission.getFieldName());
             }
             if (access == DataFieldAccessEnum.MASK) {
-                throw AdminMessages.badRequest("system.dataField.maskWrite",
+                throw AdminMessages.badRequest(DATA_FIELD_MASK_WRITE_MSG,
                     permission.getFieldName());
             }
             if (access == DataFieldAccessEnum.READ_ONLY) {
                 AdminMessages.reject(!this.isSameReadOnlyValue(fieldKey, submittedValue, oldUser,
-                    oldRoleIds), "system.dataField.readOnlyWrite", permission.getFieldName());
-                continue;
-            }
-            if (submittedValue == null && !USER_NULLABLE_FIELDS.contains(fieldKey)) {
+                    oldRoleIds), DATA_FIELD_READ_ONLY_WRITE_MSG, permission.getFieldName());
+            } else if (submittedValue == null && !USER_NULLABLE_FIELDS.contains(fieldKey)) {
                 this.rejectNullUpdateField(fieldKey, permission);
-                continue;
+            } else {
+                BeanUtil.setProperty(effectiveReq, fieldKey, submittedValue);
             }
-            BeanUtil.setProperty(effectiveReq, fieldKey, submittedValue);
         }
         return effectiveReq;
     }
 
     private boolean isSameReadOnlyValue(String fieldKey, Object submittedValue,
         UserDO oldUser, List<Long> oldRoleIds) {
-        if ("roleIds".equals(fieldKey)) {
+        if (FIELD_ROLE_IDS.equals(fieldKey)) {
             if (!(submittedValue instanceof Collection<?> submitted)) {
                 return false;
             }
@@ -1082,11 +1092,11 @@ public class UserServiceImpl
 
     private void rejectNullUpdateField(String fieldKey, DataFieldPermissionResp permission) {
         switch (fieldKey) {
-            case "username" -> AdminMessages.reject(true, "validation.username.required");
-            case "nickname" -> AdminMessages.reject(true, "validation.nickname.required");
+            case FIELD_USERNAME -> AdminMessages.reject(true, "validation.username.required");
+            case FIELD_NICKNAME -> AdminMessages.reject(true, "validation.nickname.required");
             case "gender" -> AdminMessages.reject(true, "validation.user.gender.invalid");
-            case "deptId" -> AdminMessages.reject(true, "validation.user.dept.required");
-            case "roleIds" -> AdminMessages.reject(true, "validation.user.roles.required");
+            case FIELD_DEPT_ID -> AdminMessages.reject(true, "validation.user.dept.required");
+            case FIELD_ROLE_IDS -> AdminMessages.reject(true, "validation.user.roles.required");
             default -> AdminMessages.reject(true, "system.dataField.nullNotAllowed",
                 permission == null ? fieldKey : permission.getFieldName());
         }
@@ -1109,13 +1119,13 @@ public class UserServiceImpl
         boolean update, UserImportReq req, UserDO existingUser,
         Map<String, DataFieldPermissionResp> permissions) {
         Map<String, Object> submittedValues = new LinkedHashMap<>();
-        putImportValue(submittedValues, "username", row.getUsername());
-        putImportValue(submittedValues, "nickname", row.getNickname());
-        putImportValue(submittedValues, "email", row.getEmail());
-        putImportValue(submittedValues, "phone", row.getPhone());
-        putImportValue(submittedValues, "description", row.getDescription());
+        putImportValue(submittedValues, FIELD_USERNAME, row.getUsername());
+        putImportValue(submittedValues, FIELD_NICKNAME, row.getNickname());
+        putImportValue(submittedValues, FIELD_EMAIL, row.getEmail());
+        putImportValue(submittedValues, FIELD_PHONE, row.getPhone());
+        putImportValue(submittedValues, FIELD_DESCRIPTION, row.getDescription());
         if (targetDeptId != null) {
-            submittedValues.put("deptId", targetDeptId);
+            submittedValues.put(FIELD_DEPT_ID, targetDeptId);
         }
         if (!update) {
             if (req.getDefaultStatus() != null) {
@@ -1131,17 +1141,17 @@ public class UserServiceImpl
             }
             DataFieldAccessEnum access = permission.getAccess();
             if (access == DataFieldAccessEnum.HIDDEN) {
-                throw AdminMessages.badRequest("system.dataField.hiddenWrite",
+                throw AdminMessages.badRequest(DATA_FIELD_HIDDEN_WRITE_MSG,
                     permission.getFieldName());
             }
             if (access == DataFieldAccessEnum.MASK) {
-                throw AdminMessages.badRequest("system.dataField.maskWrite",
+                throw AdminMessages.badRequest(DATA_FIELD_MASK_WRITE_MSG,
                     permission.getFieldName());
             }
             if (access == DataFieldAccessEnum.READ_ONLY) {
                 Object originalValue = BeanUtil.getProperty(existingUser, fieldKey);
                 AdminMessages.reject(!ObjectUtil.equal(value, originalValue),
-                    "system.dataField.readOnlyWrite", permission.getFieldName());
+                    DATA_FIELD_READ_ONLY_WRITE_MSG, permission.getFieldName());
             }
         });
     }

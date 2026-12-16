@@ -256,8 +256,9 @@ class DataRuleServiceImplValidationTest {
         req.setResourceFieldId(31L);
         req.setAccess(DataFieldAccessEnum.READ_WRITE);
 
+        List<RoleDataFieldReq> fields = List.of(req);
         assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(dataRuleService,
-            "saveRoleFields", 7L, List.of(req))).isInstanceOf(BusinessException.class)
+            "saveRoleFields", 7L, fields)).isInstanceOf(BusinessException.class)
             .hasMessageContaining("不可配置为读写");
         verifyNoInteractions(roleDataFieldMapper);
     }

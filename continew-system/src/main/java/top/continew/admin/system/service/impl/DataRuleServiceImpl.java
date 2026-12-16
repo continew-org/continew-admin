@@ -364,9 +364,14 @@ public class DataRuleServiceImpl implements DataRuleService {
             boolean writable = !Boolean.FALSE.equals(field.getWritable());
             resp.setWritable(writable);
             RoleDataFieldDO roleField = roleFieldMap.get(field.getId());
-            DataFieldAccessEnum access = roleField == null || roleField.getAccess() == null
-                ? (writable ? DataFieldAccessEnum.READ_WRITE : DataFieldAccessEnum.READ_ONLY)
-                : roleField.getAccess();
+            DataFieldAccessEnum access = roleField == null ? null : roleField.getAccess();
+            if (access == null) {
+                if (writable) {
+                    access = DataFieldAccessEnum.READ_WRITE;
+                } else {
+                    access = DataFieldAccessEnum.READ_ONLY;
+                }
+            }
             if (!writable && access == DataFieldAccessEnum.READ_WRITE) {
                 access = DataFieldAccessEnum.READ_ONLY;
             }
