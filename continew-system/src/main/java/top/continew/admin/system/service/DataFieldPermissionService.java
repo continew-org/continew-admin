@@ -18,8 +18,10 @@ package top.continew.admin.system.service;
 
 import top.continew.admin.system.enums.DataFieldAccessEnum;
 import top.continew.admin.system.model.entity.data.DataResourceFieldDO;
+import top.continew.admin.system.model.resp.data.DataFieldPermissionResp;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -38,6 +40,14 @@ public interface DataFieldPermissionService {
      * @return 字段标识和访问权限映射
      */
     Map<String, DataFieldAccessEnum> getAccessMap(Long resourceId, Collection<Long> roleIds);
+
+    /**
+     * 查询当前登录主体在指定资源的有效字段权限
+     *
+     * @param resourceKey 资源标识
+     * @return 有效字段权限列表
+     */
+    List<DataFieldPermissionResp> listFieldPermissions(String resourceKey);
 
     /**
      * 按字段权限处理响应数据，未配置访问权限的字段按脱敏类型脱敏

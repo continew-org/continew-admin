@@ -912,3 +912,13 @@ VALUES
 (16, 2, 'createUser', '创建人', 'create_user', 'NUMBER', 'EQ,NE,IN', 'DEFAULT', 1, 6, 1, NOW()),
 (17, 2, 'createTime', '创建时间', 'create_time', 'DATE', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 7, 1, NOW()),
 (18, 2, 'updateTime', '更新时间', 'update_time', 'DATE', 'EQ,NE,GT,GE,LT,LE', 'DEFAULT', 1, 8, 1, NOW());
+
+-- changeset charles7c:data-permission-field-writable-postgresql
+-- comment 标记字段是否允许配置读写并限制系统维护字段写入
+ALTER TABLE "sys_data_resource_field"
+    ADD COLUMN "writable" boolean NOT NULL DEFAULT TRUE;
+COMMENT ON COLUMN "sys_data_resource_field"."writable" IS '是否允许写入（false：否；true：是）';
+UPDATE "sys_data_resource_field"
+SET "writable" = FALSE
+WHERE ("resource_id" = 1 AND "field_key" IN ('createUser', 'createTime', 'updateTime'))
+   OR ("resource_id" = 2 AND "field_key" IN ('createUser', 'createTime', 'updateTime'));

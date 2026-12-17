@@ -6,11 +6,14 @@ import type { RoleResp } from '@/lib/api/role'
 import {
   buildDataPermissionPayload,
   countDataPermissionChanges,
+  defaultFieldAccess,
   type DataPermissionFormValues,
   filterRoles,
   groupDataPermissionResources,
   normalizeRoleTab,
-  pickFallbackRoleId
+  pickFallbackRoleId,
+  resolveFieldAccess,
+  toDataPermissionFormValues
 } from '../src/routes/(main)/(app)/system/role/-components/role-workbench'
 
 function role(id: number, overrides: Partial<RoleResp> = {}): RoleResp {
@@ -26,15 +29,22 @@ function role(id: number, overrides: Partial<RoleResp> = {}): RoleResp {
   }
 }
 
-function field(id: number, fieldKey: string, fieldName = fieldKey): DataResourceFieldResp {
+function field(
+  id: number,
+  fieldKey: string,
+  fieldName = fieldKey,
+  overrides: Partial<DataResourceFieldResp> = {}
+): DataResourceFieldResp {
   return {
     id,
     fieldKey,
     fieldName,
     valueType: 'STRING',
     operators: null,
+    writable: true,
     maskType: 'NONE',
-    sort: id
+    sort: id,
+    ...overrides
   }
 }
 
@@ -157,6 +167,19 @@ describe('buildDataPermissionPayload', () => {
     expect(payload.deptIds).toEqual([])
     expect(payload.deptCheckStrictly).toBe(false)
   })
+
+  it('defaults non-writable fields to read-only and omits that default from the payload', () => {
+    const withSystemField = [
+      resource(10, '用户', [field(1, 'nickname'), field(2, 'createTime', '创建时间', { writable: false })])
+    ]
+
+    expect(defaultFieldAccess(withSystemField[0].fields[1])).toBe(2)
+    expect(resolveFieldAccess(withSystemField[0].fields[1], { 2: 1 })).toBe(2)
+    expect(buildDataPermissionPayload({ ...baseValues, fieldAccess: { 2: 2 } }, withSystemField).fields).toEqual([])
+    expect(buildDataPermissionPayload({ ...baseValues, fieldAccess: { 2: 4 } }, withSystemField).fields).toEqual([
+      { resourceFieldId: 2, access: 4 }
+    ])
+  })
 })
 
 describe('countDataPermissionChanges', () => {
@@ -194,11 +217,44 @@ describe('countDataPermissionChanges', () => {
     expect(countDataPermissionChanges(current, baseline)).toBe(4)
   })
 
+  it('counts non-writable field changes relative to its read-only default', () => {
+    const baseline: DataPermissionFormValues = { ...baseValues, fieldAccess: { 1: 1, 8: 2 } }
+
+    expect(countDataPermissionChanges(baseline, baseline)).toBe(0)
+    expect(countDataPermissionChanges({ ...baseline, fieldAccess: { 1: 1, 8: 3 } }, baseline)).toBe(1)
+    expect(countDataPermissionChanges({ ...baseline, fieldAccess: { 1: 1, 8: 4 } }, baseline)).toBe(1)
+  })
+
   it('does not count department changes while the scope is not custom', () => {
     const baseline: DataPermissionFormValues = { ...baseValues, dataScope: 3, deptIds: ['1'] }
     const current: DataPermissionFormValues = { ...baseValues, dataScope: 3, deptIds: ['2'] }
 
     expect(countDataPermissionChanges(current, baseline)).toBe(0)
+  })
+})
+
+describe('toDataPermissionFormValues', () => {
+  it('normalizes a legacy read-write value on a non-writable field to read-only', () => {
+    const values = toDataPermissionFormValues({
+      dataScope: 1,
+      deptIds: [],
+      deptCheckStrictly: false,
+      resources: [],
+      rules: [],
+      ruleIds: [],
+      fields: [
+        {
+          resourceFieldId: 8,
+          fieldKey: 'createTime',
+          fieldName: '创建时间',
+          maskType: 'NONE',
+          writable: false,
+          access: 1
+        }
+      ]
+    })
+
+    expect(values.fieldAccess[8]).toBe(2)
   })
 })
 
@@ -252,5 +308,15 @@ describe('groupDataPermissionResources', () => {
 
     const noMatch = groupDataPermissionResources(contract, [], '', true, {}, {})
     expect(noMatch).toEqual([])
+  })
+
+  it('compares non-writable fields against their read-only default', () => {
+    const systemField = field(2, 'createTime', '创建时间', { writable: false })
+    const contract = [resource(30, '合同', [systemField])]
+
+    expect(groupDataPermissionResources(contract, [], '', true, { 2: 2 }, {})).toEqual([])
+    expect(groupDataPermissionResources(contract, [], '', true, { 2: 4 }, {})[0]?.fields.map(item => item.id)).toEqual([
+      2
+    ])
   })
 })

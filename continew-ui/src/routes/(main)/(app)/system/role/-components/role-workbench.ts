@@ -46,13 +46,31 @@ export interface DataPermissionFormValues {
   fieldAccess: Record<number, DataFieldAccess>
 }
 
+/** 系统维护字段不可配置读写，默认只读；可写字段默认读写。 */
+export function defaultFieldAccess(field: Pick<DataResourceFieldResp, 'writable'>): DataFieldAccess {
+  return field.writable === false ? 2 : 1
+}
+
+export function resolveFieldAccess(
+  field: Pick<DataResourceFieldResp, 'id' | 'writable'>,
+  fieldAccess: Readonly<Record<number, DataFieldAccess>>
+): DataFieldAccess {
+  const access = fieldAccess[field.id] ?? defaultFieldAccess(field)
+  return field.writable === false && access === 1 ? 2 : access
+}
+
 export function toDataPermissionFormValues(record: RoleDataPermissionResp | undefined): DataPermissionFormValues {
   return {
     dataScope: record?.dataScope ?? 1,
     deptIds: (record?.deptIds ?? []).map(String),
     deptCheckStrictly: Boolean(record?.deptCheckStrictly),
     ruleIds: (record?.ruleIds ?? []).map(Number),
-    fieldAccess: Object.fromEntries((record?.fields ?? []).map(field => [field.resourceFieldId, field.access]))
+    fieldAccess: Object.fromEntries(
+      (record?.fields ?? []).map(field => {
+        const access = field.writable === false && field.access === 1 ? 2 : field.access
+        return [field.resourceFieldId, access]
+      })
+    )
   }
 }
 
@@ -60,13 +78,12 @@ export function buildDataPermissionPayload(
   values: DataPermissionFormValues,
   resources: readonly DataResourceResp[]
 ): RoleDataPermissionUpdateReq {
-  const fields = resources
-    .flatMap(resource => resource.fields)
-    .map(field => ({
-      resourceFieldId: field.id,
-      access: values.fieldAccess[field.id] ?? 1
-    }))
-    .filter(field => field.access !== 1)
+  const fields = resources.flatMap(resource =>
+    resource.fields.flatMap(field => {
+      const access = resolveFieldAccess(field, values.fieldAccess)
+      return access === defaultFieldAccess(field) ? [] : [{ resourceFieldId: field.id, access }]
+    })
+  )
 
   return {
     dataScope: values.dataScope,
@@ -179,7 +196,9 @@ export function groupDataPermissionResources(
     .map(group => ({
       ...group,
       fields: onlyModified
-        ? group.fields.filter(field => (fieldAccess[field.id] ?? 1) !== (baselineFieldAccess[field.id] ?? 1))
+        ? group.fields.filter(
+            field => resolveFieldAccess(field, fieldAccess) !== resolveFieldAccess(field, baselineFieldAccess)
+          )
         : group.fields
     }))
     .filter(group => group.rules.length > 0 || group.fields.length > 0)

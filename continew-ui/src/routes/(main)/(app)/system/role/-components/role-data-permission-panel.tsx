@@ -29,6 +29,7 @@ import {
   type RoleResp,
   updateRoleDataPermission
 } from '@/lib/api/role'
+import { userKeys } from '@/lib/api/user'
 import { describeDataRule } from '@/lib/data-rule-summary'
 import { useI18n } from '@/lib/i18n'
 
@@ -39,6 +40,7 @@ import {
   countDataPermissionChanges,
   type DataPermissionFormValues,
   groupDataPermissionResources,
+  resolveFieldAccess,
   toCheckableDeptNodes,
   toDataPermissionFormValues
 } from './role-workbench'
@@ -188,6 +190,7 @@ export function RoleDataPermissionPanel({
       setBaseline(values)
       toast.add({ title: t('role.dataSaved'), type: 'success' })
       void queryClient.invalidateQueries({ queryKey: roleKeys.all })
+      void queryClient.invalidateQueries({ queryKey: userKeys.fieldPermissions() })
     } catch {
       // The HTTP layer already reported the failure.
     } finally {
@@ -375,7 +378,8 @@ export function RoleDataPermissionPanel({
                   group.rules.filter(rule => values.ruleIds.includes(rule.id) !== baseline.ruleIds.includes(rule.id))
                     .length +
                   group.fields.filter(
-                    field => (values.fieldAccess[field.id] ?? 1) !== (baseline.fieldAccess[field.id] ?? 1)
+                    field =>
+                      resolveFieldAccess(field, values.fieldAccess) !== resolveFieldAccess(field, baseline.fieldAccess)
                   ).length
 
                 return (
@@ -482,37 +486,45 @@ export function RoleDataPermissionPanel({
                                 {group.fields.length}
                               </Badge>
                             </div>
-                            {group.fields.map(field => (
-                              <div
-                                key={field.id}
-                                className="flex items-center justify-between gap-3 border-t py-2 first:border-t-0 first:pt-1"
-                              >
-                                <div className="min-w-0">
-                                  <div className="truncate text-sm">{field.fieldName}</div>
-                                  <div className="truncate font-mono text-xs text-muted-foreground">
-                                    {field.fieldKey}
-                                  </div>
-                                </div>
-                                <Select
-                                  items={fieldAccessItems}
-                                  value={String(values.fieldAccess[field.id] ?? 1)}
-                                  onValueChange={value => setFieldAccess(field.id, Number(value) as DataFieldAccess)}
+                            {group.fields.map(field => {
+                              const options =
+                                field.writable === false
+                                  ? fieldAccessItems.filter(option => option.value !== '1')
+                                  : fieldAccessItems
+                              const access = resolveFieldAccess(field, values.fieldAccess)
+
+                              return (
+                                <div
+                                  key={field.id}
+                                  className="flex items-center justify-between gap-3 border-t py-2 first:border-t-0 first:pt-1"
                                 >
-                                  <SelectTrigger size="sm" className="w-20 shrink-0" disabled={readOnly || isSaving}>
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent align="end" alignItemWithTrigger={false}>
-                                    <SelectGroup>
-                                      {fieldAccessItems.map(option => (
-                                        <SelectItem key={option.value} value={option.value}>
-                                          {option.label}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectGroup>
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                            ))}
+                                  <div className="min-w-0">
+                                    <div className="truncate text-sm">{field.fieldName}</div>
+                                    <div className="truncate font-mono text-xs text-muted-foreground">
+                                      {field.fieldKey}
+                                    </div>
+                                  </div>
+                                  <Select
+                                    items={options}
+                                    value={String(access)}
+                                    onValueChange={value => setFieldAccess(field.id, Number(value) as DataFieldAccess)}
+                                  >
+                                    <SelectTrigger size="sm" className="w-20 shrink-0" disabled={readOnly || isSaving}>
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent align="end" alignItemWithTrigger={false}>
+                                      <SelectGroup>
+                                        {options.map(option => (
+                                          <SelectItem key={option.value} value={option.value}>
+                                            {option.label}
+                                          </SelectItem>
+                                        ))}
+                                      </SelectGroup>
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              )
+                            })}
                           </div>
                         )}
                       </div>

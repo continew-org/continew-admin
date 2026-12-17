@@ -16,6 +16,7 @@
 
 package top.continew.admin.system.service.impl;
 
+import cn.dev33.satoken.exception.SaTokenException;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
@@ -24,18 +25,22 @@ import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import top.continew.admin.common.context.RoleContext;
+import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.DataFieldAccessEnum;
 import top.continew.admin.system.enums.DataMaskTypeEnum;
 import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
 import top.continew.admin.system.model.entity.data.DataResourceDO;
 import top.continew.admin.system.model.entity.data.DataResourceFieldDO;
 import top.continew.admin.system.model.entity.data.RoleDataFieldDO;
+import top.continew.admin.system.model.resp.data.DataFieldPermissionResp;
 import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.DataResourceService;
 
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -60,8 +65,12 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
         if (CollUtil.isEmpty(roleIds)) {
             return Collections.emptyMap();
         }
-        List<DataResourceFieldDO> fields = dataResourceService.listFields(resourceId);
-        if (CollUtil.isEmpty(fields)) {
+        return this.getAccessMap(dataResourceService.listFields(resourceId), roleIds);
+    }
+
+    private Map<String, DataFieldAccessEnum> getAccessMap(List<DataResourceFieldDO> fields,
+        Collection<Long> roleIds) {
+        if (CollUtil.isEmpty(roleIds) || CollUtil.isEmpty(fields)) {
             return Collections.emptyMap();
         }
         Set<Long> fieldIds =
@@ -80,6 +89,32 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
             .filter(field -> accessMap.containsKey(field.getId()))
             .collect(Collectors.toMap(DataResourceFieldDO::getFieldKey, field -> this
                 .mergeAccess(accessMap.get(field.getId()))));
+    }
+
+    @Override
+    public List<DataFieldPermissionResp> listFieldPermissions(String resourceKey) {
+        Set<Long> roleIds = this.requireCurrentRoleIds();
+        DataResourceDO resource = dataResourceService.getByKey(resourceKey);
+        AdminMessages.check(resource == null, "system.dataResource.unavailable", resourceKey);
+        List<DataResourceFieldDO> fields = dataResourceService.listFields(resource.getId());
+        Map<String, DataFieldAccessEnum> accessMap = UserContextHolder.isSuperAdmin()
+            ? Collections.emptyMap()
+            : this.getAccessMap(fields, roleIds);
+        return fields.stream().map(field -> {
+            boolean writable = Boolean.TRUE.equals(field.getWritable());
+            DataFieldAccessEnum access = accessMap.get(field.getFieldKey());
+            if (access == null) {
+                access = writable ? DataFieldAccessEnum.READ_WRITE : DataFieldAccessEnum.READ_ONLY;
+            } else if (!writable && access == DataFieldAccessEnum.READ_WRITE) {
+                access = DataFieldAccessEnum.READ_ONLY;
+            }
+            DataFieldPermissionResp resp = new DataFieldPermissionResp();
+            resp.setFieldKey(field.getFieldKey());
+            resp.setFieldName(field.getFieldName());
+            resp.setWritable(writable);
+            resp.setAccess(access);
+            return resp;
+        }).toList();
     }
 
     @Override
@@ -123,6 +158,33 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
             case CHINESE_NAME -> DesensitizedUtil.chineseName(value);
             default -> DesensitizedUtil.firstMask(value);
         };
+    }
+
+    private Set<Long> requireCurrentRoleIds() {
+        boolean login;
+        try {
+            login = StpUtil.isLogin();
+        } catch (SaTokenException e) {
+            login = false;
+        }
+        AdminMessages.check(!login, "system.dataPermission.loginRequired");
+        UserContext context;
+        try {
+            context = UserContextHolder.getContext();
+        } catch (SaTokenException e) {
+            context = null;
+        }
+        if (context == null || context.getId() == null) {
+            throw AdminMessages.business("system.dataPermission.contextMissing");
+        }
+        Set<RoleContext> roles = context.getRoles();
+        if (roles == null || roles.stream()
+            .anyMatch(role -> role == null || role.getId() == null)) {
+            throw AdminMessages.business("system.dataPermission.contextMissing");
+        }
+        return roles.stream()
+            .map(RoleContext::getId)
+            .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     private DataFieldAccessEnum mergeAccess(List<DataFieldAccessEnum> accesses) {

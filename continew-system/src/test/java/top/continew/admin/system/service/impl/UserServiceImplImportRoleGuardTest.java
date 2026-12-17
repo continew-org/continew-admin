@@ -43,12 +43,14 @@ import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.system.enums.DataFieldAccessEnum;
 import top.continew.admin.system.enums.ImportPolicyEnum;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.entity.DeptDO;
 import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.req.user.UserImportReq;
+import top.continew.admin.system.model.resp.data.DataFieldPermissionResp;
 import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.FileService;
@@ -64,6 +66,7 @@ import top.continew.starter.encrypt.field.util.EncryptHelper;
 import jakarta.validation.Validator;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * 用户导入时角色与内置用户保护的守卫测试。
@@ -109,6 +112,10 @@ class UserServiceImplImportRoleGuardTest {
         userRoleService = mock(UserRoleService.class);
         roleService = mock(RoleService.class);
         deptService = mock(DeptService.class);
+        DataFieldPermissionService dataFieldPermissionService =
+            mock(DataFieldPermissionService.class);
+        when(dataFieldPermissionService.listFieldPermissions(any()))
+            .thenReturn(allReadWritePermissions());
         userService = new UserServiceImpl(mock(PasswordEncoder.class),
             mock(UserPasswordHistoryService.class),
             mock(UserSocialService.class),
@@ -117,7 +124,7 @@ class UserServiceImplImportRoleGuardTest {
             roleService,
             mock(OnlineUserService.class),
             mock(FileService.class),
-            mock(DataFieldPermissionService.class));
+            dataFieldPermissionService);
         userMapper = mock(UserMapper.class);
         ReflectionTestUtils.setField(userService, "baseMapper", userMapper);
         ReflectionTestUtils.setField(userService, "deptService", deptService);
@@ -137,6 +144,18 @@ class UserServiceImplImportRoleGuardTest {
         encryptHelperMock.close();
         redisUtilsMock.close();
         springUtilMock.close();
+    }
+
+    private static List<DataFieldPermissionResp> allReadWritePermissions() {
+        return Stream.of("username", "nickname", "phone", "email", "description", "status",
+            "deptId").map(fieldKey -> {
+                DataFieldPermissionResp resp = new DataFieldPermissionResp();
+                resp.setFieldKey(fieldKey);
+                resp.setFieldName(fieldKey);
+                resp.setWritable(true);
+                resp.setAccess(DataFieldAccessEnum.READ_WRITE);
+                return resp;
+            }).toList();
     }
 
     private DeptDO dept() {

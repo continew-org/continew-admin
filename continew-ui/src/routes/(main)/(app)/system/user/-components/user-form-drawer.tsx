@@ -5,7 +5,6 @@ import * as React from 'react'
 
 import { revalidateLogic, useForm } from '@tanstack/react-form'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { z } from 'zod'
 
 import { Pen, User2 } from 'lucide-react'
 
@@ -29,63 +28,33 @@ import { useFillFormOnce } from '@/hooks/use-fill-form-once'
 import {
   createUser,
   getUserDeptTargetTree,
+  getUserFieldPermissions,
   updateUser,
   userKeys,
-  type UserDetailResp,
-  type UserGender,
-  type UserReq,
-  type UserStatus
+  type UserDetailResp
 } from '@/lib/api/user'
 import { encryptByRsa } from '@/lib/crypto'
 import { withOriginalDept } from '@/lib/dept-tree'
-import { PASSWORD_PATTERN } from '@/lib/password'
 
 import { genderLabel } from './user-display'
+import {
+  buildUserReq,
+  createUserFormSchema,
+  getBlockedCreateFields,
+  getUserFieldAccess,
+  isUserFieldRequired,
+  toUserFieldPermissionMap,
+  type UserFieldPermissions,
+  type UserFormValues
+} from './user-field-policy'
 import { useUserDetail } from './use-user-detail'
 import { UserRoleSelect } from './user-role-select'
 
-/** Mirrors the backend username rule: 4-64 chars, letter first, letters/digits/underscore. */
-const USERNAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{3,64}$/
-
-/** Mirrors the backend name rule: 2-30 CJK/letters/digits/`_`/`-`. */
-const NAME_PATTERN = /^[\u4e00-\u9fa5a-zA-Z0-9_-]{2,30}$/
-
-/** Mirrors Hutool's `RegexPool.MOBILE`, which the backend's `@Mobile` also uses. */
-const PHONE_PATTERN = /^(?:0|86|\+86)?1[3-9]\d{9}$/
-
-/** The backend's `@Email` accepts single-label domains, so only reject malformed input. */
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+$/
-
-const baseSchema = z.object({
-  nickname: z.string().regex(NAME_PATTERN, 'validation.nicknamePattern'),
-  username: z.string().regex(USERNAME_PATTERN, 'validation.usernamePattern'),
-  // Filled only when creating; `createSchema` adds the non-empty rule.
-  password: z.string(),
-  phone: z.string().refine(value => value === '' || PHONE_PATTERN.test(value), 'validation.phone'),
-  email: z
-    .string()
-    .max(255, 'validation.emailLength')
-    .refine(value => value === '' || EMAIL_PATTERN.test(value), 'validation.email'),
-  gender: z.number().int().min(0).max(2),
-  deptId: z.string().min(1, 'validation.userDept'),
-  roleIds: z.array(z.string()).min(1, 'validation.selectRole'),
-  description: z.string().max(200, 'validation.descriptionLength'),
-  status: z.number().int().min(1).max(2)
-})
-
-/** Creating a user requires a password; editing never sends one, so the field stays optional. */
-const createSchema = baseSchema.extend({
-  password: z.string().min(1, 'validation.passwordRequired').regex(PASSWORD_PATTERN, 'validation.userPasswordPolicy')
-})
-
-type FormValues = z.infer<typeof baseSchema>
-
 type TextFieldName = 'nickname' | 'username' | 'phone' | 'email'
 
-/** Whether the schema rejects an empty value, which is what the marker tells the user. */
-const isRequired = (field: keyof FormValues) => !baseSchema.shape[field].safeParse('').success
+const EMPTY_PERMISSIONS: UserFieldPermissions = new Map()
 
-const EMPTY_FORM: FormValues = {
+const EMPTY_FORM: UserFormValues = {
   nickname: '',
   username: '',
   password: '',
@@ -99,19 +68,19 @@ const EMPTY_FORM: FormValues = {
 }
 
 /** `deptId` and `roleIds` become strings so they can drive the pickers. */
-function toFormValues(user: UserDetailResp): FormValues {
+function toFormValues(user: UserDetailResp): UserFormValues {
   return {
-    nickname: user.nickname,
-    username: user.username,
+    nickname: user.nickname ?? '',
+    username: user.username ?? '',
     // The backend never returns a stored password, so it stays empty and never reaches the body.
     password: '',
     phone: user.phone ?? '',
     email: user.email ?? '',
-    gender: user.gender,
-    deptId: user.deptId === null ? '' : String(user.deptId),
-    roleIds: user.roleIds.map(String),
+    gender: user.gender ?? 0,
+    deptId: user.deptId === null || user.deptId === undefined ? '' : String(user.deptId),
+    roleIds: (user.roleIds ?? []).map(String),
     description: user.description ?? '',
-    status: user.status
+    status: user.status ?? 1
   }
 }
 
@@ -191,9 +160,31 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
   const formRef = React.useRef<HTMLFormElement>(null)
   const isCreate = userId === null
 
-  // A new schema object on every render would re-register the validators, so it is tied to the mode.
   const genderItems = ([0, 1, 2] as const).map(value => ({ value: String(value), label: genderLabel(value, t) }))
-  const validationSchema = React.useMemo(() => (isCreate ? createSchema : baseSchema), [isCreate])
+
+  const fieldPermissionsQuery = useQuery({
+    queryKey: userKeys.fieldPermissions(),
+    queryFn: ({ signal }) => getUserFieldPermissions(signal),
+    enabled: open,
+    staleTime: 0,
+    refetchOnMount: 'always'
+  })
+  const fieldPermissions = React.useMemo<UserFieldPermissions | null>(() => {
+    const data = fieldPermissionsQuery.data
+    return data?.length ? toUserFieldPermissionMap(data) : null
+  }, [fieldPermissionsQuery.data])
+  const permissionsError =
+    fieldPermissionsQuery.isError || (fieldPermissionsQuery.isSuccess && fieldPermissions === null)
+  const blockedCreateFields = React.useMemo(
+    () => (fieldPermissions && isCreate ? getBlockedCreateFields(fieldPermissions) : []),
+    [fieldPermissions, isCreate]
+  )
+
+  // A new schema object on every render would re-register the validators, so it is tied to the mode and access map.
+  const validationSchema = React.useMemo(
+    () => createUserFormSchema(isCreate, fieldPermissions ?? EMPTY_PERMISSIONS),
+    [isCreate, fieldPermissions]
+  )
 
   // Shares its key with the detail drawer, so opening either one warms the other. Fetching on open
   // matters more here than there: the form submits every field, so a stale base would overwrite
@@ -217,20 +208,6 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
     )
   }, [depts.data, detail.data?.deptId, detail.data?.deptName, t])
 
-  const toUserReq = (values: FormValues): UserReq => ({
-    nickname: values.nickname.trim(),
-    username: values.username.trim(),
-    gender: values.gender as UserGender,
-    deptId: values.deptId,
-    roleIds: values.roleIds,
-    status: values.status as UserStatus,
-    // Trim empty strings to undefined so they are omitted from JSON, preventing unique
-    // index constraint violations on MySQL (which allows multiple NULLs but only one '').
-    email: values.email.trim() || undefined,
-    phone: values.phone.trim() || undefined,
-    description: values.description.trim() || undefined
-  })
-
   const finish = (message: string) => {
     onClose()
     // One prefix covers both the list and the cached detail.
@@ -243,7 +220,9 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
     validationLogic: revalidateLogic(),
     validators: { onDynamic: validationSchema },
     onSubmit: async ({ value }) => {
+      if (!fieldPermissions) return
       if (userId === null) {
+        if (getBlockedCreateFields(fieldPermissions).length > 0) return
         let password: string
         try {
           password = encryptByRsa(value.password)
@@ -254,7 +233,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
         }
 
         try {
-          await createUser({ ...toUserReq(value), password })
+          await createUser({ ...buildUserReq(value, true, fieldPermissions), password })
 
           finish(t('crud.created'))
         } catch {
@@ -265,7 +244,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
       }
 
       try {
-        await updateUser(userId, toUserReq(value))
+        await updateUser(userId, buildUserReq(value, false, fieldPermissions))
 
         finish(t('crud.updated'))
       } catch {
@@ -285,37 +264,58 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
     })
   }
 
+  const renderFieldLabel = (label: string, fieldKey: string, permissions: UserFieldPermissions) => {
+    const access = getUserFieldAccess(fieldKey, permissions)
+    return (
+      <FieldLabel>
+        {label}
+        {isUserFieldRequired(fieldKey, isCreate, permissions) && <RequiredMark />}
+        {access === 2 && (
+          <span className="text-xs font-normal text-muted-foreground">({t('dataRule.fieldAccessReadOnly')})</span>
+        )}
+        {access === 3 && (
+          <span className="text-xs font-normal text-muted-foreground">({t('dataRule.fieldAccessMask')})</span>
+        )}
+      </FieldLabel>
+    )
+  }
+
   const renderTextField = (
     name: TextFieldName,
     label: string,
-    input: { maxLength: number; placeholder: string; autoComplete?: string }
-  ) => (
-    <form.Field name={name}>
-      {field => {
-        const invalid = field.state.meta.errors.length > 0
+    input: { maxLength: number; placeholder: string; autoComplete?: string },
+    permissions: UserFieldPermissions
+  ) => {
+    const access = getUserFieldAccess(name, permissions)
+    if (access === 4 || (isCreate && access !== 1)) return null
+    const disabled = access === 2 || access === 3
 
-        return (
-          <Field data-invalid={invalid}>
-            <FieldLabel>
-              {label}
-              {isRequired(name) && <RequiredMark />}
-            </FieldLabel>
-            <Input
-              name={name}
-              value={field.state.value}
-              onChange={event => field.handleChange(event.target.value)}
-              onBlur={field.handleBlur}
-              autoComplete={input.autoComplete}
-              maxLength={input.maxLength}
-              placeholder={input.placeholder}
-              aria-invalid={invalid}
-            />
-            <LocalFieldError errors={field.state.meta.errors} />
-          </Field>
-        )
-      }}
-    </form.Field>
-  )
+    return (
+      <form.Field name={name}>
+        {field => {
+          const invalid = field.state.meta.errors.length > 0
+
+          return (
+            <Field data-invalid={invalid}>
+              {renderFieldLabel(label, name, permissions)}
+              <Input
+                name={name}
+                value={field.state.value}
+                onChange={event => field.handleChange(event.target.value)}
+                onBlur={field.handleBlur}
+                autoComplete={input.autoComplete}
+                maxLength={input.maxLength}
+                placeholder={input.placeholder}
+                disabled={disabled}
+                aria-invalid={invalid}
+              />
+              <LocalFieldError errors={field.state.meta.errors} />
+            </Field>
+          )
+        }}
+      </form.Field>
+    )
+  }
 
   useFillFormOnce({
     open,
@@ -323,11 +323,41 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
     entityKey: userId,
     record: detail.data,
     version: detail.dataUpdatedAt,
+    ready: fieldPermissions !== null,
     buildValues: ({ isEdit: editing, record }) => (editing && record ? toFormValues(record) : { ...EMPTY_FORM }),
     apply: values => form.reset(values, { keepDefaultValues: true })
   })
 
-  const renderForm = () => (
+  const shouldRenderField = (fieldKey: string, permissions: UserFieldPermissions) => {
+    const access = getUserFieldAccess(fieldKey, permissions)
+    return access !== 4 && (!isCreate || access === 1)
+  }
+
+  const isFieldDisabledByAccess = (fieldKey: string, permissions: UserFieldPermissions) => {
+    const access = getUserFieldAccess(fieldKey, permissions)
+    return access === 2 || access === 3
+  }
+
+  const renderPermissionsError = () => (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <QueryState
+          state="error"
+          title={t('user.fieldPermissionError')}
+          onRetry={() => void fieldPermissionsQuery.refetch()}
+          className="p-6"
+        />
+      </div>
+      <DrawerFooter>
+        <Button type="button" variant="outline" onClick={onClose}>
+          {t('crud.cancel')}
+        </Button>
+        <Button disabled>{t('crud.save')}</Button>
+      </DrawerFooter>
+    </div>
+  )
+
+  const renderForm = (permissions: UserFieldPermissions) => (
     <form
       ref={formRef}
       noValidate
@@ -339,13 +369,32 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
     >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
         <FieldGroup>
-          {renderTextField('nickname', t('profile.nickname'), { maxLength: 30, placeholder: t('user.enterNickname') })}
+          {isCreate && blockedCreateFields.length > 0 ? (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+            >
+              {t('user.fieldCreateBlocked', { fields: blockedCreateFields.map(field => field.fieldName).join(', ') })}
+            </div>
+          ) : null}
 
-          {renderTextField('username', t('login.username'), {
-            maxLength: 64,
-            placeholder: t('validation.username'),
-            autoComplete: 'off'
-          })}
+          {renderTextField(
+            'nickname',
+            t('profile.nickname'),
+            { maxLength: 30, placeholder: t('user.enterNickname') },
+            permissions
+          )}
+
+          {renderTextField(
+            'username',
+            t('login.username'),
+            {
+              maxLength: 64,
+              placeholder: t('validation.username'),
+              autoComplete: 'off'
+            },
+            permissions
+          )}
 
           {isCreate ? (
             <form.Field name="password">
@@ -380,148 +429,169 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
             </form.Field>
           ) : null}
 
-          {renderTextField('phone', t('profile.phone'), {
-            maxLength: 14,
-            placeholder: t('user.enterPhone'),
-            autoComplete: 'off'
-          })}
+          {renderTextField(
+            'phone',
+            t('profile.phone'),
+            {
+              maxLength: 14,
+              placeholder: t('user.enterPhone'),
+              autoComplete: 'off'
+            },
+            permissions
+          )}
 
-          {renderTextField('email', t('user.email'), {
-            maxLength: 255,
-            placeholder: t('user.enterEmail'),
-            autoComplete: 'off'
-          })}
+          {renderTextField(
+            'email',
+            t('user.email'),
+            {
+              maxLength: 255,
+              placeholder: t('user.enterEmail'),
+              autoComplete: 'off'
+            },
+            permissions
+          )}
 
-          <form.Field name="gender">
-            {field => {
-              const invalid = field.state.meta.errors.length > 0
+          {shouldRenderField('gender', permissions) ? (
+            <form.Field name="gender">
+              {field => {
+                const invalid = field.state.meta.errors.length > 0
 
-              return (
-                <Field data-invalid={invalid}>
-                  <FieldLabel>{t('profile.gender')}</FieldLabel>
-                  <Select
-                    items={genderItems}
-                    value={String(field.state.value)}
-                    onValueChange={value => field.handleChange(value ? Number(value) : field.state.value)}
-                  >
-                    <SelectTrigger className="w-full" aria-invalid={invalid}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent align="start" alignItemWithTrigger={false}>
-                      <SelectGroup>
-                        {genderItems.map(item => (
-                          <SelectItem key={item.value} value={item.value}>
-                            {item.label}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                  <LocalFieldError errors={field.state.meta.errors} />
-                </Field>
-              )
-            }}
-          </form.Field>
+                return (
+                  <Field data-invalid={invalid}>
+                    {renderFieldLabel(t('profile.gender'), 'gender', permissions)}
+                    <Select
+                      items={genderItems}
+                      value={String(field.state.value)}
+                      onValueChange={value => field.handleChange(value ? Number(value) : field.state.value)}
+                    >
+                      <SelectTrigger
+                        className="w-full"
+                        disabled={isFieldDisabledByAccess('gender', permissions)}
+                        aria-invalid={invalid}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent align="start" alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          {genderItems.map(item => (
+                            <SelectItem key={item.value} value={item.value}>
+                              {item.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <LocalFieldError errors={field.state.meta.errors} />
+                  </Field>
+                )
+              }}
+            </form.Field>
+          ) : null}
 
-          <form.Field name="deptId">
-            {field => {
-              const invalid = field.state.meta.errors.length > 0
+          {shouldRenderField('deptId', permissions) ? (
+            <form.Field name="deptId">
+              {field => {
+                const invalid = field.state.meta.errors.length > 0
 
-              return (
-                <Field data-invalid={invalid}>
-                  <FieldLabel>
-                    {t('user.department')}
-                    {isRequired('deptId') && <RequiredMark />}
-                  </FieldLabel>
-                  <DeptTreeSelect
-                    data={deptTreeData}
-                    loading={depts.isPending}
-                    disabled={depts.isPending || depts.isError}
-                    value={field.state.value}
-                    onChange={field.handleChange}
-                    invalid={invalid}
-                    enabled={open}
-                  />
-                  {depts.isError && (
-                    <QueryState
-                      state="error"
-                      title={t('crud.deptError')}
-                      onRetry={() => void depts.refetch()}
-                      className="p-2"
+                return (
+                  <Field data-invalid={invalid}>
+                    {renderFieldLabel(t('user.department'), 'deptId', permissions)}
+                    <DeptTreeSelect
+                      data={deptTreeData}
+                      loading={depts.isPending}
+                      disabled={depts.isPending || depts.isError || isFieldDisabledByAccess('deptId', permissions)}
+                      value={field.state.value}
+                      onChange={field.handleChange}
+                      invalid={invalid}
+                      enabled={open}
                     />
-                  )}
-                  <LocalFieldError errors={field.state.meta.errors} />
-                </Field>
-              )
-            }}
-          </form.Field>
+                    {depts.isError && (
+                      <QueryState
+                        state="error"
+                        title={t('crud.deptError')}
+                        onRetry={() => void depts.refetch()}
+                        className="p-2"
+                      />
+                    )}
+                    <LocalFieldError errors={field.state.meta.errors} />
+                  </Field>
+                )
+              }}
+            </form.Field>
+          ) : null}
 
-          <form.Field name="roleIds">
-            {field => {
-              const invalid = field.state.meta.errors.length > 0
+          {shouldRenderField('roleIds', permissions) ? (
+            <form.Field name="roleIds">
+              {field => {
+                const invalid = field.state.meta.errors.length > 0
 
-              return (
-                <Field data-invalid={invalid}>
-                  <FieldLabel>
-                    {t('user.roles')}
-                    {isRequired('roleIds') && <RequiredMark />}
-                  </FieldLabel>
-                  <UserRoleSelect
-                    value={field.state.value}
-                    onChange={field.handleChange}
-                    invalid={invalid}
-                    enabled={open}
-                  />
-                  <LocalFieldError errors={field.state.meta.errors} />
-                </Field>
-              )
-            }}
-          </form.Field>
+                return (
+                  <Field data-invalid={invalid}>
+                    {renderFieldLabel(t('user.roles'), 'roleIds', permissions)}
+                    <UserRoleSelect
+                      value={field.state.value}
+                      onChange={field.handleChange}
+                      disabled={isFieldDisabledByAccess('roleIds', permissions)}
+                      invalid={invalid}
+                      enabled={open}
+                    />
+                    <LocalFieldError errors={field.state.meta.errors} />
+                  </Field>
+                )
+              }}
+            </form.Field>
+          ) : null}
 
-          <form.Field name="description">
-            {field => {
-              const invalid = field.state.meta.errors.length > 0
+          {shouldRenderField('description', permissions) ? (
+            <form.Field name="description">
+              {field => {
+                const invalid = field.state.meta.errors.length > 0
 
-              return (
-                <Field data-invalid={invalid}>
-                  <FieldLabel>{t('crud.description')}</FieldLabel>
-                  <Textarea
-                    name="description"
-                    value={field.state.value}
-                    onChange={event => field.handleChange(event.target.value)}
-                    onBlur={field.handleBlur}
-                    rows={3}
-                    maxLength={200}
-                    placeholder={t('user.enterDescription')}
-                    aria-invalid={invalid}
-                  />
-                  <LocalFieldError errors={field.state.meta.errors} />
-                </Field>
-              )
-            }}
-          </form.Field>
+                return (
+                  <Field data-invalid={invalid}>
+                    {renderFieldLabel(t('crud.description'), 'description', permissions)}
+                    <Textarea
+                      name="description"
+                      value={field.state.value}
+                      onChange={event => field.handleChange(event.target.value)}
+                      onBlur={field.handleBlur}
+                      rows={3}
+                      maxLength={200}
+                      placeholder={t('user.enterDescription')}
+                      disabled={isFieldDisabledByAccess('description', permissions)}
+                      aria-invalid={invalid}
+                    />
+                    <LocalFieldError errors={field.state.meta.errors} />
+                  </Field>
+                )
+              }}
+            </form.Field>
+          ) : null}
 
-          <form.Field name="status">
-            {field => {
-              const invalid = field.state.meta.errors.length > 0
+          {shouldRenderField('status', permissions) ? (
+            <form.Field name="status">
+              {field => {
+                const invalid = field.state.meta.errors.length > 0
 
-              return (
-                <Field orientation="horizontal" data-invalid={invalid}>
-                  <FieldContent>
-                    <FieldLabel>{t('crud.status')}</FieldLabel>
-                    <FieldDescription>
-                      {field.state.value === 1 ? t('user.enabledHint') : t('user.disabledHint')}
-                    </FieldDescription>
-                  </FieldContent>
-                  <Switch
-                    checked={field.state.value === 1}
-                    onCheckedChange={checked => field.handleChange(checked ? 1 : 2)}
-                    aria-invalid={invalid}
-                  />
-                </Field>
-              )
-            }}
-          </form.Field>
+                return (
+                  <Field orientation="horizontal" data-invalid={invalid}>
+                    <FieldContent>
+                      {renderFieldLabel(t('crud.status'), 'status', permissions)}
+                      <FieldDescription>
+                        {field.state.value === 1 ? t('user.enabledHint') : t('user.disabledHint')}
+                      </FieldDescription>
+                    </FieldContent>
+                    <Switch
+                      checked={field.state.value === 1}
+                      onCheckedChange={checked => field.handleChange(checked ? 1 : 2)}
+                      disabled={isFieldDisabledByAccess('status', permissions)}
+                      aria-invalid={invalid}
+                    />
+                  </Field>
+                )
+              }}
+            </form.Field>
+          ) : null}
         </FieldGroup>
       </div>
 
@@ -532,7 +602,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
               <Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>
                 {t('crud.cancel')}
               </Button>
-              <Button type="submit" disabled={isSubmitting}>
+              <Button type="submit" disabled={isSubmitting || (isCreate && blockedCreateFields.length > 0)}>
                 {isSubmitting ? (
                   <>
                     <Spinner />
@@ -549,6 +619,22 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
     </form>
   )
 
+  const renderContent = () => {
+    if (fieldPermissionsQuery.isPending) return <UserFormSkeleton onClose={onClose} />
+    if (permissionsError || !fieldPermissions) return renderPermissionsError()
+    if (isCreate) return renderForm(fieldPermissions)
+    return (
+      <DetailGate
+        query={detail}
+        errorTitle={t('user.loadError')}
+        errorClassName="p-6"
+        skeleton={<UserFormSkeleton onClose={onClose} />}
+      >
+        {() => renderForm(fieldPermissions)}
+      </DetailGate>
+    )
+  }
+
   return (
     <EntityDrawer
       open={open}
@@ -557,20 +643,7 @@ export function UserFormDrawer({ userId, open, onClose }: UserFormDrawerProps) {
       icon={isCreate ? <User2 className="size-4" /> : <Pen className="size-4" />}
       canClose={() => !form.state.isSubmitting}
     >
-      {/* A create has nothing to load, so its form is ready the moment the drawer opens. An edit
-            waits for the record to settle, so the form never renders on a stale base. */}
-      {isCreate ? (
-        renderForm()
-      ) : (
-        <DetailGate
-          query={detail}
-          errorTitle={t('user.loadError')}
-          errorClassName="p-6"
-          skeleton={<UserFormSkeleton onClose={onClose} />}
-        >
-          {renderForm}
-        </DetailGate>
-      )}
+      {renderContent()}
     </EntityDrawer>
   )
 }

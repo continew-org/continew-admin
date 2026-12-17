@@ -49,6 +49,9 @@ public class RoleDataFieldResp implements Serializable {
     @Schema(description = "脱敏类型")
     private DataMaskTypeEnum maskType;
 
+    @Schema(description = "是否允许写入")
+    private Boolean writable;
+
     @Schema(description = "访问权限")
     private DataFieldAccessEnum access;
 }

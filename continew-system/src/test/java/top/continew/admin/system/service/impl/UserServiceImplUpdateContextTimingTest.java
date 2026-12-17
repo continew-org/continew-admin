@@ -29,8 +29,11 @@ import static org.mockito.Mockito.when;
 import cn.dev33.satoken.session.SaSession;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.extra.spring.SpringUtil;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,9 +46,12 @@ import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.common.enums.GenderEnum;
+import top.continew.admin.system.enums.DataFieldAccessEnum;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.req.user.UserReq;
+import top.continew.admin.system.model.resp.data.DataFieldPermissionResp;
 import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
@@ -62,6 +68,7 @@ import jakarta.validation.Validator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 /**
  * 用户信息变更时会话快照同步时机的测试。
@@ -83,12 +90,18 @@ class UserServiceImplUpdateContextTimingTest {
 
     @BeforeEach
     void setUp() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(),
+            UserDO.class.getName()), UserDO.class);
         // 校验工具的校验器实例取自 Spring 上下文，单测环境以 mock 供给
         springUtilMock = mockStatic(SpringUtil.class);
         Validator validator = mock(Validator.class);
         springUtilMock.when(() -> SpringUtil.getBean(Validator.class)).thenReturn(validator);
         userRoleService = mock(UserRoleService.class);
         roleService = mock(RoleService.class);
+        DataFieldPermissionService dataFieldPermissionService =
+            mock(DataFieldPermissionService.class);
+        when(dataFieldPermissionService.listFieldPermissions(any()))
+            .thenReturn(allReadWritePermissions());
         userService = new UserServiceImpl(mock(PasswordEncoder.class),
             mock(UserPasswordHistoryService.class),
             mock(UserSocialService.class),
@@ -97,11 +110,12 @@ class UserServiceImplUpdateContextTimingTest {
             roleService,
             mock(OnlineUserService.class),
             mock(FileService.class),
-            mock(DataFieldPermissionService.class));
+            dataFieldPermissionService);
         userMapper = mock(UserMapper.class);
         ReflectionTestUtils.setField(userService, "baseMapper", userMapper);
         when(roleService.listByUserId(anyLong())).thenReturn(Set.of());
         when(roleService.listPermissionByUserId(anyLong())).thenReturn(Set.of());
+        when(userRoleService.listRoleIdByUserId(anyLong())).thenReturn(List.of());
         targetContext = context(TARGET_USER_ID);
     }
 
@@ -112,6 +126,7 @@ class UserServiceImplUpdateContextTimingTest {
         }
         UserContextHolder.clearContext();
         springUtilMock.close();
+        TableInfoHelper.remove(UserDO.class);
     }
 
     @SuppressWarnings("unchecked")
@@ -122,6 +137,30 @@ class UserServiceImplUpdateContextTimingTest {
         when(chain.exists()).thenReturn(false);
         when(chain.one()).thenReturn(oldUser);
         return chain;
+    }
+
+    private static UserDO oldUser() {
+        UserDO oldUser = new UserDO();
+        oldUser.setId(TARGET_USER_ID);
+        oldUser.setUsername("user2");
+        oldUser.setNickname("用户2");
+        oldUser.setGender(GenderEnum.UNKNOWN);
+        oldUser.setDeptId(10L);
+        oldUser.setStatus(DisEnableStatusEnum.ENABLE);
+        oldUser.setIsSystem(false);
+        return oldUser;
+    }
+
+    private static List<DataFieldPermissionResp> allReadWritePermissions() {
+        return Stream.of("username", "nickname", "phone", "email", "description", "status",
+            "deptId").map(fieldKey -> {
+                DataFieldPermissionResp resp = new DataFieldPermissionResp();
+                resp.setFieldKey(fieldKey);
+                resp.setFieldName(fieldKey);
+                resp.setWritable(true);
+                resp.setAccess(DataFieldAccessEnum.READ_WRITE);
+                return resp;
+            }).toList();
     }
 
     private static UserContext context(Long id) {
@@ -146,13 +185,11 @@ class UserServiceImplUpdateContextTimingTest {
 
     @Test
     void shouldNotWriteSessionSnapshotBeforeCommit() {
-        UserDO oldUser = new UserDO();
-        oldUser.setId(TARGET_USER_ID);
-        oldUser.setIsSystem(false);
+        UserDO oldUser = oldUser();
         LambdaQueryChainWrapper<UserDO> chain = mockChain(oldUser);
         when(userMapper.lambdaQuery()).thenReturn(chain);
         when(userMapper.selectList(any())).thenReturn(List.of(oldUser));
-        when(userMapper.updateById(any(UserDO.class))).thenReturn(1);
+        when(userMapper.update(any(UserDO.class), any())).thenReturn(1);
         when(userRoleService.assignRolesToUser(any(), anyLong())).thenReturn(true);
         UserReq req = new UserReq();
         req.setUsername("user2");
@@ -214,13 +251,11 @@ class UserServiceImplUpdateContextTimingTest {
 
     @Test
     void shouldWriteSessionSnapshotAfterCommit() {
-        UserDO oldUser = new UserDO();
-        oldUser.setId(TARGET_USER_ID);
-        oldUser.setIsSystem(false);
+        UserDO oldUser = oldUser();
         LambdaQueryChainWrapper<UserDO> chain = mockChain(oldUser);
         when(userMapper.lambdaQuery()).thenReturn(chain);
         when(userMapper.selectList(any())).thenReturn(List.of(oldUser));
-        when(userMapper.updateById(any(UserDO.class))).thenReturn(1);
+        when(userMapper.update(any(UserDO.class), any())).thenReturn(1);
         when(userRoleService.assignRolesToUser(any(), anyLong())).thenReturn(true);
         UserDO refreshedUser = new UserDO();
         refreshedUser.setId(TARGET_USER_ID);

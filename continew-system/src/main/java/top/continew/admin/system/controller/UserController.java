@@ -43,10 +43,12 @@ import top.continew.admin.system.model.req.user.UserPasswordResetReq;
 import top.continew.admin.system.model.req.user.UserReq;
 import top.continew.admin.system.model.req.user.UserRoleUpdateReq;
 import top.continew.admin.system.model.resp.DeptResp;
+import top.continew.admin.system.model.resp.data.DataFieldPermissionResp;
 import top.continew.admin.system.model.resp.user.UserDetailResp;
 import top.continew.admin.system.model.resp.user.UserImportParseResp;
 import top.continew.admin.system.model.resp.user.UserImportResp;
 import top.continew.admin.system.model.resp.user.UserResp;
+import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.UserService;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
@@ -75,12 +77,20 @@ public class UserController
     extends BaseController<UserService, UserResp, UserDetailResp, UserQuery, UserReq> {
 
     private final DeptService deptService;
+    private final DataFieldPermissionService dataFieldPermissionService;
 
     @Operation(summary = "查询用户目标组织树", description = "查询当前用户新增或迁移用户时可选择的目标组织树")
     @SaCheckPermission(value = {"system:user:create", "system:user:update"}, mode = SaMode.OR)
     @GetMapping("/dept/tree")
     public List<DeptResp> listDeptTargetTree() {
         return deptService.listManageableDeptTree(DataResourceConstants.USER);
+    }
+
+    @Operation(summary = "查询用户字段权限", description = "查询当前主体在用户资源的有效字段权限")
+    @SaCheckPermission(value = {"system:user:create", "system:user:update"}, mode = SaMode.OR)
+    @GetMapping("/field/permission")
+    public List<DataFieldPermissionResp> listFieldPermissions() {
+        return dataFieldPermissionService.listFieldPermissions(DataResourceConstants.USER);
     }
 
     @Operation(summary = "下载导入模板", description = "下载导入模板")

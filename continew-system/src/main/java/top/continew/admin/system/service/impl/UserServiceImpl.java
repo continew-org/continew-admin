@@ -67,6 +67,7 @@ import top.continew.admin.common.enums.GenderEnum;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.util.SecureUtils;
 import top.continew.admin.common.util.TransactionUtils;
+import top.continew.admin.system.enums.DataFieldAccessEnum;
 import top.continew.admin.system.enums.OptionCategoryEnum;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.entity.DeptDO;
@@ -80,6 +81,7 @@ import top.continew.admin.system.model.req.user.UserImportRowReq;
 import top.continew.admin.system.model.req.user.UserPasswordResetReq;
 import top.continew.admin.system.model.req.user.UserReq;
 import top.continew.admin.system.model.req.user.UserRoleUpdateReq;
+import top.continew.admin.system.model.resp.data.DataFieldPermissionResp;
 import top.continew.admin.system.model.resp.user.UserDetailResp;
 import top.continew.admin.system.model.resp.user.UserImportParseResp;
 import top.continew.admin.system.model.resp.user.UserImportResp;
@@ -120,6 +122,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -163,6 +166,28 @@ public class UserServiceImpl
     private static final String OLD_CREDENTIAL_MISMATCH_MSG = "system.user.passwordIncorrect";
     private static final String USER_NOT_FOUND_MSG = "system.user.notFound";
     private static final String FOR_UPDATE_SQL = "FOR UPDATE";
+    private static final String FIELD_USERNAME = "username";
+    private static final String FIELD_NICKNAME = "nickname";
+    private static final String FIELD_EMAIL = "email";
+    private static final String FIELD_PHONE = "phone";
+    private static final String FIELD_DESCRIPTION = "description";
+    private static final String FIELD_GENDER = "gender";
+    private static final String FIELD_STATUS = "status";
+    private static final String FIELD_DEPT_ID = "deptId";
+    private static final String FIELD_ROLE_IDS = "roleIds";
+    private static final String DATA_FIELD_HIDDEN_WRITE_MSG = "system.dataField.hiddenWrite";
+    private static final String DATA_FIELD_MASK_WRITE_MSG = "system.dataField.maskWrite";
+    private static final String DATA_FIELD_READ_ONLY_WRITE_MSG =
+        "system.dataField.readOnlyWrite";
+    private static final Set<String> USER_NULLABLE_FIELDS = Set.of(FIELD_EMAIL, FIELD_PHONE,
+        FIELD_DESCRIPTION);
+    private static final List<String> USER_CREATE_REQUIRED_FIELDS = List.of(FIELD_USERNAME,
+        FIELD_NICKNAME, FIELD_GENDER, FIELD_DEPT_ID, FIELD_ROLE_IDS);
+    private static final List<String> USER_METADATA_FIELDS = List.of(FIELD_USERNAME,
+        FIELD_NICKNAME, FIELD_EMAIL, FIELD_PHONE, FIELD_DESCRIPTION, FIELD_DEPT_ID, FIELD_STATUS);
+    private static final List<String> USER_UPDATE_FIELDS = List.of(FIELD_USERNAME,
+        FIELD_NICKNAME, FIELD_EMAIL, FIELD_PHONE, FIELD_GENDER, FIELD_DEPT_ID, FIELD_ROLE_IDS,
+        FIELD_DESCRIPTION, FIELD_STATUS);
 
     @Override
     public PageResp<UserResp> page(UserQuery query, PageQuery pageQuery) {
@@ -274,6 +299,7 @@ public class UserServiceImpl
     @Override
     public void beforeCreate(UserReq req) {
         this.checkAssignRolePermission(req.getRoleIds(), Collections.emptyList());
+        this.checkCreateFieldPermissions(req);
         deptService.checkManageableDepts(Collections.singletonList(req.getDeptId()),
             DataResourceConstants.USER);
         String password =
@@ -300,39 +326,55 @@ public class UserServiceImpl
     @CacheEvict(cacheNames = CacheConstants.USER_KEY_PREFIX, key = "#id")
     @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
     public void update(UserReq req, Long id) {
-        this.checkUsernameRepeat(req.getUsername(), id);
-        this.checkEmailRepeat(req.getEmail(), id, "system.user.emailDuplicate");
-        this.checkPhoneRepeat(req.getPhone(), id, "system.user.phoneDuplicate");
-        DisEnableStatusEnum newStatus = req.getStatus();
+        UserDO oldUser = this.getByIdForUpdate(id);
+        List<Long> oldRoleIds = userRoleService.listRoleIdByUserId(id);
+        Map<String, DataFieldPermissionResp> fieldPermissions = this.getUserFieldPermissions();
+        UserReq effectiveReq = this.composeEffectiveUpdate(req, oldUser, oldRoleIds,
+            fieldPermissions);
+        this.validateEffectiveUser(effectiveReq);
+        this.checkUsernameRepeat(effectiveReq.getUsername(), id);
+        this.checkEmailRepeat(effectiveReq.getEmail(), id, "system.user.emailDuplicate");
+        this.checkPhoneRepeat(effectiveReq.getPhone(), id, "system.user.phoneDuplicate");
+        DisEnableStatusEnum newStatus = effectiveReq.getStatus();
         AdminMessages.check(
             DisEnableStatusEnum.DISABLE.equals(newStatus) && ObjectUtil.equal(id, UserContextHolder
                 .getUserId()),
             "system.user.selfDisable");
-        UserDO oldUser = this.getByIdForUpdate(id);
-        boolean deptChanged = ObjectUtil.notEqual(req.getDeptId(), oldUser.getDeptId());
+        boolean deptChanged = ObjectUtil.notEqual(effectiveReq.getDeptId(), oldUser.getDeptId());
         if (deptChanged) {
-            deptService.checkManageableDepts(Collections.singletonList(req.getDeptId()),
+            deptService.checkManageableDepts(Collections.singletonList(effectiveReq.getDeptId()),
                 DataResourceConstants.USER);
         }
-        List<Long> oldRoleIds = userRoleService.listRoleIdByUserId(id);
         if (Boolean.TRUE.equals(oldUser.getIsSystem())) {
             AdminMessages.check(ObjectUtil.equal(DisEnableStatusEnum.DISABLE, newStatus),
                 "system.user.builtInDisable", oldUser
                     .getNickname());
             Collection<Long> disjunctionRoleIds =
-                CollUtil.disjunction(req.getRoleIds(), oldRoleIds);
+                CollUtil.disjunction(effectiveReq.getRoleIds(), oldRoleIds);
             AdminMessages.check(ObjectUtil.isNotEmpty(disjunctionRoleIds),
                 "system.user.builtInRoles", oldUser.getNickname());
         }
-        this.checkAssignRolePermission(req.getRoleIds(), oldRoleIds);
+        this.checkAssignRolePermission(effectiveReq.getRoleIds(), oldRoleIds);
         // 更新信息
-        UserDO newUser = BeanUtil.toBean(req, UserDO.class);
+        UserDO newUser = BeanUtil.toBean(effectiveReq, UserDO.class);
         newUser.setId(id);
         // 密码只能通过新增、重置密码或修改密码接口变更
         newUser.setPassword(null);
-        baseMapper.updateById(newUser);
+        var updateWrapper = Wrappers.<UserDO>lambdaUpdate().eq(UserDO::getId, id);
+        // 显式 null 清空可空字段，避免 updateById 默认跳过 null
+        if (effectiveReq.getEmail() == null) {
+            updateWrapper.set(UserDO::getEmail, null);
+        }
+        if (effectiveReq.getPhone() == null) {
+            updateWrapper.set(UserDO::getPhone, null);
+        }
+        if (effectiveReq.getDescription() == null) {
+            updateWrapper.set(UserDO::getDescription, null);
+        }
+        baseMapper.update(newUser, updateWrapper);
         // 保存用户和角色关联
-        boolean isSaveUserRoleSuccess = userRoleService.assignRolesToUser(req.getRoleIds(), id);
+        boolean isSaveUserRoleSuccess =
+            userRoleService.assignRolesToUser(effectiveReq.getRoleIds(), id);
         // 如果禁用用户，则踢出在线用户
         if (DisEnableStatusEnum.DISABLE.equals(newStatus)) {
             onlineUserService.kickOut(id);
@@ -486,6 +528,7 @@ public class UserServiceImpl
         List<String> existingUsernames = CollUtils.mapToList(existingUsers, UserDO::getUsername);
         AdminMessages.check(shouldExitImport(req, importRows, existingUsernames, existingEmails,
             existingPhones), "system.user.import.policyRejected");
+        Map<String, DataFieldPermissionResp> fieldPermissions = this.getUserFieldPermissions();
 
         // 基础数据准备
         Map<String, UserDO> userByUsername = existingUsers.stream()
@@ -524,16 +567,22 @@ public class UserServiceImpl
             // 系统内置角色不允许通过导入分配
             AdminMessages.check(Boolean.TRUE.equals(role.getIsSystem()),
                 "system.user.import.builtInRole", row.getRoleName());
+            Long targetDeptId = deptIdByName.get(row.getDeptName());
+            boolean isUpdate = UPDATE.validate(req.getDuplicateUser(), row.getUsername(),
+                existingUsernames);
+            UserDO targetUser = isUpdate ? userByUsername.get(row.getUsername()) : null;
+            this.checkImportRowFieldPermissions(row, targetDeptId, isUpdate, req, targetUser,
+                fieldPermissions);
             UserDO user = BeanUtil.toBeanIgnoreError(row, UserDO.class);
             user.setGender(
                 EnumUtil.getBy(GenderEnum::getDescription, row.getGender(), GenderEnum.UNKNOWN));
-            user.setDeptId(deptIdByName.get(row.getDeptName()));
+            user.setDeptId(targetDeptId);
             targetDeptIds.add(user.getDeptId());
             // 修改 or 新增
-            if (UPDATE.validate(req.getDuplicateUser(), row.getUsername(), existingUsernames)) {
+            if (isUpdate) {
                 AdminMessages.check(systemUsernames.contains(row.getUsername()),
                     "system.user.import.builtInUser", row.getUsername());
-                Long userId = userByUsername.get(row.getUsername()).getId();
+                Long userId = targetUser.getId();
                 user.setId(userId);
                 // 导入更新不允许修改密码
                 user.setPassword(null);
@@ -940,6 +989,196 @@ public class UserServiceImpl
         return passwordRepetitionTimes;
     }
 
+    private Map<String, DataFieldPermissionResp> getUserFieldPermissions() {
+        List<DataFieldPermissionResp> permissions = dataFieldPermissionService
+            .listFieldPermissions(DataResourceConstants.USER);
+        AdminMessages.check(CollUtil.isEmpty(permissions),
+            "system.dataField.permissionUnavailable");
+        Map<String, DataFieldPermissionResp> permissionMap = permissions.stream()
+            .collect(Collectors.toMap(DataFieldPermissionResp::getFieldKey, Function.identity(),
+                (a, b) -> a, LinkedHashMap::new));
+        this.checkRequiredFieldPermissionsPresent(permissionMap);
+        return permissionMap;
+    }
+
+    private void checkRequiredFieldPermissionsPresent(
+        Map<String, DataFieldPermissionResp> permissions) {
+        for (String fieldKey : USER_METADATA_FIELDS) {
+            AdminMessages.check(!permissions.containsKey(fieldKey),
+                "system.dataField.permissionUnavailable");
+        }
+    }
+
+    private void checkCreateFieldPermissions(UserReq req) {
+        Map<String, DataFieldPermissionResp> permissions = this.getUserFieldPermissions();
+        Map<String, Object> submittedValues = new LinkedHashMap<>();
+        permissions.keySet().forEach(fieldKey -> {
+            if (req.isFieldPresent(fieldKey)) {
+                submittedValues.put(fieldKey, BeanUtil.getProperty(req, fieldKey));
+            }
+        });
+        this.checkCreateFieldValues(permissions, submittedValues);
+    }
+
+    private void checkCreateFieldValues(Map<String, DataFieldPermissionResp> permissions,
+        Map<String, Object> submittedValues) {
+        this.checkRequiredFieldPermissionsPresent(permissions);
+        for (String fieldKey : USER_CREATE_REQUIRED_FIELDS) {
+            DataFieldPermissionResp permission = permissions.get(fieldKey);
+            if (permission != null && permission.getAccess() != DataFieldAccessEnum.READ_WRITE) {
+                throw AdminMessages.badRequest("system.dataField.createDenied",
+                    permission.getFieldName());
+            }
+        }
+        submittedValues.forEach((fieldKey, value) -> {
+            DataFieldPermissionResp permission = permissions.get(fieldKey);
+            if (permission == null) {
+                return;
+            }
+            DataFieldAccessEnum access = permission.getAccess();
+            if (access == DataFieldAccessEnum.HIDDEN) {
+                throw AdminMessages.badRequest(DATA_FIELD_HIDDEN_WRITE_MSG,
+                    permission.getFieldName());
+            }
+            if (access == DataFieldAccessEnum.MASK) {
+                throw AdminMessages.badRequest(DATA_FIELD_MASK_WRITE_MSG,
+                    permission.getFieldName());
+            }
+            if (access == DataFieldAccessEnum.READ_ONLY && value != null) {
+                throw AdminMessages.badRequest(DATA_FIELD_READ_ONLY_WRITE_MSG,
+                    permission.getFieldName());
+            }
+        });
+    }
+
+    private UserReq composeEffectiveUpdate(UserReq req, UserDO oldUser, List<Long> oldRoleIds,
+        Map<String, DataFieldPermissionResp> permissions) {
+        this.checkRequiredFieldPermissionsPresent(permissions);
+        UserReq effectiveReq = new UserReq();
+        effectiveReq.setUsername(oldUser.getUsername());
+        effectiveReq.setNickname(oldUser.getNickname());
+        effectiveReq.setEmail(oldUser.getEmail());
+        effectiveReq.setPhone(oldUser.getPhone());
+        effectiveReq.setGender(oldUser.getGender());
+        effectiveReq.setDeptId(oldUser.getDeptId());
+        effectiveReq
+            .setRoleIds(oldRoleIds == null ? null : new ArrayList<>(oldRoleIds));
+        effectiveReq.setDescription(oldUser.getDescription());
+        effectiveReq.setStatus(oldUser.getStatus());
+        for (String fieldKey : USER_UPDATE_FIELDS) {
+            if (!req.isFieldPresent(fieldKey)) {
+                continue;
+            }
+            Object submittedValue = BeanUtil.getProperty(req, fieldKey);
+            DataFieldPermissionResp permission = permissions.get(fieldKey);
+            DataFieldAccessEnum access =
+                permission == null ? DataFieldAccessEnum.READ_WRITE : permission.getAccess();
+            if (access == DataFieldAccessEnum.HIDDEN) {
+                throw AdminMessages.badRequest(DATA_FIELD_HIDDEN_WRITE_MSG,
+                    permission.getFieldName());
+            }
+            if (access == DataFieldAccessEnum.MASK) {
+                throw AdminMessages.badRequest(DATA_FIELD_MASK_WRITE_MSG,
+                    permission.getFieldName());
+            }
+            if (access == DataFieldAccessEnum.READ_ONLY) {
+                AdminMessages.reject(!this.isSameReadOnlyValue(fieldKey, submittedValue, oldUser,
+                    oldRoleIds), DATA_FIELD_READ_ONLY_WRITE_MSG, permission.getFieldName());
+            } else if (submittedValue == null && !USER_NULLABLE_FIELDS.contains(fieldKey)) {
+                this.rejectNullUpdateField(fieldKey, permission);
+            } else {
+                BeanUtil.setProperty(effectiveReq, fieldKey, submittedValue);
+            }
+        }
+        return effectiveReq;
+    }
+
+    private boolean isSameReadOnlyValue(String fieldKey, Object submittedValue,
+        UserDO oldUser, List<Long> oldRoleIds) {
+        if (FIELD_ROLE_IDS.equals(fieldKey)) {
+            if (!(submittedValue instanceof Collection<?> submitted)) {
+                return false;
+            }
+            Set<Object> submittedSet = new HashSet<>(submitted);
+            return submittedSet
+                .equals(new HashSet<>(oldRoleIds == null ? List.of() : oldRoleIds));
+        }
+        return ObjectUtil.equal(submittedValue, BeanUtil.getProperty(oldUser, fieldKey));
+    }
+
+    private void rejectNullUpdateField(String fieldKey, DataFieldPermissionResp permission) {
+        switch (fieldKey) {
+            case FIELD_USERNAME -> AdminMessages.reject(true, "validation.username.required");
+            case FIELD_NICKNAME -> AdminMessages.reject(true, "validation.nickname.required");
+            case FIELD_GENDER -> AdminMessages.reject(true, "validation.user.gender.invalid");
+            case FIELD_DEPT_ID -> AdminMessages.reject(true, "validation.user.dept.required");
+            case FIELD_ROLE_IDS -> AdminMessages.reject(true, "validation.user.roles.required");
+            default -> AdminMessages.reject(true, "system.dataField.nullNotAllowed",
+                permission == null ? fieldKey : permission.getFieldName());
+        }
+    }
+
+    private void validateEffectiveUser(UserReq effectiveReq) {
+        AdminMessages.reject(StrUtil.isBlank(effectiveReq.getUsername()),
+            "validation.username.required");
+        AdminMessages.reject(StrUtil.isBlank(effectiveReq.getNickname()),
+            "validation.nickname.required");
+        AdminMessages.reject(effectiveReq.getGender() == null,
+            "validation.user.gender.invalid");
+        AdminMessages.reject(effectiveReq.getDeptId() == null,
+            "validation.user.dept.required");
+        AdminMessages.reject(CollUtil.isEmpty(effectiveReq.getRoleIds()),
+            "validation.user.roles.required");
+    }
+
+    private void checkImportRowFieldPermissions(UserImportRowReq row, Long targetDeptId,
+        boolean update, UserImportReq req, UserDO existingUser,
+        Map<String, DataFieldPermissionResp> permissions) {
+        this.checkRequiredFieldPermissionsPresent(permissions);
+        Map<String, Object> submittedValues = new LinkedHashMap<>();
+        putImportValue(submittedValues, FIELD_USERNAME, row.getUsername());
+        putImportValue(submittedValues, FIELD_NICKNAME, row.getNickname());
+        putImportValue(submittedValues, FIELD_EMAIL, row.getEmail());
+        putImportValue(submittedValues, FIELD_PHONE, row.getPhone());
+        putImportValue(submittedValues, FIELD_DESCRIPTION, row.getDescription());
+        if (targetDeptId != null) {
+            submittedValues.put(FIELD_DEPT_ID, targetDeptId);
+        }
+        if (!update) {
+            if (req.getDefaultStatus() != null) {
+                submittedValues.put(FIELD_STATUS, req.getDefaultStatus());
+            }
+            this.checkCreateFieldValues(permissions, submittedValues);
+            return;
+        }
+        submittedValues.forEach((fieldKey, value) -> {
+            DataFieldPermissionResp permission = permissions.get(fieldKey);
+            if (permission == null) {
+                return;
+            }
+            DataFieldAccessEnum access = permission.getAccess();
+            if (access == DataFieldAccessEnum.HIDDEN) {
+                throw AdminMessages.badRequest(DATA_FIELD_HIDDEN_WRITE_MSG,
+                    permission.getFieldName());
+            }
+            if (access == DataFieldAccessEnum.MASK) {
+                throw AdminMessages.badRequest(DATA_FIELD_MASK_WRITE_MSG,
+                    permission.getFieldName());
+            }
+            if (access == DataFieldAccessEnum.READ_ONLY) {
+                Object originalValue = BeanUtil.getProperty(existingUser, fieldKey);
+                AdminMessages.reject(!ObjectUtil.equal(value, originalValue),
+                    DATA_FIELD_READ_ONLY_WRITE_MSG, permission.getFieldName());
+            }
+        });
+    }
+
+    private void putImportValue(Map<String, Object> values, String fieldKey, String value) {
+        if (value != null) {
+            values.put(fieldKey, value);
+        }
+    }
+
     /**
      * 检查分配角色权限
      * <p>
@@ -1125,7 +1364,9 @@ public class UserServiceImpl
         }
         Set<Long> userIds = CollUtils.mapToSet(users, UserDO::getId);
         List<UserDO> lockedUsers = baseMapper.selectList(Wrappers.<UserDO>lambdaQuery()
-            .select(UserDO::getId, UserDO::getUsername, UserDO::getIsSystem)
+            .select(UserDO::getId, UserDO::getUsername, UserDO::getIsSystem, UserDO::getNickname,
+                UserDO::getEmail, UserDO::getPhone, UserDO::getDescription, UserDO::getDeptId,
+                UserDO::getStatus)
             .in(UserDO::getId, userIds)
             .last(FOR_UPDATE_SQL));
         AdminMessages.check(lockedUsers.size() != userIds.size(), USER_NOT_FOUND_MSG);

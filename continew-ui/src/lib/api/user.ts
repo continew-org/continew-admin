@@ -71,6 +71,22 @@ export function exportUsers(query: Omit<UserPageQuery, 'page' | 'size'>) {
   return downloadFile('/system/user/export', query)
 }
 
+/** Field access: 1 read-write, 2 read-only, 3 masked, 4 hidden. */
+export type UserFieldAccess = 1 | 2 | 3 | 4
+
+/** One effective field permission for the signed-in subject on `system.user`. */
+export interface UserFieldPermissionResp {
+  fieldKey: string
+  fieldName: string
+  writable: boolean
+  access: UserFieldAccess
+}
+
+/** Effective field permissions the signed-in subject has for create/update forms. */
+export function getUserFieldPermissions(signal?: AbortSignal) {
+  return http.get<UserFieldPermissionResp[]>('/system/user/field/permission', { signal })
+}
+
 /**
  * `GET /system/user/{id}`.
  *
@@ -95,15 +111,15 @@ export function getUser(id: string | number, signal?: AbortSignal) {
  * `number` and silently loses precision.
  */
 export type UserReq = {
-  username: string
-  nickname: string
-  gender: UserGender
-  deptId: string | number
-  roleIds: (string | number)[]
-  status: UserStatus
-  email?: string
-  phone?: string
-  description?: string
+  username?: string
+  nickname?: string
+  gender?: UserGender
+  deptId?: string | number
+  roleIds?: (string | number)[]
+  status?: UserStatus
+  email?: string | null
+  phone?: string | null
+  description?: string | null
 }
 
 export function updateUser(id: string | number, body: UserReq) {
@@ -118,6 +134,11 @@ export function updateUser(id: string | number, body: UserReq) {
  * `@/lib/crypto`); `UserServiceImpl.beforeCreate` decrypts it with the private key.
  */
 export type UserCreateReq = UserReq & {
+  username: string
+  nickname: string
+  gender: UserGender
+  deptId: string | number
+  roleIds: (string | number)[]
   password: string
 }
 

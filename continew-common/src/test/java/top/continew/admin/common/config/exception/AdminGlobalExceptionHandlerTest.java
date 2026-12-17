@@ -17,6 +17,8 @@
 package top.continew.admin.common.config.exception;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,11 @@ import top.continew.starter.core.exception.BadRequestException;
 import top.continew.starter.core.exception.BaseException;
 import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.web.model.R;
+
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Path;
+import java.util.Set;
 
 /**
  * 全局异常处理器错误码契约测试。
@@ -149,6 +156,50 @@ class AdminGlobalExceptionHandlerTest {
         BindException bindException = new BindException(new Object(), "req");
 
         R result = handler.handleBindException(bindException, request);
+
+        assertEquals("http.body.invalid", result.getCode());
+        assertEquals("参数缺失或格式不正确", result.getMsg());
+    }
+
+    @Test
+    void shouldReturnFirstMessageForConstraintViolationException() {
+        ConstraintViolation<?> violation = violation("groupedValidation.req.username",
+            "用户名不能为空");
+
+        R result = handler.handleConstraintViolationException(
+            new ConstraintViolationException(Set.of(violation)), request);
+
+        assertEquals("400", result.getCode());
+        assertEquals("用户名不能为空", result.getMsg());
+    }
+
+    @Test
+    void shouldSelectDeterministicViolationByPropertyPath() {
+        ConstraintViolation<?> username = violation("groupedValidation.req.username",
+            "用户名不能为空");
+        ConstraintViolation<?> nickname = violation("groupedValidation.req.nickname",
+            "昵称不能为空");
+
+        R result = handler.handleConstraintViolationException(
+            new ConstraintViolationException(Set.of(username, nickname)), request);
+
+        assertEquals("400", result.getCode());
+        assertEquals("昵称不能为空", result.getMsg());
+    }
+
+    private static ConstraintViolation<?> violation(String path, String message) {
+        ConstraintViolation<?> violation = mock(ConstraintViolation.class);
+        Path propertyPath = mock(Path.class);
+        when(propertyPath.toString()).thenReturn(path);
+        when(violation.getPropertyPath()).thenReturn(propertyPath);
+        when(violation.getMessage()).thenReturn(message);
+        return violation;
+    }
+
+    @Test
+    void shouldReturnBodyInvalidWhenConstraintViolationExceptionHasNoViolation() {
+        R result = handler.handleConstraintViolationException(new ConstraintViolationException(
+            Set.of()), request);
 
         assertEquals("http.body.invalid", result.getCode());
         assertEquals("参数缺失或格式不正确", result.getMsg());
