@@ -161,7 +161,7 @@ export function WorkbenchSponsors() {
       }}
       aria-labelledby="workbench-sponsors"
       aria-describedby="workbench-sponsor-description"
-      className="group/sponsors relative mx-auto w-full max-w-sm min-w-0 overflow-hidden rounded-xl bg-card text-card-foreground"
+      className="group/sponsors relative mx-auto w-full max-w-sm min-w-0 overflow-hidden rounded-lg bg-neutral-950 text-card-foreground ring-1 ring-foreground/10"
     >
       <h2 id="workbench-sponsors" className="sr-only">
         {t('workplace.sponsors')}

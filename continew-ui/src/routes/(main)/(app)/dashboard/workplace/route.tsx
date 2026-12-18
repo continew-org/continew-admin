@@ -48,7 +48,7 @@ function WorkbenchPanels() {
   ].find(Boolean)
 
   return (
-    <div className="grid min-w-0 items-start gap-4 @[56rem]/main:grid-cols-[minmax(0,1fr)_clamp(20rem,32%,23rem)]">
+    <div className="grid min-w-0 items-start gap-4 @[56rem]/main:grid-cols-[minmax(0,1fr)_clamp(20rem,30%,21rem)]">
       <div className="flex min-w-0 flex-col gap-4">
         <WorkbenchActivity range={range} onRangeChange={setRange} query={commits} />
         <WorkbenchStars query={stars} />
