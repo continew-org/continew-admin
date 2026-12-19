@@ -412,6 +412,11 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
             FileUploadProgressResp progress = fileService.getUploadProgress(taskId);
             assertThat(progress.getStatus()).isEqualTo(FileUploadProgressStatusEnum.UPLOADING);
             assertThat(progress.getPercentage()).isEqualTo(50);
+            FileUploadProgressResp trimmed =
+                fileService.getUploadProgress("  " + taskId + "  ");
+            assertThat(trimmed.getStatus())
+                .isEqualTo(FileUploadProgressStatusEnum.UPLOADING);
+            assertThat(trimmed.getUploadTaskId()).isEqualTo(taskId);
         });
         runAs(TENANT_A, USER_B, () -> {
             FileUploadProgressResp progress = fileService.getUploadProgress(taskId);

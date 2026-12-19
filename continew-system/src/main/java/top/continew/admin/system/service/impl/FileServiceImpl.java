@@ -312,19 +312,20 @@ public class FileServiceImpl
 
     @Override
     public FileUploadProgressResp getUploadProgress(String uploadTaskId) {
-        AdminMessages.reject(StrUtil.isBlank(uploadTaskId), "system.file.uploadTaskRequired");
-        String key = UploadOwnershipUtils.buildUploadProgressKey(uploadTaskId);
+        String normalizedUploadTaskId = StrUtil.emptyToNull(StrUtil.trim(uploadTaskId));
+        AdminMessages.reject(normalizedUploadTaskId == null, "system.file.uploadTaskRequired");
+        String key = UploadOwnershipUtils.buildUploadProgressKey(normalizedUploadTaskId);
         if (key == null) {
-            return buildNotFoundUploadProgress(uploadTaskId);
+            return buildNotFoundUploadProgress(normalizedUploadTaskId);
         }
         Object value = RedisUtils.get(key);
         if (value == null) {
-            return buildNotFoundUploadProgress(uploadTaskId);
+            return buildNotFoundUploadProgress(normalizedUploadTaskId);
         }
         FileUploadProgressResp resp =
             JSONUtil.toBean(value.toString(), FileUploadProgressResp.class);
         if (StrUtil.isBlank(resp.getUploadTaskId())) {
-            resp.setUploadTaskId(uploadTaskId);
+            resp.setUploadTaskId(normalizedUploadTaskId);
         }
         return resp;
     }
