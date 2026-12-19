@@ -509,6 +509,9 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
                 .hasMessageContaining("无效的 uploadId");
             fileRecorder.deleteMultipartSession(uploadId);
             fileRecorder.deleteFileParts(uploadId);
+            assertThat(fileRecorder.getUploadIdByMd5(md5))
+                .as("同租户其他用户不得读取他人的复用映射")
+                .isNull();
             fileRecorder.deleteMd5Mapping(md5);
             assertThat(stringRedisTemplate.hasKey(ownerAMappingKey)).as("非所有者不得删除本人复用映射")
                 .isTrue();
@@ -695,7 +698,9 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
             session.setBucket("bucket");
             session.setPath(uploadId + ".txt");
             session.setFileMd5(sessionKey);
-            fileRecorder.saveMultipartSession(uploadId, session, Map.of("k", "v"));
+            recorder.saveMultipartSession(uploadId, session, Map.of("k", "v"));
+            recorder.setSessionKeyMapping(sessionKey, uploadId);
+            assertThat(recorder.getUploadIdBySessionKey(sessionKey)).isEqualTo(uploadId);
             IllegalStateException failure = new IllegalStateException("mapping down");
             try (MockedStatic<RedisUtils> redis = mockStatic(RedisUtils.class,
                 CALLS_REAL_METHODS)) {
@@ -711,7 +716,8 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
             Object owner = RedisUtils.get(MultipartUploadConstants.MULTIPART_OWNER_PREFIX
                 + uploadId);
             assertThat(owner).isEqualTo(TENANT_A + ":" + USER_A);
-            assertThat(fileRecorder.getMultipartSession(uploadId)).isNotNull();
+            assertThat(recorder.getMultipartSession(uploadId)).isNotNull();
+            assertThat(recorder.getUploadIdBySessionKey(sessionKey)).isEqualTo(uploadId);
             assertThat(stringRedisTemplate.hasKey(MultipartUploadConstants.MULTIPART_METADATA_PREFIX
                 + uploadId)).isTrue();
         });

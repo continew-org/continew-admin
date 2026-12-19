@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -62,6 +63,7 @@ import top.continew.starter.storage.domain.model.resp.MultipartInitResp;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 文件记录展示名测试
@@ -93,7 +95,7 @@ class FileRecorderImplTest {
     private MockedStatic<RedisUtils> redisUtilsMock;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws InterruptedException {
         this.fileMapper = mock(FileMapper.class);
         StorageMapper storageMapper = mock(StorageMapper.class);
         StorageDO storage = new StorageDO();
@@ -107,6 +109,7 @@ class FileRecorderImplTest {
         this.springUtilMock = mockStatic(SpringUtil.class);
         this.redissonClient = mock(RedissonClient.class);
         RLock ownerLock = mock(RLock.class);
+        when(ownerLock.tryLock(anyLong(), any(TimeUnit.class))).thenReturn(true);
         when(this.redissonClient.getLock(anyString())).thenReturn(ownerLock);
         this.springUtilMock.when(() -> SpringUtil.getBean(RedissonClient.class))
             .thenReturn(this.redissonClient);
@@ -284,29 +287,9 @@ class FileRecorderImplTest {
     }
 
     @Test
-    void shouldSkipMappingRollbackWhenPendingMissingAndOwnerRejected() {
-        String uploadId = "upload-no-pending-other-owner";
-        IllegalStateException failure = new IllegalStateException("redis down");
-        try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class);
-            MockedStatic<UserContextHolder> user = mockStatic(UserContextHolder.class)) {
-            tenant.when(TenantContextHolder::getTenantId).thenReturn(0L);
-            user.when(UserContextHolder::getUserId).thenReturn(1L);
-            this.redisUtilsMock.when(() -> RedisUtils.hSet(anyString(), anyString(), any()))
-                .thenThrow(failure);
-
-            RuntimeException exception = assertThrows(RuntimeException.class,
-                () -> this.fileRecorder.setMd5Mapping("md5-no-pending", uploadId));
-
-            assertSame(failure, exception.getCause());
-            this.redisUtilsMock.verify(() -> RedisUtils.delete(anyString()), never());
-            verify(this.fileStorageService, never()).abortMultipartUpload(any(), any(), any(),
-                any());
-        }
-    }
-
-    @Test
-    void shouldSkipMappingRollbackWhenPendingMissingAndOwnerMatches() {
+    void shouldSkipMappingRollbackWhenPendingMissing() {
         String uploadId = "upload-no-pending-owned";
+        String ownerKey = UploadOwnershipUtils.buildMultipartOwnerKey(uploadId);
         IllegalStateException failure = new IllegalStateException("redis down");
         try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class);
             MockedStatic<UserContextHolder> user = mockStatic(UserContextHolder.class)) {
@@ -319,6 +302,7 @@ class FileRecorderImplTest {
                 () -> this.fileRecorder.setMd5Mapping("md5-no-pending", uploadId));
 
             assertSame(failure, exception.getCause());
+            this.redisUtilsMock.verify(() -> RedisUtils.get(ownerKey), never());
             this.redisUtilsMock.verify(() -> RedisUtils.delete(anyString()), never());
             verify(this.fileStorageService, never()).abortMultipartUpload(any(), any(), any(),
                 any());

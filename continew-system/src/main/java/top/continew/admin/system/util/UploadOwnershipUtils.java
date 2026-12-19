@@ -26,6 +26,7 @@ import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 上传任务与分片会话归属工具
@@ -40,6 +41,7 @@ public final class UploadOwnershipUtils {
 
     private static final String FILE_UPLOAD_PROGRESS_PREFIX = "file:upload:progress:";
     private static final String MULTIPART_OWNER_LOCK_SUFFIX = ":lock";
+    private static final long MULTIPART_OWNER_LOCK_WAIT_SECONDS = 5L;
 
     private UploadOwnershipUtils() {
     }
@@ -145,13 +147,12 @@ public final class UploadOwnershipUtils {
      */
     public static boolean createMultipartOwnerIfAbsent(String uploadId) {
         String owner = requireOwner();
-        RLock lock = multipartOwnerLock(uploadId);
-        lock.lock();
+        RLock lock = acquireMultipartOwnerLock(uploadId);
         try {
             return RedisUtils.setIfAbsent(buildMultipartOwnerKey(uploadId), owner, Duration
                 .ofHours(MultipartUploadConstants.DEFAULT_EXPIRE_HOURS));
         } finally {
-            unlock(lock);
+            lock.unlock();
         }
     }
 
@@ -175,8 +176,7 @@ public final class UploadOwnershipUtils {
      */
     public static void withOwnedUploadId(String uploadId, Runnable action) {
         String owner = requireOwner();
-        RLock lock = multipartOwnerLock(uploadId);
-        lock.lock();
+        RLock lock = acquireMultipartOwnerLock(uploadId);
         try {
             Object existing = RedisUtils.get(buildMultipartOwnerKey(uploadId));
             String existingOwner = existing == null ? null : existing.toString();
@@ -184,7 +184,7 @@ public final class UploadOwnershipUtils {
                 uploadId);
             action.run();
         } finally {
-            unlock(lock);
+            lock.unlock();
         }
     }
 
@@ -221,8 +221,7 @@ public final class UploadOwnershipUtils {
         if (owner == null) {
             return;
         }
-        RLock lock = multipartOwnerLock(uploadId);
-        lock.lock();
+        RLock lock = acquireMultipartOwnerLock(uploadId);
         try {
             Object existing = RedisUtils.get(buildMultipartOwnerKey(uploadId));
             String existingOwner = existing == null ? null : existing.toString();
@@ -230,18 +229,24 @@ public final class UploadOwnershipUtils {
                 RedisUtils.delete(buildMultipartOwnerKey(uploadId));
             }
         } finally {
-            unlock(lock);
-        }
-    }
-
-    private static RLock multipartOwnerLock(String uploadId) {
-        return RedisUtils.getClient()
-            .getLock(buildMultipartOwnerKey(uploadId) + MULTIPART_OWNER_LOCK_SUFFIX);
-    }
-
-    private static void unlock(RLock lock) {
-        if (lock.isHeldByCurrentThread()) {
             lock.unlock();
         }
+    }
+
+    private static RLock acquireMultipartOwnerLock(String uploadId) {
+        RLock lock = RedisUtils.getClient()
+            .getLock(buildMultipartOwnerKey(uploadId) + MULTIPART_OWNER_LOCK_SUFFIX);
+        boolean locked;
+        try {
+            locked = lock.tryLock(MULTIPART_OWNER_LOCK_WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            locked = false;
+        }
+        if (!locked) {
+            log.warn("等待分片归属锁超时: uploadId={}", uploadId);
+            throw AdminMessages.business("system.file.multipartBusy");
+        }
+        return lock;
     }
 }

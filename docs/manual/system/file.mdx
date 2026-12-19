@@ -70,7 +70,7 @@ description: 文件的上传、预览、分片上传、秒传与回收站，以�
 
 上传进度与分片会话按当前租户和当前用户归属，不跨用户共享。进度键为 `file:upload:progress:{tenantId}:{userId}:{uploadTaskId}`，查询他人在同一任务 ID 下的进度返回 `NOT_FOUND`，响应不含文件 ID 与 URL；分片会话通过 `multipart:owner:{uploadId}` 绑定上传者，对他人 `uploadId` 执行上传分片、完成或取消返回业务码 `system.file.invalidUploadId`。上述接口未登录调用返回 HTTP 401；已登录但租户或用户归属上下文缺失时，返回业务拒绝 `system.dataPermission.contextMissing`。
 
-升级前已处于进行中的分片会话不存在 `multipart:owner:{uploadId}` 归属键，升级后对其上传分片、完成或取消都会被拒绝（`system.file.invalidUploadId`），需要重新发起上传。Redis 会话元数据在 24 小时后过期，本地临时目录与 S3 未完成 multipart upload 不会因此自动删除，仍需依赖存储生命周期规则或人工清理。
+升级前已处于进行中的分片会话不存在 `multipart:owner:{uploadId}` 归属键，升级后对其上传分片、完成或取消都会被拒绝（`system.file.invalidUploadId`），需要重新发起上传。取消时会话已不存在同样返回 `system.file.invalidUploadId`；同一分片会话正在执行取消等归属操作时，其余操作最多等待 5 秒，超时返回 `system.file.multipartBusy`。Redis 会话元数据在 24 小时后过期，本地临时目录与 S3 未完成 multipart upload 不会因此自动删除，仍需依赖存储生命周期规则或人工清理。
 
 ## 预览与统计
 
@@ -93,7 +93,7 @@ description: 文件的上传、预览、分片上传、秒传与回收站，以�
 
 ## 共享空间与租户边界
 
-文件管理是当前租户内的共享文件空间，不按 `create_user` 隔离上传人，持有对应功能权限码的租户成员可以查看和操作本租户文件。文件分页、统计、查重、目录大小、修改、批量删除以及回收站还原、彻底删除与清空都限定在当前租户，提交其他租户的文件 ID 按记录不存在拒绝；清空回收站只处理当前租户的回收数据。
+文件管理是当前租户内的共享文件空间，不按 `create_user` 隔离上传人，持有对应功能权限码的租户成员可以查看和操作本租户文件。文件分页、统计、查重、目录大小、修改、批量删除以及回收站还原、彻底删除与清空都限定在当前租户，提交其他租户或不存在的文件 ID 均按记录不存在拒绝并返回 `system.file.notFound`；清空回收站只处理当前租户的回收数据。
 
 批量删除要求整批文件都属于当前租户且存在，混入不存在或其他租户的 ID 时整批拒绝，不会删除其中合法的记录；待删目录下仍有未选中的子项时同样拒绝。目录大小递归只统计当前租户、同存储下的子项。
 
