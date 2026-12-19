@@ -242,18 +242,18 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
     @Test
     void readAllShouldExcludeSmallerIdCommittedAfterSnapshot() throws Exception {
         String suffix = Long.toString(System.nanoTime(), 36);
-        long baseId = 8_000_000_000_000_000_000L + (System.nanoTime() % 1_000_000_000L) * 10;
-        long delayedId = baseId + 1;
-        long candidateId = baseId + 2;
-        insertMessageWithId(candidateId, probePrefix + "_s_" + suffix,
-            List.of(String.valueOf(USER_A)));
         ExecutorService pool = Executors.newSingleThreadExecutor();
+        long delayedId;
+        long candidateId;
         try (Connection lockConnection = openRootConnection();
             Connection monitorConnection = openRootConnection()) {
             lockConnection.setAutoCommit(false);
             long blockingConnectionId = connectionId(lockConnection);
-            insertUncommittedMessage(lockConnection, delayedId, probePrefix + "_d_" + suffix,
+            delayedId = insertUncommittedMessage(lockConnection,
+                probePrefix + "_d_" + suffix, List.of(String.valueOf(USER_A)));
+            candidateId = insertMessage(probePrefix + "_s_" + suffix, NoticeScopeEnum.USER,
                 List.of(String.valueOf(USER_A)));
+            assertThat(delayedId).isLessThan(candidateId);
             try (PreparedStatement statement = lockConnection
                 .prepareStatement("SELECT id FROM sys_message WHERE id = ? FOR UPDATE")) {
                 statement.setLong(1, candidateId);
@@ -272,7 +272,9 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         }
         assertThat(logHasReadTime(candidateId, USER_A)).as("已提交候选消息应写入已读记录").isTrue();
         assertThat(logCount(delayedId, USER_A))
-            .as("较小 ID 在快照后延迟提交不得纳入全部已读").isZero();
+            .as("较小 ID 在快照后延迟提交不得纳入全部已读 delayed=%s candidate=%s",
+                delayedId, candidateId)
+            .isZero();
         assertThat(detail(delayedId, USER_A)).as("延迟提交消息仍应可见且保持未读").isNotNull();
     }
 
@@ -336,25 +338,21 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         assertThat(noticeLogCount(noticeId, USER_A)).isEqualTo(1);
     }
 
-    private void insertMessageWithId(long id, String title, List<String> users) {
-        jdbcTemplate.update(
-            "INSERT INTO sys_message (id, title, content, type, path, scope, users, create_time, "
-                + "deleted, tenant_id) VALUES (?, ?, ?, 1, NULL, ?, ?, NOW(), 0, ?)",
-            id, title, "probe content", NoticeScopeEnum.USER.getValue(),
-            JSONUtil.toJsonStr(users), DEFAULT_TENANT_ID);
-    }
-
-    private void insertUncommittedMessage(Connection connection, long id, String title,
+    private long insertUncommittedMessage(Connection connection, String title,
         List<String> users) throws Exception {
         try (PreparedStatement statement = connection.prepareStatement(
-            "INSERT INTO sys_message (id, title, content, type, path, scope, users, create_time, "
-                + "deleted, tenant_id) VALUES (?, ?, 'probe content', 1, NULL, ?, ?, NOW(), 0, ?)")) {
-            statement.setLong(1, id);
-            statement.setString(2, title);
-            statement.setInt(3, NoticeScopeEnum.USER.getValue());
-            statement.setString(4, JSONUtil.toJsonStr(users));
-            statement.setLong(5, DEFAULT_TENANT_ID);
+            "INSERT INTO sys_message (title, content, type, path, scope, users, create_time, "
+                + "deleted, tenant_id) VALUES (?, 'probe content', 1, NULL, ?, ?, NOW(), 0, ?)",
+            java.sql.Statement.RETURN_GENERATED_KEYS)) {
+            statement.setString(1, title);
+            statement.setInt(2, NoticeScopeEnum.USER.getValue());
+            statement.setString(3, JSONUtil.toJsonStr(users));
+            statement.setLong(4, DEFAULT_TENANT_ID);
             statement.executeUpdate();
+            try (ResultSet generatedKeys = statement.getGeneratedKeys()) {
+                assertThat(generatedKeys.next()).isTrue();
+                return generatedKeys.getLong(1);
+            }
         }
     }
 

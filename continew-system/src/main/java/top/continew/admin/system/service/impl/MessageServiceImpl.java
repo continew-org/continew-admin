@@ -25,6 +25,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.enums.MessageTypeEnum;
@@ -41,6 +42,7 @@ import top.continew.admin.system.service.MessageLogService;
 import top.continew.admin.system.service.MessageService;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 
 import java.util.ArrayList;
@@ -83,7 +85,7 @@ public class MessageServiceImpl implements MessageService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void readMessage(List<Long> ids, Long userId) {
         if (userId == null) {
             return;
@@ -96,13 +98,41 @@ public class MessageServiceImpl implements MessageService {
             }
             readUnreadInBatches(userId, targetIds);
         } else {
-            // 以初始快照固定候选 ID，避免分批间新提交或延迟提交的消息进入本轮全部已读
-            List<Long> candidateIds = baseMapper.selectUnreadMessageIdsByUserId(userId);
-            if (CollUtil.isNotEmpty(candidateIds)) {
-                readUnreadInBatches(userId, candidateIds);
-            }
+            readAllInBatches(userId);
         }
         notifyUnreadCountAfterCommit(userId);
+    }
+
+    private void readAllInBatches(Long userId) {
+        // 用数据库临时表固定本轮初始快照的候选 ID，避免分批间新提交或延迟提交的消息进入本轮
+        baseMapper.dropReadCandidateTable();
+        baseMapper.createReadCandidateTable();
+        try {
+            baseMapper.insertReadCandidates(userId, currentTenantId());
+            long lastId = 0L;
+            while (true) {
+                List<Long> batch = baseMapper.selectReadCandidateIds(lastId,
+                    MessageLogServiceImpl.BATCH_SIZE);
+                if (CollUtil.isEmpty(batch)) {
+                    break;
+                }
+                List<Long> unreadIds = baseMapper.selectUnreadIdsByUserIdForUpdate(userId, batch);
+                if (CollUtil.isNotEmpty(unreadIds)) {
+                    messageLogService.addWithUserId(unreadIds, userId);
+                }
+                lastId = batch.get(batch.size() - 1);
+                if (batch.size() < MessageLogServiceImpl.BATCH_SIZE) {
+                    break;
+                }
+            }
+        } finally {
+            baseMapper.dropReadCandidateTable();
+        }
+    }
+
+    private Long currentTenantId() {
+        return TenantContextHolder.isTenantEnabled() && !TenantContextHolder.isIgnore()
+            ? TenantContextHolder.getTenantId() : null;
     }
 
     private void readUnreadInBatches(Long userId, List<Long> targetIds) {

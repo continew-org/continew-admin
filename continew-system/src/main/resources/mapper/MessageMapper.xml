@@ -69,11 +69,25 @@
         </choose>
     </select>
 
-    <select id="selectUnreadMessageIdsByUserId" resultType="java.lang.Long">
+    <update id="createReadCandidateTable">
+        <choose>
+            <when test="_databaseId == 'mysql'">
+                CREATE TEMPORARY TABLE tmp_message_read_candidates (id bigint NOT NULL PRIMARY KEY)
+            </when>
+            <when test="_databaseId == 'pgsql'">
+                CREATE TEMPORARY TABLE tmp_message_read_candidates (id bigint NOT NULL PRIMARY KEY) ON COMMIT DROP
+            </when>
+            <otherwise>CREATE TEMPORARY TABLE tmp_message_read_candidates (id bigint NOT NULL PRIMARY KEY)</otherwise>
+        </choose>
+    </update>
+
+    <update id="insertReadCandidates">
+        INSERT INTO tmp_message_read_candidates (id)
         SELECT
             t1.id
         FROM sys_message AS t1
         LEFT JOIN sys_message_log AS t2 ON t2.message_id = t1.id AND t2.user_id = #{userId}
+            <if test="tenantId != null">AND t2.tenant_id = #{tenantId}</if>
         WHERE t1.deleted = 0
         <choose>
             <when test="_databaseId == 'mysql'">
@@ -86,8 +100,26 @@
         </choose>
         AND t2.is_deleted IS NOT TRUE
         AND t2.read_time IS NULL
+        <if test="tenantId != null">AND t1.tenant_id = #{tenantId}</if>
         ORDER BY t1.id
+    </update>
+
+    <select id="selectReadCandidateIds" resultType="java.lang.Long">
+        SELECT id
+        FROM tmp_message_read_candidates
+        WHERE id &gt; #{lastId}
+        ORDER BY id
+        LIMIT #{limit}
     </select>
+
+    <update id="dropReadCandidateTable">
+        <choose>
+            <when test="_databaseId == 'mysql'">
+                DROP TEMPORARY TABLE IF EXISTS tmp_message_read_candidates
+            </when>
+            <otherwise>DROP TABLE IF EXISTS tmp_message_read_candidates</otherwise>
+        </choose>
+    </update>
 
     <select id="selectUnreadIdsByUserIdForUpdate" resultType="java.lang.Long">
         SELECT

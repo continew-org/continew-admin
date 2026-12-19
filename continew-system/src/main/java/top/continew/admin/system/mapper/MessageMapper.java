@@ -16,6 +16,7 @@
 
 package top.continew.admin.system.mapper;
 
+import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.annotations.Param;
@@ -56,13 +57,46 @@ public interface MessageMapper extends BaseMapper<MessageDO> {
         @Param("userId") Long userId);
 
     /**
-     * 查询当前用户可访问的未读消息 ID（不锁定，按 ID 升序）
+     * 创建本轮全部已读候选临时表
      *
-     * @param userId 用户 ID
-     * @return 未读消息 ID 列表
      * @since 5.0.0
      */
-    List<Long> selectUnreadMessageIdsByUserId(@Param("userId") Long userId);
+    @InterceptorIgnore(tenantLine = "true", dataPermission = "true", blockAttack = "true",
+        illegalSql = "true")
+    void createReadCandidateTable();
+
+    /**
+     * 将当前用户初始快照中的未读消息 ID 写入候选临时表
+     *
+     * @param userId   用户 ID
+     * @param tenantId 租户 ID
+     * @since 5.0.0
+     */
+    @InterceptorIgnore(tenantLine = "true", dataPermission = "true", blockAttack = "true",
+        illegalSql = "true")
+    void insertReadCandidates(@Param("userId") Long userId, @Param("tenantId") Long tenantId);
+
+    /**
+     * 从候选临时表按 ID 游标分批读取候选消息 ID
+     *
+     * @param lastId 上批最后一个消息 ID
+     * @param limit  本批上限
+     * @return 候选消息 ID 列表
+     * @since 5.0.0
+     */
+    @InterceptorIgnore(tenantLine = "true", dataPermission = "true", blockAttack = "true",
+        illegalSql = "true")
+    List<Long> selectReadCandidateIds(@Param("lastId") Long lastId,
+        @Param("limit") Integer limit);
+
+    /**
+     * 删除本轮全部已读候选临时表
+     *
+     * @since 5.0.0
+     */
+    @InterceptorIgnore(tenantLine = "true", dataPermission = "true", blockAttack = "true",
+        illegalSql = "true")
+    void dropReadCandidateTable();
 
     /**
      * 按 ID 升序锁定当前用户的指定未读消息 ID

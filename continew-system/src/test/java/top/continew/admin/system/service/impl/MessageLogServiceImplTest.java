@@ -51,6 +51,7 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.IntStream;
 
 /**
@@ -217,23 +218,25 @@ class MessageLogServiceImplTest {
     void shouldReadExistingLogFromSecondBatchWithoutReinserting() {
         realQueryChain();
         realUpdateChain();
-        MessageLogDO existing = new MessageLogDO(501L, USER_ID, null, false);
+        long existingMessageId = 1500L;
+        MessageLogDO existing = new MessageLogDO(existingMessageId, USER_ID, null, false);
         when(messageLogMapper.selectList(any())).thenReturn(List.of(), List.of(existing));
         when(messageLogMapper.update(isNull(), any())).thenReturn(1);
-        List<Long> ids = IntStream.rangeClosed(1, 501).mapToObj(Long::valueOf).toList();
+        List<Long> ids =
+            IntStream.rangeClosed(1000, 1500).mapToObj(Long::valueOf).toList();
 
         messageLogService.addWithUserId(ids, USER_ID);
 
         ArgumentCaptor<Wrapper<MessageLogDO>> queryCaptor = forWrapper();
         verify(messageLogMapper, times(2)).selectList(queryCaptor.capture());
-        List<Object> firstQueryValues =
-            List.copyOf(parameters(queryCaptor.getAllValues().get(0)).values());
-        List<Object> secondQueryValues =
-            List.copyOf(parameters(queryCaptor.getAllValues().get(1)).values());
-        assertTrue(firstQueryValues.containsAll(ids.subList(0, 500)));
-        assertFalse(firstQueryValues.contains(501L));
-        assertTrue(secondQueryValues.contains(501L));
-        assertFalse(secondQueryValues.contains(1L));
+        Set<Object> firstQueryParams = new java.util.HashSet<>(
+            parameters(queryCaptor.getAllValues().get(0)).values());
+        Set<Object> secondQueryParams = new java.util.HashSet<>(
+            parameters(queryCaptor.getAllValues().get(1)).values());
+        assertTrue(firstQueryParams.remove(USER_ID));
+        assertTrue(secondQueryParams.remove(USER_ID));
+        assertEquals(Set.copyOf(ids.subList(0, 500)), firstQueryParams);
+        assertEquals(Set.of(existingMessageId), secondQueryParams);
         ArgumentCaptor<Wrapper<MessageLogDO>> updateCaptor = forWrapper();
         verify(messageLogMapper, times(1)).update(isNull(), updateCaptor.capture());
         LambdaUpdateWrapper<MessageLogDO> updateWrapper =
@@ -244,7 +247,7 @@ class MessageLogServiceImplTest {
         assertTrue(whereSql.contains("user_id"), whereSql);
         assertTrue(whereSql.contains("is_deleted"), whereSql);
         assertTrue(whereSql.contains("read_time IS NULL"), whereSql);
-        assertTrue(parameters(updateWrapper).values().contains(501L));
+        assertTrue(parameters(updateWrapper).values().contains(existingMessageId));
         assertTrue(parameters(updateWrapper).values().contains(USER_ID));
         ArgumentCaptor<List<MessageLogDO>> captor = forMessageLogs();
         verify(messageLogMapper, times(1)).insert(captor.capture());
