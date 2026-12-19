@@ -249,31 +249,14 @@ public class FileRecorderImpl implements FileRecorder {
         } catch (Exception e) {
             log.error("缓存MD5映射失败，执行回滚: md5={}, uploadId={}", md5, uploadId, e);
             PendingMultipartSession pending = this.pendingSessions.remove(uploadId);
-            if (pending == null && !UploadOwnershipUtils.isOwnedUploadId(uploadId)) {
-                log.warn("分片会话归属未确认，跳过回滚: uploadId={}", uploadId);
+            if (pending == null) {
+                log.warn("分片会话非本次初始化创建，跳过回滚: uploadId={}", uploadId);
                 throw new RuntimeException("缓存MD5映射失败", e);
             }
-            MultipartInitResp session = pending != null
-                ? pending.initResp()
-                : this.readMultipartSession(uploadId);
-            boolean ownerCreated = pending == null || pending.ownerCreated();
-            this.rollbackMultipartSession(uploadId, session, ownerCreated, md5);
+            this.rollbackMultipartSession(uploadId, pending.initResp(), pending.ownerCreated(),
+                md5);
             throw new RuntimeException("缓存MD5映射失败", e);
         }
-    }
-
-    private MultipartInitResp readMultipartSession(String uploadId) {
-        try {
-            Object value =
-                RedisUtils.get(MultipartUploadConstants.MULTIPART_UPLOAD_PREFIX + uploadId);
-            if (value != null) {
-                return toInitResp(JSONUtil.toBean(value.toString(),
-                    MultipartUploadCreateResp.class));
-            }
-        } catch (Exception e) {
-            log.warn("读取待回滚分片会话失败: uploadId={}", uploadId, e);
-        }
-        return null;
     }
 
     @Override

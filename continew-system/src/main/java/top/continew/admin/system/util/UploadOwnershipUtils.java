@@ -18,6 +18,7 @@ package top.continew.admin.system.util;
 
 import cn.hutool.core.util.StrUtil;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.api.RLock;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.constant.MultipartUploadConstants;
@@ -38,6 +39,7 @@ import java.time.Duration;
 public final class UploadOwnershipUtils {
 
     private static final String FILE_UPLOAD_PROGRESS_PREFIX = "file:upload:progress:";
+    private static final String MULTIPART_OWNER_LOCK_SUFFIX = ":lock";
 
     private UploadOwnershipUtils() {
     }
@@ -143,8 +145,14 @@ public final class UploadOwnershipUtils {
      */
     public static boolean createMultipartOwnerIfAbsent(String uploadId) {
         String owner = requireOwner();
-        return RedisUtils.setIfAbsent(buildMultipartOwnerKey(uploadId), owner, Duration
-            .ofHours(MultipartUploadConstants.DEFAULT_EXPIRE_HOURS));
+        RLock lock = multipartOwnerLock(uploadId);
+        lock.lock();
+        try {
+            return RedisUtils.setIfAbsent(buildMultipartOwnerKey(uploadId), owner, Duration
+                .ofHours(MultipartUploadConstants.DEFAULT_EXPIRE_HOURS));
+        } finally {
+            unlock(lock);
+        }
     }
 
     /**
@@ -157,6 +165,27 @@ public final class UploadOwnershipUtils {
         Object existing = RedisUtils.get(buildMultipartOwnerKey(uploadId));
         String existingOwner = existing == null ? null : existing.toString();
         AdminMessages.reject(!owner.equals(existingOwner), "system.file.invalidUploadId", uploadId);
+    }
+
+    /**
+     * 在当前归属仍持有分片会话时执行操作，归属校验与操作期间串行化归属变更
+     *
+     * @param uploadId 分片上传 ID
+     * @param action   归属校验通过后执行的操作
+     */
+    public static void withOwnedUploadId(String uploadId, Runnable action) {
+        String owner = requireOwner();
+        RLock lock = multipartOwnerLock(uploadId);
+        lock.lock();
+        try {
+            Object existing = RedisUtils.get(buildMultipartOwnerKey(uploadId));
+            String existingOwner = existing == null ? null : existing.toString();
+            AdminMessages.reject(!owner.equals(existingOwner), "system.file.invalidUploadId",
+                uploadId);
+            action.run();
+        } finally {
+            unlock(lock);
+        }
     }
 
     /**
@@ -188,6 +217,31 @@ public final class UploadOwnershipUtils {
      * @param uploadId 分片上传 ID
      */
     public static void deleteMultipartOwner(String uploadId) {
-        RedisUtils.delete(buildMultipartOwnerKey(uploadId));
+        String owner = currentOwner();
+        if (owner == null) {
+            return;
+        }
+        RLock lock = multipartOwnerLock(uploadId);
+        lock.lock();
+        try {
+            Object existing = RedisUtils.get(buildMultipartOwnerKey(uploadId));
+            String existingOwner = existing == null ? null : existing.toString();
+            if (owner.equals(existingOwner)) {
+                RedisUtils.delete(buildMultipartOwnerKey(uploadId));
+            }
+        } finally {
+            unlock(lock);
+        }
+    }
+
+    private static RLock multipartOwnerLock(String uploadId) {
+        return RedisUtils.getClient()
+            .getLock(buildMultipartOwnerKey(uploadId) + MULTIPART_OWNER_LOCK_SUFFIX);
+    }
+
+    private static void unlock(RLock lock) {
+        if (lock.isHeldByCurrentThread()) {
+            lock.unlock();
+        }
     }
 }

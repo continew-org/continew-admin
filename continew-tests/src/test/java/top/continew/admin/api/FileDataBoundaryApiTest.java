@@ -453,7 +453,7 @@ class FileDataBoundaryApiTest extends L3FixtureSupport {
                 "平台租户查重应命中本人文件");
 
             Response bCrossSize = calcDirSizeRaw(tenantToken, tenantId, aDirId);
-            assertBizRejected(bCrossSize, "跨租户计算目录大小");
+            assertBizCode(bCrossSize, "system.file.notFound", "跨租户计算目录大小");
             Response bOwnSize = calcDirSizeRaw(tenantToken, tenantId, bDirId);
             assertBizOk(bOwnSize);
             Assertions.assertEquals(bChildContent.length, extractLong(bOwnSize, "data.size",
@@ -465,7 +465,7 @@ class FileDataBoundaryApiTest extends L3FixtureSupport {
 
             Response bCrossUpdate = updateFileRequest(asToken(tenantToken, tenantId), aRootId,
                 "b_hijack_" + suffix + ".txt", "/");
-            assertBizRejected(bCrossUpdate, "跨租户修改文件");
+            assertBizCode(bCrossUpdate, "system.file.notFound", "跨租户修改文件");
             Assertions.assertEquals(1, queryMysqlInt("SELECT COUNT(*) FROM sys_file WHERE id = "
                 + aRootId + " AND original_name = '" + aRootName + "' AND deleted = 0"),
                 "跨租户修改不得改变平台租户文件");
@@ -664,6 +664,8 @@ class FileDataBoundaryApiTest extends L3FixtureSupport {
             String partPath = mpPath == null ? "/" : mpPath;
             Map<String, String> sessionBefore = redisSnapshot("multipart:*" + uploadIdA + "*");
             Assertions.assertFalse(sessionBefore.isEmpty(), "分片初始化应写入会话与归属键");
+            Assertions.assertTrue(sessionBefore.containsKey("multipart:owner:" + uploadIdA),
+                "分片初始化应绑定当前用户归属键");
             int fileCountBeforeMp = queryMysqlInt(
                 "SELECT COUNT(*) FROM sys_file WHERE tenant_id = 0");
 
@@ -985,15 +987,6 @@ class FileDataBoundaryApiTest extends L3FixtureSupport {
             + response.statusCode() + "，响应体：" + sanitize(body));
         Assertions.assertEquals(expectedCode, response.jsonPath().getString("code"), stage
             + "：期望业务码 " + expectedCode + "，响应体：" + sanitize(body));
-        Assertions.assertNull(response.jsonPath().get("data"), stage + "：业务拒绝响应不得携带业务数据");
-    }
-
-    private void assertBizRejected(Response response, String stage) {
-        String body = response.getBody().asString();
-        Assertions.assertEquals(200, response.statusCode(), stage + "：期望 HTTP 200，实际 "
-            + response.statusCode() + "，响应体：" + sanitize(body));
-        Assertions.assertNotEquals("0", response.jsonPath().getString("code"), stage
-            + "：期望业务拒绝但返回成功，响应体：" + sanitize(body));
         Assertions.assertNull(response.jsonPath().get("data"), stage + "：业务拒绝响应不得携带业务数据");
     }
 

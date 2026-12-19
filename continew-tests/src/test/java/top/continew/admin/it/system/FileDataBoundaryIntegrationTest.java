@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import cn.dev33.satoken.SaManager;
@@ -141,8 +142,10 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
         SaManager.setSaTokenContext(originalSaTokenContext);
         UserContextHolder.clearContext();
         TenantContextHolder.clear();
-        jdbcTemplate.update("DELETE FROM sys_file WHERE name LIKE ?", probePrefix + "%");
-        jdbcTemplate.update("DELETE FROM sys_storage WHERE code LIKE ?", probePrefix + "%");
+        jdbcTemplate.update("DELETE FROM sys_file WHERE name LIKE ? ESCAPE '!'",
+            likePrefix(probePrefix));
+        jdbcTemplate.update("DELETE FROM sys_storage WHERE code LIKE ? ESCAPE '!'",
+            likePrefix(probePrefix));
         List<String> keys = new ArrayList<>(redisKeys);
         keys.addAll(stringRedisTemplate.keys("file:upload:progress:" + TENANT_A + ":" + USER_A
             + ":" + probePrefix + "*"));
@@ -162,6 +165,10 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
             stringRedisTemplate.delete(keys);
         }
         redisKeys.clear();
+    }
+
+    private String likePrefix(String value) {
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
     }
 
     @Test
@@ -454,6 +461,9 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
     void multipartRecorderShouldBindOwnerAndFailClosedForOtherOwners() {
         String uploadId = probePrefix + "_upload";
         String md5 = probePrefix + "_md5";
+        String ownerAMappingKey = MultipartUploadConstants.MD5_TO_UPLOAD_ID_PREFIX + TENANT_A
+            + ":" + USER_A + ":" + md5;
+        redisKeys.add(ownerAMappingKey);
         MultipartInitResp session = new MultipartInitResp();
         session.setUploadId(uploadId);
         session.setFileId("file-" + uploadId);
@@ -500,7 +510,8 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
             fileRecorder.deleteMultipartSession(uploadId);
             fileRecorder.deleteFileParts(uploadId);
             fileRecorder.deleteMd5Mapping(md5);
-            assertThat(fileRecorder.getUploadIdByMd5(md5)).isNull();
+            assertThat(stringRedisTemplate.hasKey(ownerAMappingKey)).as("非所有者不得删除本人复用映射")
+                .isTrue();
         });
         runAs(TENANT_B, USER_A, () -> {
             assertThat(fileRecorder.getMultipartSession(uploadId)).isNull();
@@ -572,6 +583,7 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
         String uploadId = probePrefix + "_rollback_upload";
         String otherUploadId = probePrefix + "_successful_upload";
         String sessionKey = probePrefix + "_rollback_mapping";
+        String fileMd5 = probePrefix + "_file_md5";
         String mappingKey = MultipartUploadConstants.MD5_TO_UPLOAD_ID_PREFIX + TENANT_A + ":"
             + USER_A + ":" + sessionKey;
         redisKeys.add(mappingKey);
@@ -584,14 +596,14 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
             session.setPlatform("local");
             session.setBucket("bucket");
             session.setPath(uploadId + ".txt");
-            session.setFileMd5("file-md5");
+            session.setFileMd5(fileMd5);
             recorder.saveMultipartSession(uploadId, session, Map.of("k", "v"));
             MultipartInitResp otherSession = new MultipartInitResp();
             otherSession.setUploadId(otherUploadId);
             otherSession.setPlatform("local");
             otherSession.setBucket("bucket");
             otherSession.setPath(otherUploadId + ".txt");
-            otherSession.setFileMd5("file-md5");
+            otherSession.setFileMd5(fileMd5);
             fileRecorder.saveMultipartSession(otherUploadId, otherSession, Map.of("k", "v"));
             fileRecorder.setSessionKeyMapping(sessionKey, otherUploadId);
             IllegalStateException failure = new IllegalStateException("mapping down");
@@ -663,6 +675,45 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
             assertThat(owner).isEqualTo(TENANT_A + ":" + USER_A);
             assertThat(stringRedisTemplate.hasKey(sessionKey)).isFalse();
             assertThat(stringRedisTemplate.hasKey(metadataKey)).isFalse();
+        });
+    }
+
+    @Test
+    void multipartMappingFailureWithoutPendingShouldPreserveExistingOwnerAndSession() {
+        String uploadId = probePrefix + "_no_pending_upload";
+        String sessionKey = probePrefix + "_no_pending_mapping";
+        String mappingKey = MultipartUploadConstants.MD5_TO_UPLOAD_ID_PREFIX + TENANT_A + ":"
+            + USER_A + ":" + sessionKey;
+        redisKeys.add(mappingKey);
+        FileStorageService storage = mock(FileStorageService.class);
+        FileRecorderImpl recorder = new FileRecorderImpl(fileMapper, mock(StorageMapper.class),
+            storage);
+        runAs(TENANT_A, USER_A, () -> {
+            MultipartInitResp session = new MultipartInitResp();
+            session.setUploadId(uploadId);
+            session.setPlatform("local");
+            session.setBucket("bucket");
+            session.setPath(uploadId + ".txt");
+            session.setFileMd5(sessionKey);
+            fileRecorder.saveMultipartSession(uploadId, session, Map.of("k", "v"));
+            IllegalStateException failure = new IllegalStateException("mapping down");
+            try (MockedStatic<RedisUtils> redis = mockStatic(RedisUtils.class,
+                CALLS_REAL_METHODS)) {
+                redis.when(() -> RedisUtils.hSet(eq(mappingKey), eq("uploadId"), eq(uploadId)))
+                    .thenThrow(failure);
+
+                assertThatThrownBy(() -> recorder.setSessionKeyMapping(sessionKey, uploadId))
+                    .isInstanceOf(RuntimeException.class)
+                    .hasCause(failure);
+            }
+
+            verify(storage, never()).abortMultipartUpload(any(), any(), any(), any());
+            Object owner = RedisUtils.get(MultipartUploadConstants.MULTIPART_OWNER_PREFIX
+                + uploadId);
+            assertThat(owner).isEqualTo(TENANT_A + ":" + USER_A);
+            assertThat(fileRecorder.getMultipartSession(uploadId)).isNotNull();
+            assertThat(stringRedisTemplate.hasKey(MultipartUploadConstants.MULTIPART_METADATA_PREFIX
+                + uploadId)).isTrue();
         });
     }
 

@@ -167,10 +167,14 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
 
     @Override
     public void cancelMultipartUpload(String uploadId) {
-        if (!UploadOwnershipUtils.isOwnedUploadId(uploadId)) {
-            throw AdminMessages.failure(null, INVALID_UPLOAD_ID, uploadId);
-        }
-        fileStorageService.abortMultipartUpload(uploadId);
+        UploadOwnershipUtils.withOwnedUploadId(uploadId, () -> {
+            MultipartInitResp session = fileStorageService.getMultipartSession(uploadId);
+            if (session == null) {
+                throw AdminMessages.failure(null, INVALID_UPLOAD_ID, uploadId);
+            }
+            fileStorageService.abortMultipartUpload(session.getPlatform(), session.getBucket(),
+                session.getPath(), uploadId);
+        });
     }
 
     private MultipartUploadCreateResp toAdminInitResp(MultipartInitResp source) {
