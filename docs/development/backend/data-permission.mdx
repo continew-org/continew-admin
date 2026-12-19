@@ -267,7 +267,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 上传进度与分片会话按 `{tenantId}:{userId}` 归属，不随文件空间共享（`UploadOwnershipUtils`）。进度键为 `file:upload:progress:{tenantId}:{userId}:{uploadTaskId}`，分片复用映射键为 `multipart:md5_to_upload:{tenantId}:{userId}:{sessionKey}`，每个 `uploadId` 另以 `multipart:owner:{uploadId}` 绑定归属，分片会话、分片列表与完成、取消在读取或写入前校验归属。查询不属于当前用户的进度返回 `NOT_FOUND`（不含文件 ID 与 URL），对不属于当前用户的 `uploadId` 执行上传分片、完成或取消返回 `system.file.invalidUploadId`；归属上下文缺失时失败关闭，匿名请求由认证拦截返回 HTTP 401。
 
-升级前已处于进行中的分片会话不存在 `multipart:owner:{uploadId}` 归属键，升级后无法继续上传、完成或取消，需重新发起上传，遗留会话与临时分片在 TTL（24 小时）到期后回收。
+升级前已处于进行中的分片会话不存在 `multipart:owner:{uploadId}` 归属键，升级后无法继续上传、完成或取消，需重新发起上传。Redis 会话元数据与归属键在 24 小时后过期，物理临时分片不会随 Redis TTL 自动删除，仍需依赖存储生命周期规则或人工清理。
 
 后续业务模块按上面的接入步骤套用即可，不需要在 Service 里手写过滤逻辑。规则与绑定关系的管理接口位于 `/system/data/rule` 与 `/system/role/{id}/dataPermission`，使用说明见[数据规则](/docs/admin/manual/system/data-rule)与[角色管理](/docs/admin/manual/system/role)。
 

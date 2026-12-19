@@ -35,6 +35,7 @@ import top.continew.admin.system.model.resp.file.MultipartUploadCreateResp;
 import top.continew.admin.system.util.UploadOwnershipUtils;
 import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.constant.StringConstants;
+import top.continew.starter.core.exception.BadRequestException;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.core.util.UrlUtils;
 import top.continew.starter.storage.core.FileStorageService;
@@ -48,6 +49,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -64,6 +66,7 @@ public class FileRecorderImpl implements FileRecorder {
     private final FileMapper fileMapper;
     private final StorageMapper storageMapper;
     private final FileStorageService fileStorageService;
+    private final Map<String, PendingMultipartSession> pendingSessions = new ConcurrentHashMap<>();
 
     /**
      * 构造文件记录实现
@@ -239,11 +242,32 @@ public class FileRecorderImpl implements FileRecorder {
             RedisUtils.hSet(md5Key, "uploadId", uploadId);
             RedisUtils.expire(md5Key,
                 Duration.ofHours(MultipartUploadConstants.DEFAULT_EXPIRE_HOURS));
+            this.pendingSessions.remove(uploadId);
             log.debug("缓存MD5映射: md5={}, uploadId={}", md5, uploadId);
         } catch (Exception e) {
-            log.error("缓存MD5映射失败: md5={}, uploadId={}", md5, uploadId, e);
+            log.error("缓存MD5映射失败，执行回滚: md5={}, uploadId={}", md5, uploadId, e);
+            PendingMultipartSession pending = this.pendingSessions.remove(uploadId);
+            MultipartInitResp session = pending != null
+                ? pending.initResp()
+                : this.readMultipartSession(uploadId);
+            boolean ownerCreated = pending == null || pending.ownerCreated();
+            this.rollbackMultipartSession(uploadId, session, ownerCreated, md5Key);
             throw new RuntimeException("缓存MD5映射失败", e);
         }
+    }
+
+    private MultipartInitResp readMultipartSession(String uploadId) {
+        try {
+            Object value =
+                RedisUtils.get(MultipartUploadConstants.MULTIPART_UPLOAD_PREFIX + uploadId);
+            if (value != null) {
+                return toInitResp(JSONUtil.toBean(value.toString(),
+                    MultipartUploadCreateResp.class));
+            }
+        } catch (Exception e) {
+            log.warn("读取待回滚分片会话失败: uploadId={}", uploadId, e);
+        }
+        return null;
     }
 
     @Override
@@ -265,8 +289,14 @@ public class FileRecorderImpl implements FileRecorder {
         Map<String, String> metadata) {
         String key = MultipartUploadConstants.MULTIPART_UPLOAD_PREFIX + uploadId;
         String metadataKey = MultipartUploadConstants.MULTIPART_METADATA_PREFIX + uploadId;
-        boolean ownerCreated = UploadOwnershipUtils.bindMultipartOwner(uploadId);
+        boolean ownerBindReturned = false;
+        boolean ownerCreated = false;
         try {
+            ownerCreated = UploadOwnershipUtils.createMultipartOwnerIfAbsent(uploadId);
+            ownerBindReturned = true;
+            if (!ownerCreated) {
+                UploadOwnershipUtils.verifyMultipartOwner(uploadId);
+            }
             MultipartUploadCreateResp target = toCreateResp(initResp);
             String sessionJson = JSONUtil.toJsonStr(target);
             RedisUtils.set(key, sessionJson, Duration
@@ -278,18 +308,39 @@ public class FileRecorderImpl implements FileRecorder {
                 RedisUtils.expire(metadataKey,
                     Duration.ofHours(MultipartUploadConstants.DEFAULT_EXPIRE_HOURS));
             }
+            if (StrUtil.isNotBlank(initResp.getFileMd5())) {
+                this.pendingSessions.put(uploadId,
+                    new PendingMultipartSession(initResp, ownerCreated));
+            }
             log.debug("缓存分片上传信息: uploadId={}", uploadId);
+        } catch (BadRequestException e) {
+            throw e;
         } catch (Exception e) {
+            // setIfAbsent 返回 false 且归属校验抛错时，归属键可能属于其他用户，不得清理或中止其上传
+            if (ownerBindReturned && !ownerCreated) {
+                throw new RuntimeException("校验分片上传归属失败", e);
+            }
             log.error("缓存分片上传信息失败，执行回滚: uploadId={}", uploadId, e);
-            this.rollbackMultipartSession(uploadId, initResp, key, metadataKey, ownerCreated);
+            // setIfAbsent 抛错时归属键是否已写入未知，与本次新建归属一样都需尝试删除
+            this.rollbackMultipartSession(uploadId, initResp, ownerCreated || !ownerBindReturned,
+                null);
             throw new RuntimeException("缓存分片上传信息失败", e);
         }
     }
 
-    private void rollbackMultipartSession(String uploadId, MultipartInitResp initResp, String key,
-        String metadataKey, boolean ownerCreated) {
-        this.deleteRedisKeyQuietly(key, uploadId);
-        this.deleteRedisKeyQuietly(metadataKey, uploadId);
+    private void rollbackMultipartSession(String uploadId, MultipartInitResp initResp,
+        boolean ownerCreated, String mappingKey) {
+        // 先中止存储侧上传，失败时保留 Redis 会话与归属键，便于后续取消重试清理
+        if (!this.abortStorageQuietly(uploadId, initResp)) {
+            return;
+        }
+        this.deleteRedisKeyQuietly(MultipartUploadConstants.MULTIPART_UPLOAD_PREFIX + uploadId,
+            uploadId);
+        this.deleteRedisKeyQuietly(MultipartUploadConstants.MULTIPART_METADATA_PREFIX + uploadId,
+            uploadId);
+        if (StrUtil.isNotBlank(mappingKey)) {
+            this.deleteRedisKeyQuietly(mappingKey, uploadId);
+        }
         if (ownerCreated) {
             try {
                 UploadOwnershipUtils.deleteMultipartOwner(uploadId);
@@ -297,15 +348,21 @@ public class FileRecorderImpl implements FileRecorder {
                 log.warn("回滚分片归属失败: uploadId={}", uploadId, e);
             }
         }
+    }
+
+    private boolean abortStorageQuietly(String uploadId, MultipartInitResp initResp) {
         if (fileStorageService == null || initResp == null || StrUtil.isBlank(initResp
             .getPlatform())) {
-            return;
+            return true;
         }
         try {
             fileStorageService.abortMultipartUpload(initResp.getPlatform(),
                 initResp.getBucket(), initResp.getPath(), uploadId);
+            return true;
         } catch (Exception e) {
-            log.warn("回滚存储分片上传失败: uploadId={}", uploadId, e);
+            log.warn("回滚存储分片上传失败，保留会话与归属键待重试清理: uploadId={}, platform={}, bucket={}, path={}",
+                uploadId, initResp.getPlatform(), initResp.getBucket(), initResp.getPath(), e);
+            return false;
         }
     }
 
@@ -315,6 +372,9 @@ public class FileRecorderImpl implements FileRecorder {
         } catch (Exception e) {
             log.warn("回滚分片 Redis 键失败: uploadId={}, key={}", uploadId, key, e);
         }
+    }
+
+    private record PendingMultipartSession(MultipartInitResp initResp, boolean ownerCreated) {
     }
 
     @Override
@@ -402,6 +462,7 @@ public class FileRecorderImpl implements FileRecorder {
             RedisUtils.delete(key);
             RedisUtils.delete(metadataKey);
             RedisUtils.delete(expireKey);
+            this.pendingSessions.remove(uploadId);
             // 会话键映射由 starter 在 cleanup 中调用 deleteSessionKeyMapping 条件删除
             UploadOwnershipUtils.deleteMultipartOwner(uploadId);
             log.debug("删除分片上传信息: uploadId={}", uploadId);

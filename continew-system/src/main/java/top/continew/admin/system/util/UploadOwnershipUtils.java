@@ -124,17 +124,35 @@ public final class UploadOwnershipUtils {
      * @return 本次调用是否新建了归属键
      */
     public static boolean bindMultipartOwner(String uploadId) {
-        String owner = requireOwner();
-        String ownerKey = buildMultipartOwnerKey(uploadId);
-        boolean bound = RedisUtils.setIfAbsent(ownerKey, owner, Duration
-            .ofHours(MultipartUploadConstants.DEFAULT_EXPIRE_HOURS));
-        if (bound) {
+        if (createMultipartOwnerIfAbsent(uploadId)) {
             return true;
         }
-        Object existing = RedisUtils.get(ownerKey);
+        verifyMultipartOwner(uploadId);
+        return false;
+    }
+
+    /**
+     * 仅当归属键不存在时写入当前归属
+     *
+     * @param uploadId 分片上传 ID
+     * @return 本次调用是否新建了归属键
+     */
+    public static boolean createMultipartOwnerIfAbsent(String uploadId) {
+        String owner = requireOwner();
+        return RedisUtils.setIfAbsent(buildMultipartOwnerKey(uploadId), owner, Duration
+            .ofHours(MultipartUploadConstants.DEFAULT_EXPIRE_HOURS));
+    }
+
+    /**
+     * 校验已有分片会话归属是否为当前用户
+     *
+     * @param uploadId 分片上传 ID
+     */
+    public static void verifyMultipartOwner(String uploadId) {
+        String owner = requireOwner();
+        Object existing = RedisUtils.get(buildMultipartOwnerKey(uploadId));
         AdminMessages.reject(existing == null || !owner.equals(existing.toString()),
             "system.file.invalidUploadId", uploadId);
-        return false;
     }
 
     /**
