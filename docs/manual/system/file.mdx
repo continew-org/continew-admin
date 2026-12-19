@@ -70,6 +70,8 @@ description: 文件的上传、预览、分片上传、秒传与回收站，以�
 
 上传进度与分片会话按当前租户和当前用户归属，不跨用户共享。进度键为 `file:upload:progress:{tenantId}:{userId}:{uploadTaskId}`，查询他人在同一任务 ID 下的进度返回 `NOT_FOUND`，响应不含文件 ID 与 URL；分片会话通过 `multipart:owner:{uploadId}` 绑定上传者，对他人 `uploadId` 执行上传分片、完成或取消返回业务码 `system.file.invalidUploadId`。上述接口未登录调用返回 HTTP 401。
 
+升级前已处于进行中的分片会话不存在 `multipart:owner:{uploadId}` 归属键，升级后对其上传分片、完成或取消都会被拒绝（`system.file.invalidUploadId`），需要重新发起上传，原会话与临时分片在 TTL（24 小时）到期后回收。
+
 ## 预览与统计
 
 文件管理页支持按类型筛选、文件夹层级浏览与文件夹大小统计。预览由前端 `FilePreview` 组件完成，覆盖图片、音视频、PDF 与 Office 文档；图片类文件上传时自动生成缩略图。`GET /system/file/statistics` 返回存储用量与各类型的数量、体积分布，用于页面顶部的资源概览。

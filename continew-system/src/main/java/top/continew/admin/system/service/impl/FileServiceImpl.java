@@ -109,10 +109,9 @@ public class FileServiceImpl
         if (CollUtil.isEmpty(ids)) {
             return;
         }
-        List<Long> requestedIds = ids.stream().filter(Objects::nonNull).distinct().toList();
-        if (CollUtil.isEmpty(requestedIds)) {
-            return;
-        }
+        AdminMessages.check(ids.stream().anyMatch(Objects::isNull), "system.file.notFound",
+            "null");
+        List<Long> requestedIds = ids.stream().distinct().toList();
         List<FileDO> files = baseMapper.lambdaQuery().in(FileDO::getId, requestedIds).list();
         Set<Long> foundIds = files.stream().map(FileDO::getId).collect(Collectors.toSet());
         Long missingId = requestedIds.stream().filter(id -> !foundIds.contains(id)).findFirst()

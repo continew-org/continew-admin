@@ -267,6 +267,8 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 上传进度与分片会话按 `{tenantId}:{userId}` 归属，不随文件空间共享（`UploadOwnershipUtils`）。进度键为 `file:upload:progress:{tenantId}:{userId}:{uploadTaskId}`，分片复用映射键为 `multipart:md5_to_upload:{tenantId}:{userId}:{sessionKey}`，每个 `uploadId` 另以 `multipart:owner:{uploadId}` 绑定归属，分片会话、分片列表与完成、取消在读取或写入前校验归属。查询不属于当前用户的进度返回 `NOT_FOUND`（不含文件 ID 与 URL），对不属于当前用户的 `uploadId` 执行上传分片、完成或取消返回 `system.file.invalidUploadId`；归属上下文缺失时失败关闭，匿名请求由认证拦截返回 HTTP 401。
 
+升级前已处于进行中的分片会话不存在 `multipart:owner:{uploadId}` 归属键，升级后无法继续上传、完成或取消，需重新发起上传，遗留会话与临时分片在 TTL（24 小时）到期后回收。
+
 后续业务模块按上面的接入步骤套用即可，不需要在 Service 里手写过滤逻辑。规则与绑定关系的管理接口位于 `/system/data/rule` 与 `/system/role/{id}/dataPermission`，使用说明见[数据规则](/docs/admin/manual/system/data-rule)与[角色管理](/docs/admin/manual/system/role)。
 
 ## 验证入口
@@ -284,8 +286,8 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 | `DeptServiceImplTest` | 目标部门校验、选树导航、创建/移动/禁用/删除边界、移动影响集越界整单拒绝、子树祖先重写与提交后会话刷新 |
 | `DataPermissionMapperScopeTest` | 哪些 Mapper 方法真正标注并进入拦截范围，含角色成员分页与唯一字段冲突探测 |
 | `DataPermissionBoundaryApiTest` | HTTP 层未认证、会话上下文缺失、资源停用、字典入口、合法/缺失/伪造签名入口的拒绝与放行及无副作用 |
-| `FileDataBoundaryIntegrationTest` | `sys_file` 标量子查询显式租户条件、文件/回收站/统计/查重/目录递归的租户隔离、批量删除与目录非空回滚、上传进度与分片会话归属失败关闭 |
-| `FileDataBoundaryApiTest` | HTTP 层文件权限矩阵与公共上传例外、跨租户全入口与批量整批拒绝、上传进度与分片会话归属隔离、匿名拒绝及数据库/Redis 无副作用 |
+| `FileDataBoundaryIntegrationTest` | `sys_file` 标量子查询显式租户条件、文件/回收站/统计/查重/目录递归的租户隔离、批量删除（含空 ID 与越权混入）与目录非空回滚、上传进度与分片会话归属失败关闭 |
+| `FileDataBoundaryApiTest` | HTTP 层文件权限矩阵与公共上传例外、跨租户全入口与批量整批拒绝（含空 ID）、上传进度与分片会话归属隔离、匿名拒绝及数据库/Redis 状态无副作用（不探测物理存储） |
 | `EntryClassificationMatrixTest` / `RouteInventoryEnabledPluginIntegrationTest` | 入口分类矩阵覆盖全部默认 Handler，调度启用/禁用状态与内部调用单独登记 |
 | `RouteInventoryIntegrationTest` | 路由快照与基线一致 |
 | `BaseControllerPreHandleTest` / `SaExtensionInterceptorTest` | 权限码生成、sign 参数与字典入口跳过、异常与正常完成后的上下文清理 |

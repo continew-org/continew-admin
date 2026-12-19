@@ -62,6 +62,8 @@ import top.continew.starter.storage.domain.model.resp.MultipartInitResp;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -286,6 +288,15 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
             0L, null, "/del/parent", "/del/parent/child", null);
 
         runAs(TENANT_A, USER_A, () -> {
+            assertThatThrownBy(() -> fileService.delete(Collections.singletonList(
+                (Long) null)))
+                .as("仅含空 ID 的批量删除必须整批拒绝")
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("已不存在");
+            assertThatThrownBy(() -> fileService.delete(Arrays.asList(dirA, (Long) null)))
+                .as("批量混入空 ID 必须整批拒绝")
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("已不存在");
             assertThatThrownBy(() -> fileService.delete(List.of(dirA, dirB)))
                 .as("批量混入越权对象必须整批拒绝")
                 .isInstanceOf(BusinessException.class)

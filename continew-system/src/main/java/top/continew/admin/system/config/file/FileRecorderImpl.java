@@ -22,8 +22,8 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.core.util.URLUtil;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.constant.MultipartUploadConstants;
@@ -37,6 +37,7 @@ import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.constant.StringConstants;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.core.util.UrlUtils;
+import top.continew.starter.storage.core.FileStorageService;
 import top.continew.starter.storage.domain.model.resp.FileInfo;
 import top.continew.starter.storage.domain.model.resp.FilePartInfo;
 import top.continew.starter.storage.domain.model.resp.MultipartInitResp;
@@ -58,11 +59,25 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class FileRecorderImpl implements FileRecorder {
 
     private final FileMapper fileMapper;
     private final StorageMapper storageMapper;
+    private final FileStorageService fileStorageService;
+
+    /**
+     * 构造文件记录实现
+     *
+     * @param fileMapper         文件 Mapper
+     * @param storageMapper      存储 Mapper
+     * @param fileStorageService 文件存储服务（延迟注入以避免与 FileRecorder 构造环）
+     */
+    public FileRecorderImpl(FileMapper fileMapper, StorageMapper storageMapper,
+        @Lazy FileStorageService fileStorageService) {
+        this.fileMapper = fileMapper;
+        this.storageMapper = storageMapper;
+        this.fileStorageService = fileStorageService;
+    }
 
     @Override
     public boolean save(FileInfo fileInfo) {
@@ -248,12 +263,13 @@ public class FileRecorderImpl implements FileRecorder {
     @Override
     public void saveMultipartSession(String uploadId, MultipartInitResp initResp,
         Map<String, String> metadata) {
-        UploadOwnershipUtils.bindMultipartOwner(uploadId);
-        MultipartUploadCreateResp target = toCreateResp(initResp);
         String key = MultipartUploadConstants.MULTIPART_UPLOAD_PREFIX + uploadId;
         String metadataKey = MultipartUploadConstants.MULTIPART_METADATA_PREFIX + uploadId;
+        boolean ownerCreated = UploadOwnershipUtils.bindMultipartOwner(uploadId);
         try {
-            RedisUtils.set(key, JSONUtil.toJsonStr(target), Duration
+            MultipartUploadCreateResp target = toCreateResp(initResp);
+            String sessionJson = JSONUtil.toJsonStr(target);
+            RedisUtils.set(key, sessionJson, Duration
                 .ofHours(MultipartUploadConstants.DEFAULT_EXPIRE_HOURS));
             if (metadata != null && !metadata.isEmpty()) {
                 for (Map.Entry<String, String> entry : metadata.entrySet()) {
@@ -264,8 +280,40 @@ public class FileRecorderImpl implements FileRecorder {
             }
             log.debug("缓存分片上传信息: uploadId={}", uploadId);
         } catch (Exception e) {
-            log.error("缓存分片上传信息失败: uploadId={}", uploadId, e);
+            log.error("缓存分片上传信息失败，执行回滚: uploadId={}", uploadId, e);
+            this.rollbackMultipartSession(uploadId, initResp, key, metadataKey, ownerCreated);
             throw new RuntimeException("缓存分片上传信息失败", e);
+        }
+    }
+
+    private void rollbackMultipartSession(String uploadId, MultipartInitResp initResp, String key,
+        String metadataKey, boolean ownerCreated) {
+        this.deleteRedisKeyQuietly(key, uploadId);
+        this.deleteRedisKeyQuietly(metadataKey, uploadId);
+        if (ownerCreated) {
+            try {
+                UploadOwnershipUtils.deleteMultipartOwner(uploadId);
+            } catch (Exception e) {
+                log.warn("回滚分片归属失败: uploadId={}", uploadId, e);
+            }
+        }
+        if (fileStorageService == null || initResp == null || StrUtil.isBlank(initResp
+            .getPlatform())) {
+            return;
+        }
+        try {
+            fileStorageService.abortMultipartUpload(initResp.getPlatform(),
+                initResp.getBucket(), initResp.getPath(), uploadId);
+        } catch (Exception e) {
+            log.warn("回滚存储分片上传失败: uploadId={}", uploadId, e);
+        }
+    }
+
+    private void deleteRedisKeyQuietly(String key, String uploadId) {
+        try {
+            RedisUtils.delete(key);
+        } catch (Exception e) {
+            log.warn("回滚分片 Redis 键失败: uploadId={}, key={}", uploadId, key, e);
         }
     }
 

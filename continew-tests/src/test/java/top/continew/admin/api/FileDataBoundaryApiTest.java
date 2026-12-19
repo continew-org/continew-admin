@@ -47,7 +47,7 @@ import java.util.concurrent.TimeUnit;
  *
  * <p>
  * 覆盖文件管理功能权限矩阵与公共上传例外、跨租户文件/回收站/统计/查重/目录大小隔离、
- * 同租户上传进度与分片会话归属，以及拒绝请求后数据库与 Redis 均无副作用。
+ * 同租户上传进度与分片会话归属，以及拒绝请求后数据库与 Redis 状态无副作用（不探测物理存储）。
  * </p>
  *
  * @author Charles7c
@@ -474,6 +474,14 @@ class FileDataBoundaryApiTest extends L3FixtureSupport {
             Assertions.assertEquals(0L, deletedValue(bRootId), "批量混入越权对象应整批拒绝且不删除本人对象");
             Assertions.assertEquals(0L, deletedValue(aRootId), "批量混入越权对象不得影响平台租户对象");
 
+            Response nullOnlyDelete = deleteFilesRaw(tenantToken, tenantId, Collections
+                .singletonList((Long) null));
+            assertBizCode(nullOnlyDelete, "system.file.notFound", "仅含空 ID 的批量删除");
+            Response nullMixedDelete = deleteFilesRaw(tenantToken, tenantId, Arrays
+                .asList(bRootId, (Long) null));
+            assertBizCode(nullMixedDelete, "system.file.notFound", "批量混入空 ID 的删除");
+            Assertions.assertEquals(0L, deletedValue(bRootId), "批量混入空 ID 应整批拒绝且不删除本人对象");
+
             assertBizOk(deleteFilesRaw(tenantToken, tenantId, List.of(bRootId)));
             Assertions.assertEquals(1L, deletedValue(bRootId), "租户删除本人文件应进入回收站");
             Response bRecyclePage = recyclePageRaw(tenantToken, tenantId, null);
@@ -599,7 +607,7 @@ class FileDataBoundaryApiTest extends L3FixtureSupport {
 
             assertUnauthorized(progressRawAnon(sharedTaskId), "匿名查询上传进度");
             Assertions.assertEquals(progressBeforeB, redisSnapshot(progressPattern),
-                "匿名查询上传进度不得产生副作用");
+                "匿名查询上传进度不得改变 Redis 状态");
             Response bProgressA = progressRaw(tokenB, DEFAULT_TENANT_ID, sharedTaskId);
             assertBizOk(bProgressA);
             Assertions.assertEquals("NOT_FOUND", bProgressA.jsonPath().getString("data.status"),
@@ -615,7 +623,7 @@ class FileDataBoundaryApiTest extends L3FixtureSupport {
             Assertions.assertFalse(bProgressA.getBody().asString().contains(String.valueOf(
                 fileAId)), "用户 B 查询他人任务响应不得包含用户 A 文件标识");
             Assertions.assertEquals(progressBeforeB, redisSnapshot(progressPattern),
-                "读取他人上传进度不得产生副作用");
+                "读取他人上传进度不得改变 Redis 状态");
             Assertions.assertEquals(fileCountBefore, queryMysqlInt(
                 "SELECT COUNT(*) FROM sys_file WHERE tenant_id = 0"), "读取他人上传进度不得新增文件");
 
@@ -663,7 +671,7 @@ class FileDataBoundaryApiTest extends L3FixtureSupport {
             assertUnauthorized(given().header("X-Tenant-Id", "0").get(MULTIPART_PATH + "/cancel/"
                 + uploadIdA), "匿名取消分片");
             Assertions.assertEquals(sessionBefore, redisSnapshot("multipart:*" + uploadIdA + "*"),
-                "匿名分片请求不得产生副作用");
+                "匿名分片请求不得改变 Redis 状态");
             Assertions.assertEquals(fileCountBeforeMp, queryMysqlInt(
                 "SELECT COUNT(*) FROM sys_file WHERE tenant_id = 0"), "匿名分片请求不得落库");
 

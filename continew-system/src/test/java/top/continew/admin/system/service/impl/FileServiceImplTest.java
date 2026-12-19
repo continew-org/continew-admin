@@ -18,6 +18,7 @@ package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -37,10 +38,12 @@ import top.continew.admin.system.mapper.FileMapper;
 import top.continew.admin.system.model.entity.FileDO;
 import top.continew.admin.system.model.entity.StorageDO;
 import top.continew.admin.system.service.StorageService;
+import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.storage.core.FileStorageService;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -330,6 +333,26 @@ class FileServiceImplTest {
 
         // 库内路径精确命中记录，物理文件按不带前导斜杠的形态删除
         verify(fileStorageService).delete("local", "bucket", "user/avatar/x.png");
+    }
+
+    @Test
+    void shouldRejectNullIdInBatchDeleteBeforeAnyWrite() throws Exception {
+        FileStorageService fileStorageService = mock(FileStorageService.class);
+        StorageService storageService = mock(StorageService.class);
+        FileMapper baseMapper = mock(FileMapper.class);
+        FileServiceImpl fileService = newFileService(fileStorageService, storageService);
+        injectBaseMapper(fileService, baseMapper);
+
+        BusinessException nullOnly = assertThrows(BusinessException.class,
+            () -> fileService.delete(Arrays.asList((Long) null)));
+        assertTrue(nullOnly.getMessage().contains("已不存在"));
+        BusinessException mixed = assertThrows(BusinessException.class,
+            () -> fileService.delete(Arrays.asList(7L, (Long) null)));
+        assertTrue(mixed.getMessage().contains("已不存在"));
+
+        verify(baseMapper, never()).lambdaQuery();
+        verify(storageService, never()).listByIds(any());
+        verify(fileStorageService, never()).delete(any(), any(), any());
     }
 
     @Test
