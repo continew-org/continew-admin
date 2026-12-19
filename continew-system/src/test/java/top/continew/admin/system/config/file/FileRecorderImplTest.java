@@ -299,12 +299,38 @@ class FileRecorderImplTest {
             when(this.ownerLock.tryLock(anyLong(), any(TimeUnit.class))).thenReturn(false);
 
             MultipartInitResp session = buildSession(uploadId);
+            Map<String, String> metadata = Map.of("k", "v");
             BusinessException exception = assertThrows(BusinessException.class,
-                () -> this.fileRecorder.saveMultipartSession(uploadId, session, Map.of("k", "v")));
+                () -> this.fileRecorder.saveMultipartSession(uploadId, session, metadata));
 
             assertTrue(exception.getMessage().contains("请稍后重试"));
             this.redisUtilsMock.verify(() -> RedisUtils.setIfAbsent(anyString(), any(), any(
                 Duration.class)), never());
+            this.redisUtilsMock.verify(() -> RedisUtils.delete(anyString()), never());
+            verify(this.fileStorageService, never()).abortMultipartUpload(any(), any(), any(),
+                any());
+        }
+    }
+
+    @Test
+    void shouldKeepSessionWhenOwnerLockReleaseFailsAfterBind() {
+        String uploadId = "upload-owner-unlock-fail";
+        String sessionKey = MultipartUploadConstants.MULTIPART_UPLOAD_PREFIX + uploadId;
+        String metadataKey = MultipartUploadConstants.MULTIPART_METADATA_PREFIX + uploadId;
+        try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class);
+            MockedStatic<UserContextHolder> user = mockStatic(UserContextHolder.class)) {
+            tenant.when(TenantContextHolder::getTenantId).thenReturn(0L);
+            user.when(UserContextHolder::getUserId).thenReturn(1L);
+            this.redisUtilsMock.when(() -> RedisUtils.setIfAbsent(anyString(), any(), any(
+                Duration.class))).thenReturn(true);
+            doThrow(new IllegalMonitorStateException("lock lost")).when(this.ownerLock).unlock();
+
+            MultipartInitResp session = buildSession(uploadId);
+            this.fileRecorder.saveMultipartSession(uploadId, session, Map.of("k", "v"));
+
+            this.redisUtilsMock.verify(
+                () -> RedisUtils.set(eq(sessionKey), any(), any(Duration.class)));
+            this.redisUtilsMock.verify(() -> RedisUtils.hSet(eq(metadataKey), eq("k"), eq("v")));
             this.redisUtilsMock.verify(() -> RedisUtils.delete(anyString()), never());
             verify(this.fileStorageService, never()).abortMultipartUpload(any(), any(), any(),
                 any());

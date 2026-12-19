@@ -267,7 +267,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 上传进度与分片会话按 `{tenantId}:{userId}` 归属，不随文件空间共享（`UploadOwnershipUtils`）。进度键为 `file:upload:progress:{tenantId}:{userId}:{uploadTaskId}`，分片复用映射键为 `multipart:md5_to_upload:{tenantId}:{userId}:{sessionKey}`，每个 `uploadId` 另以 `multipart:owner:{uploadId}` 绑定归属，分片会话、分片列表与完成、取消在读取或写入前校验归属。查询不属于当前用户的进度返回 `NOT_FOUND`（不含文件 ID 与 URL），对不属于当前用户的 `uploadId` 执行上传分片、完成或取消返回 `system.file.invalidUploadId`；归属上下文缺失时失败关闭并返回业务拒绝 `system.dataPermission.contextMissing`，匿名请求由认证拦截返回 HTTP 401。
 
-同一用户并发初始化相同上传维度时，复用映射可能被另一会话覆盖。`FileRecorderImpl.deleteSessionKeyMapping(sessionKey, uploadId)` 使用 Redisson `RMap.remove("uploadId", uploadId)` 原子比较并删除，正常完成、取消与初始化失败回滚都只删除仍指向当前会话的映射，保留另一会话的续传入口。回滚先中止当前会话的存储上传，中止失败时保留 Redis 状态供重试；映射清理失败只记录告警，不覆盖初始化异常。仅本次初始化登记的待处理会话会执行回滚，进程重启、跨实例或重试导致内存待处理记录缺失时，保留已有归属键、会话与存储上传，避免误清理既有会话。分片归属变更与取消分片通过同一把上传会话锁串行化，等待超过 5 秒返回 `system.file.multipartBusy`；取消时在归属锁内校验归属并按会话的存储、桶与路径中止分片。
+同一用户并发初始化相同上传维度时，复用映射可能被另一会话覆盖。`FileRecorderImpl.deleteSessionKeyMapping(sessionKey, uploadId)` 使用 Redisson `RMap.remove("uploadId", uploadId)` 原子比较并删除，正常完成、取消与初始化失败回滚都只删除仍指向当前会话的映射，保留另一会话的续传入口。回滚先中止当前会话的存储上传，中止失败时保留 Redis 状态供重试；映射清理失败只记录告警，不覆盖初始化异常。仅本次初始化登记的待处理会话会执行回滚，进程重启、跨实例或重试导致内存待处理记录缺失时，保留已有归属键、会话与存储上传，避免误清理既有会话。分片归属变更与取消分片通过同一把上传会话锁串行化，等待超过 5 秒或等待被中断返回 `system.file.multipartBusy`，不中止存储上传或删除会话；释放归属锁失败仅记录告警，保留原业务结果。取消时在归属锁内校验归属并按会话的存储、桶与路径中止分片。
 
 升级前已处于进行中的分片会话不存在 `multipart:owner:{uploadId}` 归属键，升级后无法继续上传、完成或取消，需重新发起上传。Redis 会话元数据与归属键在 24 小时后过期，物理临时分片不会随 Redis TTL 自动删除，仍需依赖存储生命周期规则或人工清理。
 

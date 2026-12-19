@@ -213,6 +213,18 @@ class UploadOwnershipUtilsTest {
     }
 
     @Test
+    void shouldPreserveDeleteResultWhenUnlockFails() {
+        String ownerKey = UploadOwnershipUtils.buildMultipartOwnerKey(UPLOAD_ID);
+        this.redisMock.when(() -> RedisUtils.get(ownerKey)).thenReturn("0:1");
+        doThrow(new IllegalMonitorStateException("lock lost")).when(this.lock).unlock();
+
+        UploadOwnershipUtils.deleteMultipartOwner(UPLOAD_ID);
+
+        this.redisMock.verify(() -> RedisUtils.delete(ownerKey));
+        verify(this.lock).unlock();
+    }
+
+    @Test
     void shouldDeleteOwnerWhenStillOwned() {
         String ownerKey = UploadOwnershipUtils.buildMultipartOwnerKey(UPLOAD_ID);
         this.redisMock.when(() -> RedisUtils.get(ownerKey)).thenReturn("0:1");

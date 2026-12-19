@@ -42,6 +42,7 @@ public final class UploadOwnershipUtils {
     private static final String FILE_UPLOAD_PROGRESS_PREFIX = "file:upload:progress:";
     private static final String MULTIPART_OWNER_LOCK_SUFFIX = ":lock";
     private static final long MULTIPART_OWNER_LOCK_WAIT_SECONDS = 5L;
+    private static final String UNLOCK_FAILED_LOG = "释放分片归属锁失败: uploadId={}";
 
     private UploadOwnershipUtils() {
     }
@@ -155,7 +156,7 @@ public final class UploadOwnershipUtils {
             try {
                 lock.unlock();
             } catch (Exception e) {
-                log.warn("释放分片归属锁失败: uploadId={}", uploadId, e);
+                log.warn(UNLOCK_FAILED_LOG, uploadId, e);
             }
         }
     }
@@ -191,7 +192,7 @@ public final class UploadOwnershipUtils {
             try {
                 lock.unlock();
             } catch (Exception e) {
-                log.warn("释放分片归属锁失败: uploadId={}", uploadId, e);
+                log.warn(UNLOCK_FAILED_LOG, uploadId, e);
             }
         }
     }
@@ -240,7 +241,7 @@ public final class UploadOwnershipUtils {
             try {
                 lock.unlock();
             } catch (Exception e) {
-                log.warn("释放分片归属锁失败: uploadId={}", uploadId, e);
+                log.warn(UNLOCK_FAILED_LOG, uploadId, e);
             }
         }
     }
