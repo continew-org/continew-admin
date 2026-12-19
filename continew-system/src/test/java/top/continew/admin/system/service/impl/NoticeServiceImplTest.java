@@ -350,6 +350,32 @@ class NoticeServiceImplTest {
     }
 
     @Test
+    void shouldRejectNoticeWithoutExplicitAllScope() {
+        NoticeDO published = oldNotice(NoticeStatusEnum.PUBLISHED, false, null);
+        when(noticeMapper.selectById(1L)).thenReturn(published);
+
+        assertNull(noticeService.getForUser(1L, 1L));
+    }
+
+    @Test
+    void shouldSkipReadLogWhenRowLockMissing() {
+        when(noticeMapper.selectIdByIdForUpdate(1L)).thenReturn(null);
+
+        noticeService.readNotice(1L, 1L);
+
+        verify(noticeMapper, never()).selectById(any());
+        verifyNoInteractions(noticeLogService);
+    }
+
+    @Test
+    void shouldSkipReadNoticeWhenTargetMissing() {
+        noticeService.readNotice(null, 1L);
+        noticeService.readNotice(1L, null);
+
+        verifyNoInteractions(noticeMapper, noticeLogService);
+    }
+
+    @Test
     void shouldWriteReadLogOnlyForVisibleNotice() {
         NoticeDO draft = oldNotice(NoticeStatusEnum.DRAFT, false, NoticeScopeEnum.ALL);
         NoticeDO otherUser = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);

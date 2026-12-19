@@ -20,7 +20,7 @@
         LEFT JOIN sys_message_log AS t2 ON t2.message_id = t1.id <if test="query.userId != null">AND t2.user_id = #{query.userId}</if>
         WHERE t1.deleted = 0
         <if test="query.userId != null">
-            AND (t2.is_deleted IS NULL OR t2.is_deleted = 0)
+            AND t2.is_deleted IS NOT TRUE
             <choose>
                 <when test="_databaseId == 'mysql'">
                     AND (t1.scope = 1 OR (t1.scope = 2 AND JSON_CONTAINS(t1.users, CONCAT('"', #{query.userId}, '"'))))
@@ -28,6 +28,7 @@
                 <when test="_databaseId == 'pgsql'">
                     AND (t1.scope = 1 OR (t1.scope = 2 AND t1.users::jsonb @> jsonb_build_array(#{query.userId}::text)))
                 </when>
+                <otherwise>AND 1 = 0</otherwise>
             </choose>
         </if>
         <if test="query.title != null and query.title != ''">
@@ -56,7 +57,7 @@
         LEFT JOIN sys_message_log AS t2 ON t2.message_id = t1.id AND t2.user_id = #{userId}
         WHERE t1.deleted = 0
           AND t1.id = #{id}
-          AND (t2.is_deleted IS NULL OR t2.is_deleted = 0)
+          AND t2.is_deleted IS NOT TRUE
         <choose>
             <when test="_databaseId == 'mysql'">
                 AND (t1.scope = 1 OR (t1.scope = 2 AND JSON_CONTAINS(t1.users, CONCAT('"', #{userId}, '"'))))
@@ -64,12 +65,13 @@
             <when test="_databaseId == 'pgsql'">
                 AND (t1.scope = 1 OR (t1.scope = 2 AND t1.users::jsonb @> jsonb_build_array(#{userId}::text)))
             </when>
+            <otherwise>AND 1 = 0</otherwise>
         </choose>
     </select>
 
-    <select id="selectUnreadListByUserIdForUpdate" resultType="top.continew.admin.system.model.entity.MessageDO">
+    <select id="selectUnreadIdsByUserIdForUpdate" resultType="java.lang.Long">
         SELECT
-            t1.*
+            t1.id
         FROM sys_message AS t1
         LEFT JOIN sys_message_log AS t2 ON t2.message_id = t1.id AND t2.user_id = #{userId}
         WHERE t1.deleted = 0
@@ -84,8 +86,9 @@
             <when test="_databaseId == 'pgsql'">
                 AND (t1.scope = 1 OR (t1.scope = 2 AND t1.users::jsonb @> jsonb_build_array(#{userId}::text)))
             </when>
+            <otherwise>AND 1 = 0</otherwise>
         </choose>
-        AND (t2.is_deleted IS NULL OR t2.is_deleted = 0)
+        AND t2.is_deleted IS NOT TRUE
         AND t2.read_time IS NULL
         ORDER BY t1.id
         FOR UPDATE OF t1
@@ -102,10 +105,11 @@
                 AND (t1.scope = 1 OR (t1.scope = 2 AND JSON_CONTAINS(t1.users, CONCAT('"', #{userId}, '"'))))
             </when>
             <when test="_databaseId == 'pgsql'">
-                AND (t1.scope = 1 OR (t1.scope = 2 AND t1.users::jsonb @> jsonb_build_array(#{userId}::text) ))
+                AND (t1.scope = 1 OR (t1.scope = 2 AND t1.users::jsonb @> jsonb_build_array(#{userId}::text)))
             </when>
+            <otherwise>AND 1 = 0</otherwise>
         </choose>
-        AND (t2.is_deleted IS NULL OR t2.is_deleted = 0)
+        AND t2.is_deleted IS NOT TRUE
         AND t2.read_time IS NULL
         <if test="type != null">
             AND t1.type = #{type}
@@ -126,6 +130,7 @@
             <when test="_databaseId == 'pgsql'">
                 AND (t1.scope = 1 OR (t1.scope = 2 AND t1.users::jsonb @> jsonb_build_array(#{userId}::text)))
             </when>
+            <otherwise>AND 1 = 0</otherwise>
         </choose>
         ORDER BY t1.id
         FOR UPDATE

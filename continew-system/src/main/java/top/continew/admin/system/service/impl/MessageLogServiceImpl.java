@@ -26,6 +26,7 @@ import top.continew.admin.system.service.MessageLogService;
 import top.continew.starter.core.util.CollUtils;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,6 +44,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class MessageLogServiceImpl implements MessageLogService {
 
+    private static final int BATCH_SIZE = 500;
+
     private final MessageLogMapper baseMapper;
 
     @Override
@@ -51,30 +54,33 @@ public class MessageLogServiceImpl implements MessageLogService {
         if (CollUtil.isEmpty(targetIds)) {
             return;
         }
-        Map<Long, MessageLogDO> existingLogs = listLogs(targetIds, userId).stream()
-            .collect(
-                Collectors.toMap(MessageLogDO::getMessageId, Function.identity(), (a, b) -> a));
         LocalDateTime now = LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID);
-        List<Long> unreadIds = existingLogs.values()
-            .stream()
-            .filter(log -> !Boolean.TRUE.equals(log.getIsDeleted()) && log.getReadTime() == null)
-            .map(MessageLogDO::getMessageId)
-            .toList();
-        if (CollUtil.isNotEmpty(unreadIds)) {
-            baseMapper.lambdaUpdate()
-                .set(MessageLogDO::getReadTime, now)
-                .in(MessageLogDO::getMessageId, unreadIds)
-                .eq(MessageLogDO::getUserId, userId)
-                .eq(MessageLogDO::getIsDeleted, false)
-                .isNull(MessageLogDO::getReadTime)
-                .update();
-        }
-        List<Long> absentIds = targetIds.stream()
-            .filter(messageId -> !existingLogs.containsKey(messageId))
-            .toList();
-        if (CollUtil.isNotEmpty(absentIds)) {
-            baseMapper.insert(CollUtils.mapToList(absentIds,
-                messageId -> new MessageLogDO(messageId, userId, now, Boolean.FALSE)));
+        for (List<Long> batch : partition(targetIds)) {
+            Map<Long, MessageLogDO> existingLogs = listLogs(batch, userId).stream()
+                .collect(
+                    Collectors.toMap(MessageLogDO::getMessageId, Function.identity(), (a, b) -> a));
+            List<Long> unreadIds = existingLogs.values()
+                .stream()
+                .filter(log -> !Boolean.TRUE.equals(log.getIsDeleted())
+                    && log.getReadTime() == null)
+                .map(MessageLogDO::getMessageId)
+                .toList();
+            if (CollUtil.isNotEmpty(unreadIds)) {
+                baseMapper.lambdaUpdate()
+                    .set(MessageLogDO::getReadTime, now)
+                    .in(MessageLogDO::getMessageId, unreadIds)
+                    .eq(MessageLogDO::getUserId, userId)
+                    .eq(MessageLogDO::getIsDeleted, false)
+                    .isNull(MessageLogDO::getReadTime)
+                    .update();
+            }
+            List<Long> absentIds = batch.stream()
+                .filter(messageId -> !existingLogs.containsKey(messageId))
+                .toList();
+            if (CollUtil.isNotEmpty(absentIds)) {
+                baseMapper.insert(CollUtils.mapToList(absentIds,
+                    messageId -> new MessageLogDO(messageId, userId, now, Boolean.FALSE)));
+            }
         }
     }
 
@@ -84,28 +90,30 @@ public class MessageLogServiceImpl implements MessageLogService {
         if (CollUtil.isEmpty(targetIds)) {
             return;
         }
-        List<MessageLogDO> existingLogs = listLogs(targetIds, userId);
-        Map<Long, MessageLogDO> existingMap = existingLogs.stream()
-            .collect(
-                Collectors.toMap(MessageLogDO::getMessageId, Function.identity(), (a, b) -> a));
-        List<Long> activeIds = existingLogs.stream()
-            .filter(log -> !Boolean.TRUE.equals(log.getIsDeleted()))
-            .map(MessageLogDO::getMessageId)
-            .toList();
-        if (CollUtil.isNotEmpty(activeIds)) {
-            baseMapper.lambdaUpdate()
-                .set(MessageLogDO::getIsDeleted, true)
-                .in(MessageLogDO::getMessageId, activeIds)
-                .eq(MessageLogDO::getUserId, userId)
-                .eq(MessageLogDO::getIsDeleted, false)
-                .update();
-        }
-        List<Long> absentIds = targetIds.stream()
-            .filter(messageId -> !existingMap.containsKey(messageId))
-            .toList();
-        if (CollUtil.isNotEmpty(absentIds)) {
-            baseMapper.insert(CollUtils.mapToList(absentIds,
-                messageId -> new MessageLogDO(messageId, userId, null, Boolean.TRUE)));
+        for (List<Long> batch : partition(targetIds)) {
+            List<MessageLogDO> existingLogs = listLogs(batch, userId);
+            Map<Long, MessageLogDO> existingMap = existingLogs.stream()
+                .collect(
+                    Collectors.toMap(MessageLogDO::getMessageId, Function.identity(), (a, b) -> a));
+            List<Long> activeIds = existingLogs.stream()
+                .filter(log -> !Boolean.TRUE.equals(log.getIsDeleted()))
+                .map(MessageLogDO::getMessageId)
+                .toList();
+            if (CollUtil.isNotEmpty(activeIds)) {
+                baseMapper.lambdaUpdate()
+                    .set(MessageLogDO::getIsDeleted, true)
+                    .in(MessageLogDO::getMessageId, activeIds)
+                    .eq(MessageLogDO::getUserId, userId)
+                    .eq(MessageLogDO::getIsDeleted, false)
+                    .update();
+            }
+            List<Long> absentIds = batch.stream()
+                .filter(messageId -> !existingMap.containsKey(messageId))
+                .toList();
+            if (CollUtil.isNotEmpty(absentIds)) {
+                baseMapper.insert(CollUtils.mapToList(absentIds,
+                    messageId -> new MessageLogDO(messageId, userId, null, Boolean.TRUE)));
+            }
         }
     }
 
@@ -121,5 +129,16 @@ public class MessageLogServiceImpl implements MessageLogService {
             .in(MessageLogDO::getMessageId, messageIds)
             .eq(MessageLogDO::getUserId, userId)
             .list();
+    }
+
+    private List<List<Long>> partition(List<Long> ids) {
+        if (ids.size() <= BATCH_SIZE) {
+            return List.of(ids);
+        }
+        List<List<Long>> batches = new ArrayList<>();
+        for (int i = 0; i < ids.size(); i += BATCH_SIZE) {
+            batches.add(ids.subList(i, Math.min(i + BATCH_SIZE, ids.size())));
+        }
+        return batches;
     }
 }

@@ -108,6 +108,21 @@ class MessageLogMigrationIntegrationTest extends BaseIntegrationTest {
             assertThat(countChangesets(tempJdbc)).isEqualTo(appliedCount);
             assertThat(changesetChecksum(tempJdbc)).isEqualTo(appliedChecksum);
             assertThat(columnCount(tempJdbc)).isEqualTo(1);
+
+            // DDL 成功但变更集登记丢失：列已存在时前置条件应阻止重复 DDL 并保留数据
+            tempJdbc.update("DELETE FROM `DATABASECHANGELOG` WHERE `ID` = ? AND `AUTHOR` = ? "
+                + "AND `FILENAME` = ?", CHANGESET_ID, CHANGESET_AUTHOR, CHANGESET_FILE);
+            tempJdbc.update("UPDATE `sys_message_log` SET `is_deleted` = 1 "
+                + "WHERE `message_id` = 990001");
+            updateSchema(tempUrl, rootUser, hikari.getPassword());
+            assertThat(countChangesets(tempJdbc)).isEqualTo(appliedCount - 1);
+            assertThat(columnCount(tempJdbc)).isEqualTo(1);
+            assertThat(tempJdbc.queryForObject(
+                "SELECT `is_deleted` FROM `sys_message_log` WHERE `message_id` = 990001",
+                Integer.class)).as("前置条件跳过不得重建列或重置个人删除状态").isEqualTo(1);
+            updateSchema(tempUrl, rootUser, hikari.getPassword());
+            assertThat(countChangesets(tempJdbc)).isEqualTo(appliedCount - 1);
+            assertThat(columnCount(tempJdbc)).isEqualTo(1);
         } finally {
             executeAsRoot(rawUrl, rootUser, hikari.getPassword(),
                 "DROP DATABASE IF EXISTS `" + databaseName + "`");

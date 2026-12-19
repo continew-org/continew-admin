@@ -37,6 +37,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.mapper.MessageMapper;
 import top.continew.admin.system.model.entity.MessageDO;
@@ -84,6 +86,9 @@ class MessageServiceImplTest {
 
     @AfterEach
     void tearDown() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
         webSocketUtilsMock.close();
         stpUtilMock.close();
         springUtilMock.close();
@@ -129,10 +134,7 @@ class MessageServiceImplTest {
 
     @Test
     void shouldReadAllUnreadWhenIdsEmpty() {
-        MessageDO unread = new MessageDO();
-        unread.setId(5L);
-        when(messageMapper.selectUnreadListByUserIdForUpdate(1L, null))
-            .thenReturn(List.of(unread));
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, null)).thenReturn(List.of(5L));
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(0L);
         stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L)).thenReturn(List.of("t1"));
 
@@ -144,18 +146,45 @@ class MessageServiceImplTest {
 
     @Test
     void shouldReadOnlyRequestedUnreadMessagesWithinRecipient() {
-        MessageDO unread = new MessageDO();
-        unread.setId(6L);
-        when(messageMapper.selectUnreadListByUserIdForUpdate(1L, List.of(6L, 7L)))
-            .thenReturn(List.of(unread));
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(6L, 7L)))
+            .thenReturn(List.of(6L));
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(2L);
         stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L)).thenReturn(List.of("t1"));
 
         messageService.readMessage(List.of(7L, 6L, 6L), 1L);
 
-        verify(messageMapper).selectUnreadListByUserIdForUpdate(1L, List.of(6L, 7L));
+        verify(messageMapper).selectUnreadIdsByUserIdForUpdate(1L, List.of(6L, 7L));
         verify(messageLogService).addWithUserId(List.of(6L), 1L);
         webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "2"));
+    }
+
+    @Test
+    void shouldPushUnreadCountAfterTransactionCommit() {
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, null)).thenReturn(List.of(5L));
+        when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(4L);
+        stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L)).thenReturn(List.of("t1"));
+        TransactionSynchronizationManager.initSynchronization();
+
+        messageService.readMessage(List.of(), 1L);
+
+        verify(messageMapper, never()).selectUnreadCountByUserIdAndType(1L, null);
+        webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "4"), never());
+        List<TransactionSynchronization> synchronizations =
+            TransactionSynchronizationManager.getSynchronizations();
+        synchronizations.forEach(TransactionSynchronization::afterCommit);
+        webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "4"));
+    }
+
+    @Test
+    void shouldNotPushUnreadCountWhenTransactionRollsBack() {
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, null)).thenReturn(List.of(5L));
+        TransactionSynchronizationManager.initSynchronization();
+
+        messageService.readMessage(List.of(), 1L);
+        TransactionSynchronizationManager.clearSynchronization();
+
+        verify(messageMapper, never()).selectUnreadCountByUserIdAndType(1L, null);
+        webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "4"), never());
     }
 
     @Test
@@ -202,6 +231,8 @@ class MessageServiceImplTest {
     void shouldMarkOwnMessagesDeletedWithoutDeletingSharedMessage() {
         when(messageMapper.selectRecipientMessageIdsByIdsForUpdate(7L, List.of(1L, 2L, 3L)))
             .thenReturn(List.of(1L, 3L));
+        when(messageMapper.selectUnreadCountByUserIdAndType(7L, null)).thenReturn(0L);
+        stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(7L)).thenReturn(List.of("d1"));
 
         messageService.delete(List.of(3L, 1L, 2L, 1L), 7L);
 
@@ -209,6 +240,7 @@ class MessageServiceImplTest {
         verify(messageLogService).deleteByUserId(List.of(1L, 3L), 7L);
         verify(messageMapper, never()).deleteByIds(anyList());
         verify(messageMapper, never()).deleteById(any());
+        webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("d1", "0"));
     }
 
     @Test

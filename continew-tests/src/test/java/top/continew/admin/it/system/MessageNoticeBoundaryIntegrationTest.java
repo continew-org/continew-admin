@@ -23,6 +23,7 @@ import cn.dev33.satoken.context.SaTokenContext;
 import cn.dev33.satoken.context.SaTokenContextForThreadLocal;
 import cn.dev33.satoken.context.mock.SaTokenContextMockUtil;
 import cn.hutool.json.JSONUtil;
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,10 @@ import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -47,6 +52,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.sql.DataSource;
 
 /**
  * 消息与公告接收端数据边界集成测试（L2）
@@ -76,6 +82,9 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private DataSource dataSource;
+
     private String probePrefix;
     private SaTokenContext originalSaTokenContext;
 
@@ -100,6 +109,8 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         jdbcTemplate.update("DELETE FROM sys_notice_log WHERE notice_id IN "
             + "(SELECT id FROM sys_notice WHERE title LIKE ? ESCAPE '!')", pattern);
         jdbcTemplate.update("DELETE FROM sys_notice WHERE title LIKE ? ESCAPE '!'", pattern);
+        jdbcTemplate.update("DELETE FROM sys_message_log WHERE user_id IN (?, ?)", USER_A, USER_B);
+        jdbcTemplate.update("DELETE FROM sys_notice_log WHERE user_id IN (?, ?)", USER_A, USER_B);
     }
 
     @Test
@@ -116,7 +127,21 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
             insertMessage(probePrefix + "_m_other_" + suffix, NoticeScopeEnum.USER,
                 List.of(String.valueOf(USER_B)));
 
+        // 删除前正例对照：A 可查全员与多人消息，不可查他人专属消息
+        assertThat(detail(allMessageId, USER_A)).isNotNull();
+        assertThat(detail(multiMessageId, USER_A)).isNotNull();
+        assertThat(detail(otherOnlyMessageId, USER_A)).isNull();
+        assertThat(pageIds(USER_A)).contains(allMessageId, multiMessageId)
+            .doesNotContain(otherOnlyMessageId);
+        assertThat(unreadCount(USER_A)).isEqualTo(unreadBeforeA + 2);
+        // A 先读多人消息并留下已读时间，验证删除已读记录时保留读取时间
+        run(() -> messageService.readMessage(List.of(multiMessageId), USER_A));
         run(() -> messageService.readMessage(List.of(multiMessageId), USER_B));
+        LocalDateTime aReadTime = logReadTime(multiMessageId, USER_A);
+        assertThat(aReadTime).isNotNull();
+        assertThat(unreadCount(USER_A)).isEqualTo(unreadBeforeA + 1);
+        assertThat(unreadCount(USER_B)).isEqualTo(unreadBeforeB + 2);
+
         run(() -> messageService.delete(
             List.of(allMessageId, multiMessageId, otherOnlyMessageId), USER_A));
         // 重复删除保持幂等，不因无日志或已删除日志产生额外影响
@@ -126,8 +151,10 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         assertThat(messageRowExists(multiMessageId)).isTrue();
         assertThat(messageRowExists(otherOnlyMessageId)).isTrue();
         assertThat(logDeleted(allMessageId, USER_A)).as("A 删除未读全员消息应写入个人删除状态").isTrue();
-        assertThat(logHasReadTime(allMessageId, USER_A)).as("删除未读消息不应伪造已读时间").isFalse();
+        assertThat(logReadTime(allMessageId, USER_A)).as("删除未读消息不应伪造已读时间").isNull();
         assertThat(logDeleted(multiMessageId, USER_A)).isTrue();
+        assertThat(logReadTime(multiMessageId, USER_A)).as("删除已读消息应保留原已读时间")
+            .isEqualTo(aReadTime);
         assertThat(logDeleted(multiMessageId, USER_B)).as("其他收件人的已读记录不得被清理").isFalse();
         assertThat(logHasReadTime(multiMessageId, USER_B)).isTrue();
         assertThat(logCount(otherOnlyMessageId, USER_A)).as("非收件人删除不得写入日志").isZero();
@@ -141,13 +168,15 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         assertThat(unreadCount(USER_A)).isEqualTo(unreadBeforeA);
         assertThat(unreadCount(USER_B)).isEqualTo(unreadBeforeB + 2);
 
-        // 已读与全部已读不得复活 A 的个人已删除记录
+        // 已读与全部已读不得复活 A 的个人已删除记录，也不得改写已删除记录的读取时间
         run(() -> {
             messageService.readMessage(List.of(allMessageId, multiMessageId), USER_A);
             messageService.readMessage(null, USER_A);
         });
         assertThat(logDeleted(allMessageId, USER_A)).isTrue();
         assertThat(logDeleted(multiMessageId, USER_A)).isTrue();
+        assertThat(logReadTime(allMessageId, USER_A)).isNull();
+        assertThat(logReadTime(multiMessageId, USER_A)).isEqualTo(aReadTime);
         assertThat(logCount(otherOnlyMessageId, USER_A)).isZero();
 
         // B 侧数据保持可读，共享消息本体未被个人删除影响
@@ -159,31 +188,20 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void concurrentReadAndDeleteShouldNotResurrectPersonalDeletedMessage() throws Exception {
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
-            for (int i = 0; i < 10; i++) {
-                long messageId =
-                    insertMessage(probePrefix + "_m_race_" + i + "_" + System.nanoTime(),
-                        NoticeScopeEnum.USER, List.of(String.valueOf(USER_A)));
-                CountDownLatch ready = new CountDownLatch(2);
-                CountDownLatch start = new CountDownLatch(1);
-                Future<?> readFuture = pool.submit(() -> runRace(ready, start,
-                    () -> messageService.readMessage(List.of(messageId), USER_A)));
-                Future<?> deleteFuture = pool.submit(() -> runRace(ready, start,
-                    () -> messageService.delete(List.of(messageId), USER_A)));
-                assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
-                start.countDown();
-                readFuture.get(10, TimeUnit.SECONDS);
-                deleteFuture.get(10, TimeUnit.SECONDS);
+        for (int i = 0; i < 10; i++) {
+            long messageId =
+                insertMessage(probePrefix + "_m_race_" + i + "_" + System.nanoTime(),
+                    NoticeScopeEnum.USER, List.of(String.valueOf(USER_A)));
+            runConcurrentWhileRowLocked("sys_message",
+                "SELECT id FROM sys_message WHERE id = ? FOR UPDATE", messageId,
+                () -> messageService.readMessage(List.of(messageId), USER_A),
+                () -> messageService.delete(List.of(messageId), USER_A));
 
-                assertThat(logCount(messageId, USER_A)).isEqualTo(1);
-                assertThat(logDeleted(messageId, USER_A)).as("并发已读与删除后最终必须保持删除状态")
-                    .isTrue();
-                assertThat(detail(messageId, USER_A)).isNull();
-                assertThat(messageRowExists(messageId)).isTrue();
-            }
-        } finally {
-            pool.shutdownNow();
+            assertThat(logCount(messageId, USER_A)).isEqualTo(1);
+            assertThat(logDeleted(messageId, USER_A)).as("并发已读与删除后最终必须保持删除状态")
+                .isTrue();
+            assertThat(detail(messageId, USER_A)).isNull();
+            assertThat(messageRowExists(messageId)).isTrue();
         }
     }
 
@@ -236,21 +254,11 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
     void concurrentNoticeReadShouldKeepSingleLog() throws Exception {
         long noticeId = insertNotice(probePrefix + "_n_race_" + System.nanoTime(),
             NoticeStatusEnum.PUBLISHED, NoticeScopeEnum.ALL, null);
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
-            CountDownLatch ready = new CountDownLatch(2);
-            CountDownLatch start = new CountDownLatch(1);
-            Future<?> firstFuture = pool.submit(() -> runRace(ready, start,
-                () -> noticeService.readNotice(noticeId, USER_A)));
-            Future<?> secondFuture = pool.submit(() -> runRace(ready, start,
-                () -> noticeService.readNotice(noticeId, USER_A)));
-            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
-            start.countDown();
-            firstFuture.get(10, TimeUnit.SECONDS);
-            secondFuture.get(10, TimeUnit.SECONDS);
-        } finally {
-            pool.shutdownNow();
-        }
+        runConcurrentWhileRowLocked("sys_notice",
+            "SELECT id FROM sys_notice WHERE id = ? FOR UPDATE", noticeId,
+            () -> noticeService.readNotice(noticeId, USER_A),
+            () -> noticeService.readNotice(noticeId, USER_A));
+
         assertThat(noticeLogCount(noticeId, USER_A)).isEqualTo(1);
     }
 
@@ -266,16 +274,83 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
 
     private long insertNotice(String title, NoticeStatusEnum status, NoticeScopeEnum scope,
         List<String> users) {
+        LocalDateTime publishTime = NoticeStatusEnum.PENDING.equals(status)
+            ? LocalDateTime.now().plusDays(1)
+            : LocalDateTime.now();
         jdbcTemplate.update(
             "INSERT INTO sys_notice (title, content, type, notice_scope, notice_users, "
                 + "notice_methods, is_timing, publish_time, is_top, status, create_user, "
                 + "create_time, deleted, tenant_id) "
-                + "VALUES (?, ?, '1', ?, ?, '[2]', b'0', NOW(), b'0', ?, 1, NOW(), 0, ?)",
+                + "VALUES (?, ?, '1', ?, ?, '[2]', b'0', ?, b'0', ?, 1, NOW(), 0, ?)",
             title, "probe notice", scope.getValue(),
-            users == null ? null : JSONUtil.toJsonStr(users), status.getValue(),
+            users == null ? null : JSONUtil.toJsonStr(users), publishTime, status.getValue(),
             DEFAULT_TENANT_ID);
         return jdbcTemplate.queryForObject("SELECT id FROM sys_notice WHERE title = ?", Long.class,
             title);
+    }
+
+    private void runConcurrentWhileRowLocked(String table, String lockSql, long id,
+        Runnable firstAction, Runnable secondAction) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try (Connection lockConnection = openRootConnection();
+            Connection monitorConnection = openRootConnection()) {
+            lockConnection.setAutoCommit(false);
+            try (PreparedStatement statement = lockConnection.prepareStatement(lockSql)) {
+                statement.setLong(1, id);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    assertThat(resultSet.next()).isTrue();
+                }
+            }
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            Future<?> firstFuture =
+                pool.submit(() -> runRace(ready, start, firstAction));
+            Future<?> secondFuture =
+                pool.submit(() -> runRace(ready, start, secondAction));
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            try {
+                awaitRecordLockWaiters(monitorConnection, table, id, 2);
+            } finally {
+                lockConnection.commit();
+            }
+            firstFuture.get(10, TimeUnit.SECONDS);
+            secondFuture.get(10, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private Connection openRootConnection() throws Exception {
+        HikariDataSource hikari = dataSource.unwrap(HikariDataSource.class);
+        String rawUrl = hikari.getJdbcUrl().replaceFirst("^jdbc:p6spy:", "jdbc:");
+        return java.sql.DriverManager.getConnection(rawUrl, "root", hikari.getPassword());
+    }
+
+    private void awaitRecordLockWaiters(Connection monitorConnection, String table, long id,
+        int expected) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            try (PreparedStatement statement = monitorConnection.prepareStatement(
+                "SELECT COUNT(DISTINCT w.REQUESTING_ENGINE_LOCK_ID) "
+                    + "FROM performance_schema.data_lock_waits AS w "
+                    + "JOIN performance_schema.data_locks AS l "
+                    + "ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID "
+                    + "WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME = ? "
+                    + "AND l.ENGINE_LOCK_ID IN (SELECT ENGINE_LOCK_ID "
+                    + "FROM performance_schema.data_locks WHERE OBJECT_SCHEMA = DATABASE() "
+                    + "AND OBJECT_NAME = ? AND LOCK_TYPE = 'RECORD')")) {
+                statement.setString(1, table);
+                statement.setString(2, table);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (resultSet.next() && resultSet.getInt(1) >= expected) {
+                        return;
+                    }
+                }
+            }
+            Thread.sleep(10);
+        }
+        throw new AssertionError("等待数据库行锁竞争超时: " + table + "#" + id);
     }
 
     private void run(Runnable action) {
@@ -346,6 +421,13 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
             "SELECT is_deleted FROM sys_message_log WHERE message_id = ? AND user_id = ?",
             Integer.class, messageId, userId);
         return value != null && value == 1;
+    }
+
+    private LocalDateTime logReadTime(long messageId, Long userId) {
+        List<LocalDateTime> readTimes = jdbcTemplate.query(
+            "SELECT read_time FROM sys_message_log WHERE message_id = ? AND user_id = ?",
+            (rs, rowNum) -> rs.getObject("read_time", LocalDateTime.class), messageId, userId);
+        return readTimes.isEmpty() ? null : readTimes.get(0);
     }
 
     private boolean logHasReadTime(long messageId, Long userId) {

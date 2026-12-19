@@ -223,8 +223,11 @@ public class NoticeServiceImpl extends
         if (notice == null || !NoticeStatusEnum.PUBLISHED.equals(notice.getStatus())) {
             return false;
         }
-        return !NoticeScopeEnum.USER.equals(notice.getNoticeScope())
-            || CollUtil.contains(notice.getNoticeUsers(), userId.toString());
+        if (NoticeScopeEnum.ALL.equals(notice.getNoticeScope())) {
+            return true;
+        }
+        return NoticeScopeEnum.USER.equals(notice.getNoticeScope()) && CollUtil
+            .contains(notice.getNoticeUsers(), userId.toString());
     }
 
     @Override

@@ -56,14 +56,14 @@ public interface MessageMapper extends BaseMapper<MessageDO> {
         @Param("userId") Long userId);
 
     /**
-     * 按 ID 升序锁定当前用户的未读消息
+     * 按 ID 升序锁定当前用户的未读消息 ID
      *
      * @param userId 用户 ID
      * @param ids    消息 ID 列表（为空则查询全部未读消息）
-     * @return 未读消息列表
+     * @return 未读消息 ID 列表
      * @since 5.0.0
      */
-    List<MessageDO> selectUnreadListByUserIdForUpdate(@Param("userId") Long userId,
+    List<Long> selectUnreadIdsByUserIdForUpdate(@Param("userId") Long userId,
         @Param("ids") List<Long> ids);
 
     /**

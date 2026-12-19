@@ -26,6 +26,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -45,6 +46,7 @@ import top.continew.admin.system.model.entity.MessageLogDO;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.IntStream;
 
 /**
  * 消息日志业务单元测试。
@@ -104,7 +106,14 @@ class MessageLogServiceImplTest {
         messageLogService.addWithUserId(List.of(1L, 2L), USER_ID);
 
         verify(messageLogMapper).update(isNull(), any());
-        verify(messageLogMapper).insert(anyCollection());
+        ArgumentCaptor<List<MessageLogDO>> insertCaptor = forMessageLogs();
+        verify(messageLogMapper).insert(insertCaptor.capture());
+        assertEquals(1, insertCaptor.getValue().size());
+        MessageLogDO inserted = insertCaptor.getValue().get(0);
+        assertEquals(2L, inserted.getMessageId());
+        assertEquals(USER_ID, inserted.getUserId());
+        assertFalse(inserted.getIsDeleted());
+        assertTrue(inserted.getReadTime() != null);
         // 仅对已存在且未删除的未读记录补写读取时间，缺失记录走插入
         String whereSql = updateChain.getWrapper().getCustomSqlSegment();
         assertTrue(whereSql.contains("message_id IN"), whereSql);
@@ -159,13 +168,30 @@ class MessageLogServiceImplTest {
         messageLogService.deleteByUserId(List.of(1L, 2L), USER_ID);
 
         verify(messageLogMapper).update(isNull(), any());
-        verify(messageLogMapper).insert(anyCollection());
+        ArgumentCaptor<List<MessageLogDO>> insertCaptor = forMessageLogs();
+        verify(messageLogMapper).insert(insertCaptor.capture());
+        assertEquals(1, insertCaptor.getValue().size());
+        MessageLogDO inserted = insertCaptor.getValue().get(0);
+        assertEquals(2L, inserted.getMessageId());
+        assertEquals(USER_ID, inserted.getUserId());
+        assertTrue(inserted.getIsDeleted());
+        assertNull(inserted.getReadTime());
         assertTrue(updateChain.getWrapper().getSqlSet().contains("is_deleted"),
             updateChain.getWrapper().getSqlSet());
         String whereSql = updateChain.getWrapper().getCustomSqlSegment();
         assertTrue(whereSql.contains("message_id IN"), whereSql);
         assertTrue(whereSql.contains("user_id"), whereSql);
         assertTrue(whereSql.contains("is_deleted"), whereSql);
+    }
+
+    @Test
+    void shouldBatchLargeReadLogWrites() {
+        stubExistingLogs(List.of());
+        List<Long> ids = IntStream.rangeClosed(1, 501).mapToObj(Long::valueOf).toList();
+
+        messageLogService.addWithUserId(ids, USER_ID);
+
+        verify(messageLogMapper, times(2)).insert(anyCollection());
     }
 
     @Test

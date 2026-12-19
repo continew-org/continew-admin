@@ -38,7 +38,6 @@ import top.continew.admin.system.model.resp.message.MessageTypeUnreadResp;
 import top.continew.admin.system.model.resp.message.MessageUnreadResp;
 import top.continew.admin.system.service.MessageLogService;
 import top.continew.admin.system.service.MessageService;
-import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
 import top.continew.starter.messaging.websocket.util.WebSocketUtils;
@@ -46,6 +45,7 @@ import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 消息业务实现
@@ -58,8 +58,11 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class MessageServiceImpl implements MessageService {
 
+    private static final int BATCH_SIZE = 500;
+
     private final MessageMapper baseMapper;
     private final MessageLogService messageLogService;
+    private final ConcurrentHashMap<Long, Object> unreadPushLocks = new ConcurrentHashMap<>();
 
     @Override
     @AutoOperate(type = MessageResp.class, on = "list")
@@ -92,16 +95,18 @@ public class MessageServiceImpl implements MessageService {
             }
         }
         // 与个人删除共用消息行锁，避免读取/已读写入在并发删除后把记录重新插入
-        List<MessageDO> unreadMessages = baseMapper.selectUnreadListByUserIdForUpdate(userId,
-            targetIds);
-        List<Long> unreadIds = CollUtils.mapToList(unreadMessages, MessageDO::getId);
-        messageLogService.addWithUserId(unreadIds, userId);
-        String unreadCount = String.valueOf(baseMapper.selectUnreadCountByUserIdAndType(userId,
-            null));
-        // 遍历该用户全部在线令牌推送未读数：多会话并发时仅取最新令牌会遗漏其余会话；
-        // sendMessageToAll 覆盖同一令牌下多标签页的全部连接
-        TransactionUtils.afterCommit(() -> StpUtil.getTokenValueListByLoginId(userId)
-            .forEach(token -> WebSocketUtils.sendMessageToAll(token, unreadCount)));
+        List<Long> unreadIds = new ArrayList<>();
+        if (targetIds == null) {
+            unreadIds.addAll(baseMapper.selectUnreadIdsByUserIdForUpdate(userId, null));
+        } else {
+            for (List<Long> batch : partition(targetIds)) {
+                unreadIds.addAll(baseMapper.selectUnreadIdsByUserIdForUpdate(userId, batch));
+            }
+        }
+        for (List<Long> batch : partition(unreadIds)) {
+            messageLogService.addWithUserId(batch, userId);
+        }
+        notifyUnreadCountAfterCommit(userId);
     }
 
     @Override
@@ -159,11 +164,46 @@ public class MessageServiceImpl implements MessageService {
             return;
         }
         // 仅标记当前用户有权接收的消息，不删除共享消息本体与其他收件人的记录
-        List<Long> ownIds = baseMapper.selectRecipientMessageIdsByIdsForUpdate(userId,
-            targetIds);
+        List<Long> ownIds = new ArrayList<>();
+        for (List<Long> batch : partition(targetIds)) {
+            ownIds.addAll(baseMapper.selectRecipientMessageIdsByIdsForUpdate(userId, batch));
+        }
         if (CollUtil.isEmpty(ownIds)) {
             return;
         }
-        messageLogService.deleteByUserId(ownIds, userId);
+        for (List<Long> batch : partition(ownIds)) {
+            messageLogService.deleteByUserId(batch, userId);
+        }
+        notifyUnreadCountAfterCommit(userId);
+    }
+
+    private void notifyUnreadCountAfterCommit(Long userId) {
+        TransactionUtils.afterCommit(() -> {
+            Object lock = unreadPushLocks.computeIfAbsent(userId, key -> new Object());
+            synchronized (lock) {
+                String unreadCount = String.valueOf(
+                    baseMapper.selectUnreadCountByUserIdAndType(userId, null));
+                List<String> tokens = StpUtil.getTokenValueListByLoginId(userId);
+                if (CollUtil.isNotEmpty(tokens)) {
+                    // 遍历该用户全部在线令牌推送未读数：多会话并发时仅取最新令牌会遗漏其余会话；
+                    // sendMessageToAll 覆盖同一令牌下多标签页的全部连接
+                    tokens.forEach(token -> WebSocketUtils.sendMessageToAll(token, unreadCount));
+                }
+            }
+        });
+    }
+
+    private List<List<Long>> partition(List<Long> ids) {
+        if (CollUtil.isEmpty(ids)) {
+            return List.of();
+        }
+        if (ids.size() <= BATCH_SIZE) {
+            return List.of(ids);
+        }
+        List<List<Long>> batches = new ArrayList<>();
+        for (int i = 0; i < ids.size(); i += BATCH_SIZE) {
+            batches.add(ids.subList(i, Math.min(i + BATCH_SIZE, ids.size())));
+        }
+        return batches;
     }
 }
