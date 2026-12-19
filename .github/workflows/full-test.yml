@@ -32,7 +32,7 @@ jobs:
       # 1、检出源码（runner 工作区为全新 checkout，脚本均基于自身位置解析路径，无需特殊处理）
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # 2、构建基线 JDK 25（同 ci.yml：构建基线 25，产物字节码 17）。
+      # 2、构建基线 JDK 25（同 ci.yml：构建基线 25，产物字节码 21）。
       #    不用 actions/setup-java：self-hosted runner 到 codeload.github.com 的 action
       #    归档下载链路不稳（HttpClient 100s × 3 次重试超时），且 setup-java 成功后还要
       #    从 adoptium 下载 JDK。runner 本机已装 JDK 25（mvnw 经 PATH 找到 java），
