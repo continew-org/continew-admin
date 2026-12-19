@@ -251,7 +251,7 @@ public class FileRecorderImpl implements FileRecorder {
                 ? pending.initResp()
                 : this.readMultipartSession(uploadId);
             boolean ownerCreated = pending == null || pending.ownerCreated();
-            this.rollbackMultipartSession(uploadId, session, ownerCreated, md5Key);
+            this.rollbackMultipartSession(uploadId, session, ownerCreated, md5);
             throw new RuntimeException("缓存MD5映射失败", e);
         }
     }
@@ -281,6 +281,29 @@ public class FileRecorderImpl implements FileRecorder {
             log.debug("删除MD5映射: md5={}", md5);
         } catch (Exception e) {
             log.error("删除MD5映射失败: md5={}", md5, e);
+        }
+    }
+
+    /**
+     * 仅当复用映射仍指向指定分片会话时删除
+     *
+     * @param sessionKey 会话复用键
+     * @param uploadId 分片上传 ID
+     * @return 是否删除了匹配的映射
+     * @since 5.0.0
+     */
+    @Override
+    public boolean deleteSessionKeyMapping(String sessionKey, String uploadId) {
+        String mappingKey = UploadOwnershipUtils.resolveUploadIdMappingKey(sessionKey);
+        if (mappingKey == null) {
+            return false;
+        }
+        try {
+            return RedisUtils.getClient().<String, String>getMap(mappingKey)
+                .remove("uploadId", uploadId);
+        } catch (Exception e) {
+            log.warn("删除分片会话复用映射失败: uploadId={}, key={}", uploadId, mappingKey, e);
+            return false;
         }
     }
 
@@ -329,7 +352,7 @@ public class FileRecorderImpl implements FileRecorder {
     }
 
     private void rollbackMultipartSession(String uploadId, MultipartInitResp initResp,
-        boolean ownerCreated, String mappingKey) {
+        boolean ownerCreated, String sessionKey) {
         // 先中止存储侧上传，失败时保留 Redis 会话与归属键，便于后续取消重试清理
         if (!this.abortStorageQuietly(uploadId, initResp)) {
             return;
@@ -338,8 +361,8 @@ public class FileRecorderImpl implements FileRecorder {
             uploadId);
         this.deleteRedisKeyQuietly(MultipartUploadConstants.MULTIPART_METADATA_PREFIX + uploadId,
             uploadId);
-        if (StrUtil.isNotBlank(mappingKey)) {
-            this.deleteRedisKeyQuietly(mappingKey, uploadId);
+        if (StrUtil.isNotBlank(sessionKey)) {
+            this.deleteSessionKeyMapping(sessionKey, uploadId);
         }
         if (ownerCreated) {
             try {

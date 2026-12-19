@@ -18,6 +18,10 @@ package top.continew.admin.it.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 
 import cn.dev33.satoken.SaManager;
 import cn.dev33.satoken.context.SaTokenContext;
@@ -29,6 +33,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -42,6 +49,7 @@ import top.continew.admin.system.constant.MultipartUploadConstants;
 import top.continew.admin.system.enums.FileTypeEnum;
 import top.continew.admin.system.enums.FileUploadProgressStatusEnum;
 import top.continew.admin.system.mapper.FileMapper;
+import top.continew.admin.system.mapper.StorageMapper;
 import top.continew.admin.system.model.entity.FileDO;
 import top.continew.admin.system.model.query.FileQuery;
 import top.continew.admin.system.model.resp.file.FileResp;
@@ -56,6 +64,7 @@ import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.extension.tenant.util.TenantUtils;
+import top.continew.starter.storage.core.FileStorageService;
 import top.continew.starter.storage.domain.model.resp.FilePartInfo;
 import top.continew.starter.storage.domain.model.resp.MultipartInitResp;
 
@@ -508,6 +517,96 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
             fileRecorder.deleteMultipartSession(legacyUploadId);
             Object legacySession = RedisUtils.get(legacyKey);
             assertThat(legacySession).as("无归属会话不得被删除").isNotNull();
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"expected", "other", "missing"})
+    void multipartMappingCleanupShouldOnlyDeleteExpectedUploadId(String mappingState) {
+        String sessionKey = probePrefix + "_conditional_mapping";
+        String uploadId = probePrefix + "_expected_upload";
+        String otherUploadId = probePrefix + "_other_upload";
+        String mappingKey = MultipartUploadConstants.MD5_TO_UPLOAD_ID_PREFIX + TENANT_A + ":"
+            + USER_A + ":" + sessionKey;
+        redisKeys.add(mappingKey);
+        runAs(TENANT_A, USER_A, () -> {
+            if (!"missing".equals(mappingState)) {
+                RedisUtils.hSet(mappingKey, "uploadId",
+                    "expected".equals(mappingState) ? uploadId : otherUploadId);
+                RedisUtils.expire(mappingKey, Duration.ofHours(24));
+            }
+
+            boolean removed = fileRecorder.deleteSessionKeyMapping(sessionKey, uploadId);
+
+            assertThat(removed).isEqualTo("expected".equals(mappingState));
+            if ("other".equals(mappingState)) {
+                assertThat(fileRecorder.getUploadIdBySessionKey(sessionKey))
+                    .isEqualTo(otherUploadId);
+            } else {
+                assertThat(stringRedisTemplate.hasKey(mappingKey)).isFalse();
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void multipartRollbackShouldPreserveNewerSessionMapping(boolean expireFails) {
+        String uploadId = probePrefix + "_rollback_upload";
+        String otherUploadId = probePrefix + "_successful_upload";
+        String sessionKey = probePrefix + "_rollback_mapping";
+        String mappingKey = MultipartUploadConstants.MD5_TO_UPLOAD_ID_PREFIX + TENANT_A + ":"
+            + USER_A + ":" + sessionKey;
+        redisKeys.add(mappingKey);
+        FileStorageService storage = mock(FileStorageService.class);
+        FileRecorderImpl recorder = new FileRecorderImpl(fileMapper, mock(StorageMapper.class),
+            storage);
+        runAs(TENANT_A, USER_A, () -> {
+            MultipartInitResp session = new MultipartInitResp();
+            session.setUploadId(uploadId);
+            session.setPlatform("local");
+            session.setBucket("bucket");
+            session.setPath(uploadId + ".txt");
+            session.setFileMd5("file-md5");
+            recorder.saveMultipartSession(uploadId, session, Map.of("k", "v"));
+            MultipartInitResp otherSession = new MultipartInitResp();
+            otherSession.setUploadId(otherUploadId);
+            otherSession.setPlatform("local");
+            otherSession.setBucket("bucket");
+            otherSession.setPath(otherUploadId + ".txt");
+            otherSession.setFileMd5("file-md5");
+            fileRecorder.saveMultipartSession(otherUploadId, otherSession, Map.of("k", "v"));
+            fileRecorder.setSessionKeyMapping(sessionKey, otherUploadId);
+            IllegalStateException failure = new IllegalStateException("mapping down");
+            try (MockedStatic<RedisUtils> redis = mockStatic(RedisUtils.class,
+                CALLS_REAL_METHODS)) {
+                if (expireFails) {
+                    redis.when(() -> RedisUtils.expire(mappingKey, Duration.ofHours(24)))
+                        .thenAnswer(invocation -> {
+                            RedisUtils.hSet(mappingKey, "uploadId", otherUploadId);
+                            throw failure;
+                        });
+                } else {
+                    redis.when(() -> RedisUtils.hSet(mappingKey, "uploadId", uploadId))
+                        .thenThrow(failure);
+                }
+                RedisUtils.hSet(mappingKey, "uploadId", otherUploadId);
+
+                assertThatThrownBy(() -> recorder.setSessionKeyMapping(sessionKey, uploadId))
+                    .isInstanceOf(RuntimeException.class)
+                    .hasCause(failure);
+            }
+
+            assertThat(fileRecorder.getUploadIdBySessionKey(sessionKey)).isEqualTo(otherUploadId);
+            assertThat(fileRecorder.getMultipartSession(otherUploadId)).isNotNull();
+            assertThat(RedisUtils.<String>hGet(MultipartUploadConstants.MULTIPART_METADATA_PREFIX
+                + otherUploadId, "k")).isEqualTo("v");
+            assertThat(stringRedisTemplate.hasKey(MultipartUploadConstants.MULTIPART_UPLOAD_PREFIX
+                + uploadId)).isFalse();
+            assertThat(stringRedisTemplate.hasKey(MultipartUploadConstants.MULTIPART_OWNER_PREFIX
+                + uploadId)).isFalse();
+            assertThat(stringRedisTemplate.hasKey(MultipartUploadConstants.MULTIPART_METADATA_PREFIX
+                + uploadId)).isFalse();
+            verify(storage).abortMultipartUpload("local", "bucket", uploadId + ".txt", uploadId);
         });
     }
 

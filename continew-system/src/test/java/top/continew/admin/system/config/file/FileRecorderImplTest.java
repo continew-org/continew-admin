@@ -17,6 +17,7 @@
 package top.continew.admin.system.config.file;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -36,8 +37,11 @@ import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapp
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
+import org.redisson.api.RMap;
 import org.redisson.api.RedissonClient;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.system.constant.MultipartUploadConstants;
@@ -241,6 +245,7 @@ class FileRecorderImplTest {
         String md5 = "md5-rollback";
         String mappingKey = MultipartUploadConstants.MD5_TO_UPLOAD_ID_PREFIX + "0:1:" + md5;
         IllegalStateException failure = new IllegalStateException("redis down");
+        RMap<String, String> mapping = this.stubUploadIdMapping(mappingKey);
         try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class);
             MockedStatic<UserContextHolder> user = mockStatic(UserContextHolder.class)) {
             tenant.when(TenantContextHolder::getTenantId).thenReturn(0L);
@@ -258,7 +263,8 @@ class FileRecorderImplTest {
 
             assertSame(failure, exception.getCause());
             this.verifyRollback(uploadId, this.redisUtilsMock);
-            this.redisUtilsMock.verify(() -> RedisUtils.delete(mappingKey));
+            verify(mapping).remove("uploadId", uploadId);
+            this.redisUtilsMock.verify(() -> RedisUtils.delete(mappingKey), never());
         }
     }
 
@@ -268,6 +274,10 @@ class FileRecorderImplTest {
         String md5 = "md5-rollback-expire";
         String mappingKey = MultipartUploadConstants.MD5_TO_UPLOAD_ID_PREFIX + "0:1:" + md5;
         IllegalStateException failure = new IllegalStateException("expire down");
+        RMap<String, String> mapping = this.stubUploadIdMapping(mappingKey);
+        Map<String, String> mappingState = new HashMap<>(Map.of("uploadId", uploadId));
+        when(mapping.remove("uploadId", uploadId))
+            .thenAnswer(invocation -> mappingState.remove("uploadId", uploadId));
         try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class);
             MockedStatic<UserContextHolder> user = mockStatic(UserContextHolder.class)) {
             tenant.when(TenantContextHolder::getTenantId).thenReturn(0L);
@@ -285,7 +295,103 @@ class FileRecorderImplTest {
 
             assertSame(failure, exception.getCause());
             this.verifyRollback(uploadId, this.redisUtilsMock);
-            this.redisUtilsMock.verify(() -> RedisUtils.delete(mappingKey));
+            verify(mapping).remove("uploadId", uploadId);
+            assertTrue(mappingState.isEmpty());
+            this.redisUtilsMock.verify(() -> RedisUtils.delete(mappingKey), never());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldPreserveOtherSessionMappingWhenInitializationFails(boolean expireFails) {
+        String uploadId = "upload-rollback-concurrent";
+        String otherUploadId = "upload-concurrent-success";
+        String sessionKey = "concurrent-session-key";
+        String mappingKey = MultipartUploadConstants.MD5_TO_UPLOAD_ID_PREFIX + "0:1:"
+            + sessionKey;
+        IllegalStateException failure = new IllegalStateException("mapping down");
+        RMap<String, String> mapping = this.stubUploadIdMapping(mappingKey);
+        Map<String, String> mappingState = new HashMap<>(Map.of("uploadId", otherUploadId));
+        when(mapping.remove("uploadId", uploadId))
+            .thenAnswer(invocation -> mappingState.remove("uploadId", uploadId));
+        try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class);
+            MockedStatic<UserContextHolder> user = mockStatic(UserContextHolder.class)) {
+            tenant.when(TenantContextHolder::getTenantId).thenReturn(0L);
+            user.when(UserContextHolder::getUserId).thenReturn(1L);
+            this.redisUtilsMock.when(() -> RedisUtils.setIfAbsent(anyString(), any(), any(
+                Duration.class))).thenReturn(true);
+            if (expireFails) {
+                this.redisUtilsMock.when(() -> RedisUtils.hSet(mappingKey, "uploadId", uploadId))
+                    .thenAnswer(invocation -> {
+                        mappingState.put("uploadId", uploadId);
+                        return null;
+                    });
+                this.redisUtilsMock.when(() -> RedisUtils.expire(eq(mappingKey), any(
+                    Duration.class))).thenAnswer(invocation -> {
+                        mappingState.put("uploadId", otherUploadId);
+                        throw failure;
+                    });
+            } else {
+                this.redisUtilsMock.when(() -> RedisUtils.hSet(mappingKey, "uploadId", uploadId))
+                    .thenThrow(failure);
+            }
+            MultipartInitResp session = buildSession(uploadId);
+            session.setFileMd5("file-md5");
+            this.fileRecorder.saveMultipartSession(uploadId, session, Map.of("k", "v"));
+
+            RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> this.fileRecorder.setSessionKeyMapping(sessionKey, uploadId));
+
+            assertSame(failure, exception.getCause());
+            assertEquals(otherUploadId, mappingState.get("uploadId"));
+            verify(mapping).remove("uploadId", uploadId);
+            this.redisUtilsMock.verify(() -> RedisUtils.delete(mappingKey), never());
+            this.verifyRollback(uploadId, this.redisUtilsMock);
+        }
+    }
+
+    @Test
+    void shouldPreserveOriginalExceptionWhenMappingCleanupFails() {
+        String uploadId = "upload-rollback-mapping-cleanup";
+        String sessionKey = "mapping-cleanup-session-key";
+        String mappingKey = MultipartUploadConstants.MD5_TO_UPLOAD_ID_PREFIX + "0:1:"
+            + sessionKey;
+        IllegalStateException writeFailure = new IllegalStateException("mapping down");
+        RMap<String, String> mapping = this.stubUploadIdMapping(mappingKey);
+        when(mapping.remove("uploadId", uploadId))
+            .thenThrow(new IllegalStateException("cleanup down"));
+        try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class);
+            MockedStatic<UserContextHolder> user = mockStatic(UserContextHolder.class)) {
+            tenant.when(TenantContextHolder::getTenantId).thenReturn(0L);
+            user.when(UserContextHolder::getUserId).thenReturn(1L);
+            this.redisUtilsMock.when(() -> RedisUtils.setIfAbsent(anyString(), any(), any(
+                Duration.class))).thenReturn(true);
+            this.redisUtilsMock.when(() -> RedisUtils.hSet(mappingKey, "uploadId", uploadId))
+                .thenThrow(writeFailure);
+            MultipartInitResp session = buildSession(uploadId);
+            session.setFileMd5("file-md5");
+            this.fileRecorder.saveMultipartSession(uploadId, session, Map.of());
+
+            RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> this.fileRecorder.setSessionKeyMapping(sessionKey, uploadId));
+
+            assertSame(writeFailure, exception.getCause());
+            verify(mapping).remove("uploadId", uploadId);
+            this.redisUtilsMock.verify(() -> RedisUtils.delete(mappingKey), never());
+            this.verifyRollback(uploadId, this.redisUtilsMock);
+        }
+    }
+
+    @Test
+    void shouldNotDeleteMappingWhenOwnerContextMissing() {
+        try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class);
+            MockedStatic<UserContextHolder> user = mockStatic(UserContextHolder.class)) {
+            tenant.when(TenantContextHolder::getTenantId).thenReturn(null);
+            user.when(UserContextHolder::getUserId).thenReturn(1L);
+
+            assertFalse(this.fileRecorder.deleteSessionKeyMapping("session-key", "upload-id"));
+            this.redisUtilsMock.verify(RedisUtils::getClient, never());
+            this.redisUtilsMock.verify(() -> RedisUtils.delete(anyString()), never());
         }
     }
 
@@ -362,6 +468,15 @@ class FileRecorderImplTest {
             verify(this.fileStorageService, never()).abortMultipartUpload(any(), any(), any(),
                 any());
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private RMap<String, String> stubUploadIdMapping(String mappingKey) {
+        RedissonClient client = mock(RedissonClient.class);
+        RMap<String, String> mapping = mock(RMap.class);
+        this.redisUtilsMock.when(RedisUtils::getClient).thenReturn(client);
+        when(client.<String, String>getMap(mappingKey)).thenReturn(mapping);
+        return mapping;
     }
 
     private void verifyRollback(String uploadId, MockedStatic<RedisUtils> redis) {
