@@ -34,6 +34,7 @@ import top.continew.admin.system.service.MultipartUploadService;
 import top.continew.admin.system.service.StorageService;
 import top.continew.admin.system.util.FileNameGenerator;
 import top.continew.admin.system.util.StoragePathValidator;
+import top.continew.admin.system.util.UploadOwnershipUtils;
 import top.continew.starter.core.constant.StringConstants;
 import top.continew.starter.storage.core.FileStorageService;
 import top.continew.starter.storage.domain.model.req.MultipartUploadInitReq;
@@ -54,6 +55,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class MultipartUploadServiceImpl implements MultipartUploadService {
 
+    private static final String INVALID_UPLOAD_ID = "system.file.invalidUploadId";
+
     private final StorageService storageService;
     private final FileStorageService fileStorageService;
     private final FileService fileService;
@@ -62,6 +65,7 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
     @Override
     public MultipartUploadCreateResp initMultipartUpload(
         MultipartUploadCreateReq createReq) {
+        UploadOwnershipUtils.requireOwner();
         // 校验文件扩展名是否在白名单内，防止任意类型文件上传（如 .jsp/.html 等）
         String extName = FileUtil.extName(createReq.getFileName()).toLowerCase();
         List<String> allExtensions = FileTypeEnum.getAllExtensions();
@@ -109,9 +113,12 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
     public MultipartUploadPartResp uploadPart(MultipartFile file, String uploadId,
         Integer partNumber,
         String path) {
+        if (!UploadOwnershipUtils.isOwnedUploadId(uploadId)) {
+            throw AdminMessages.failure(null, INVALID_UPLOAD_ID, uploadId);
+        }
         MultipartInitResp session = fileStorageService.getMultipartSession(uploadId);
         if (session == null) {
-            throw AdminMessages.failure(null, "system.file.invalidUploadId", uploadId);
+            throw AdminMessages.failure(null, INVALID_UPLOAD_ID, uploadId);
         }
         validatePartSize(file, session, partNumber);
         String sessionPath = session.getPath();
@@ -134,9 +141,12 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
 
     @Override
     public FileDO completeMultipartUpload(String uploadId) {
+        if (!UploadOwnershipUtils.isOwnedUploadId(uploadId)) {
+            throw AdminMessages.failure(null, INVALID_UPLOAD_ID, uploadId);
+        }
         MultipartInitResp session = fileStorageService.getMultipartSession(uploadId);
         if (session == null) {
-            throw AdminMessages.failure(null, "system.file.invalidUploadId", uploadId);
+            throw AdminMessages.failure(null, INVALID_UPLOAD_ID, uploadId);
         }
         FileInfo fileInfo = fileStorageService.completeMultipartUpload(uploadId, null);
         StorageDO storage = storageService.getByCode(session.getPlatform());
@@ -157,7 +167,14 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
 
     @Override
     public void cancelMultipartUpload(String uploadId) {
-        fileStorageService.abortMultipartUpload(uploadId);
+        UploadOwnershipUtils.withOwnedUploadId(uploadId, () -> {
+            MultipartInitResp session = fileStorageService.getMultipartSession(uploadId);
+            if (session == null) {
+                throw AdminMessages.failure(null, INVALID_UPLOAD_ID, uploadId);
+            }
+            fileStorageService.abortMultipartUpload(session.getPlatform(), session.getBucket(),
+                session.getPath(), uploadId);
+        });
     }
 
     private MultipartUploadCreateResp toAdminInitResp(MultipartInitResp source) {

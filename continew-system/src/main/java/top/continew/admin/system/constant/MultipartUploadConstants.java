@@ -76,6 +76,16 @@ public class MultipartUploadConstants {
     public static final String MULTIPART_EXPIRE_PREFIX = "multipart:expire:";
 
     /**
+     * 分片会话归属前缀
+     * <p>
+     * 用于存储分片上传会话所属的租户与用户标识。
+     * 键格式：multipart:owner:{uploadId}
+     * 值格式：{tenantId}:{userId}
+     * </p>
+     */
+    public static final String MULTIPART_OWNER_PREFIX = "multipart:owner:";
+
+    /**
      * 默认过期时间（小时）
      * <p>
      * 分片上传缓存数据的默认过期时间，超过此时间的数据会被自动清理。

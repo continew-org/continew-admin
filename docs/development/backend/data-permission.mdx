@@ -261,6 +261,16 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 `DeptMapper.selectList`（含分页重载）标注 `@DataPermission(deptId = "id")` 与 `@DataScopeResource(DataResourceConstants.DEPT)`，部门详情与列表按部门资源范围过滤，并为过滤后的结果补全最小导航祖先。`UserMapper.selectIdsByDeptId`、`countByDeptIds` 与 `DeptMapper` 的锁定/影响集查询不带数据权限注解，供登录初始化、完整性校验、策略锁目标与写入影响集使用；它们仍受租户行级隔离约束，不能用来替代业务读取。
 
+### 文件与上传会话
+
+`sys_file` 不注册按创建人过滤的数据范围资源，文件管理保持当前租户内共享文件空间语义：持有对应功能权限的本租户成员可以访问该租户文件，不按 `create_user` 隔离。租户行级隔离覆盖文件分页、统计、查重、目录递归大小、批量删除与回收站；批量删除在条件更新后校验受影响行数，混入不存在或其他租户 ID 时整批回滚，待删目录非空也会回滚逻辑删除；回收站还原与彻底删除先按当前租户读取回收记录，清空只处理当前租户。`FileMapper.countRecycleBinReferences` 通过 `@Select` 中的标量子查询统计回收站引用，MyBatis-Plus 的租户拦截器不会给这类标量子查询注入 `tenant_id`。启用租户且未忽略时，两个子查询都显式带 `AND tenant_id = #{tenantId}`；租户关闭或忽略时省略该条件，避免空租户参数导致漏计。
+
+上传进度与分片会话按 `{tenantId}:{userId}` 归属，不随文件空间共享（`UploadOwnershipUtils`）。进度键为 `file:upload:progress:{tenantId}:{userId}:{uploadTaskId}`，分片复用映射键为 `multipart:md5_to_upload:{tenantId}:{userId}:{sessionKey}`，每个 `uploadId` 另以 `multipart:owner:{uploadId}` 绑定归属，分片会话、分片列表与完成、取消在读取或写入前校验归属。查询不属于当前用户的进度返回 `NOT_FOUND`（不含文件 ID 与 URL），对不属于当前用户的 `uploadId` 执行上传分片、完成或取消返回 `system.file.invalidUploadId`；归属上下文缺失时失败关闭并返回业务拒绝 `system.dataPermission.contextMissing`，匿名请求由认证拦截返回 HTTP 401。
+
+同一用户并发初始化相同上传维度时，复用映射可能被另一会话覆盖。`FileRecorderImpl.deleteSessionKeyMapping(sessionKey, uploadId)` 使用 Redisson `RMap.remove("uploadId", uploadId)` 原子比较并删除，正常完成、取消与初始化失败回滚都只删除仍指向当前会话的映射，保留另一会话的续传入口。回滚先中止当前会话的存储上传，中止失败时保留 Redis 状态供重试；映射清理失败只记录告警，不覆盖初始化异常。仅本次初始化登记的待处理会话会执行回滚，进程重启、跨实例或重试导致内存待处理记录缺失时，保留已有归属键、会话与存储上传，避免误清理既有会话。分片归属变更与取消分片通过同一把上传会话锁串行化，等待超过 5 秒或等待被中断返回 `system.file.multipartBusy`，不中止存储上传或删除会话；释放归属锁失败仅记录告警，保留原业务结果。取消时在归属锁内校验归属并按会话的存储、桶与路径中止分片。
+
+升级前已处于进行中的分片会话不存在 `multipart:owner:{uploadId}` 归属键，升级后无法继续上传、完成或取消，需重新发起上传。Redis 会话元数据与归属键在 24 小时后过期，物理临时分片不会随 Redis TTL 自动删除，仍需依赖存储生命周期规则或人工清理。
+
 后续业务模块按上面的接入步骤套用即可，不需要在 Service 里手写过滤逻辑。规则与绑定关系的管理接口位于 `/system/data/rule` 与 `/system/role/{id}/dataPermission`，使用说明见[数据规则](/docs/admin/manual/system/data-rule)与[角色管理](/docs/admin/manual/system/role)。
 
 ## 验证入口
@@ -278,6 +288,8 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 | `DeptServiceImplTest` | 目标部门校验、选树导航、创建/移动/禁用/删除边界、移动影响集越界整单拒绝、子树祖先重写与提交后会话刷新 |
 | `DataPermissionMapperScopeTest` | 哪些 Mapper 方法真正标注并进入拦截范围，含角色成员分页与唯一字段冲突探测 |
 | `DataPermissionBoundaryApiTest` | HTTP 层未认证、会话上下文缺失、资源停用、字典入口、合法/缺失/伪造签名入口的拒绝与放行及无副作用 |
+| `FileDataBoundaryIntegrationTest` | `sys_file` 标量子查询显式租户条件、文件/回收站/统计/查重/目录递归的租户隔离、批量删除（含空 ID 与越权混入）与目录非空回滚、上传进度与分片会话归属失败关闭、真实 Redis 下复用映射条件删除及并发初始化回滚保留其他会话 |
+| `FileDataBoundaryApiTest` | HTTP 层文件权限矩阵与公共上传例外、跨租户全入口与批量整批拒绝（含空 ID）、上传进度与分片会话归属隔离、匿名拒绝及数据库/Redis 状态无副作用（不探测物理存储） |
 | `EntryClassificationMatrixTest` / `RouteInventoryEnabledPluginIntegrationTest` | 入口分类矩阵覆盖全部默认 Handler，调度启用/禁用状态与内部调用单独登记 |
 | `RouteInventoryIntegrationTest` | 路由快照与基线一致 |
 | `BaseControllerPreHandleTest` / `SaExtensionInterceptorTest` | 权限码生成、sign 参数与字典入口跳过、异常与正常完成后的上下文清理 |
