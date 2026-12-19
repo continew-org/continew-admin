@@ -94,33 +94,24 @@ public class MessageServiceImpl implements MessageService {
             if (targetIds.isEmpty()) {
                 return;
             }
-            for (List<Long> batch : CollUtil.split(targetIds, MessageLogServiceImpl.BATCH_SIZE)) {
-                List<Long> unreadIds =
-                    baseMapper.selectUnreadIdsByUserIdForUpdate(userId, batch, null, null, null);
-                if (CollUtil.isNotEmpty(unreadIds)) {
-                    messageLogService.addWithUserId(unreadIds, userId);
-                }
-            }
+            readUnreadInBatches(userId, targetIds);
         } else {
-            // 固定本轮最大消息 ID 并分批锁定未读消息，避免分批间新提交的消息被纳入本轮全部已读
-            Long maxId = baseMapper.selectMaxRecipientMessageId(userId);
-            if (maxId != null) {
-                long lastId = 0L;
-                while (lastId < maxId) {
-                    List<Long> unreadIds = baseMapper.selectUnreadIdsByUserIdForUpdate(userId,
-                        null, lastId, maxId, MessageLogServiceImpl.BATCH_SIZE);
-                    if (CollUtil.isEmpty(unreadIds)) {
-                        break;
-                    }
-                    messageLogService.addWithUserId(unreadIds, userId);
-                    lastId = unreadIds.get(unreadIds.size() - 1);
-                    if (unreadIds.size() < MessageLogServiceImpl.BATCH_SIZE) {
-                        break;
-                    }
-                }
+            // 以初始快照固定候选 ID，避免分批间新提交或延迟提交的消息进入本轮全部已读
+            List<Long> candidateIds = baseMapper.selectUnreadMessageIdsByUserId(userId);
+            if (CollUtil.isNotEmpty(candidateIds)) {
+                readUnreadInBatches(userId, candidateIds);
             }
         }
         notifyUnreadCountAfterCommit(userId);
+    }
+
+    private void readUnreadInBatches(Long userId, List<Long> targetIds) {
+        for (List<Long> batch : CollUtil.split(targetIds, MessageLogServiceImpl.BATCH_SIZE)) {
+            List<Long> unreadIds = baseMapper.selectUnreadIdsByUserIdForUpdate(userId, batch);
+            if (CollUtil.isNotEmpty(unreadIds)) {
+                messageLogService.addWithUserId(unreadIds, userId);
+            }
+        }
     }
 
     @Override

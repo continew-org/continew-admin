@@ -69,22 +69,12 @@
         </choose>
     </select>
 
-    <select id="selectUnreadIdsByUserIdForUpdate" resultType="java.lang.Long">
+    <select id="selectUnreadMessageIdsByUserId" resultType="java.lang.Long">
         SELECT
             t1.id
         FROM sys_message AS t1
         LEFT JOIN sys_message_log AS t2 ON t2.message_id = t1.id AND t2.user_id = #{userId}
         WHERE t1.deleted = 0
-        <choose>
-            <when test="ids != null">
-                AND t1.id IN
-                <foreach collection="ids" item="item" open="(" separator="," close=")">#{item}</foreach>
-            </when>
-            <otherwise>
-                AND t1.id &gt; #{lastId}
-                AND t1.id &lt;= #{maxId}
-            </otherwise>
-        </choose>
         <choose>
             <when test="_databaseId == 'mysql'">
                 AND (t1.scope = 1 OR (t1.scope = 2 AND JSON_CONTAINS(t1.users, CONCAT('"', #{userId}, '"'))))
@@ -97,17 +87,16 @@
         AND t2.is_deleted IS NOT TRUE
         AND t2.read_time IS NULL
         ORDER BY t1.id
-        <if test="ids == null">
-            LIMIT #{limit}
-        </if>
-        FOR UPDATE OF t1
     </select>
 
-    <select id="selectMaxRecipientMessageId" resultType="java.lang.Long">
+    <select id="selectUnreadIdsByUserIdForUpdate" resultType="java.lang.Long">
         SELECT
-            MAX(t1.id)
+            t1.id
         FROM sys_message AS t1
+        LEFT JOIN sys_message_log AS t2 ON t2.message_id = t1.id AND t2.user_id = #{userId}
         WHERE t1.deleted = 0
+          AND t1.id IN
+          <foreach collection="ids" item="item" open="(" separator="," close=")">#{item}</foreach>
         <choose>
             <when test="_databaseId == 'mysql'">
                 AND (t1.scope = 1 OR (t1.scope = 2 AND JSON_CONTAINS(t1.users, CONCAT('"', #{userId}, '"'))))
@@ -117,6 +106,10 @@
             </when>
             <otherwise>AND 1 = 0</otherwise>
         </choose>
+        AND t2.is_deleted IS NOT TRUE
+        AND t2.read_time IS NULL
+        ORDER BY t1.id
+        FOR UPDATE OF t1
     </select>
 
     <select id="selectUnreadCountByUserIdAndType" resultType="java.lang.Long">

@@ -19,8 +19,11 @@ package top.continew.admin.system.service.impl;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -39,6 +42,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import top.continew.admin.system.enums.NoticeScopeEnum;
@@ -52,6 +56,13 @@ import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 /**
@@ -137,8 +148,8 @@ class MessageServiceImplTest {
 
     @Test
     void shouldReadAllUnreadWhenIdsEmpty() {
-        when(messageMapper.selectMaxRecipientMessageId(1L)).thenReturn(5L);
-        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, null, 0L, 5L, 500))
+        when(messageMapper.selectUnreadMessageIdsByUserId(1L)).thenReturn(List.of(5L));
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(5L)))
             .thenReturn(List.of(5L));
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(0L);
         stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L)).thenReturn(List.of("t1"));
@@ -151,66 +162,62 @@ class MessageServiceImplTest {
 
     @Test
     void shouldReadOnlyRequestedUnreadMessagesWithinRecipient() {
-        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(6L, 7L), null, null,
-            null)).thenReturn(List.of(6L));
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(6L, 7L)))
+            .thenReturn(List.of(6L));
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(2L);
         stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L)).thenReturn(List.of("t1"));
 
         messageService.readMessage(List.of(7L, 6L, 6L), 1L);
 
-        verify(messageMapper).selectUnreadIdsByUserIdForUpdate(1L, List.of(6L, 7L), null, null,
-            null);
+        verify(messageMapper).selectUnreadIdsByUserIdForUpdate(1L, List.of(6L, 7L));
         verify(messageLogService).addWithUserId(List.of(6L), 1L);
         webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "2"));
     }
 
     @Test
-    void shouldReadAllAcrossCursorBatchesUsingLastId() {
-        List<Long> firstBatch = IntStream.range(0, 500).mapToObj(i -> i * 2L + 1).toList();
-        long lastFirstBatchId = firstBatch.get(firstBatch.size() - 1);
-        when(messageMapper.selectMaxRecipientMessageId(1L)).thenReturn(1001L);
-        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, null, 0L, 1001L, 500))
+    void shouldReadAllBatchesCandidatesFromInitialSnapshot() {
+        List<Long> candidates = IntStream.rangeClosed(1, 501).mapToObj(i -> i * 2L).toList();
+        List<Long> firstBatch = candidates.subList(0, 500);
+        List<Long> tailBatch = candidates.subList(500, 501);
+        when(messageMapper.selectUnreadMessageIdsByUserId(1L)).thenReturn(candidates);
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, firstBatch))
             .thenReturn(firstBatch);
-        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, null, lastFirstBatchId, 1001L,
-            500)).thenReturn(List.of(1001L));
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, tailBatch)).thenReturn(tailBatch);
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(0L);
         stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L)).thenReturn(List.of("t1"));
 
         messageService.readMessage(null, 1L);
 
-        verify(messageMapper).selectUnreadIdsByUserIdForUpdate(1L, null, 0L, 1001L, 500);
-        verify(messageMapper).selectUnreadIdsByUserIdForUpdate(1L, null, lastFirstBatchId, 1001L,
-            500);
+        verify(messageMapper, times(1)).selectUnreadMessageIdsByUserId(1L);
+        verify(messageMapper).selectUnreadIdsByUserIdForUpdate(1L, firstBatch);
+        verify(messageMapper).selectUnreadIdsByUserIdForUpdate(1L, tailBatch);
         verify(messageLogService).addWithUserId(firstBatch, 1L);
-        verify(messageLogService).addWithUserId(List.of(1001L), 1L);
+        verify(messageLogService).addWithUserId(tailBatch, 1L);
         verify(messageMapper, times(1)).selectUnreadCountByUserIdAndType(1L, null);
         webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "0"), times(1));
     }
 
     @Test
-    void shouldStopReadAllCursorWhenFullBatchFollowedByEmptyPage() {
-        List<Long> fullBatch = IntStream.rangeClosed(1, 500).mapToObj(Long::valueOf).toList();
-        when(messageMapper.selectMaxRecipientMessageId(1L)).thenReturn(999L);
-        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, null, 0L, 999L, 500))
-            .thenReturn(fullBatch);
-        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, null, 500L, 999L, 500))
-            .thenReturn(List.of());
+    void shouldReadAllSingleBatchWhenSnapshotHasExactlyFiveHundred() {
+        List<Long> candidates = IntStream.rangeClosed(1, 500).mapToObj(i -> i * 2L).toList();
+        when(messageMapper.selectUnreadMessageIdsByUserId(1L)).thenReturn(candidates);
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, candidates))
+            .thenReturn(candidates);
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(0L);
         stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L)).thenReturn(List.of("t1"));
 
         messageService.readMessage(List.of(), 1L);
 
-        verify(messageMapper).selectUnreadIdsByUserIdForUpdate(1L, null, 500L, 999L, 500);
-        verify(messageLogService).addWithUserId(fullBatch, 1L);
-        verify(messageLogService, never()).addWithUserId(List.of(), 1L);
+        verify(messageMapper, times(1)).selectUnreadIdsByUserIdForUpdate(1L, candidates);
+        verify(messageLogService).addWithUserId(candidates, 1L);
         verify(messageMapper, times(1)).selectUnreadCountByUserIdAndType(1L, null);
         webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "0"), times(1));
     }
 
     @Test
     void shouldPushUnreadCountAfterTransactionCommit() {
-        when(messageMapper.selectMaxRecipientMessageId(1L)).thenReturn(5L);
-        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, null, 0L, 5L, 500))
+        when(messageMapper.selectUnreadMessageIdsByUserId(1L)).thenReturn(List.of(5L));
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(5L)))
             .thenReturn(List.of(5L));
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(4L);
         stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L)).thenReturn(List.of("t1"));
@@ -224,12 +231,13 @@ class MessageServiceImplTest {
             TransactionSynchronizationManager.getSynchronizations();
         synchronizations.forEach(TransactionSynchronization::afterCommit);
         webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "4"));
+        assertTrue(unreadPushLocks().isEmpty());
     }
 
     @Test
     void shouldNotPushUnreadCountWhenTransactionRollsBack() {
-        when(messageMapper.selectMaxRecipientMessageId(1L)).thenReturn(5L);
-        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, null, 0L, 5L, 500))
+        when(messageMapper.selectUnreadMessageIdsByUserId(1L)).thenReturn(List.of(5L));
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(5L)))
             .thenReturn(List.of(5L));
         TransactionSynchronizationManager.initSynchronization();
 
@@ -244,8 +252,8 @@ class MessageServiceImplTest {
 
     @Test
     void shouldIsolateNotificationFailuresAfterCommit() {
-        when(messageMapper.selectMaxRecipientMessageId(1L)).thenReturn(5L);
-        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, null, 0L, 5L, 500))
+        when(messageMapper.selectUnreadMessageIdsByUserId(1L)).thenReturn(List.of(5L));
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(5L)))
             .thenReturn(List.of(5L));
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(0L);
         stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L))
@@ -265,12 +273,13 @@ class MessageServiceImplTest {
         verify(messageMapper).selectUnreadCountByUserIdAndType(1L, null);
         webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "0"));
         webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t2", "0"));
+        assertTrue(unreadPushLocks().isEmpty());
     }
 
     @Test
     void shouldNotPropagateUnreadCountQueryFailureAfterCommit() {
-        when(messageMapper.selectMaxRecipientMessageId(1L)).thenReturn(5L);
-        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, null, 0L, 5L, 500))
+        when(messageMapper.selectUnreadMessageIdsByUserId(1L)).thenReturn(List.of(5L));
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(5L)))
             .thenReturn(List.of(5L));
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null))
             .thenThrow(new IllegalStateException("count failed"));
@@ -286,6 +295,51 @@ class MessageServiceImplTest {
         verify(messageLogService).addWithUserId(List.of(5L), 1L);
         verify(messageMapper).selectUnreadCountByUserIdAndType(1L, null);
         webSocketUtilsMock.verifyNoInteractions();
+        assertTrue(unreadPushLocks().isEmpty());
+    }
+
+    @Test
+    void shouldSerializeSameUserPushAndIsolateDifferentUsers() throws Exception {
+        when(messageMapper.selectUnreadMessageIdsByUserId(any())).thenReturn(List.of());
+        AtomicInteger user1CountCalls = new AtomicInteger();
+        CountDownLatch firstQueryStarted = new CountDownLatch(1);
+        CountDownLatch releaseFirstQuery = new CountDownLatch(1);
+        when(messageMapper.selectUnreadCountByUserIdAndType(eq(1L), isNull())).thenAnswer(inv -> {
+            if (user1CountCalls.incrementAndGet() == 1) {
+                firstQueryStarted.countDown();
+                if (!releaseFirstQuery.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("等待释放首个未读数查询超时");
+                }
+            }
+            return 0L;
+        });
+        when(messageMapper.selectUnreadCountByUserIdAndType(eq(65L), isNull())).thenReturn(0L);
+        TransactionSynchronizationManager.initSynchronization();
+        messageService.readMessage(List.of(), 1L);
+        messageService.readMessage(List.of(), 1L);
+        messageService.readMessage(List.of(), 65L);
+        List<TransactionSynchronization> callbacks =
+            TransactionSynchronizationManager.getSynchronizations();
+        assertEquals(3, callbacks.size());
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try {
+            Future<?> first = pool.submit(callbacks.get(0)::afterCommit);
+            assertTrue(firstQueryStarted.await(5, TimeUnit.SECONDS));
+            Future<?> second = pool.submit(callbacks.get(1)::afterCommit);
+            Future<?> otherUser = pool.submit(callbacks.get(2)::afterCommit);
+            otherUser.get(5, TimeUnit.SECONDS);
+            verify(messageMapper, times(1)).selectUnreadCountByUserIdAndType(65L, null);
+            verify(messageMapper, times(1)).selectUnreadCountByUserIdAndType(1L, null);
+            assertEquals(1, unreadPushLocks().size());
+            releaseFirstQuery.countDown();
+            first.get(5, TimeUnit.SECONDS);
+            second.get(5, TimeUnit.SECONDS);
+            verify(messageMapper, times(2)).selectUnreadCountByUserIdAndType(1L, null);
+            assertTrue(unreadPushLocks().isEmpty());
+        } finally {
+            releaseFirstQuery.countDown();
+            pool.shutdownNow();
+        }
     }
 
     @Test
@@ -383,5 +437,9 @@ class MessageServiceImplTest {
         assertEquals("内容主体", captor.getValue().getContent());
         webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessage("1"));
         stpUtilMock.verify(() -> StpUtil.getTokenValueListByLoginId(any()), never());
+    }
+
+    private Map<?, ?> unreadPushLocks() {
+        return (Map<?, ?>) ReflectionTestUtils.getField(messageService, "unreadPushLocks");
     }
 }

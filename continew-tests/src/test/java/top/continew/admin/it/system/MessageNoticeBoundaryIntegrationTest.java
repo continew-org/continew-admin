@@ -159,8 +159,9 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
     private LocalDateTime markMultiReadAtFixedTime(long multiMessageId, long unreadBeforeA,
         long unreadBeforeB) {
         run(() -> messageService.readMessage(List.of(multiMessageId), USER_A));
-        run(() -> messageService.readMessage(List.of(multiMessageId), USER_B));
         assertThat(logReadTime(multiMessageId, USER_A)).as("已读应写入读取时间").isNotNull();
+        assertThat(logCount(multiMessageId, USER_B)).as("A 已读不得影响其他收件人日志").isZero();
+        run(() -> messageService.readMessage(List.of(multiMessageId), USER_B));
         assertThat(logReadTime(multiMessageId, USER_B)).as("其他收件人已读应写入读取时间").isNotNull();
         LocalDateTime fixedReadTime = LocalDateTime.of(2020, 1, 1, 0, 0);
         jdbcTemplate.update(
@@ -239,6 +240,43 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void readAllShouldExcludeSmallerIdCommittedAfterSnapshot() throws Exception {
+        String suffix = Long.toString(System.nanoTime(), 36);
+        long baseId = 8_000_000_000_000_000_000L + (System.nanoTime() % 1_000_000_000L) * 10;
+        long delayedId = baseId + 1;
+        long candidateId = baseId + 2;
+        insertMessageWithId(candidateId, probePrefix + "_s_" + suffix,
+            List.of(String.valueOf(USER_A)));
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection lockConnection = openRootConnection();
+            Connection monitorConnection = openRootConnection()) {
+            lockConnection.setAutoCommit(false);
+            long blockingConnectionId = connectionId(lockConnection);
+            insertUncommittedMessage(lockConnection, delayedId, probePrefix + "_d_" + suffix,
+                List.of(String.valueOf(USER_A)));
+            try (PreparedStatement statement = lockConnection
+                .prepareStatement("SELECT id FROM sys_message WHERE id = ? FOR UPDATE")) {
+                statement.setLong(1, candidateId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    assertThat(resultSet.next()).isTrue();
+                }
+            }
+            Future<?> readAllFuture =
+                pool.submit(() -> run(() -> messageService.readMessage(null, USER_A)));
+            awaitRecordLockWaiters(monitorConnection, "sys_message", candidateId,
+                blockingConnectionId, 1, readAllFuture);
+            lockConnection.commit();
+            readAllFuture.get(10, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(logHasReadTime(candidateId, USER_A)).as("已提交候选消息应写入已读记录").isTrue();
+        assertThat(logCount(delayedId, USER_A))
+            .as("较小 ID 在快照后延迟提交不得纳入全部已读").isZero();
+        assertThat(detail(delayedId, USER_A)).as("延迟提交消息仍应可见且保持未读").isNotNull();
+    }
+
+    @Test
     void noticeUserReadShouldRequirePublishedNoticeAndRecipient() {
         String suffix = String.valueOf(System.nanoTime());
         long draftId = insertNotice(probePrefix + "_n_draft_" + suffix, NoticeStatusEnum.DRAFT,
@@ -298,6 +336,28 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         assertThat(noticeLogCount(noticeId, USER_A)).isEqualTo(1);
     }
 
+    private void insertMessageWithId(long id, String title, List<String> users) {
+        jdbcTemplate.update(
+            "INSERT INTO sys_message (id, title, content, type, path, scope, users, create_time, "
+                + "deleted, tenant_id) VALUES (?, ?, ?, 1, NULL, ?, ?, NOW(), 0, ?)",
+            id, title, "probe content", NoticeScopeEnum.USER.getValue(),
+            JSONUtil.toJsonStr(users), DEFAULT_TENANT_ID);
+    }
+
+    private void insertUncommittedMessage(Connection connection, long id, String title,
+        List<String> users) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO sys_message (id, title, content, type, path, scope, users, create_time, "
+                + "deleted, tenant_id) VALUES (?, ?, 'probe content', 1, NULL, ?, ?, NOW(), 0, ?)")) {
+            statement.setLong(1, id);
+            statement.setString(2, title);
+            statement.setInt(3, NoticeScopeEnum.USER.getValue());
+            statement.setString(4, JSONUtil.toJsonStr(users));
+            statement.setLong(5, DEFAULT_TENANT_ID);
+            statement.executeUpdate();
+        }
+    }
+
     private long insertMessage(String title, NoticeScopeEnum scope, List<String> users) {
         jdbcTemplate.update(
             "INSERT INTO sys_message (title, content, type, path, scope, users, create_time, "
@@ -346,8 +406,8 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
             try {
                 assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
                 start.countDown();
-                awaitRecordLockWaiters(monitorConnection, table, id, blockingConnectionId,
-                    firstFuture, secondFuture, 2);
+                awaitRecordLockWaiters(monitorConnection, table, id, blockingConnectionId, 2,
+                    firstFuture, secondFuture);
             } catch (Throwable t) {
                 failure = t;
             } finally {
@@ -411,8 +471,7 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
     }
 
     private void awaitRecordLockWaiters(Connection monitorConnection, String table, long id,
-        long blockingConnectionId, Future<?> firstFuture, Future<?> secondFuture, int expected)
-        throws Exception {
+        long blockingConnectionId, int expected, Future<?>... futures) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         String sql = "SELECT COUNT(DISTINCT w.REQUESTING_THREAD_ID) "
             + "FROM performance_schema.data_lock_waits AS w "
@@ -427,8 +486,9 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
             + "AND rl.OBJECT_NAME = ? AND rl.LOCK_TYPE = 'RECORD'";
         try (PreparedStatement statement = monitorConnection.prepareStatement(sql)) {
             while (System.nanoTime() < deadline) {
-                ensureStillWaiting(firstFuture);
-                ensureStillWaiting(secondFuture);
+                for (Future<?> future : futures) {
+                    ensureStillWaiting(future);
+                }
                 statement.setLong(1, blockingConnectionId);
                 statement.setString(2, table);
                 statement.setString(3, table);

@@ -33,6 +33,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.AbstractWrapper;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
 import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWrapper;
@@ -47,6 +50,7 @@ import top.continew.admin.system.model.entity.MessageLogDO;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.IntStream;
 
 /**
@@ -220,8 +224,28 @@ class MessageLogServiceImplTest {
 
         messageLogService.addWithUserId(ids, USER_ID);
 
-        verify(messageLogMapper, times(2)).selectList(any());
-        verify(messageLogMapper, times(1)).update(isNull(), any());
+        ArgumentCaptor<Wrapper<MessageLogDO>> queryCaptor = forWrapper();
+        verify(messageLogMapper, times(2)).selectList(queryCaptor.capture());
+        List<Object> firstQueryValues =
+            List.copyOf(parameters(queryCaptor.getAllValues().get(0)).values());
+        List<Object> secondQueryValues =
+            List.copyOf(parameters(queryCaptor.getAllValues().get(1)).values());
+        assertTrue(firstQueryValues.containsAll(ids.subList(0, 500)));
+        assertFalse(firstQueryValues.contains(501L));
+        assertTrue(secondQueryValues.contains(501L));
+        assertFalse(secondQueryValues.contains(1L));
+        ArgumentCaptor<Wrapper<MessageLogDO>> updateCaptor = forWrapper();
+        verify(messageLogMapper, times(1)).update(isNull(), updateCaptor.capture());
+        LambdaUpdateWrapper<MessageLogDO> updateWrapper =
+            (LambdaUpdateWrapper<MessageLogDO>) updateCaptor.getValue();
+        assertTrue(updateWrapper.getSqlSet().contains("read_time"));
+        String whereSql = updateWrapper.getCustomSqlSegment();
+        assertTrue(whereSql.contains("message_id IN"), whereSql);
+        assertTrue(whereSql.contains("user_id"), whereSql);
+        assertTrue(whereSql.contains("is_deleted"), whereSql);
+        assertTrue(whereSql.contains("read_time IS NULL"), whereSql);
+        assertTrue(parameters(updateWrapper).values().contains(501L));
+        assertTrue(parameters(updateWrapper).values().contains(USER_ID));
         ArgumentCaptor<List<MessageLogDO>> captor = forMessageLogs();
         verify(messageLogMapper, times(1)).insert(captor.capture());
         List<Long> insertedIds =
@@ -295,5 +319,16 @@ class MessageLogServiceImplTest {
     @SuppressWarnings("unchecked")
     private ArgumentCaptor<List<MessageLogDO>> forMessageLogs() {
         return ArgumentCaptor.forClass((Class) List.class);
+    }
+
+    @SuppressWarnings("unchecked")
+    private ArgumentCaptor<Wrapper<MessageLogDO>> forWrapper() {
+        return ArgumentCaptor.forClass((Class) Wrapper.class);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private Map<String, Object> parameters(Wrapper<MessageLogDO> wrapper) {
+        wrapper.getSqlSegment();
+        return ((AbstractWrapper) wrapper).getParamNameValuePairs();
     }
 }
