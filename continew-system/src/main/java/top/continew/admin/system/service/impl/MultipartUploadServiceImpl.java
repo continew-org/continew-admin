@@ -55,6 +55,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class MultipartUploadServiceImpl implements MultipartUploadService {
 
+    private static final String INVALID_UPLOAD_ID = "system.file.invalidUploadId";
+
     private final StorageService storageService;
     private final FileStorageService fileStorageService;
     private final FileService fileService;
@@ -112,11 +114,11 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
         Integer partNumber,
         String path) {
         if (!UploadOwnershipUtils.isOwnedUploadId(uploadId)) {
-            throw AdminMessages.failure(null, "system.file.invalidUploadId", uploadId);
+            throw AdminMessages.failure(null, INVALID_UPLOAD_ID, uploadId);
         }
         MultipartInitResp session = fileStorageService.getMultipartSession(uploadId);
         if (session == null) {
-            throw AdminMessages.failure(null, "system.file.invalidUploadId", uploadId);
+            throw AdminMessages.failure(null, INVALID_UPLOAD_ID, uploadId);
         }
         validatePartSize(file, session, partNumber);
         String sessionPath = session.getPath();
@@ -140,11 +142,11 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
     @Override
     public FileDO completeMultipartUpload(String uploadId) {
         if (!UploadOwnershipUtils.isOwnedUploadId(uploadId)) {
-            throw AdminMessages.failure(null, "system.file.invalidUploadId", uploadId);
+            throw AdminMessages.failure(null, INVALID_UPLOAD_ID, uploadId);
         }
         MultipartInitResp session = fileStorageService.getMultipartSession(uploadId);
         if (session == null) {
-            throw AdminMessages.failure(null, "system.file.invalidUploadId", uploadId);
+            throw AdminMessages.failure(null, INVALID_UPLOAD_ID, uploadId);
         }
         FileInfo fileInfo = fileStorageService.completeMultipartUpload(uploadId, null);
         StorageDO storage = storageService.getByCode(session.getPlatform());
@@ -166,7 +168,7 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
     @Override
     public void cancelMultipartUpload(String uploadId) {
         if (!UploadOwnershipUtils.isOwnedUploadId(uploadId)) {
-            throw AdminMessages.failure(null, "system.file.invalidUploadId", uploadId);
+            throw AdminMessages.failure(null, INVALID_UPLOAD_ID, uploadId);
         }
         fileStorageService.abortMultipartUpload(uploadId);
     }

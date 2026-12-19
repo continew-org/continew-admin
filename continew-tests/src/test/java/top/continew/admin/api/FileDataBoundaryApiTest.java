@@ -78,6 +78,7 @@ class FileDataBoundaryApiTest extends L3FixtureSupport {
         "API_REDIS_CONTAINER", "continew-admin-test-redis-test-1");
 
     @Test
+    @SuppressWarnings("java:S5961")
     void permissionMatrixAndCommonUploadBoundary() {
         long timestamp = System.currentTimeMillis();
         String suffix = String.valueOf(timestamp);
@@ -341,6 +342,7 @@ class FileDataBoundaryApiTest extends L3FixtureSupport {
     }
 
     @Test
+    @SuppressWarnings("java:S5961")
     void tenantBoundaryAndBatchRecycleStatsCheck() {
         long timestamp = System.currentTimeMillis();
         String suffix = String.valueOf(timestamp);
@@ -552,6 +554,7 @@ class FileDataBoundaryApiTest extends L3FixtureSupport {
     }
 
     @Test
+    @SuppressWarnings("java:S5961")
     void uploadProgressAndMultipartOwnershipIsolation() {
         long timestamp = System.currentTimeMillis();
         String suffix = String.valueOf(timestamp);

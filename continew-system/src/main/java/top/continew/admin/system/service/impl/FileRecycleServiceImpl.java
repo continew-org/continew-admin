@@ -51,6 +51,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -67,6 +68,8 @@ import java.util.stream.Collectors;
 public class FileRecycleServiceImpl implements FileRecycleService {
 
     private static final int STORAGE_PATH_QUERY_BATCH_SIZE = 500;
+    private static final String FILE_NOT_FOUND = "system.file.notFound";
+    private static final String STORAGE_NOT_FOUND = "system.storage.notFound";
 
     private final FileMapper fileMapper;
     private final StorageService storageService;
@@ -88,15 +91,16 @@ public class FileRecycleServiceImpl implements FileRecycleService {
         StorageDO storage = null;
         if (!FileTypeEnum.DIR.equals(file.getType())) {
             storage = storageService.getById(file.getStorageId());
-            AdminMessages.check(storage == null, "system.storage.notFound", file.getStorageId());
+            AdminMessages.check(storage == null, STORAGE_NOT_FOUND, file.getStorageId());
         }
         // 恢复记录，条件更新未命中时说明已被并发还原或删除
         int affected = fileMapper.restoreInRecycleBin(id, UserContextHolder.getUserId(),
             LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID));
-        AdminMessages.check(affected != 1, "system.file.notFound", id);
+        AdminMessages.check(affected != 1, FILE_NOT_FOUND, id);
         if (FileTypeEnum.DIR.equals(file.getType())) {
             return;
         }
+        storage = Objects.requireNonNull(storage);
         // 还原文件
         String targetPath = normalizeStoragePath(file.getPath());
         String sourcePath = normalizeStoragePath(storage.getRecycleBinPath() + targetPath);
@@ -156,15 +160,16 @@ public class FileRecycleServiceImpl implements FileRecycleService {
         StorageDO storage = null;
         if (!FileTypeEnum.DIR.equals(file.getType())) {
             storage = storageService.getById(file.getStorageId());
-            AdminMessages.check(storage == null, "system.storage.notFound", file.getStorageId());
+            AdminMessages.check(storage == null, STORAGE_NOT_FOUND, file.getStorageId());
         }
         // 删除记录，条件更新未命中时说明已被并发还原或删除
         int affected = fileMapper.deleteRecycledByIds(List.of(id), UserContextHolder
             .getUserId(), LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID));
-        AdminMessages.check(affected != 1, "system.file.notFound", id);
+        AdminMessages.check(affected != 1, FILE_NOT_FOUND, id);
         if (FileTypeEnum.DIR.equals(file.getType())) {
             return;
         }
+        storage = Objects.requireNonNull(storage);
         // 删除文件
         String sourcePath = normalizeStoragePath(
             storage.getRecycleBinPath() + normalizeStoragePath(file.getPath()));
@@ -269,7 +274,7 @@ public class FileRecycleServiceImpl implements FileRecycleService {
             .collect(Collectors.toMap(StorageDO::getId, Function.identity(),
                 (existing, replacement) -> existing));
         for (Map.Entry<Long, List<FileDO>> entry : filesByStorageId.entrySet()) {
-            AdminMessages.check(storageById.get(entry.getKey()) == null, "system.storage.notFound",
+            AdminMessages.check(storageById.get(entry.getKey()) == null, STORAGE_NOT_FOUND,
                 entry.getKey());
         }
         // 按所选记录 ID 条件更新并校验受影响行数，任何记录状态变化时整批回滚
@@ -280,45 +285,53 @@ public class FileRecycleServiceImpl implements FileRecycleService {
         for (List<Long> batch : CollUtil.split(fileIds, STORAGE_PATH_QUERY_BATCH_SIZE)) {
             totalAffected += fileMapper.cleanRecycleBinByIds(batch, userId, updateTime);
         }
-        AdminMessages.check(totalAffected != fileIds.size(), "system.file.notFound",
+        AdminMessages.check(totalAffected != fileIds.size(), FILE_NOT_FOUND,
             fileIds.get(0));
         // 删除文件
         for (Map.Entry<Long, List<FileDO>> entry : filesByStorageId.entrySet()) {
             StorageDO storage = storageById.get(entry.getKey());
-            List<FileDO> storageFiles = entry.getValue();
-            // 遗留原目录缩略图候选（库内形态 → 物理形态）
-            Map<String, String> originalThCandidates = new HashMap<>();
-            Set<String> thumbnailNames = new HashSet<>();
-            for (FileDO file : storageFiles) {
-                String thumbnailDbPath = file.getThumbnailPath();
-                if (thumbnailDbPath == null) {
-                    continue;
-                }
-                originalThCandidates.put(thumbnailDbPath, normalizeStoragePath(thumbnailDbPath));
-                thumbnailNames.add(file.getThumbnailName());
-            }
-            // 批量预查有效引用，构建跳过集合（防误删有效主文件/仍被引用的缩略图）
-            Set<String> skipPaths = this.buildThumbnailSkipPaths(storage, originalThCandidates
-                .keySet(), thumbnailNames);
-            // 回收站目录主文件与缩略图 + 未被引用的遗留原目录缩略图，合并单次批量删除；
-            // 使用 LinkedHashSet 去重，避免缩略图路径与其他记录主路径重合时重复删除
-            Set<String> deletePaths = new LinkedHashSet<>();
-            storageFiles
-                .forEach(file -> deletePaths.addAll(this.buildRecycleFilePaths(storage, file)));
-            originalThCandidates.forEach((dbPath, physicalPath) -> {
-                if (!skipPaths.contains(dbPath)) {
-                    deletePaths.add(physicalPath);
-                }
-            });
+            Set<String> deletePaths = this.buildStorageDeletePaths(storage, entry.getValue());
             if (CollUtil.isNotEmpty(deletePaths)) {
-                // 回收站清空可能涉及大量文件，按批提交删除，避免单次请求路径过多
-                List<String> paths = new ArrayList<>(deletePaths);
-                for (int i = 0; i < paths.size(); i += STORAGE_PATH_QUERY_BATCH_SIZE) {
-                    int end = Math.min(i + STORAGE_PATH_QUERY_BATCH_SIZE, paths.size());
-                    fileStorageService.batchDelete(storage.getCode(), storage.getBucketName(),
-                        paths.subList(i, end));
-                }
+                this.deleteStorageFiles(storage, deletePaths);
             }
+        }
+    }
+
+    private Set<String> buildStorageDeletePaths(StorageDO storage, List<FileDO> storageFiles) {
+        // 遗留原目录缩略图候选（库内形态 → 物理形态）
+        Map<String, String> originalThCandidates = new HashMap<>();
+        Set<String> thumbnailNames = new HashSet<>();
+        for (FileDO file : storageFiles) {
+            String thumbnailDbPath = file.getThumbnailPath();
+            if (thumbnailDbPath == null) {
+                continue;
+            }
+            originalThCandidates.put(thumbnailDbPath, normalizeStoragePath(thumbnailDbPath));
+            thumbnailNames.add(file.getThumbnailName());
+        }
+        // 批量预查有效引用，构建跳过集合（防误删有效主文件/仍被引用的缩略图）
+        Set<String> skipPaths = this.buildThumbnailSkipPaths(storage, originalThCandidates
+            .keySet(), thumbnailNames);
+        // 回收站目录主文件与缩略图 + 未被引用的遗留原目录缩略图，合并单次批量删除；
+        // 使用 LinkedHashSet 去重，避免缩略图路径与其他记录主路径重合时重复删除
+        Set<String> deletePaths = new LinkedHashSet<>();
+        storageFiles
+            .forEach(file -> deletePaths.addAll(this.buildRecycleFilePaths(storage, file)));
+        originalThCandidates.forEach((dbPath, physicalPath) -> {
+            if (!skipPaths.contains(dbPath)) {
+                deletePaths.add(physicalPath);
+            }
+        });
+        return deletePaths;
+    }
+
+    private void deleteStorageFiles(StorageDO storage, Set<String> deletePaths) {
+        // 回收站清空可能涉及大量文件，按批提交删除，避免单次请求路径过多
+        List<String> paths = new ArrayList<>(deletePaths);
+        for (int i = 0; i < paths.size(); i += STORAGE_PATH_QUERY_BATCH_SIZE) {
+            int end = Math.min(i + STORAGE_PATH_QUERY_BATCH_SIZE, paths.size());
+            fileStorageService.batchDelete(storage.getCode(), storage.getBucketName(),
+                paths.subList(i, end));
         }
     }
 
@@ -417,7 +430,7 @@ public class FileRecycleServiceImpl implements FileRecycleService {
     private FileDO getById(Long id) {
         FileDO file = fileMapper.selectByIdInRecycleBin(id);
         if (file == null) {
-            throw AdminMessages.business("system.file.notFound", id);
+            throw AdminMessages.business(FILE_NOT_FOUND, id);
         }
         return file;
     }

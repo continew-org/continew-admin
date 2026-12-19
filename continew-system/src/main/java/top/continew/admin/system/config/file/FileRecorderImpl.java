@@ -63,6 +63,8 @@ import java.util.stream.Collectors;
 @Component
 public class FileRecorderImpl implements FileRecorder {
 
+    private static final String UPLOAD_ID_FIELD = "uploadId";
+
     private final FileMapper fileMapper;
     private final StorageMapper storageMapper;
     private final FileStorageService fileStorageService;
@@ -228,7 +230,7 @@ public class FileRecorderImpl implements FileRecorder {
             return null;
         }
         try {
-            return RedisUtils.hGet(md5Key, "uploadId");
+            return RedisUtils.hGet(md5Key, UPLOAD_ID_FIELD);
         } catch (Exception e) {
             log.error("根据MD5获取uploadId失败: md5={}", md5, e);
             return null;
@@ -239,7 +241,7 @@ public class FileRecorderImpl implements FileRecorder {
     public void setMd5Mapping(String md5, String uploadId) {
         String md5Key = UploadOwnershipUtils.buildUploadIdMappingKey(md5);
         try {
-            RedisUtils.hSet(md5Key, "uploadId", uploadId);
+            RedisUtils.hSet(md5Key, UPLOAD_ID_FIELD, uploadId);
             RedisUtils.expire(md5Key,
                 Duration.ofHours(MultipartUploadConstants.DEFAULT_EXPIRE_HOURS));
             this.pendingSessions.remove(uploadId);
@@ -300,7 +302,7 @@ public class FileRecorderImpl implements FileRecorder {
         }
         try {
             return RedisUtils.getClient().<String, String>getMap(mappingKey)
-                .remove("uploadId", uploadId);
+                .remove(UPLOAD_ID_FIELD, uploadId);
         } catch (Exception e) {
             log.warn("删除分片会话复用映射失败: uploadId={}, key={}", uploadId, mappingKey, e);
             return false;

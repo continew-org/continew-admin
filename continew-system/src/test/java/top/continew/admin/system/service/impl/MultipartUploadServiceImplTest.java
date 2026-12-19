@@ -320,8 +320,9 @@ class MultipartUploadServiceImplTest {
         ownershipMock.when(() -> UploadOwnershipUtils.isOwnedUploadId(UPLOAD_ID))
             .thenReturn(false);
 
+        MockMultipartFile part = partFile(10);
         BaseException exception = assertThrows(BaseException.class,
-            () -> service.uploadPart(partFile(10), UPLOAD_ID, 1, "upload/photo.png"));
+            () -> service.uploadPart(part, UPLOAD_ID, 1, "upload/photo.png"));
 
         assertEquals("无效的 uploadId: " + UPLOAD_ID, exception.getMessage());
         verify(fileStorageService, never()).getMultipartSession(anyString());
@@ -347,7 +348,8 @@ class MultipartUploadServiceImplTest {
         ownershipMock.when(UploadOwnershipUtils::requireOwner)
             .thenThrow(new BaseException("用户上下文缺失或损坏"));
 
-        assertThrows(BaseException.class, () -> service.initMultipartUpload(req("photo.png")));
+        MultipartUploadCreateReq request = req("photo.png");
+        assertThrows(BaseException.class, () -> service.initMultipartUpload(request));
 
         verify(fileMapper, never()).lambdaQuery();
         verify(storageService, never()).getByCode(any());

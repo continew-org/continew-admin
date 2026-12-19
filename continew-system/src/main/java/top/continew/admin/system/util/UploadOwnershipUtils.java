@@ -151,8 +151,8 @@ public final class UploadOwnershipUtils {
     public static void verifyMultipartOwner(String uploadId) {
         String owner = requireOwner();
         Object existing = RedisUtils.get(buildMultipartOwnerKey(uploadId));
-        AdminMessages.reject(existing == null || !owner.equals(existing.toString()),
-            "system.file.invalidUploadId", uploadId);
+        String existingOwner = existing == null ? null : existing.toString();
+        AdminMessages.reject(!owner.equals(existingOwner), "system.file.invalidUploadId", uploadId);
     }
 
     /**

@@ -94,6 +94,7 @@ public class FileServiceImpl
 
     private static final Duration FILE_UPLOAD_PROGRESS_EXPIRE = Duration.ofHours(1);
     private static final int STORAGE_PATH_QUERY_BATCH_SIZE = 500;
+    private static final String FILE_NOT_FOUND = "system.file.notFound";
 
     private final FileStorageService fileStorageService;
     @Lazy
@@ -109,14 +110,14 @@ public class FileServiceImpl
         if (CollUtil.isEmpty(ids)) {
             return;
         }
-        AdminMessages.check(ids.stream().anyMatch(Objects::isNull), "system.file.notFound",
+        AdminMessages.check(ids.stream().anyMatch(Objects::isNull), FILE_NOT_FOUND,
             "null");
         List<Long> requestedIds = ids.stream().distinct().toList();
         List<FileDO> files = baseMapper.lambdaQuery().in(FileDO::getId, requestedIds).list();
         Set<Long> foundIds = files.stream().map(FileDO::getId).collect(Collectors.toSet());
         Long missingId = requestedIds.stream().filter(id -> !foundIds.contains(id)).findFirst()
             .orElse(null);
-        AdminMessages.check(missingId != null, "system.file.notFound", missingId);
+        AdminMessages.check(missingId != null, FILE_NOT_FOUND, missingId);
         // 批量获取存储配置
         Map<Long, List<FileDO>> filesByStorageId =
             files.stream().collect(Collectors.groupingBy(FileDO::getStorageId));
@@ -137,7 +138,7 @@ public class FileServiceImpl
             int affected = Boolean.TRUE.equals(storage.getRecycleBinEnabled())
                 ? baseMapper.softDeleteActiveByIds(fileIds, userId, updateTime)
                 : baseMapper.deleteWithoutRecycleBin(fileIds, userId, updateTime);
-            AdminMessages.check(affected != fileIds.size(), "system.file.notFound",
+            AdminMessages.check(affected != fileIds.size(), FILE_NOT_FOUND,
                 entry.getValue().get(0).getId());
         }
         // 物理操作前统一校验目录非空，失败时回滚逻辑删除且不产生存储副作用
@@ -900,7 +901,6 @@ public class FileServiceImpl
     private void deleteFile(FileDO file, StorageDO storage,
         Set<String> referencedThumbnailPaths, Set<String> batchMainPaths,
         Set<String> handledPaths) {
-        Long storageId = storage.getId();
         if (FileTypeEnum.DIR.equals(file.getType())) {
             return;
         }

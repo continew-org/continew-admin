@@ -162,6 +162,7 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    @SuppressWarnings("java:S5961")
     void rawQueriesShouldApplyTenantConditionIncludingSubqueries() {
         long activeA = insertFile(TENANT_A, "a_" + UUID_SUFFIX, 11L, FileTypeEnum.IMAGE, 1L, 0L,
             null, "/raw", "/raw/a.txt", null);
@@ -297,20 +298,23 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
             0L, null, "/del/parent", "/del/parent/child", null);
 
         runAs(TENANT_A, USER_A, () -> {
-            assertThatThrownBy(() -> fileService.delete(Collections.singletonList(
-                (Long) null)))
+            List<Long> nullOnlyIds = Collections.singletonList((Long) null);
+            List<Long> mixedNullIds = Arrays.asList(dirA, (Long) null);
+            List<Long> crossTenantIds = List.of(dirA, dirB);
+            List<Long> parentIds = List.of(parent);
+            assertThatThrownBy(() -> fileService.delete(nullOnlyIds))
                 .as("仅含空 ID 的批量删除必须整批拒绝")
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("已不存在");
-            assertThatThrownBy(() -> fileService.delete(Arrays.asList(dirA, (Long) null)))
+            assertThatThrownBy(() -> fileService.delete(mixedNullIds))
                 .as("批量混入空 ID 必须整批拒绝")
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("已不存在");
-            assertThatThrownBy(() -> fileService.delete(List.of(dirA, dirB)))
+            assertThatThrownBy(() -> fileService.delete(crossTenantIds))
                 .as("批量混入越权对象必须整批拒绝")
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("已不存在");
-            assertThatThrownBy(() -> fileService.delete(List.of(parent)))
+            assertThatThrownBy(() -> fileService.delete(parentIds))
                 .as("目录仍有未选中子项时必须拒绝")
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("不为空");
@@ -343,7 +347,8 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
             FileTypeEnum.DIR, 987654321L, 0L, null, "/nr", "/nr/missing", null);
 
         runAs(TENANT_A, USER_A, () -> {
-            assertThatThrownBy(() -> fileService.delete(List.of(missingStorageDir)))
+            List<Long> missingStorageIds = List.of(missingStorageDir);
+            assertThatThrownBy(() -> fileService.delete(missingStorageIds))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("存储");
             fileService.delete(List.of(dir));
@@ -473,11 +478,13 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
         runAs(TENANT_A, USER_B, () -> {
             assertThat(fileRecorder.getMultipartSession(uploadId)).isNull();
             assertThat(fileRecorder.getFileParts(uploadId)).isEmpty();
-            assertThatThrownBy(() -> fileRecorder.saveFilePart(part(uploadId)))
+            FilePartInfo invalidPart = part(uploadId);
+            assertThatThrownBy(() -> fileRecorder.saveFilePart(invalidPart))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("无效的 uploadId");
+            Map<String, String> otherMetadata = Map.of("k", "other");
             assertThatThrownBy(() -> fileRecorder.saveMultipartSession(uploadId, session,
-                Map.of("k", "other"))).isInstanceOf(BadRequestException.class)
+                otherMetadata)).isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("无效的 uploadId");
             fileRecorder.deleteMultipartSession(uploadId);
             fileRecorder.deleteFileParts(uploadId);

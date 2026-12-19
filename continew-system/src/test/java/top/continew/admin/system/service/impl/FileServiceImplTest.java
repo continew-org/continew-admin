@@ -343,11 +343,13 @@ class FileServiceImplTest {
         FileServiceImpl fileService = newFileService(fileStorageService, storageService);
         injectBaseMapper(fileService, baseMapper);
 
+        List<Long> nullOnlyIds = Arrays.asList((Long) null);
         BusinessException nullOnly = assertThrows(BusinessException.class,
-            () -> fileService.delete(Arrays.asList((Long) null)));
+            () -> fileService.delete(nullOnlyIds));
         assertTrue(nullOnly.getMessage().contains("已不存在"));
+        List<Long> mixedIds = Arrays.asList(7L, (Long) null);
         BusinessException mixed = assertThrows(BusinessException.class,
-            () -> fileService.delete(Arrays.asList(7L, (Long) null)));
+            () -> fileService.delete(mixedIds));
         assertTrue(mixed.getMessage().contains("已不存在"));
 
         verify(baseMapper, never()).lambdaQuery();

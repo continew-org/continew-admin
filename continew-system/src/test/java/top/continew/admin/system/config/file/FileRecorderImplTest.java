@@ -102,8 +102,9 @@ class FileRecorderImplTest {
             new FileRecorderImpl(this.fileMapper, storageMapper, this.fileStorageService);
         // RedisUtils 静态块经 SpringUtil 取 RedissonClient，先桩 SpringUtil 再模拟 RedisUtils
         this.springUtilMock = mockStatic(SpringUtil.class);
+        RedissonClient redissonClient = mock(RedissonClient.class);
         this.springUtilMock.when(() -> SpringUtil.getBean(RedissonClient.class))
-            .thenReturn(mock(RedissonClient.class));
+            .thenReturn(redissonClient);
         this.redisUtilsMock = mockStatic(RedisUtils.class);
     }
 
@@ -193,8 +194,10 @@ class FileRecorderImplTest {
             this.redisUtilsMock.when(() -> RedisUtils.set(anyString(), any(), any(Duration.class)))
                 .thenThrow(new IllegalStateException("redis down"));
 
-            assertThrows(RuntimeException.class, () -> this.fileRecorder.saveMultipartSession(
-                uploadId, buildSession(uploadId), Map.of("k", "v")));
+            MultipartInitResp session = buildSession(uploadId);
+            Map<String, String> metadata = Map.of("k", "v");
+            assertThrows(RuntimeException.class,
+                () -> this.fileRecorder.saveMultipartSession(uploadId, session, metadata));
 
             this.verifyRollback(uploadId, this.redisUtilsMock);
         }
@@ -212,8 +215,10 @@ class FileRecorderImplTest {
             this.redisUtilsMock.when(() -> RedisUtils.hSet(anyString(), anyString(), any()))
                 .thenThrow(new IllegalStateException("redis down"));
 
-            assertThrows(RuntimeException.class, () -> this.fileRecorder.saveMultipartSession(
-                uploadId, buildSession(uploadId), Map.of("k", "v")));
+            MultipartInitResp session = buildSession(uploadId);
+            Map<String, String> metadata = Map.of("k", "v");
+            assertThrows(RuntimeException.class,
+                () -> this.fileRecorder.saveMultipartSession(uploadId, session, metadata));
 
             this.verifyRollback(uploadId, this.redisUtilsMock);
         }
@@ -230,9 +235,10 @@ class FileRecorderImplTest {
             this.redisUtilsMock.when(() -> RedisUtils.setIfAbsent(anyString(), any(), any(
                 Duration.class))).thenThrow(failure);
 
+            MultipartInitResp session = buildSession(uploadId);
+            Map<String, String> metadata = Map.of("k", "v");
             RuntimeException exception = assertThrows(RuntimeException.class,
-                () -> this.fileRecorder.saveMultipartSession(uploadId, buildSession(uploadId),
-                    Map.of("k", "v")));
+                () -> this.fileRecorder.saveMultipartSession(uploadId, session, metadata));
 
             assertSame(failure, exception.getCause());
             this.verifyRollback(uploadId, this.redisUtilsMock);
@@ -411,9 +417,10 @@ class FileRecorderImplTest {
             doThrow(abortFailure).when(this.fileStorageService)
                 .abortMultipartUpload(any(), any(), any(), any());
 
+            MultipartInitResp session = buildSession(uploadId);
+            Map<String, String> metadata = Map.of("k", "v");
             RuntimeException exception = assertThrows(RuntimeException.class,
-                () -> this.fileRecorder.saveMultipartSession(uploadId, buildSession(uploadId),
-                    Map.of("k", "v")));
+                () -> this.fileRecorder.saveMultipartSession(uploadId, session, metadata));
 
             assertSame(writeFailure, exception.getCause());
             verify(this.fileStorageService).abortMultipartUpload("local", "bucket", "2026/10/21/"
@@ -438,9 +445,10 @@ class FileRecorderImplTest {
             this.redisUtilsMock.when(() -> RedisUtils.delete(anyString()))
                 .thenThrow(deleteFailure);
 
+            MultipartInitResp session = buildSession(uploadId);
+            Map<String, String> metadata = Map.of("k", "v");
             RuntimeException exception = assertThrows(RuntimeException.class,
-                () -> this.fileRecorder.saveMultipartSession(uploadId, buildSession(uploadId),
-                    Map.of("k", "v")));
+                () -> this.fileRecorder.saveMultipartSession(uploadId, session, metadata));
 
             assertSame(writeFailure, exception.getCause());
             this.verifyRollback(uploadId, this.redisUtilsMock);
@@ -459,9 +467,10 @@ class FileRecorderImplTest {
                 Duration.class))).thenReturn(false);
             this.redisUtilsMock.when(() -> RedisUtils.get(ownerKey)).thenReturn("0:99");
 
+            MultipartInitResp session = buildSession(uploadId);
+            Map<String, String> metadata = Map.of("k", "v");
             BadRequestException exception = assertThrows(BadRequestException.class,
-                () -> this.fileRecorder.saveMultipartSession(uploadId, buildSession(uploadId),
-                    Map.of("k", "v")));
+                () -> this.fileRecorder.saveMultipartSession(uploadId, session, metadata));
 
             assertTrue(exception.getMessage().contains("无效的 uploadId"));
             this.redisUtilsMock.verify(() -> RedisUtils.delete(anyString()), never());
