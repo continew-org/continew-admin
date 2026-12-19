@@ -54,6 +54,16 @@ public interface NoticeService
     List<Long> listUnreadIdsByUserId(NoticeMethodEnum method, Long userId);
 
     /**
+     * 查询当前用户可见的已发布公告详情
+     *
+     * @param id     公告 ID
+     * @param userId 用户 ID
+     * @return 公告详情（不存在、未发布或无权限时返回 null）
+     * @since 5.0.0
+     */
+    NoticeDetailResp getForUser(Long id, Long userId);
+
+    /**
      * 阅读公告
      *
      * @param id     公告 ID

@@ -54,9 +54,20 @@ public class MessageLogDO implements Serializable {
      */
     private LocalDateTime readTime;
 
+    /**
+     * 是否已删除（0：否；1：是）
+     */
+    private Boolean isDeleted;
+
     public MessageLogDO(Long messageId, Long userId, LocalDateTime readTime) {
+        this(messageId, userId, readTime, Boolean.FALSE);
+    }
+
+    public MessageLogDO(Long messageId, Long userId, LocalDateTime readTime,
+        Boolean isDeleted) {
         this.messageId = messageId;
         this.userId = userId;
         this.readTime = readTime;
+        this.isDeleted = isDeleted;
     }
 }

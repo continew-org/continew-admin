@@ -271,6 +271,14 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 升级前已处于进行中的分片会话不存在 `multipart:owner:{uploadId}` 归属键，升级后无法继续上传、完成或取消，需重新发起上传。Redis 会话元数据与归属键在 24 小时后过期，物理临时分片不会随 Redis TTL 自动删除，仍需依赖存储生命周期规则或人工清理。
 
+### 消息与公告接收端
+
+消息个人删除不删除共享的 `sys_message` 行，而是在 `sys_message_log` 的 `(message_id, user_id)` 联合主键行上维护 `is_deleted`：未读过且无日志的消息在删除时直接插入已删除日志行，已有日志只把 `is_deleted` 置真并保留 `read_time`。消息分页、未读数与分类统计、详情、未读列表、已读与删除都过滤 `is_deleted` 为真的记录，查询未读时同时要求接收人范围；已读写入只补写未删除日志的读取时间，不会更新或插入已删除记录使其复活。每个用户删除只影响自己的日志行，全员消息与多人消息的其他收件人日志与共享消息本体保持不变。
+
+消息已读与个人删除按每批 500 条处理：显式 ID 已读按 ID 升序分批锁定当前用户可访问的未读消息行并立即写入日志；全部已读先在当前事务的临时表写入初始查询快照中当前用户的未读消息 ID 作为候选集，再按 ID 游标分批读取候选并锁定写入日志，避免内存随未读总量增长，也避免分批间新提交或延迟提交的消息被纳入本轮；个人删除先分批锁定全部目标消息行，再分批标记或补写日志。各批仍在同一事务内，行锁不会逐批释放，同一消息的并发已读、全部已读与个人删除继续在行锁上串行化；重复删除为幂等更新，非法 ID 或非接收人消息不会产生日志或共享消息副作用。读取与已读接口使用接收人 SQL 条件，不再依赖控制器先查消息再判断 `users`；事务提交后按用户串行重算未读数并推送全部在线令牌，推送异常只记录日志，不影响已提交结果。
+
+用户侧公告详情与已读写入统一要求公告已发布且当前用户属于 `notice_scope` / `notice_users` 接收范围，草稿、待发布、已删除或他人专属公告返回 `system.notice.unavailable` 且不写 `sys_notice_log`；已读写入按公告行锁串行，重复或并发读取保持单条已读记录。管理侧 `/system/notice` 仍按公告管理功能权限读取全部状态公告。
+
 后续业务模块按上面的接入步骤套用即可，不需要在 Service 里手写过滤逻辑。规则与绑定关系的管理接口位于 `/system/data/rule` 与 `/system/role/{id}/dataPermission`，使用说明见[数据规则](/docs/admin/manual/system/data-rule)与[角色管理](/docs/admin/manual/system/role)。
 
 ## 验证入口
@@ -290,6 +298,9 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 | `DataPermissionBoundaryApiTest` | HTTP 层未认证、会话上下文缺失、资源停用、字典入口、合法/缺失/伪造签名入口的拒绝与放行及无副作用 |
 | `FileDataBoundaryIntegrationTest` | `sys_file` 标量子查询显式租户条件、文件/回收站/统计/查重/目录递归的租户隔离、批量删除（含空 ID 与越权混入）与目录非空回滚、上传进度与分片会话归属失败关闭、真实 Redis 下复用映射条件删除及并发初始化回滚保留其他会话 |
 | `FileDataBoundaryApiTest` | HTTP 层文件权限矩阵与公共上传例外、跨租户全入口与批量整批拒绝（含空 ID）、上传进度与分片会话归属隔离、匿名拒绝及数据库/Redis 状态无副作用（不探测物理存储） |
+| `MessageNoticeBoundaryIntegrationTest` | 个人删除共享消息仅标记本人日志、其他收件人不受影响、详情/分页/未读/已读一致过滤、并发已读与删除不复活、公告详情与已读要求已发布且为接收人 |
+| `MessageLogMigrationIntegrationTest` | 隔离临时库执行 changelog 后模拟旧结构升级：仅重放新增消息日志变更集、旧日志行保留且默认未删除、校验和一致、已当前结构重复执行无变化 |
+| `MessageNoticeBoundaryApiTest` | HTTP 层个人删除与越权消息/公告读取拒绝、已读不复活、接收人列表与未读统计一致、越权请求无数据库副作用及匿名拒绝 |
 | `EntryClassificationMatrixTest` / `RouteInventoryEnabledPluginIntegrationTest` | 入口分类矩阵覆盖全部默认 Handler，调度启用/禁用状态与内部调用单独登记 |
 | `RouteInventoryIntegrationTest` | 路由快照与基线一致 |
 | `BaseControllerPreHandleTest` / `SaExtensionInterceptorTest` | 权限码生成、sign 参数与字典入口跳过、异常与正常完成后的上下文清理 |
@@ -298,7 +309,11 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 ## 数据库升级验证
 
-`data-permission-encrypted-field-mysql` 与 `data-permission-field-writable-mysql` 均为增量变更集，不修改已合并的建表或初始化数据变更集。`writable` 变更集新增字段可写标记并把用户、部门的系统维护字段置为不可写，MySQL 与 PostgreSQL 两套 SQL 同步提供；PostgreSQL 侧已做静态核对，尚未在真实 PostgreSQL 实例执行。已在 MySQL 8.4.13 测试库上验证旧结构升级：删除 `sys_data_resource_field.encrypted` 列并移除该变更集的 `DATABASECHANGELOG` 记录后启动应用，Liquibase 仅重放该增量变更集，列被重新添加，`phone`、`email` 的 `encrypted` 置为 1、`operators` 收敛为 `EQ,NE,IN,NOT_IN`。PostgreSQL SQL 已同步提供并做静态核对，尚未在真实 PostgreSQL 实例执行，发布前需在 PG 环境补跑同一升级路径。
+`data-permission-encrypted-field-mysql` 与 `data-permission-field-writable-mysql` 均为增量变更集，不修改已合并的建表或初始化数据变更集。`writable` 变更集新增字段可写标记并把用户、部门的系统维护字段置为不可写，MySQL 与 PostgreSQL 两套 SQL 同步提供；PostgreSQL 侧已做静态核对，尚未在真实 PostgreSQL 实例执行。已在 MySQL 8.4.13 测试库上验证旧结构升级：删除 `sys_data_resource_field.encrypted` 列并移除该变更集的 `DATABASECHANGELOG` 记录后启动应用，Liquibase 仅重放该增量变更集，列被重新添加，`phone`、`email` 的 `encrypted` 置为 1、`operators` 收敛为 `EQ,NE,IN,NOT_IN`。
+
+`message-log-deleted-mysql` 与 `message-log-deleted-postgresql` 为消息个人删除状态的增量变更集，在 `sys_message_log.read_time` 后增加 `is_deleted`（MySQL `tinyint(1) NOT NULL DEFAULT 0`，PostgreSQL `boolean NOT NULL DEFAULT FALSE`），不修改已发布建表与历史变更集。`MessageLogMigrationIntegrationTest` 在 MySQL 8.4.13 临时库验证：先执行当前完整 changelog，再移除 `is_deleted` 列与对应 `DATABASECHANGELOG` 记录并保留旧格式消息日志行（近期发布版与 `#369` 前该表结构相同），再次执行 Liquibase 只补登该增量变更集，旧行读取时间保留且 `is_deleted` 默认为 0，实际 `MD5SUM` 与当前变更一致；已执行当前变更的库再次升级不重放且校验和不变。PostgreSQL SQL 已同步提供并做静态核对，尚未在真实 PostgreSQL 实例执行，发布前需在 PG 环境补跑同一升级路径。
+
+**回滚语义**：`is_deleted` 是 5.0.0 新增状态，最低兼容版本为 5.0.0。新版本不再物理删除共享消息与日志行，因此回滚到 5.0.0 之前版本时旧代码不认识该字段，个人已删除消息会重新显示、个人删除能力不可用；不要伪造历史全局删除记录。需要保留个人删除能力的部署不得回滚到 5.0.0 之前。
 
 ## 完整参考实现
 

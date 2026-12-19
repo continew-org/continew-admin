@@ -21,11 +21,13 @@ import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.enums.MessageTypeEnum;
 import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.mapper.MessageMapper;
@@ -38,13 +40,15 @@ import top.continew.admin.system.model.resp.message.MessageTypeUnreadResp;
 import top.continew.admin.system.model.resp.message.MessageUnreadResp;
 import top.continew.admin.system.service.MessageLogService;
 import top.continew.admin.system.service.MessageService;
-import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 消息业务实现
@@ -53,12 +57,15 @@ import java.util.List;
  * @author Charles7c
  * @since 1.3.0
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MessageServiceImpl implements MessageService {
 
     private final MessageMapper baseMapper;
     private final MessageLogService messageLogService;
+    private final ConcurrentHashMap<Long, UserPushLock> unreadPushLocks =
+        new ConcurrentHashMap<>();
 
     @Override
     @AutoOperate(type = MessageResp.class, on = "list")
@@ -70,23 +77,71 @@ public class MessageServiceImpl implements MessageService {
     }
 
     @Override
-    public MessageDetailResp get(Long id) {
-        return baseMapper.selectMessageById(id);
+    public MessageDetailResp get(Long id, Long userId) {
+        if (id == null || userId == null) {
+            return null;
+        }
+        return baseMapper.selectMessageById(id, userId);
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void readMessage(List<Long> ids, Long userId) {
-        // 查询当前用户的未读消息
-        List<MessageDO> unreadMessages = baseMapper.selectUnreadListByUserId(userId);
-        List<Long> unreadIds = CollUtils.mapToList(unreadMessages, MessageDO::getId);
-        messageLogService.addWithUserId(CollUtil.isNotEmpty(ids)
-            ? CollUtil.intersection(unreadIds, ids).stream().toList()
-            : unreadIds, userId);
-        // 遍历该用户全部在线令牌推送未读数：多会话并发时仅取最新令牌会遗漏其余会话；
-        // sendMessageToAll 覆盖同一令牌下多标签页的全部连接
-        String unreadCount = String.valueOf(baseMapper.selectUnreadListByUserId(userId).size());
-        StpUtil.getTokenValueListByLoginId(userId)
-            .forEach(token -> WebSocketUtils.sendMessageToAll(token, unreadCount));
+        if (userId == null) {
+            return;
+        }
+        if (ids != null && !ids.isEmpty()) {
+            List<Long> targetIds =
+                ids.stream().filter(Objects::nonNull).distinct().sorted().toList();
+            if (targetIds.isEmpty()) {
+                return;
+            }
+            readUnreadInBatches(userId, targetIds);
+        } else {
+            readAllInBatches(userId);
+        }
+        notifyUnreadCountAfterCommit(userId);
+    }
+
+    private void readAllInBatches(Long userId) {
+        // 用数据库临时表固定本轮初始快照的候选 ID，避免分批间新提交或延迟提交的消息进入本轮
+        baseMapper.dropReadCandidateTable();
+        baseMapper.createReadCandidateTable();
+        try {
+            baseMapper.insertReadCandidates(userId, currentTenantId());
+            long lastId = 0L;
+            while (true) {
+                List<Long> batch = baseMapper.selectReadCandidateIds(lastId,
+                    MessageLogServiceImpl.BATCH_SIZE);
+                if (CollUtil.isEmpty(batch)) {
+                    break;
+                }
+                List<Long> unreadIds = baseMapper.selectUnreadIdsByUserIdForUpdate(userId, batch);
+                if (CollUtil.isNotEmpty(unreadIds)) {
+                    messageLogService.addWithUserId(unreadIds, userId);
+                }
+                lastId = batch.get(batch.size() - 1);
+                if (batch.size() < MessageLogServiceImpl.BATCH_SIZE) {
+                    break;
+                }
+            }
+        } finally {
+            baseMapper.dropReadCandidateTable();
+        }
+    }
+
+    private Long currentTenantId() {
+        return TenantContextHolder.isTenantEnabled() && !TenantContextHolder.isIgnore()
+            ? TenantContextHolder.getTenantId() : null;
+    }
+
+    private void readUnreadInBatches(Long userId, List<Long> targetIds) {
+        for (List<Long> batch : CollUtil.split(targetIds, MessageLogServiceImpl.BATCH_SIZE)) {
+            List<Long> unreadIds = baseMapper.selectUnreadIdsByUserIdForUpdate(userId, batch);
+            if (CollUtil.isNotEmpty(unreadIds)) {
+                messageLogService.addWithUserId(unreadIds, userId);
+            }
+        }
     }
 
     @Override
@@ -136,24 +191,78 @@ public class MessageServiceImpl implements MessageService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void delete(List<Long> ids, Long userId) {
-        if (CollUtil.isEmpty(ids)) {
+        if (ids == null || ids.isEmpty() || userId == null) {
             return;
         }
-        // 仅删除当前用户有权访问（接收）的消息，防止越权删除他人消息（水平越权 IDOR）
-        List<MessageDO> messages = baseMapper.selectList(Wrappers.lambdaQuery(MessageDO.class)
-            .in(MessageDO::getId, ids));
-        List<Long> ownIds = messages.stream()
-            .filter(
-                message -> NoticeScopeEnum.ALL.equals(message.getScope()) || (NoticeScopeEnum.USER
-                    .equals(message
-                        .getScope())
-                    && CollUtil.contains(message.getUsers(), String.valueOf(userId))))
-            .map(MessageDO::getId)
-            .toList();
+        List<Long> targetIds = ids.stream().filter(Objects::nonNull).distinct().sorted().toList();
+        if (targetIds.isEmpty()) {
+            return;
+        }
+        // 仅标记当前用户有权接收的消息，不删除共享消息本体与其他收件人的记录
+        List<Long> ownIds = new ArrayList<>();
+        for (List<Long> batch : CollUtil.split(targetIds, MessageLogServiceImpl.BATCH_SIZE)) {
+            ownIds.addAll(baseMapper.selectRecipientMessageIdsByIdsForUpdate(userId, batch));
+        }
         if (CollUtil.isEmpty(ownIds)) {
             return;
         }
-        baseMapper.deleteByIds(ownIds);
-        messageLogService.deleteByMessageIds(ownIds);
+        for (List<Long> batch : CollUtil.split(ownIds, MessageLogServiceImpl.BATCH_SIZE)) {
+            messageLogService.deleteByUserId(batch, userId);
+        }
+        notifyUnreadCountAfterCommit(userId);
+    }
+
+    private void notifyUnreadCountAfterCommit(Long userId) {
+        TransactionUtils.afterCommit(() -> {
+            UserPushLock pushLock = acquirePushLock(userId);
+            try {
+                synchronized (pushLock) {
+                    String unreadCount = String.valueOf(
+                        baseMapper.selectUnreadCountByUserIdAndType(userId, null));
+                    List<String> tokens = StpUtil.getTokenValueListByLoginId(userId);
+                    if (CollUtil.isEmpty(tokens)) {
+                        return;
+                    }
+                    // 遍历该用户全部在线令牌推送未读数：多会话并发时仅取最新令牌会遗漏其余会话；
+                    // sendMessageToAll 覆盖同一令牌下多标签页的全部连接
+                    tokens.forEach(token -> sendUnreadCountQuietly(userId, token, unreadCount));
+                }
+            } catch (Exception e) {
+                log.warn("刷新消息未读数失败，用户 ID：{}，原因：{}", userId, e.getMessage());
+            } finally {
+                releasePushLock(userId, pushLock);
+            }
+        });
+    }
+
+    private UserPushLock acquirePushLock(Long userId) {
+        return unreadPushLocks.compute(userId, (key, existing) -> {
+            UserPushLock lock = existing == null ? new UserPushLock() : existing;
+            lock.references++;
+            return lock;
+        });
+    }
+
+    private void releasePushLock(Long userId, UserPushLock lock) {
+        unreadPushLocks.computeIfPresent(userId, (key, existing) -> {
+            if (existing != lock) {
+                return existing;
+            }
+            existing.references--;
+            return existing.references == 0 ? null : existing;
+        });
+    }
+
+    private void sendUnreadCountQuietly(Long userId, String token, String unreadCount) {
+        try {
+            WebSocketUtils.sendMessageToAll(token, unreadCount);
+        } catch (Exception e) {
+            log.warn("推送消息未读数失败，用户 ID：{}，原因：{}", userId, e.getMessage());
+        }
+    }
+
+    private static final class UserPushLock {
+
+        private int references;
     }
 }

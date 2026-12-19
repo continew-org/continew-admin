@@ -29,6 +29,7 @@ import top.continew.starter.core.util.CollUtils;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 公告日志业务实现
@@ -45,15 +46,24 @@ public class NoticeLogServiceImpl implements NoticeLogService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean add(List<Long> userIds, Long noticeId) {
-        // 检查是否有变更
+        if (CollUtil.isEmpty(userIds) || noticeId == null) {
+            return false;
+        }
+        List<Long> targetUserIds =
+            userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (CollUtil.isEmpty(targetUserIds)) {
+            return false;
+        }
+        // 按 (notice_id, user_id) 复合主键定点检查本次读取用户，避免锁内加载公告全部已读用户
         List<Long> existingUserIds = baseMapper.lambdaQuery()
             .select(NoticeLogDO::getUserId)
             .eq(NoticeLogDO::getNoticeId, noticeId)
+            .in(NoticeLogDO::getUserId, targetUserIds)
             .list()
             .stream()
             .map(NoticeLogDO::getUserId)
             .toList();
-        Collection<Long> addedUserIds = CollUtil.subtract(userIds, existingUserIds);
+        Collection<Long> addedUserIds = CollUtil.subtract(targetUserIds, existingUserIds);
         if (CollUtil.isEmpty(addedUserIds)) {
             return false;
         }
