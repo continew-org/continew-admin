@@ -332,6 +332,7 @@ class FileRecorderImplTest {
                 () -> RedisUtils.set(eq(sessionKey), any(), any(Duration.class)));
             this.redisUtilsMock.verify(() -> RedisUtils.hSet(eq(metadataKey), eq("k"), eq("v")));
             this.redisUtilsMock.verify(() -> RedisUtils.delete(anyString()), never());
+            verify(this.ownerLock).unlock();
             verify(this.fileStorageService, never()).abortMultipartUpload(any(), any(), any(),
                 any());
         }
