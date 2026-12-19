@@ -50,6 +50,7 @@ import top.continew.admin.system.service.StorageService;
 import top.continew.admin.system.util.FileNameGenerator;
 import top.continew.admin.system.util.StoragePathUtils;
 import top.continew.admin.system.util.StoragePathValidator;
+import top.continew.admin.system.util.UploadOwnershipUtils;
 import top.continew.starter.cache.redisson.util.RedisLockUtils;
 import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.constant.StringConstants;
@@ -72,6 +73,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -90,7 +92,6 @@ public class FileServiceImpl
     extends BaseServiceImpl<FileMapper, FileDO, FileResp, FileResp, FileQuery, FileReq>
     implements FileService {
 
-    private static final String FILE_UPLOAD_PROGRESS_PREFIX = "file:upload:progress:";
     private static final Duration FILE_UPLOAD_PROGRESS_EXPIRE = Duration.ofHours(1);
     private static final int STORAGE_PATH_QUERY_BATCH_SIZE = 500;
 
@@ -105,10 +106,18 @@ public class FileServiceImpl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void delete(List<Long> ids) {
-        List<FileDO> files = baseMapper.lambdaQuery().in(FileDO::getId, ids).list();
-        if (CollUtil.isEmpty(files)) {
+        if (CollUtil.isEmpty(ids)) {
             return;
         }
+        List<Long> requestedIds = ids.stream().filter(Objects::nonNull).distinct().toList();
+        if (CollUtil.isEmpty(requestedIds)) {
+            return;
+        }
+        List<FileDO> files = baseMapper.lambdaQuery().in(FileDO::getId, requestedIds).list();
+        Set<Long> foundIds = files.stream().map(FileDO::getId).collect(Collectors.toSet());
+        Long missingId = requestedIds.stream().filter(id -> !foundIds.contains(id)).findFirst()
+            .orElse(null);
+        AdminMessages.check(missingId != null, "system.file.notFound", missingId);
         // 批量获取存储配置
         Map<Long, List<FileDO>> filesByStorageId =
             files.stream().collect(Collectors.groupingBy(FileDO::getStorageId));
@@ -116,16 +125,32 @@ public class FileServiceImpl
         Map<Long, StorageDO> storageById = storages.stream()
             .collect(Collectors.toMap(StorageDO::getId, Function.identity(),
                 (existing, replacement) -> existing));
-        // 删除记录
+        for (Map.Entry<Long, List<FileDO>> entry : filesByStorageId.entrySet()) {
+            AdminMessages.check(storageById.get(entry.getKey()) == null, "system.storage.notFound",
+                entry.getKey());
+        }
+        // 条件更新并校验受影响行数，任一记录不存在、越权或已被并发变更时整批回滚
+        LocalDateTime updateTime = LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID);
+        Long userId = UserContextHolder.getUserId();
         for (Map.Entry<Long, List<FileDO>> entry : filesByStorageId.entrySet()) {
             StorageDO storage = storageById.get(entry.getKey());
             List<Long> fileIds = CollUtils.mapToList(entry.getValue(), FileDO::getId);
-            if (Boolean.TRUE.equals(storage.getRecycleBinEnabled())) {
-                baseMapper.deleteByIds(fileIds);
-            } else {
-                baseMapper.deleteWithoutRecycleBin(fileIds, UserContextHolder
-                    .getUserId(), LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID));
+            int affected = Boolean.TRUE.equals(storage.getRecycleBinEnabled())
+                ? baseMapper.softDeleteActiveByIds(fileIds, userId, updateTime)
+                : baseMapper.deleteWithoutRecycleBin(fileIds, userId, updateTime);
+            AdminMessages.check(affected != fileIds.size(), "system.file.notFound",
+                entry.getValue().get(0).getId());
+        }
+        // 物理操作前统一校验目录非空，失败时回滚逻辑删除且不产生存储副作用
+        for (FileDO file : files) {
+            if (!FileTypeEnum.DIR.equals(file.getType())) {
+                continue;
             }
+            boolean exists = baseMapper.lambdaQuery()
+                .eq(FileDO::getParentPath, file.getPath())
+                .eq(FileDO::getStorageId, file.getStorageId())
+                .exists();
+            AdminMessages.check(exists, "system.file.folderNotEmpty", file.getName());
         }
         // 物理删除前预查缩略图引用：本批记录已逻辑删除，查询结果只包含仍然有效的记录
         Map<Long, Set<String>> referencedThumbnailPaths = new HashMap<>();
@@ -155,8 +180,12 @@ public class FileServiceImpl
     @Override
     public FileInfo upload(MultipartFile file, String parentPath, String storageCode,
         String uploadTaskId) {
+        String normalizedUploadTaskId = StrUtil.emptyToNull(StrUtil.trim(uploadTaskId));
+        if (normalizedUploadTaskId != null) {
+            UploadOwnershipUtils.requireOwner();
+        }
         return this.doUpload(file, parentPath, storageCode, FileNameUtil.extName(file
-            .getOriginalFilename()), uploadTaskId);
+            .getOriginalFilename()), normalizedUploadTaskId);
     }
 
     @Override
@@ -237,7 +266,13 @@ public class FileServiceImpl
 
     @Override
     public FileResp check(String fileHash) {
-        FileDO file = baseMapper.lambdaQuery().eq(FileDO::getSha256, fileHash).one();
+        if (StrUtil.isBlank(fileHash)) {
+            return null;
+        }
+        FileDO file = baseMapper.lambdaQuery()
+            .eq(FileDO::getSha256, fileHash)
+            .last("LIMIT 1")
+            .one();
         if (file != null) {
             return get(file.getId());
         }
@@ -249,42 +284,58 @@ public class FileServiceImpl
         FileDO dirFile = super.getById(id);
         AdminMessages.reject(ObjectUtil.notEqual(dirFile.getType(), FileTypeEnum.DIR),
             "system.file.notFolder", id);
-        // 查询当前文件夹下的所有子文件和子文件夹
-        List<FileDO> children =
-            baseMapper.lambdaQuery().eq(FileDO::getParentPath, dirFile.getPath()).list();
+        return this.calcDirSize(dirFile, new HashSet<>());
+    }
+
+    private long calcDirSize(FileDO dirFile, Set<Long> visitedIds) {
+        if (!visitedIds.add(dirFile.getId())) {
+            return 0L;
+        }
+        // 查询当前文件夹下的所有子文件和子文件夹，限定同租户与同存储
+        List<FileDO> children = baseMapper.lambdaQuery()
+            .eq(FileDO::getParentPath, dirFile.getPath())
+            .eq(FileDO::getStorageId, dirFile.getStorageId())
+            .list();
         if (CollUtil.isEmpty(children)) {
             return 0L;
         }
-        // 累加子文件大小和递归计算子文件夹大小
-        return children.stream().mapToLong(child -> {
+        long total = 0L;
+        for (FileDO child : children) {
             if (FileTypeEnum.DIR.equals(child.getType())) {
-                // 递归计算子文件夹大小
-                return calcDirSize(child.getId());
+                total += this.calcDirSize(child, visitedIds);
             } else {
-                return child.getSize();
+                total += ObjectUtil.defaultIfNull(child.getSize(), 0L);
             }
-        }).sum();
+        }
+        return total;
     }
 
     @Override
     public FileUploadProgressResp getUploadProgress(String uploadTaskId) {
         AdminMessages.reject(StrUtil.isBlank(uploadTaskId), "system.file.uploadTaskRequired");
-        String key = FILE_UPLOAD_PROGRESS_PREFIX + uploadTaskId;
+        String key = UploadOwnershipUtils.buildUploadProgressKey(uploadTaskId);
+        if (key == null) {
+            return buildNotFoundUploadProgress(uploadTaskId);
+        }
         Object value = RedisUtils.get(key);
         if (value == null) {
-            FileUploadProgressResp resp = new FileUploadProgressResp();
-            resp.setUploadTaskId(uploadTaskId);
-            resp.setStatus(FileUploadProgressStatusEnum.NOT_FOUND);
-            resp.setPercentage(0);
-            resp.setBytesRead(0L);
-            resp.setTotalBytes(0L);
-            return resp;
+            return buildNotFoundUploadProgress(uploadTaskId);
         }
         FileUploadProgressResp resp =
             JSONUtil.toBean(value.toString(), FileUploadProgressResp.class);
         if (StrUtil.isBlank(resp.getUploadTaskId())) {
             resp.setUploadTaskId(uploadTaskId);
         }
+        return resp;
+    }
+
+    private FileUploadProgressResp buildNotFoundUploadProgress(String uploadTaskId) {
+        FileUploadProgressResp resp = new FileUploadProgressResp();
+        resp.setUploadTaskId(uploadTaskId);
+        resp.setStatus(FileUploadProgressStatusEnum.NOT_FOUND);
+        resp.setPercentage(0);
+        resp.setBytesRead(0L);
+        resp.setTotalBytes(0L);
         return resp;
     }
 
@@ -852,12 +903,6 @@ public class FileServiceImpl
         Set<String> handledPaths) {
         Long storageId = storage.getId();
         if (FileTypeEnum.DIR.equals(file.getType())) {
-            // 不允许删除非空文件夹
-            boolean exists = baseMapper.lambdaQuery()
-                .eq(FileDO::getParentPath, file.getPath())
-                .eq(FileDO::getStorageId, storageId)
-                .exists();
-            AdminMessages.check(exists, "system.file.folderNotEmpty", file.getName());
             return;
         }
         String dbPath = file.getPath();
@@ -1018,7 +1063,11 @@ public class FileServiceImpl
         long totalBytes,
         int percentage,
         Consumer<FileUploadProgressResp> customizer) {
-        String key = FILE_UPLOAD_PROGRESS_PREFIX + uploadTaskId;
+        String key = UploadOwnershipUtils.buildUploadProgressKey(uploadTaskId);
+        if (key == null) {
+            log.warn("上传进度缺少归属上下文，跳过写入: uploadTaskId={}", uploadTaskId);
+            return;
+        }
         FileUploadProgressResp current = null;
         Object value = RedisUtils.get(key);
         if (value != null) {

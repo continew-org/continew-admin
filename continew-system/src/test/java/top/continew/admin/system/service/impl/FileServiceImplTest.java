@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -249,6 +250,8 @@ class FileServiceImplTest {
         storage.setRecycleBinEnabled(false);
         when(storageService.list()).thenReturn(List.of(storage));
         when(storageService.listByIds(any())).thenReturn(List.of(storage));
+        when(baseMapper.deleteWithoutRecycleBin(anyList(), nullable(Long.class), any()))
+            .thenReturn(1);
 
         FileDO avatar = new FileDO();
         avatar.setId(10L);
@@ -320,6 +323,8 @@ class FileServiceImplTest {
         when(wrapper.in(any(), anyList())).thenReturn(wrapper);
         when(wrapper.list()).thenReturn(List.of(avatar));
         when(storageService.listByIds(any())).thenReturn(List.of(storage));
+        when(baseMapper.deleteWithoutRecycleBin(anyList(), nullable(Long.class), any()))
+            .thenReturn(1);
 
         assertTrue(fileService.deleteByPath("/user/avatar/x.png"));
 

@@ -52,6 +52,7 @@ import top.continew.admin.system.model.resp.file.MultipartUploadCreateResp;
 import top.continew.admin.system.model.resp.file.MultipartUploadPartResp;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.StorageService;
+import top.continew.admin.system.util.UploadOwnershipUtils;
 import top.continew.starter.core.exception.BaseException;
 import top.continew.starter.storage.core.FileStorageService;
 import top.continew.starter.storage.domain.model.req.MultipartUploadInitReq;
@@ -83,6 +84,7 @@ class MultipartUploadServiceImplTest {
     private FileMapper fileMapper;
     private MultipartUploadServiceImpl service;
     private MockedStatic<SpringUtil> springUtilMock;
+    private MockedStatic<UploadOwnershipUtils> ownershipMock;
 
     @BeforeEach
     void setUp() {
@@ -91,6 +93,10 @@ class MultipartUploadServiceImplTest {
         Validator validator = mock(Validator.class);
         springUtilMock.when(() -> SpringUtil.getBean(Validator.class))
             .thenReturn(validator);
+        ownershipMock = mockStatic(UploadOwnershipUtils.class);
+        ownershipMock.when(UploadOwnershipUtils::requireOwner).thenReturn("0:1");
+        ownershipMock.when(() -> UploadOwnershipUtils.isOwnedUploadId(anyString()))
+            .thenReturn(true);
         storageService = mock(StorageService.class);
         fileStorageService = mock(FileStorageService.class);
         fileService = mock(FileService.class);
@@ -101,6 +107,7 @@ class MultipartUploadServiceImplTest {
 
     @AfterEach
     void tearDown() {
+        ownershipMock.close();
         springUtilMock.close();
     }
 
@@ -306,6 +313,45 @@ class MultipartUploadServiceImplTest {
         service.cancelMultipartUpload(UPLOAD_ID);
 
         verify(fileStorageService).abortMultipartUpload(UPLOAD_ID);
+    }
+
+    @Test
+    void shouldRejectUploadPartWhenUploadIdBelongsToOtherOwner() {
+        ownershipMock.when(() -> UploadOwnershipUtils.isOwnedUploadId(UPLOAD_ID))
+            .thenReturn(false);
+
+        BaseException exception = assertThrows(BaseException.class,
+            () -> service.uploadPart(partFile(10), UPLOAD_ID, 1, "upload/photo.png"));
+
+        assertEquals("无效的 uploadId: " + UPLOAD_ID, exception.getMessage());
+        verify(fileStorageService, never()).getMultipartSession(anyString());
+        verify(fileStorageService, never()).uploadPart(anyString(), anyString(), anyString(),
+            anyString(), anyInt(), any());
+    }
+
+    @Test
+    void shouldRejectCompleteAndCancelWhenUploadIdNotOwned() {
+        ownershipMock.when(() -> UploadOwnershipUtils.isOwnedUploadId(UPLOAD_ID))
+            .thenReturn(false);
+
+        assertThrows(BaseException.class, () -> service.completeMultipartUpload(UPLOAD_ID));
+        assertThrows(BaseException.class, () -> service.cancelMultipartUpload(UPLOAD_ID));
+
+        verify(fileStorageService, never()).getMultipartSession(anyString());
+        verify(fileStorageService, never()).completeMultipartUpload(anyString(), any());
+        verify(fileStorageService, never()).abortMultipartUpload(anyString());
+    }
+
+    @Test
+    void shouldRejectInitWhenOwnerContextMissing() {
+        ownershipMock.when(UploadOwnershipUtils::requireOwner)
+            .thenThrow(new BaseException("用户上下文缺失或损坏"));
+
+        assertThrows(BaseException.class, () -> service.initMultipartUpload(req("photo.png")));
+
+        verify(fileMapper, never()).lambdaQuery();
+        verify(storageService, never()).getByCode(any());
+        verify(fileStorageService, never()).initMultipartUpload(any());
     }
 
     private MultipartUploadCreateReq req(String fileName) {

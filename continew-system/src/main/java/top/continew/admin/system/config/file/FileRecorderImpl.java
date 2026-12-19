@@ -25,12 +25,14 @@ import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapp
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.constant.MultipartUploadConstants;
 import top.continew.admin.system.mapper.FileMapper;
 import top.continew.admin.system.mapper.StorageMapper;
 import top.continew.admin.system.model.entity.FileDO;
 import top.continew.admin.system.model.entity.StorageDO;
 import top.continew.admin.system.model.resp.file.MultipartUploadCreateResp;
+import top.continew.admin.system.util.UploadOwnershipUtils;
 import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.constant.StringConstants;
 import top.continew.starter.core.util.CollUtils;
@@ -150,6 +152,9 @@ public class FileRecorderImpl implements FileRecorder {
 
     @Override
     public void saveFilePart(FilePartInfo filePartInfo) {
+        if (!UploadOwnershipUtils.isOwnedUploadId(filePartInfo.getUploadId())) {
+            throw AdminMessages.business("system.file.invalidUploadId", filePartInfo.getUploadId());
+        }
         String key = MultipartUploadConstants.MULTIPART_PARTS_PREFIX + filePartInfo.getUploadId();
         String partKey = filePartInfo.getPartNumber().toString();
         try {
@@ -165,6 +170,9 @@ public class FileRecorderImpl implements FileRecorder {
 
     @Override
     public List<FilePartInfo> getFileParts(String fileId) {
+        if (!UploadOwnershipUtils.isOwnedUploadId(fileId)) {
+            return new ArrayList<>();
+        }
         String key = MultipartUploadConstants.MULTIPART_PARTS_PREFIX + fileId;
         try {
             Map<String, Object> partJsons = RedisUtils.hGetAll(key);
@@ -184,6 +192,9 @@ public class FileRecorderImpl implements FileRecorder {
 
     @Override
     public void deleteFileParts(String fileId) {
+        if (!UploadOwnershipUtils.isOwnedUploadId(fileId)) {
+            return;
+        }
         try {
             RedisUtils.delete(MultipartUploadConstants.MULTIPART_PARTS_PREFIX + fileId);
             log.debug("删除所有分片信息: uploadId={}", fileId);
@@ -194,7 +205,10 @@ public class FileRecorderImpl implements FileRecorder {
 
     @Override
     public String getUploadIdByMd5(String md5) {
-        String md5Key = MultipartUploadConstants.MD5_TO_UPLOAD_ID_PREFIX + md5;
+        String md5Key = UploadOwnershipUtils.resolveUploadIdMappingKey(md5);
+        if (md5Key == null) {
+            return null;
+        }
         try {
             return RedisUtils.hGet(md5Key, "uploadId");
         } catch (Exception e) {
@@ -205,7 +219,7 @@ public class FileRecorderImpl implements FileRecorder {
 
     @Override
     public void setMd5Mapping(String md5, String uploadId) {
-        String md5Key = MultipartUploadConstants.MD5_TO_UPLOAD_ID_PREFIX + md5;
+        String md5Key = UploadOwnershipUtils.buildUploadIdMappingKey(md5);
         try {
             RedisUtils.hSet(md5Key, "uploadId", uploadId);
             RedisUtils.expire(md5Key,
@@ -219,8 +233,12 @@ public class FileRecorderImpl implements FileRecorder {
 
     @Override
     public void deleteMd5Mapping(String md5) {
+        String md5Key = UploadOwnershipUtils.resolveUploadIdMappingKey(md5);
+        if (md5Key == null) {
+            return;
+        }
         try {
-            RedisUtils.delete(MultipartUploadConstants.MD5_TO_UPLOAD_ID_PREFIX + md5);
+            RedisUtils.delete(md5Key);
             log.debug("删除MD5映射: md5={}", md5);
         } catch (Exception e) {
             log.error("删除MD5映射失败: md5={}", md5, e);
@@ -230,6 +248,7 @@ public class FileRecorderImpl implements FileRecorder {
     @Override
     public void saveMultipartSession(String uploadId, MultipartInitResp initResp,
         Map<String, String> metadata) {
+        UploadOwnershipUtils.bindMultipartOwner(uploadId);
         MultipartUploadCreateResp target = toCreateResp(initResp);
         String key = MultipartUploadConstants.MULTIPART_UPLOAD_PREFIX + uploadId;
         String metadataKey = MultipartUploadConstants.MULTIPART_METADATA_PREFIX + uploadId;
@@ -252,6 +271,9 @@ public class FileRecorderImpl implements FileRecorder {
 
     @Override
     public MultipartInitResp getMultipartSession(String uploadId) {
+        if (!UploadOwnershipUtils.isOwnedUploadId(uploadId)) {
+            return null;
+        }
         MultipartUploadCreateResp source = null;
         try {
             Object value =
@@ -322,6 +344,9 @@ public class FileRecorderImpl implements FileRecorder {
 
     @Override
     public void deleteMultipartSession(String uploadId) {
+        if (!UploadOwnershipUtils.isOwnedUploadId(uploadId)) {
+            return;
+        }
         try {
             String key = MultipartUploadConstants.MULTIPART_UPLOAD_PREFIX + uploadId;
             String metadataKey = MultipartUploadConstants.MULTIPART_METADATA_PREFIX + uploadId;
@@ -330,6 +355,7 @@ public class FileRecorderImpl implements FileRecorder {
             RedisUtils.delete(metadataKey);
             RedisUtils.delete(expireKey);
             // 会话键映射由 starter 在 cleanup 中调用 deleteSessionKeyMapping 条件删除
+            UploadOwnershipUtils.deleteMultipartOwner(uploadId);
             log.debug("删除分片上传信息: uploadId={}", uploadId);
         } catch (Exception e) {
             log.error("删除分片上传信息失败: uploadId={}", uploadId, e);

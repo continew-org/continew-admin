@@ -94,19 +94,22 @@ public interface FileMapper extends BaseMapper<FileDO> {
      * @param parentPath    dbPath 所在目录
      * @param thumbnailName dbPath 文件名
      * @param excludeId     排除的记录 ID（自身）
+     * @param tenantId      租户 ID（子查询需显式限定租户）
      * @return 引用记录数
      */
     @Select("""
         SELECT (SELECT COUNT(1) FROM sys_file WHERE storage_id = #{storageId}
-            AND deleted = 1 AND id != #{excludeId} AND path = #{dbPath})
+            AND deleted = 1 AND id != #{excludeId} AND path = #{dbPath}
+            AND tenant_id = #{tenantId})
             + (SELECT COUNT(1) FROM sys_file WHERE storage_id = #{storageId}
             AND deleted = 1 AND id != #{excludeId} AND parent_path = #{parentPath}
-            AND thumbnail_name = #{thumbnailName})""")
+            AND thumbnail_name = #{thumbnailName} AND tenant_id = #{tenantId})""")
     long countRecycleBinReferences(@Param("storageId") Long storageId,
         @Param("dbPath") String dbPath,
         @Param("parentPath") String parentPath,
         @Param("thumbnailName") String thumbnailName,
-        @Param("excludeId") Long excludeId);
+        @Param("excludeId") Long excludeId,
+        @Param("tenantId") Long tenantId);
 
     /**
      * 从回收站恢复文件
@@ -114,28 +117,53 @@ public interface FileMapper extends BaseMapper<FileDO> {
      * @param id         ID
      * @param userId     用户 ID
      * @param updateTime 修改时间
+     * @return 受影响行数
      */
-    @Update("UPDATE sys_file SET deleted = 0, update_user = #{userId}, update_time = #{updateTime} WHERE id = #{id}")
-    void restoreInRecycleBin(@Param("id") Long id, @Param("userId") Long userId,
+    @Update("UPDATE sys_file SET deleted = 0, update_user = #{userId}, update_time = #{updateTime} WHERE id = #{id} AND deleted = 1")
+    int restoreInRecycleBin(@Param("id") Long id, @Param("userId") Long userId,
         @Param("updateTime") LocalDateTime updateTime);
 
     /**
-     * 删除文件（不进入回收站）
+     * 逻辑删除有效文件（进入回收站）
      *
      * @param ids        ID 列表
      * @param userId     用户 ID
      * @param updateTime 修改时间
+     * @return 受影响行数
      */
-    void deleteWithoutRecycleBin(@Param("ids") List<Long> ids, @Param("userId") Long userId,
+    int softDeleteActiveByIds(@Param("ids") List<Long> ids, @Param("userId") Long userId,
         @Param("updateTime") LocalDateTime updateTime);
 
     /**
-     * 清空文件回收站
+     * 删除有效文件（不进入回收站）
      *
+     * @param ids        ID 列表
      * @param userId     用户 ID
      * @param updateTime 修改时间
+     * @return 受影响行数
      */
-    @Update("UPDATE sys_file SET deleted = id, update_user = #{userId}, update_time = #{updateTime} WHERE deleted = 1")
-    void cleanRecycleBin(@Param("userId") Long userId,
+    int deleteWithoutRecycleBin(@Param("ids") List<Long> ids, @Param("userId") Long userId,
+        @Param("updateTime") LocalDateTime updateTime);
+
+    /**
+     * 彻底删除回收站文件
+     *
+     * @param ids        ID 列表
+     * @param userId     用户 ID
+     * @param updateTime 修改时间
+     * @return 受影响行数
+     */
+    int deleteRecycledByIds(@Param("ids") List<Long> ids, @Param("userId") Long userId,
+        @Param("updateTime") LocalDateTime updateTime);
+
+    /**
+     * 按指定 ID 清空回收站记录
+     *
+     * @param ids        ID 列表
+     * @param userId     用户 ID
+     * @param updateTime 修改时间
+     * @return 受影响行数
+     */
+    int cleanRecycleBinByIds(@Param("ids") List<Long> ids, @Param("userId") Long userId,
         @Param("updateTime") LocalDateTime updateTime);
 }
