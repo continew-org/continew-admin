@@ -94,8 +94,9 @@ class NoticeServiceImplTest {
         springUtilMock = mockStatic(SpringUtil.class);
         springUtilMock.when(() -> SpringUtil.getBean(Validator.class))
             .thenReturn(Validation.buildDefaultValidatorFactory().getValidator());
+        OperateTemplate operateTemplate = mock(OperateTemplate.class);
         springUtilMock.when(() -> SpringUtil.getBean(OperateTemplate.class))
-            .thenReturn(mock(OperateTemplate.class));
+            .thenReturn(operateTemplate);
     }
 
     @AfterEach

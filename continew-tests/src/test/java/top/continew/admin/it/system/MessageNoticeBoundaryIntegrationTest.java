@@ -25,6 +25,7 @@ import cn.dev33.satoken.context.mock.SaTokenContextMockUtil;
 import cn.hutool.json.JSONUtil;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +36,7 @@ import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.enums.NoticeStatusEnum;
 import top.continew.admin.system.model.query.MessageQuery;
 import top.continew.admin.system.model.resp.message.MessageDetailResp;
+import top.continew.admin.system.model.resp.message.MessageResp;
 import top.continew.admin.system.service.MessageService;
 import top.continew.admin.system.service.NoticeService;
 import top.continew.starter.extension.crud.model.query.PageQuery;
@@ -47,11 +49,13 @@ import java.sql.ResultSet;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import javax.sql.DataSource;
 
 /**
@@ -116,8 +120,8 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
     @Test
     void personalDeleteShouldNotAffectSharedMessageOrOtherRecipient() {
         String suffix = String.valueOf(System.nanoTime());
-        final long unreadBeforeA = unreadCount(USER_A);
-        final long unreadBeforeB = unreadCount(USER_B);
+        long unreadBeforeA = unreadCount(USER_A);
+        long unreadBeforeB = unreadCount(USER_B);
         long allMessageId =
             insertMessage(probePrefix + "_m_all_" + suffix, NoticeScopeEnum.ALL, null);
         long multiMessageId =
@@ -127,26 +131,48 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
             insertMessage(probePrefix + "_m_other_" + suffix, NoticeScopeEnum.USER,
                 List.of(String.valueOf(USER_B)));
 
-        // 删除前正例对照：A 可查全员与多人消息，不可查他人专属消息
-        assertThat(detail(allMessageId, USER_A)).isNotNull();
-        assertThat(detail(multiMessageId, USER_A)).isNotNull();
-        assertThat(detail(otherOnlyMessageId, USER_A)).isNull();
-        assertThat(pageIds(USER_A)).contains(allMessageId, multiMessageId)
-            .doesNotContain(otherOnlyMessageId);
-        assertThat(unreadCount(USER_A)).isEqualTo(unreadBeforeA + 2);
-        // A 先读多人消息并留下已读时间，验证删除已读记录时保留读取时间
-        run(() -> messageService.readMessage(List.of(multiMessageId), USER_A));
-        run(() -> messageService.readMessage(List.of(multiMessageId), USER_B));
-        LocalDateTime aReadTime = logReadTime(multiMessageId, USER_A);
-        assertThat(aReadTime).isNotNull();
-        assertThat(unreadCount(USER_A)).isEqualTo(unreadBeforeA + 1);
-        assertThat(unreadCount(USER_B)).isEqualTo(unreadBeforeB + 2);
+        assertPreDeleteVisibility(allMessageId, multiMessageId, otherOnlyMessageId, unreadBeforeA);
+        LocalDateTime aReadTime = markMultiReadAtFixedTime(multiMessageId, unreadBeforeA,
+            unreadBeforeB);
 
         run(() -> messageService.delete(
             List.of(allMessageId, multiMessageId, otherOnlyMessageId), USER_A));
         // 重复删除保持幂等，不因无日志或已删除日志产生额外影响
         run(() -> messageService.delete(List.of(allMessageId, multiMessageId), USER_A));
 
+        assertPersonalDeletePersisted(allMessageId, multiMessageId, otherOnlyMessageId, aReadTime);
+        assertPersonalDeleteHiddenAndIdempotent(allMessageId, multiMessageId, otherOnlyMessageId,
+            unreadBeforeA, unreadBeforeB, aReadTime);
+        assertRecipientBUnaffected(allMessageId, multiMessageId, otherOnlyMessageId);
+    }
+
+    private void assertPreDeleteVisibility(long allMessageId, long multiMessageId,
+        long otherOnlyMessageId, long unreadBeforeA) {
+        assertThat(detail(allMessageId, USER_A)).isNotNull();
+        assertThat(detail(multiMessageId, USER_A)).isNotNull();
+        assertThat(detail(otherOnlyMessageId, USER_A)).isNull();
+        assertThat(pageIds(USER_A)).contains(allMessageId, multiMessageId)
+            .doesNotContain(otherOnlyMessageId);
+        assertThat(unreadCount(USER_A)).isEqualTo(unreadBeforeA + 2);
+    }
+
+    private LocalDateTime markMultiReadAtFixedTime(long multiMessageId, long unreadBeforeA,
+        long unreadBeforeB) {
+        run(() -> messageService.readMessage(List.of(multiMessageId), USER_A));
+        run(() -> messageService.readMessage(List.of(multiMessageId), USER_B));
+        LocalDateTime fixedReadTime = LocalDateTime.of(2020, 1, 1, 0, 0);
+        jdbcTemplate.update(
+            "UPDATE sys_message_log SET read_time = ? WHERE message_id = ? AND user_id = ?",
+            fixedReadTime, multiMessageId, USER_A);
+        LocalDateTime actualReadTime = logReadTime(multiMessageId, USER_A);
+        assertThat(actualReadTime).isNotNull().isEqualTo(fixedReadTime);
+        assertThat(unreadCount(USER_A)).isEqualTo(unreadBeforeA + 1);
+        assertThat(unreadCount(USER_B)).isEqualTo(unreadBeforeB + 2);
+        return actualReadTime;
+    }
+
+    private void assertPersonalDeletePersisted(long allMessageId, long multiMessageId,
+        long otherOnlyMessageId, LocalDateTime aReadTime) {
         assertThat(messageRowExists(allMessageId)).as("个人删除不得删除共享消息本体").isTrue();
         assertThat(messageRowExists(multiMessageId)).isTrue();
         assertThat(messageRowExists(otherOnlyMessageId)).isTrue();
@@ -159,7 +185,10 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         assertThat(logHasReadTime(multiMessageId, USER_B)).isTrue();
         assertThat(logCount(otherOnlyMessageId, USER_A)).as("非收件人删除不得写入日志").isZero();
         assertThat(logCount(otherOnlyMessageId, USER_B)).isZero();
+    }
 
+    private void assertPersonalDeleteHiddenAndIdempotent(long allMessageId, long multiMessageId,
+        long otherOnlyMessageId, long unreadBeforeA, long unreadBeforeB, LocalDateTime aReadTime) {
         assertThat(detail(allMessageId, USER_A)).isNull();
         assertThat(detail(multiMessageId, USER_A)).isNull();
         assertThat(detail(otherOnlyMessageId, USER_A)).isNull();
@@ -178,8 +207,10 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         assertThat(logReadTime(allMessageId, USER_A)).isNull();
         assertThat(logReadTime(multiMessageId, USER_A)).isEqualTo(aReadTime);
         assertThat(logCount(otherOnlyMessageId, USER_A)).isZero();
+    }
 
-        // B 侧数据保持可读，共享消息本体未被个人删除影响
+    private void assertRecipientBUnaffected(long allMessageId, long multiMessageId,
+        long otherOnlyMessageId) {
         MessageDetailResp multiDetail = detail(multiMessageId, USER_B);
         assertThat(multiDetail).isNotNull();
         assertThat(multiDetail.getTitle()).startsWith(probePrefix);
@@ -244,7 +275,10 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         assertThat(noticeLogCount(userNoticeId, USER_A)).isZero();
 
         List<Long> unreadIdsA = runResult(() -> noticeService.listUnreadIdsByUserId(null, USER_A));
-        assertThat(unreadIdsA).doesNotContain(draftId, pendingId, userNoticeId, allNoticeId);
+        Assertions.assertFalse(
+            unreadIdsA.contains(draftId) || unreadIdsA.contains(pendingId)
+                || unreadIdsA.contains(userNoticeId) || unreadIdsA.contains(allNoticeId),
+            "草稿、待发布及非接收人公告不应出现在未读列表");
         List<Long> unreadIdsB = runResult(() -> noticeService.listUnreadIdsByUserId(null, USER_B));
         assertThat(unreadIdsB).contains(allNoticeId)
             .doesNotContain(draftId, pendingId, userNoticeId);
@@ -295,6 +329,7 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         try (Connection lockConnection = openRootConnection();
             Connection monitorConnection = openRootConnection()) {
             lockConnection.setAutoCommit(false);
+            long blockingConnectionId = connectionId(lockConnection);
             try (PreparedStatement statement = lockConnection.prepareStatement(lockSql)) {
                 statement.setLong(1, id);
                 try (ResultSet resultSet = statement.executeQuery()) {
@@ -303,21 +338,67 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
             }
             CountDownLatch ready = new CountDownLatch(2);
             CountDownLatch start = new CountDownLatch(1);
-            Future<?> firstFuture =
-                pool.submit(() -> runRace(ready, start, firstAction));
-            Future<?> secondFuture =
-                pool.submit(() -> runRace(ready, start, secondAction));
-            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
-            start.countDown();
+            Future<?> firstFuture = pool.submit(() -> runRace(ready, start, firstAction));
+            Future<?> secondFuture = pool.submit(() -> runRace(ready, start, secondAction));
+            Throwable failure = null;
             try {
-                awaitRecordLockWaiters(monitorConnection, table, id, 2);
+                assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+                start.countDown();
+                awaitRecordLockWaiters(monitorConnection, table, id, blockingConnectionId,
+                    firstFuture, secondFuture, 2);
+            } catch (Throwable t) {
+                failure = t;
             } finally {
-                lockConnection.commit();
+                try {
+                    lockConnection.commit();
+                } catch (Throwable t) {
+                    failure = appendFailure(failure, t);
+                }
+                failure = awaitFuture(firstFuture, failure);
+                failure = awaitFuture(secondFuture, failure);
+                pool.shutdownNow();
             }
-            firstFuture.get(10, TimeUnit.SECONDS);
-            secondFuture.get(10, TimeUnit.SECONDS);
+            if (failure != null) {
+                if (failure instanceof Exception exception) {
+                    throw exception;
+                }
+                if (failure instanceof Error error) {
+                    throw error;
+                }
+                throw new IllegalStateException(failure);
+            }
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    private long connectionId(Connection connection) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT CONNECTION_ID()");
+            ResultSet resultSet = statement.executeQuery()) {
+            assertThat(resultSet.next()).isTrue();
+            return resultSet.getLong(1);
+        }
+    }
+
+    private Throwable appendFailure(Throwable failure, Throwable next) {
+        if (failure == null) {
+            return next;
+        }
+        failure.addSuppressed(next);
+        return failure;
+    }
+
+    private Throwable awaitFuture(Future<?> future, Throwable failure) {
+        try {
+            future.get(10, TimeUnit.SECONDS);
+            return failure;
+        } catch (ExecutionException e) {
+            return appendFailure(failure, e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return appendFailure(failure, e);
+        } catch (Throwable t) {
+            return appendFailure(failure, t);
         }
     }
 
@@ -328,29 +409,44 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
     }
 
     private void awaitRecordLockWaiters(Connection monitorConnection, String table, long id,
-        int expected) throws Exception {
+        long blockingConnectionId, Future<?> firstFuture, Future<?> secondFuture, int expected)
+        throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (System.nanoTime() < deadline) {
-            try (PreparedStatement statement = monitorConnection.prepareStatement(
-                "SELECT COUNT(DISTINCT w.REQUESTING_ENGINE_LOCK_ID) "
-                    + "FROM performance_schema.data_lock_waits AS w "
-                    + "JOIN performance_schema.data_locks AS l "
-                    + "ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID "
-                    + "WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME = ? "
-                    + "AND l.ENGINE_LOCK_ID IN (SELECT ENGINE_LOCK_ID "
-                    + "FROM performance_schema.data_locks WHERE OBJECT_SCHEMA = DATABASE() "
-                    + "AND OBJECT_NAME = ? AND LOCK_TYPE = 'RECORD')")) {
-                statement.setString(1, table);
+        String sql = "SELECT COUNT(DISTINCT w.REQUESTING_THREAD_ID) "
+            + "FROM performance_schema.data_lock_waits AS w "
+            + "JOIN performance_schema.data_locks AS bl "
+            + "ON bl.ENGINE_LOCK_ID = w.BLOCKING_ENGINE_LOCK_ID "
+            + "JOIN performance_schema.data_locks AS rl "
+            + "ON rl.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID "
+            + "JOIN performance_schema.threads AS bt ON bt.THREAD_ID = bl.THREAD_ID "
+            + "WHERE bt.PROCESSLIST_ID = ? AND bl.OBJECT_SCHEMA = DATABASE() "
+            + "AND bl.OBJECT_NAME = ? AND bl.LOCK_TYPE = 'RECORD' "
+            + "AND bl.INDEX_NAME = 'PRIMARY' AND rl.OBJECT_SCHEMA = DATABASE() "
+            + "AND rl.OBJECT_NAME = ? AND rl.LOCK_TYPE = 'RECORD'";
+        try (PreparedStatement statement = monitorConnection.prepareStatement(sql)) {
+            while (System.nanoTime() < deadline) {
+                ensureStillWaiting(firstFuture);
+                ensureStillWaiting(secondFuture);
+                statement.setLong(1, blockingConnectionId);
                 statement.setString(2, table);
+                statement.setString(3, table);
                 try (ResultSet resultSet = statement.executeQuery()) {
                     if (resultSet.next() && resultSet.getInt(1) >= expected) {
                         return;
                     }
                 }
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
             }
-            Thread.sleep(10);
         }
         throw new AssertionError("等待数据库行锁竞争超时: " + table + "#" + id);
+    }
+
+    private void ensureStillWaiting(Future<?> future) throws Exception {
+        if (!future.isDone()) {
+            return;
+        }
+        future.get();
+        throw new AssertionError("并发任务未进入锁等待即完成");
     }
 
     private void run(Runnable action) {
@@ -399,7 +495,7 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
             return messageService.page(query, pageQuery)
                 .getList()
                 .stream()
-                .map(item -> item.getId())
+                .map(MessageResp::getId)
                 .toList();
         });
     }

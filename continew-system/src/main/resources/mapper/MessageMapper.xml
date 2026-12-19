@@ -75,10 +75,15 @@
         FROM sys_message AS t1
         LEFT JOIN sys_message_log AS t2 ON t2.message_id = t1.id AND t2.user_id = #{userId}
         WHERE t1.deleted = 0
-        <if test="ids != null">
-            AND t1.id IN
-            <foreach collection="ids" item="item" open="(" separator="," close=")">#{item}</foreach>
-        </if>
+        <choose>
+            <when test="ids != null">
+                AND t1.id IN
+                <foreach collection="ids" item="item" open="(" separator="," close=")">#{item}</foreach>
+            </when>
+            <otherwise>
+                AND t1.id &gt; #{lastId}
+            </otherwise>
+        </choose>
         <choose>
             <when test="_databaseId == 'mysql'">
                 AND (t1.scope = 1 OR (t1.scope = 2 AND JSON_CONTAINS(t1.users, CONCAT('"', #{userId}, '"'))))
@@ -91,6 +96,9 @@
         AND t2.is_deleted IS NOT TRUE
         AND t2.read_time IS NULL
         ORDER BY t1.id
+        <if test="ids == null">
+            LIMIT #{limit}
+        </if>
         FOR UPDATE OF t1
     </select>
 

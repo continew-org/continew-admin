@@ -26,7 +26,6 @@ import top.continew.admin.system.service.MessageLogService;
 import top.continew.starter.core.util.CollUtils;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -44,7 +43,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class MessageLogServiceImpl implements MessageLogService {
 
-    private static final int BATCH_SIZE = 500;
+    static final int BATCH_SIZE = 500;
 
     private final MessageLogMapper baseMapper;
 
@@ -55,7 +54,7 @@ public class MessageLogServiceImpl implements MessageLogService {
             return;
         }
         LocalDateTime now = LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID);
-        for (List<Long> batch : partition(targetIds)) {
+        for (List<Long> batch : CollUtil.split(targetIds, BATCH_SIZE)) {
             Map<Long, MessageLogDO> existingLogs = listLogs(batch, userId).stream()
                 .collect(
                     Collectors.toMap(MessageLogDO::getMessageId, Function.identity(), (a, b) -> a));
@@ -90,7 +89,7 @@ public class MessageLogServiceImpl implements MessageLogService {
         if (CollUtil.isEmpty(targetIds)) {
             return;
         }
-        for (List<Long> batch : partition(targetIds)) {
+        for (List<Long> batch : CollUtil.split(targetIds, BATCH_SIZE)) {
             List<MessageLogDO> existingLogs = listLogs(batch, userId);
             Map<Long, MessageLogDO> existingMap = existingLogs.stream()
                 .collect(
@@ -129,16 +128,5 @@ public class MessageLogServiceImpl implements MessageLogService {
             .in(MessageLogDO::getMessageId, messageIds)
             .eq(MessageLogDO::getUserId, userId)
             .list();
-    }
-
-    private List<List<Long>> partition(List<Long> ids) {
-        if (ids.size() <= BATCH_SIZE) {
-            return List.of(ids);
-        }
-        List<List<Long>> batches = new ArrayList<>();
-        for (int i = 0; i < ids.size(); i += BATCH_SIZE) {
-            batches.add(ids.subList(i, Math.min(i + BATCH_SIZE, ids.size())));
-        }
-        return batches;
     }
 }

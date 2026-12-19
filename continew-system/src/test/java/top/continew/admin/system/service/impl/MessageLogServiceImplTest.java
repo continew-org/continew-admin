@@ -18,6 +18,7 @@ package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -113,7 +114,7 @@ class MessageLogServiceImplTest {
         assertEquals(2L, inserted.getMessageId());
         assertEquals(USER_ID, inserted.getUserId());
         assertFalse(inserted.getIsDeleted());
-        assertTrue(inserted.getReadTime() != null);
+        assertNotNull(inserted.getReadTime());
         // 仅对已存在且未删除的未读记录补写读取时间，缺失记录走插入
         String whereSql = updateChain.getWrapper().getCustomSqlSegment();
         assertTrue(whereSql.contains("message_id IN"), whereSql);
@@ -191,7 +192,45 @@ class MessageLogServiceImplTest {
 
         messageLogService.addWithUserId(ids, USER_ID);
 
-        verify(messageLogMapper, times(2)).insert(anyCollection());
+        ArgumentCaptor<List<MessageLogDO>> captor = forMessageLogs();
+        verify(messageLogMapper, times(2)).insert(captor.capture());
+        List<List<MessageLogDO>> batches = captor.getAllValues();
+        assertEquals(500, batches.get(0).size());
+        assertEquals(1, batches.get(1).size());
+        List<Long> actualIds = batches.stream()
+            .flatMap(List::stream)
+            .map(MessageLogDO::getMessageId)
+            .toList();
+        assertEquals(ids, actualIds);
+        batches.stream().flatMap(List::stream).forEach(log -> {
+            assertEquals(USER_ID, log.getUserId());
+            assertFalse(log.getIsDeleted());
+            assertNotNull(log.getReadTime());
+        });
+    }
+
+    @Test
+    void shouldBatchLargeDeleteLogWrites() {
+        stubExistingLogs(List.of());
+        List<Long> ids = IntStream.rangeClosed(1, 501).mapToObj(Long::valueOf).toList();
+
+        messageLogService.deleteByUserId(ids, USER_ID);
+
+        ArgumentCaptor<List<MessageLogDO>> captor = forMessageLogs();
+        verify(messageLogMapper, times(2)).insert(captor.capture());
+        List<List<MessageLogDO>> batches = captor.getAllValues();
+        assertEquals(500, batches.get(0).size());
+        assertEquals(1, batches.get(1).size());
+        List<Long> actualIds = batches.stream()
+            .flatMap(List::stream)
+            .map(MessageLogDO::getMessageId)
+            .toList();
+        assertEquals(ids, actualIds);
+        batches.stream().flatMap(List::stream).forEach(log -> {
+            assertEquals(USER_ID, log.getUserId());
+            assertTrue(log.getIsDeleted());
+            assertNull(log.getReadTime());
+        });
     }
 
     @Test
@@ -214,7 +253,7 @@ class MessageLogServiceImplTest {
     }
 
     private void stubExistingLogs(List<MessageLogDO> existingLogs) {
-        LambdaQueryChainWrapper<MessageLogDO> queryChain = realQueryChain();
+        realQueryChain();
         when(messageLogMapper.selectList(any())).thenReturn(existingLogs);
     }
 

@@ -122,10 +122,10 @@ class MessageNoticeBoundaryApiTest extends L3FixtureSupport {
             "JSON_ARRAY('" + userAId + "','" + userBId + "')");
         long otherOnlyMessageId = insertMessage(prefix + "other", 2,
             "JSON_ARRAY('" + userBId + "')");
-        final long draftNoticeId = insertNotice(prefix + "draft", 1, 1, null);
-        final long pendingNoticeId = insertNotice(prefix + "pending", 2, 1, null);
-        final long allNoticeId = insertNotice(prefix + "noticeall", 3, 1, null);
-        final long userNoticeId = insertNotice(prefix + "noticeuser", 3, 2,
+        long draftNoticeId = insertNotice(prefix + "draft", 1, 1, null);
+        long pendingNoticeId = insertNotice(prefix + "pending", 2, 1, null);
+        long allNoticeId = insertNotice(prefix + "noticeall", 3, 1, null);
+        long userNoticeId = insertNotice(prefix + "noticeuser", 3, 2,
             "JSON_ARRAY('" + userBId + "')");
 
         // 正例对照：B 读取共享多人消息与公告详情，产生已读记录
@@ -133,10 +133,22 @@ class MessageNoticeBoundaryApiTest extends L3FixtureSupport {
             .isEqualTo(prefix + "multi");
         assertBizOk(noticeDetail(tokenB, userNoticeId));
 
-        // A 删除共享全员消息、多人消息及非本人消息：批量响应成功但只标记本人可接收的消息
         assertBizOk(asToken(tokenA).contentType(ContentType.JSON)
             .body(Map.of("ids", List.of(allMessageId, multiMessageId, otherOnlyMessageId)))
             .delete(MESSAGE_PATH));
+        assertMessagePersonalDeletePersisted(allMessageId, multiMessageId, otherOnlyMessageId,
+            tokenA, tokenB, unreadA0, unreadB0);
+        assertMessageDetailBoundary(tokenA, tokenB, allMessageId, multiMessageId,
+            otherOnlyMessageId);
+        assertReadAndReadAllBoundary(tokenA, tokenB, allMessageId, multiMessageId,
+            otherOnlyMessageId, unreadA0, unreadB0);
+        assertNoticeBoundary(tokenA, tokenB, draftNoticeId, pendingNoticeId, allNoticeId,
+            userNoticeId);
+        assertAnonymousRejected(allNoticeId);
+    }
+
+    private void assertMessagePersonalDeletePersisted(long allMessageId, long multiMessageId,
+        long otherOnlyMessageId, String tokenA, String tokenB, int unreadA0, int unreadB0) {
         Assertions.assertEquals(3, queryMysqlInt(
             "SELECT COUNT(*) FROM sys_message WHERE id IN (" + allMessageId + ","
                 + multiMessageId + "," + otherOnlyMessageId + ") AND deleted = 0"),
@@ -169,8 +181,10 @@ class MessageNoticeBoundaryApiTest extends L3FixtureSupport {
             "A 删除后未读数应回到其余未读基线");
         Assertions.assertEquals(unreadB0 + 2, unreadTotal(tokenB),
             "B 的未读数不得受 A 个人删除影响（多读的一条多人消息已读）");
+    }
 
-        // A 查详情被拒绝且不产生副作用；B 仍能读取共享消息与公告
+    private void assertMessageDetailBoundary(String tokenA, String tokenB, long allMessageId,
+        long multiMessageId, long otherOnlyMessageId) {
         assertMessageUnavailable(messageDetail(tokenA, allMessageId));
         assertMessageUnavailable(messageDetail(tokenA, multiMessageId));
         assertMessageUnavailable(messageDetail(tokenA, otherOnlyMessageId));
@@ -181,35 +195,54 @@ class MessageNoticeBoundaryApiTest extends L3FixtureSupport {
         assertMessageDetailOk(tokenB, allMessageId, prefix + "all");
         assertMessageDetailOk(tokenB, multiMessageId, prefix + "multi");
         assertMessageDetailOk(tokenB, otherOnlyMessageId, prefix + "other");
+        assertThat(messagePageIds(tokenA, prefix))
+            .as("A 的分页列表不得包含本人已删除消息或他人专属消息").isEmpty();
+        assertThat(messagePageIds(tokenB, prefix)).contains(allMessageId, multiMessageId,
+            otherOnlyMessageId);
+    }
 
-        List<Long> pageA = messagePageIds(tokenA, prefix);
-        List<Long> pageB = messagePageIds(tokenB, prefix);
-        assertThat(pageA).as("A 的分页列表不得包含本人已删除消息或他人专属消息").isEmpty();
-        assertThat(pageB).contains(allMessageId, multiMessageId, otherOnlyMessageId);
-
-        // 已读不得复活个人已删除记录、不得补写已删除消息的读取时间，也不得为越权消息落日志
+    private void assertReadAndReadAllBoundary(String tokenA, String tokenB, long allMessageId,
+        long multiMessageId, long otherOnlyMessageId, int unreadA0, int unreadB0) {
+        long readableProbeId =
+            insertMessage(prefix + "readable", 2, "JSON_ARRAY('" + userAId + "')");
+        Assertions.assertEquals(unreadA0 + 1, unreadTotal(tokenA), "新增可读消息后未读数应加一");
         assertBizOk(asToken(tokenA).contentType(ContentType.JSON)
-            .body(Map.of("ids", List.of(allMessageId, multiMessageId, otherOnlyMessageId)))
+            .body(Map.of("ids",
+                List.of(allMessageId, multiMessageId, otherOnlyMessageId, readableProbeId)))
             .patch(MESSAGE_PATH + "/read"));
+        Assertions.assertEquals(1, queryMysqlInt(
+            "SELECT COUNT(*) FROM sys_message_log WHERE message_id = " + readableProbeId
+                + " AND user_id = " + userAId + " AND is_deleted = 0 "
+                + "AND read_time IS NOT NULL"),
+            "混合批次已读应写入可读消息的已读记录");
         Assertions.assertEquals(0, queryMysqlInt(
-            "SELECT COUNT(*) FROM sys_message_log WHERE message_id IN (" + allMessageId
-                + "," + multiMessageId + ") AND user_id = " + userAId
-                + " AND read_time IS NOT NULL"),
+            "SELECT COUNT(*) FROM sys_message_log WHERE message_id IN (" + allMessageId + ","
+                + multiMessageId + ") AND user_id = " + userAId + " AND read_time IS NOT NULL"),
             "已读操作不得为个人已删除消息补写读取时间");
+        Assertions.assertEquals(0, queryMysqlInt(
+            "SELECT COUNT(*) FROM sys_message_log WHERE message_id = " + otherOnlyMessageId
+                + " AND user_id = " + userAId),
+            "越权消息不得因已读操作落日志");
         Assertions.assertEquals(unreadA0, unreadTotal(tokenA),
-            "A 的已删除/越权消息已读不得改变其余未读基线");
-        // 新增仅 A 可见的未读消息，验证全部已读确实消费当前未读而不是空操作
-        long readAllProbeId =
-            insertMessage(prefix + "readall", 2, "JSON_ARRAY('" + userAId + "')");
+            "混合批次已读后 A 的未读数应回到基线");
+
+        long readAllProbeId = insertMessage(prefix + "readall", 2,
+            "JSON_ARRAY('" + userAId + "','" + userBId + "')");
         Assertions.assertEquals(unreadA0 + 1, unreadTotal(tokenA),
-            "新增未读消息后 A 的未读数应加一");
+            "新增共享未读消息后 A 的未读数应加一");
+        Assertions.assertEquals(unreadB0 + 1, unreadTotal(tokenB),
+            "新增共享未读消息后 B 的未读数应加一");
         assertBizOk(asToken(tokenA).patch(MESSAGE_PATH + "/readAll"));
         Assertions.assertEquals(0, unreadTotal(tokenA), "全部已读后 A 的未读数应为 0");
         Assertions.assertEquals(1, queryMysqlInt(
             "SELECT COUNT(*) FROM sys_message_log WHERE message_id = " + readAllProbeId
                 + " AND user_id = " + userAId + " AND is_deleted = 0 "
                 + "AND read_time IS NOT NULL"),
-            "全部已读应写入新探针消息的已读记录");
+            "全部已读应写入 A 的已读记录");
+        Assertions.assertEquals(0, queryMysqlInt(
+            "SELECT COUNT(*) FROM sys_message_log WHERE message_id = " + readAllProbeId
+                + " AND user_id = " + userBId),
+            "A 的全部已读不得为 B 写入已读记录");
         Assertions.assertEquals(1, queryMysqlInt(
             "SELECT is_deleted FROM sys_message_log WHERE message_id = " + allMessageId
                 + " AND user_id = " + userAId),
@@ -219,18 +252,15 @@ class MessageNoticeBoundaryApiTest extends L3FixtureSupport {
                 + " AND user_id = " + userAId),
             "已读操作不得复活个人已删除消息");
         Assertions.assertEquals(0, queryMysqlInt(
-            "SELECT COUNT(*) FROM sys_message_log WHERE message_id IN (" + allMessageId
-                + "," + multiMessageId + ") AND user_id = " + userAId
-                + " AND read_time IS NOT NULL"),
+            "SELECT COUNT(*) FROM sys_message_log WHERE message_id IN (" + allMessageId + ","
+                + multiMessageId + ") AND user_id = " + userAId + " AND read_time IS NOT NULL"),
             "全部已读不得为个人已删除消息补写读取时间");
-        Assertions.assertEquals(0, queryMysqlInt(
-            "SELECT COUNT(*) FROM sys_message_log WHERE message_id = " + otherOnlyMessageId
-                + " AND user_id = " + userAId),
-            "越权消息不得因已读操作落日志");
-        Assertions.assertEquals(unreadB0, unreadTotal(tokenB),
-            "B 逐条查看探针消息后未读数应回到基线");
+        Assertions.assertEquals(unreadB0 + 1, unreadTotal(tokenB),
+            "A 的全部已读不得影响 B 的未读数");
+    }
 
-        // 已发布公告：A 仅能读取全员已发布公告且重复读取只落一条日志
+    private void assertNoticeBoundary(String tokenA, String tokenB, long draftNoticeId,
+        long pendingNoticeId, long allNoticeId, long userNoticeId) {
         assertNoticeUnavailable(noticeDetail(tokenA, draftNoticeId));
         assertNoticeUnavailable(noticeDetail(tokenA, pendingNoticeId));
         assertNoticeUnavailable(noticeDetail(tokenA, userNoticeId));
@@ -254,18 +284,22 @@ class MessageNoticeBoundaryApiTest extends L3FixtureSupport {
         assertThat(noticePageIds(tokenA, prefix)).containsExactly(allNoticeId);
         assertThat(noticePageIds(tokenB, prefix)).contains(allNoticeId, userNoticeId)
             .doesNotContain(draftNoticeId, pendingNoticeId);
-        assertThat(noticeUnreadIds(tokenA, "POPUP")).doesNotContain(draftNoticeId,
-            pendingNoticeId, userNoticeId, allNoticeId);
+        List<Long> unreadNoticeIdsA = noticeUnreadIds(tokenA, "POPUP");
+        Assertions.assertFalse(
+            unreadNoticeIdsA.contains(draftNoticeId) || unreadNoticeIdsA.contains(pendingNoticeId)
+                || unreadNoticeIdsA.contains(userNoticeId)
+                || unreadNoticeIdsA.contains(allNoticeId),
+            "草稿、待发布、非接收人和已读公告不应出现在 A 的未读列表");
         assertThat(noticeUnreadIds(tokenB, "POPUP")).contains(allNoticeId)
             .doesNotContain(draftNoticeId, pendingNoticeId, userNoticeId);
+    }
 
-        // 匿名请求拒绝
+    private void assertAnonymousRejected(long allNoticeId) {
         Assertions.assertEquals(401,
             given().header("X-Tenant-Id", "0").get(MESSAGE_PATH + "/unread").statusCode(),
             "匿名查询未读消息应返回 401");
         Assertions.assertEquals(401,
-            given().header("X-Tenant-Id", "0").get(NOTICE_PATH + "/" + allNoticeId)
-                .statusCode(),
+            given().header("X-Tenant-Id", "0").get(NOTICE_PATH + "/" + allNoticeId).statusCode(),
             "匿名查询公告详情应返回 401");
     }
 
