@@ -634,3 +634,10 @@ UPDATE `sys_data_resource_field`
 SET `writable` = 0
 WHERE (`resource_id` = 1 AND `field_key` IN ('createUser', 'createTime', 'updateTime'))
    OR (`resource_id` = 2 AND `field_key` IN ('createUser', 'createTime', 'updateTime'));
+
+-- changeset charles7c:message-log-deleted-mysql
+-- comment 消息日志增加个人删除状态（不删除共享消息本体）
+-- preconditions onFail:MARK_RAN
+-- precondition-sql-check expectedResult:0 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'sys_message_log' AND column_name = 'is_deleted'
+ALTER TABLE `sys_message_log`
+    ADD COLUMN `is_deleted` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否已删除（0：否；1：是）' AFTER `read_time`;

@@ -46,20 +46,36 @@ public interface MessageMapper extends BaseMapper<MessageDO> {
         @Param("query") MessageQuery query);
 
     /**
-     * 查询消息详情
+     * 查询当前用户可访问且未删除的消息详情
      *
-     * @param id ID
+     * @param id     消息 ID
+     * @param userId 用户 ID
      * @return 消息详情
      */
-    MessageDetailResp selectMessageById(@Param("id") Long id);
+    MessageDetailResp selectMessageById(@Param("id") Long id,
+        @Param("userId") Long userId);
 
     /**
-     * 查询未读消息列表
+     * 按 ID 升序锁定当前用户的未读消息
      *
      * @param userId 用户 ID
-     * @return 消息列表
+     * @param ids    消息 ID 列表（为空则查询全部未读消息）
+     * @return 未读消息列表
+     * @since 5.0.0
      */
-    List<MessageDO> selectUnreadListByUserId(@Param("userId") Long userId);
+    List<MessageDO> selectUnreadListByUserIdForUpdate(@Param("userId") Long userId,
+        @Param("ids") List<Long> ids);
+
+    /**
+     * 按 ID 升序锁定当前用户可访问的消息 ID
+     *
+     * @param userId 用户 ID
+     * @param ids    消息 ID 列表（非空）
+     * @return 可访问的消息 ID 列表
+     * @since 5.0.0
+     */
+    List<Long> selectRecipientMessageIdsByIdsForUpdate(@Param("userId") Long userId,
+        @Param("ids") List<Long> ids);
 
     /**
      * 查询未读消息数量

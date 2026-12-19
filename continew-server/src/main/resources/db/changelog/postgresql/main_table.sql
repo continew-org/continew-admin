@@ -922,3 +922,9 @@ UPDATE "sys_data_resource_field"
 SET "writable" = FALSE
 WHERE ("resource_id" = 1 AND "field_key" IN ('createUser', 'createTime', 'updateTime'))
    OR ("resource_id" = 2 AND "field_key" IN ('createUser', 'createTime', 'updateTime'));
+
+-- changeset charles7c:message-log-deleted-postgresql
+-- comment 消息日志增加个人删除状态（不删除共享消息本体）
+ALTER TABLE "sys_message_log"
+    ADD COLUMN "is_deleted" boolean NOT NULL DEFAULT FALSE;
+COMMENT ON COLUMN "sys_message_log"."is_deleted" IS '是否已删除（false：否；true：是）';

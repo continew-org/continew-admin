@@ -19,6 +19,7 @@ package top.continew.admin.system.mapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import top.continew.admin.system.model.entity.NoticeDO;
 import top.continew.admin.system.model.query.NoticeQuery;
 import top.continew.admin.system.model.resp.dashboard.DashboardNoticeResp;
@@ -34,6 +35,16 @@ import java.util.List;
  * @since 1.1.0
  */
 public interface NoticeMapper extends BaseMapper<NoticeDO> {
+
+    /**
+     * 按 ID 锁定公告行
+     *
+     * @param id ID
+     * @return 公告 ID
+     * @since 5.0.0
+     */
+    @Select("SELECT id FROM sys_notice WHERE deleted = 0 AND id = #{id} FOR UPDATE")
+    Long selectIdByIdForUpdate(@Param("id") Long id);
 
     /**
      * 分页查询公告列表

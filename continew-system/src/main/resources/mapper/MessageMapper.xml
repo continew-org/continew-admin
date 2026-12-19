@@ -20,6 +20,7 @@
         LEFT JOIN sys_message_log AS t2 ON t2.message_id = t1.id <if test="query.userId != null">AND t2.user_id = #{query.userId}</if>
         WHERE t1.deleted = 0
         <if test="query.userId != null">
+            AND (t2.is_deleted IS NULL OR t2.is_deleted = 0)
             <choose>
                 <when test="_databaseId == 'mysql'">
                     AND (t1.scope = 1 OR (t1.scope = 2 AND JSON_CONTAINS(t1.users, CONCAT('"', #{query.userId}, '"'))))
@@ -52,25 +53,42 @@
             t1.users,
             t1.create_time
         FROM sys_message AS t1
-        WHERE t1.deleted = 0
-          AND t1.id = #{id}
-    </select>
-
-    <select id="selectUnreadListByUserId" resultType="top.continew.admin.system.model.entity.MessageDO">
-        SELECT
-            t1.*
-        FROM sys_message AS t1
         LEFT JOIN sys_message_log AS t2 ON t2.message_id = t1.id AND t2.user_id = #{userId}
         WHERE t1.deleted = 0
+          AND t1.id = #{id}
+          AND (t2.is_deleted IS NULL OR t2.is_deleted = 0)
         <choose>
             <when test="_databaseId == 'mysql'">
                 AND (t1.scope = 1 OR (t1.scope = 2 AND JSON_CONTAINS(t1.users, CONCAT('"', #{userId}, '"'))))
             </when>
             <when test="_databaseId == 'pgsql'">
-                AND (t1.scope = 1 OR (t1.scope = 2 AND t1.users::jsonb @> jsonb_build_array(#{userId}::text) ))
+                AND (t1.scope = 1 OR (t1.scope = 2 AND t1.users::jsonb @> jsonb_build_array(#{userId}::text)))
             </when>
         </choose>
+    </select>
+
+    <select id="selectUnreadListByUserIdForUpdate" resultType="top.continew.admin.system.model.entity.MessageDO">
+        SELECT
+            t1.*
+        FROM sys_message AS t1
+        LEFT JOIN sys_message_log AS t2 ON t2.message_id = t1.id AND t2.user_id = #{userId}
+        WHERE t1.deleted = 0
+        <if test="ids != null">
+            AND t1.id IN
+            <foreach collection="ids" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </if>
+        <choose>
+            <when test="_databaseId == 'mysql'">
+                AND (t1.scope = 1 OR (t1.scope = 2 AND JSON_CONTAINS(t1.users, CONCAT('"', #{userId}, '"'))))
+            </when>
+            <when test="_databaseId == 'pgsql'">
+                AND (t1.scope = 1 OR (t1.scope = 2 AND t1.users::jsonb @> jsonb_build_array(#{userId}::text)))
+            </when>
+        </choose>
+        AND (t2.is_deleted IS NULL OR t2.is_deleted = 0)
         AND t2.read_time IS NULL
+        ORDER BY t1.id
+        FOR UPDATE OF t1
     </select>
 
     <select id="selectUnreadCountByUserIdAndType" resultType="java.lang.Long">
@@ -87,9 +105,29 @@
                 AND (t1.scope = 1 OR (t1.scope = 2 AND t1.users::jsonb @> jsonb_build_array(#{userId}::text) ))
             </when>
         </choose>
+        AND (t2.is_deleted IS NULL OR t2.is_deleted = 0)
         AND t2.read_time IS NULL
         <if test="type != null">
             AND t1.type = #{type}
         </if>
+    </select>
+
+    <select id="selectRecipientMessageIdsByIdsForUpdate" resultType="java.lang.Long">
+        SELECT
+            t1.id
+        FROM sys_message AS t1
+        WHERE t1.deleted = 0
+          AND t1.id IN
+          <foreach collection="ids" item="item" open="(" separator="," close=")">#{item}</foreach>
+        <choose>
+            <when test="_databaseId == 'mysql'">
+                AND (t1.scope = 1 OR (t1.scope = 2 AND JSON_CONTAINS(t1.users, CONCAT('"', #{userId}, '"'))))
+            </when>
+            <when test="_databaseId == 'pgsql'">
+                AND (t1.scope = 1 OR (t1.scope = 2 AND t1.users::jsonb @> jsonb_build_array(#{userId}::text)))
+            </when>
+        </choose>
+        ORDER BY t1.id
+        FOR UPDATE
     </select>
 </mapper>

@@ -27,6 +27,10 @@ import top.continew.starter.core.util.CollUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 消息日志业务实现
@@ -43,21 +47,79 @@ public class MessageLogServiceImpl implements MessageLogService {
 
     @Override
     public void addWithUserId(List<Long> messageIds, Long userId) {
-        if (CollUtil.isEmpty(messageIds)) {
+        List<Long> targetIds = normalizeIds(messageIds, userId);
+        if (CollUtil.isEmpty(targetIds)) {
             return;
         }
-        List<MessageLogDO> messageLogs = CollUtils
-            .mapToList(messageIds,
-                messageId -> new MessageLogDO(messageId, userId,
-                    LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID)));
-        baseMapper.insert(messageLogs);
+        Map<Long, MessageLogDO> existingLogs = listLogs(targetIds, userId).stream()
+            .collect(
+                Collectors.toMap(MessageLogDO::getMessageId, Function.identity(), (a, b) -> a));
+        LocalDateTime now = LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID);
+        List<Long> unreadIds = existingLogs.values()
+            .stream()
+            .filter(log -> !Boolean.TRUE.equals(log.getIsDeleted()) && log.getReadTime() == null)
+            .map(MessageLogDO::getMessageId)
+            .toList();
+        if (CollUtil.isNotEmpty(unreadIds)) {
+            baseMapper.lambdaUpdate()
+                .set(MessageLogDO::getReadTime, now)
+                .in(MessageLogDO::getMessageId, unreadIds)
+                .eq(MessageLogDO::getUserId, userId)
+                .eq(MessageLogDO::getIsDeleted, false)
+                .isNull(MessageLogDO::getReadTime)
+                .update();
+        }
+        List<Long> absentIds = targetIds.stream()
+            .filter(messageId -> !existingLogs.containsKey(messageId))
+            .toList();
+        if (CollUtil.isNotEmpty(absentIds)) {
+            baseMapper.insert(CollUtils.mapToList(absentIds,
+                messageId -> new MessageLogDO(messageId, userId, now, Boolean.FALSE)));
+        }
     }
 
     @Override
-    public void deleteByMessageIds(List<Long> messageIds) {
-        if (CollUtil.isEmpty(messageIds)) {
+    public void deleteByUserId(List<Long> messageIds, Long userId) {
+        List<Long> targetIds = normalizeIds(messageIds, userId);
+        if (CollUtil.isEmpty(targetIds)) {
             return;
         }
-        baseMapper.lambdaUpdate().in(MessageLogDO::getMessageId, messageIds).remove();
+        List<MessageLogDO> existingLogs = listLogs(targetIds, userId);
+        Map<Long, MessageLogDO> existingMap = existingLogs.stream()
+            .collect(
+                Collectors.toMap(MessageLogDO::getMessageId, Function.identity(), (a, b) -> a));
+        List<Long> activeIds = existingLogs.stream()
+            .filter(log -> !Boolean.TRUE.equals(log.getIsDeleted()))
+            .map(MessageLogDO::getMessageId)
+            .toList();
+        if (CollUtil.isNotEmpty(activeIds)) {
+            baseMapper.lambdaUpdate()
+                .set(MessageLogDO::getIsDeleted, true)
+                .in(MessageLogDO::getMessageId, activeIds)
+                .eq(MessageLogDO::getUserId, userId)
+                .eq(MessageLogDO::getIsDeleted, false)
+                .update();
+        }
+        List<Long> absentIds = targetIds.stream()
+            .filter(messageId -> !existingMap.containsKey(messageId))
+            .toList();
+        if (CollUtil.isNotEmpty(absentIds)) {
+            baseMapper.insert(CollUtils.mapToList(absentIds,
+                messageId -> new MessageLogDO(messageId, userId, null, Boolean.TRUE)));
+        }
+    }
+
+    private List<Long> normalizeIds(List<Long> messageIds, Long userId) {
+        if (CollUtil.isEmpty(messageIds) || userId == null) {
+            return List.of();
+        }
+        return messageIds.stream().filter(Objects::nonNull).distinct().toList();
+    }
+
+    private List<MessageLogDO> listLogs(List<Long> messageIds, Long userId) {
+        return baseMapper.lambdaQuery()
+            .in(MessageLogDO::getMessageId, messageIds)
+            .eq(MessageLogDO::getUserId, userId)
+            .list();
     }
 }

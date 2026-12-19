@@ -17,12 +17,14 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import cn.dev33.satoken.stp.StpUtil;
@@ -35,7 +37,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
-import org.mockito.Mockito;
 import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.mapper.MessageMapper;
 import top.continew.admin.system.model.entity.MessageDO;
@@ -45,14 +46,14 @@ import top.continew.admin.system.model.resp.message.MessageUnreadResp;
 import top.continew.admin.system.service.MessageLogService;
 import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 
+import java.util.Collections;
 import java.util.List;
 
 /**
  * 消息业务单元测试。
  *
  * <p>覆盖未读数统计（总数与分类型明细）、消息创建的范围判定与推送、
- * 指定用户已读联动与越权删除防护。Mapper、消息日志服务与 WebSocket/Token
- * 静态依赖均以 Mockito 模拟。</p>
+ * 接收人范围内的已读与个人删除。</p>
  *
  * @author Charles7c
  * @since 5.0.0
@@ -89,11 +90,18 @@ class MessageServiceImplTest {
     }
 
     @Test
-    void shouldGetMessageById() {
+    void shouldGetMessageByIdWithinRecipient() {
         MessageDetailResp detail = new MessageDetailResp();
-        when(messageMapper.selectMessageById(9L)).thenReturn(detail);
+        when(messageMapper.selectMessageById(9L, 1L)).thenReturn(detail);
 
-        assertEquals(detail, messageService.get(9L));
+        assertEquals(detail, messageService.get(9L, 1L));
+    }
+
+    @Test
+    void shouldReturnNullWhenGetWithoutTargetOrUser() {
+        assertNull(messageService.get(null, 1L));
+        assertNull(messageService.get(9L, null));
+        verifyNoInteractions(messageMapper);
     }
 
     @Test
@@ -123,7 +131,9 @@ class MessageServiceImplTest {
     void shouldReadAllUnreadWhenIdsEmpty() {
         MessageDO unread = new MessageDO();
         unread.setId(5L);
-        when(messageMapper.selectUnreadListByUserId(1L)).thenReturn(List.of(unread), List.of());
+        when(messageMapper.selectUnreadListByUserIdForUpdate(1L, null))
+            .thenReturn(List.of(unread));
+        when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(0L);
         stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L)).thenReturn(List.of("t1"));
 
         messageService.readMessage(List.of(), 1L);
@@ -133,19 +143,26 @@ class MessageServiceImplTest {
     }
 
     @Test
-    void shouldReadIntersectionOfRequestedAndUnread() {
-        MessageDO unreadFirst = new MessageDO();
-        unreadFirst.setId(5L);
-        MessageDO unreadSecond = new MessageDO();
-        unreadSecond.setId(6L);
-        when(messageMapper.selectUnreadListByUserId(1L)).thenReturn(List.of(unreadFirst,
-            unreadSecond), List.of());
+    void shouldReadOnlyRequestedUnreadMessagesWithinRecipient() {
+        MessageDO unread = new MessageDO();
+        unread.setId(6L);
+        when(messageMapper.selectUnreadListByUserIdForUpdate(1L, List.of(6L, 7L)))
+            .thenReturn(List.of(unread));
+        when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(2L);
         stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L)).thenReturn(List.of("t1"));
 
-        // 请求已读 6/7：7 不在未读清单中不落日志，6 命中
-        messageService.readMessage(List.of(6L, 7L), 1L);
+        messageService.readMessage(List.of(7L, 6L, 6L), 1L);
 
+        verify(messageMapper).selectUnreadListByUserIdForUpdate(1L, List.of(6L, 7L));
         verify(messageLogService).addWithUserId(List.of(6L), 1L);
+        webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "2"));
+    }
+
+    @Test
+    void shouldSkipReadWhenOnlyNullIdsProvided() {
+        messageService.readMessage(Collections.singletonList(null), 1L);
+
+        verifyNoInteractions(messageMapper, messageLogService);
     }
 
     @Test
@@ -182,45 +199,41 @@ class MessageServiceImplTest {
     }
 
     @Test
-    void shouldDeleteOnlyOwnMessages() {
-        MessageDO allScope = new MessageDO();
-        allScope.setId(1L);
-        allScope.setScope(NoticeScopeEnum.ALL);
-        MessageDO otherUser = new MessageDO();
-        otherUser.setId(2L);
-        otherUser.setScope(NoticeScopeEnum.USER);
-        otherUser.setUsers(List.of("999"));
-        MessageDO ownScoped = new MessageDO();
-        ownScoped.setId(3L);
-        ownScoped.setScope(NoticeScopeEnum.USER);
-        ownScoped.setUsers(List.of("7"));
-        when(messageMapper.selectList(any())).thenReturn(List.of(allScope, otherUser, ownScoped));
+    void shouldMarkOwnMessagesDeletedWithoutDeletingSharedMessage() {
+        when(messageMapper.selectRecipientMessageIdsByIdsForUpdate(7L, List.of(1L, 2L, 3L)))
+            .thenReturn(List.of(1L, 3L));
 
-        messageService.delete(List.of(1L, 2L, 3L), 7L);
+        messageService.delete(List.of(3L, 1L, 2L, 1L), 7L);
 
-        verify(messageMapper).deleteByIds(List.of(1L, 3L));
-        verify(messageLogService).deleteByMessageIds(List.of(1L, 3L));
+        verify(messageMapper).selectRecipientMessageIdsByIdsForUpdate(7L, List.of(1L, 2L, 3L));
+        verify(messageLogService).deleteByUserId(List.of(1L, 3L), 7L);
+        verify(messageMapper, never()).deleteByIds(anyList());
+        verify(messageMapper, never()).deleteById(any());
     }
 
     @Test
     void shouldSkipDeleteWhenNoOwnMessages() {
-        MessageDO otherUser = new MessageDO();
-        otherUser.setId(2L);
-        otherUser.setScope(NoticeScopeEnum.USER);
-        otherUser.setUsers(List.of("999"));
-        when(messageMapper.selectList(any())).thenReturn(List.of(otherUser));
+        when(messageMapper.selectRecipientMessageIdsByIdsForUpdate(7L, List.of(2L)))
+            .thenReturn(List.of());
 
         messageService.delete(List.of(2L), 7L);
 
+        verifyNoInteractions(messageLogService);
         verify(messageMapper, never()).deleteByIds(anyList());
-        Mockito.verifyNoInteractions(messageLogService);
     }
 
     @Test
     void shouldSkipDeleteWhenIdsEmpty() {
         messageService.delete(List.of(), 7L);
 
-        verify(messageMapper, never()).selectList(any());
+        verifyNoInteractions(messageMapper, messageLogService);
+    }
+
+    @Test
+    void shouldSkipDeleteWhenUserMissing() {
+        messageService.delete(List.of(1L), null);
+
+        verifyNoInteractions(messageMapper, messageLogService);
     }
 
     @Test

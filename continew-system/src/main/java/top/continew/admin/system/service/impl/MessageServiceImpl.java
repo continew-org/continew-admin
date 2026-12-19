@@ -21,11 +21,11 @@ import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.enums.MessageTypeEnum;
 import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.mapper.MessageMapper;
@@ -45,6 +45,7 @@ import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 消息业务实现
@@ -70,23 +71,37 @@ public class MessageServiceImpl implements MessageService {
     }
 
     @Override
-    public MessageDetailResp get(Long id) {
-        return baseMapper.selectMessageById(id);
+    public MessageDetailResp get(Long id, Long userId) {
+        if (id == null || userId == null) {
+            return null;
+        }
+        return baseMapper.selectMessageById(id, userId);
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void readMessage(List<Long> ids, Long userId) {
-        // 查询当前用户的未读消息
-        List<MessageDO> unreadMessages = baseMapper.selectUnreadListByUserId(userId);
+        if (userId == null) {
+            return;
+        }
+        List<Long> targetIds = null;
+        if (CollUtil.isNotEmpty(ids)) {
+            targetIds = ids.stream().filter(Objects::nonNull).distinct().sorted().toList();
+            if (targetIds.isEmpty()) {
+                return;
+            }
+        }
+        // 与个人删除共用消息行锁，避免读取/已读写入在并发删除后把记录重新插入
+        List<MessageDO> unreadMessages = baseMapper.selectUnreadListByUserIdForUpdate(userId,
+            targetIds);
         List<Long> unreadIds = CollUtils.mapToList(unreadMessages, MessageDO::getId);
-        messageLogService.addWithUserId(CollUtil.isNotEmpty(ids)
-            ? CollUtil.intersection(unreadIds, ids).stream().toList()
-            : unreadIds, userId);
+        messageLogService.addWithUserId(unreadIds, userId);
+        String unreadCount = String.valueOf(baseMapper.selectUnreadCountByUserIdAndType(userId,
+            null));
         // 遍历该用户全部在线令牌推送未读数：多会话并发时仅取最新令牌会遗漏其余会话；
         // sendMessageToAll 覆盖同一令牌下多标签页的全部连接
-        String unreadCount = String.valueOf(baseMapper.selectUnreadListByUserId(userId).size());
-        StpUtil.getTokenValueListByLoginId(userId)
-            .forEach(token -> WebSocketUtils.sendMessageToAll(token, unreadCount));
+        TransactionUtils.afterCommit(() -> StpUtil.getTokenValueListByLoginId(userId)
+            .forEach(token -> WebSocketUtils.sendMessageToAll(token, unreadCount)));
     }
 
     @Override
@@ -136,24 +151,19 @@ public class MessageServiceImpl implements MessageService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void delete(List<Long> ids, Long userId) {
-        if (CollUtil.isEmpty(ids)) {
+        if (CollUtil.isEmpty(ids) || userId == null) {
             return;
         }
-        // 仅删除当前用户有权访问（接收）的消息，防止越权删除他人消息（水平越权 IDOR）
-        List<MessageDO> messages = baseMapper.selectList(Wrappers.lambdaQuery(MessageDO.class)
-            .in(MessageDO::getId, ids));
-        List<Long> ownIds = messages.stream()
-            .filter(
-                message -> NoticeScopeEnum.ALL.equals(message.getScope()) || (NoticeScopeEnum.USER
-                    .equals(message
-                        .getScope())
-                    && CollUtil.contains(message.getUsers(), String.valueOf(userId))))
-            .map(MessageDO::getId)
-            .toList();
+        List<Long> targetIds = ids.stream().filter(Objects::nonNull).distinct().sorted().toList();
+        if (targetIds.isEmpty()) {
+            return;
+        }
+        // 仅标记当前用户有权接收的消息，不删除共享消息本体与其他收件人的记录
+        List<Long> ownIds = baseMapper.selectRecipientMessageIdsByIdsForUpdate(userId,
+            targetIds);
         if (CollUtil.isEmpty(ownIds)) {
             return;
         }
-        baseMapper.deleteByIds(ownIds);
-        messageLogService.deleteByMessageIds(ownIds);
+        messageLogService.deleteByUserId(ownIds, userId);
     }
 }

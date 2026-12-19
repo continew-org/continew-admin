@@ -16,7 +16,6 @@
 
 package top.continew.admin.system.controller;
 
-import cn.hutool.core.collection.CollUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -33,7 +32,6 @@ import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.NoticeMethodEnum;
-import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.model.query.MessageQuery;
 import top.continew.admin.system.model.query.NoticeQuery;
 import top.continew.admin.system.model.resp.message.MessageDetailResp;
@@ -51,7 +49,6 @@ import top.continew.starter.extension.crud.model.resp.PageResp;
 import top.continew.starter.log.annotation.Log;
 
 import jakarta.validation.Valid;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -88,12 +85,10 @@ public class UserMessageController {
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @GetMapping("/{id}")
     public MessageDetailResp getMessage(@PathVariable Long id) {
-        MessageDetailResp detail = messageService.get(id);
+        Long userId = UserContextHolder.getUserId();
+        MessageDetailResp detail = messageService.get(id, userId);
         AdminMessages.check(detail == null, "system.message.unavailable");
-        AdminMessages.check(NoticeScopeEnum.USER.equals(detail.getScope()) && !CollUtil
-            .contains(detail.getUsers(), UserContextHolder.getUserId().toString()),
-            "system.message.unavailable");
-        messageService.readMessage(Collections.singletonList(id), UserContextHolder.getUserId());
+        messageService.readMessage(List.of(id), userId);
         detail.setIsRead(true);
         return detail;
     }
@@ -146,14 +141,10 @@ public class UserMessageController {
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @GetMapping("/notice/{id}")
     public NoticeDetailResp getNotice(@PathVariable Long id) {
-        NoticeDetailResp detail = noticeService.get(id);
-        AdminMessages
-            .check(
-                detail == null || (NoticeScopeEnum.USER.equals(detail.getNoticeScope()) && !detail
-                    .getNoticeUsers()
-                    .contains(UserContextHolder.getUserId().toString())),
-                "system.notice.unavailable");
-        noticeService.readNotice(id, UserContextHolder.getUserId());
+        Long userId = UserContextHolder.getUserId();
+        NoticeDetailResp detail = noticeService.getForUser(id, userId);
+        AdminMessages.check(detail == null, "system.notice.unavailable");
+        noticeService.readNotice(id, userId);
         return detail;
     }
 }
