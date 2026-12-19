@@ -68,7 +68,7 @@ description: 文件的上传、预览、分片上传、秒传与回收站，以�
 
 中途放弃可调 `GET /system/multipart-upload/cancel/{uploadId}` 清理缓存与临时分片。是否触发分片以及分片大小由默认存储的「分片上传阈值」与「分片上传大小」决定（默认 10MB 阈值、5MB 分片），配置见[存储管理](./storage)。
 
-上传进度与分片会话按当前租户和当前用户归属，不跨用户共享。进度键为 `file:upload:progress:{tenantId}:{userId}:{uploadTaskId}`，查询他人在同一任务 ID 下的进度返回 `NOT_FOUND`，响应不含文件 ID 与 URL；分片会话通过 `multipart:owner:{uploadId}` 绑定上传者，对他人 `uploadId` 执行上传分片、完成或取消返回业务码 `system.file.invalidUploadId`。上述接口未登录调用返回 HTTP 401。
+上传进度与分片会话按当前租户和当前用户归属，不跨用户共享。进度键为 `file:upload:progress:{tenantId}:{userId}:{uploadTaskId}`，查询他人在同一任务 ID 下的进度返回 `NOT_FOUND`，响应不含文件 ID 与 URL；分片会话通过 `multipart:owner:{uploadId}` 绑定上传者，对他人 `uploadId` 执行上传分片、完成或取消返回业务码 `system.file.invalidUploadId`。上述接口未登录调用返回 HTTP 401；已登录但租户或用户归属上下文缺失时，返回业务拒绝 `system.dataPermission.contextMissing`。
 
 升级前已处于进行中的分片会话不存在 `multipart:owner:{uploadId}` 归属键，升级后对其上传分片、完成或取消都会被拒绝（`system.file.invalidUploadId`），需要重新发起上传。Redis 会话元数据在 24 小时后过期，本地临时目录与 S3 未完成 multipart upload 不会因此自动删除，仍需依赖存储生命周期规则或人工清理。
 

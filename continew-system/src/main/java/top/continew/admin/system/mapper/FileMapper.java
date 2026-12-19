@@ -94,16 +94,19 @@ public interface FileMapper extends BaseMapper<FileDO> {
      * @param parentPath    dbPath 所在目录
      * @param thumbnailName dbPath 文件名
      * @param excludeId     排除的记录 ID（自身）
-     * @param tenantId      租户 ID（子查询需显式限定租户）
+     * @param tenantId      租户 ID（启用且未忽略时传入，子查询据此显式限定租户）
      * @return 引用记录数
      */
     @Select("""
+        <script>
         SELECT (SELECT COUNT(1) FROM sys_file WHERE storage_id = #{storageId}
             AND deleted = 1 AND id != #{excludeId} AND path = #{dbPath}
-            AND tenant_id = #{tenantId})
+            <if test="tenantId != null">AND tenant_id = #{tenantId}</if>)
             + (SELECT COUNT(1) FROM sys_file WHERE storage_id = #{storageId}
             AND deleted = 1 AND id != #{excludeId} AND parent_path = #{parentPath}
-            AND thumbnail_name = #{thumbnailName} AND tenant_id = #{tenantId})""")
+            AND thumbnail_name = #{thumbnailName}
+            <if test="tenantId != null">AND tenant_id = #{tenantId}</if>)
+        </script>""")
     long countRecycleBinReferences(@Param("storageId") Long storageId,
         @Param("dbPath") String dbPath,
         @Param("parentPath") String parentPath,

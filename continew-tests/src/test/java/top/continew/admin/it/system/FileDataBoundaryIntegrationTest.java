@@ -18,6 +18,8 @@ package top.continew.admin.it.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -57,6 +59,7 @@ import top.continew.admin.system.model.resp.file.FileStatisticsResp;
 import top.continew.admin.system.model.resp.file.FileUploadProgressResp;
 import top.continew.admin.system.service.FileRecycleService;
 import top.continew.admin.system.service.FileService;
+import top.continew.admin.system.util.UploadOwnershipUtils;
 import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.exception.BadRequestException;
 import top.continew.starter.core.exception.BusinessException;
@@ -200,6 +203,9 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
                 .doesNotContain(recycledB, sharedB);
             assertThat(fileMapper.countRecycleBinReferences(DEFAULT_STORAGE_ID, "/raw/shared.txt",
                 "/raw", "shared.txt", -1L, TENANT_A)).as("共享引用统计的子查询不能跨租户").isEqualTo(1L);
+            TenantUtils.executeIgnore(() -> assertThat(fileMapper.countRecycleBinReferences(
+                DEFAULT_STORAGE_ID, "/raw/shared.txt", "/raw", "shared.txt", -1L, null))
+                .as("忽略租户时引用计数不得因空租户条件漏计共享记录").isEqualTo(2L));
 
             assertThat(fileMapper.restoreInRecycleBin(recycledB, 1L, LocalDateTime.now()))
                 .as("跨租户恢复更新必须未命中").isZero();
@@ -614,6 +620,44 @@ class FileDataBoundaryIntegrationTest extends BaseIntegrationTest {
             assertThat(stringRedisTemplate.hasKey(MultipartUploadConstants.MULTIPART_METADATA_PREFIX
                 + uploadId)).isFalse();
             verify(storage).abortMultipartUpload("local", "bucket", uploadId + ".txt", uploadId);
+        });
+    }
+
+    @Test
+    void multipartExistingOwnerWriteFailureShouldRollbackSessionAndPreserveOwner() {
+        String uploadId = probePrefix + "_existing_owner_upload";
+        String sessionKey = MultipartUploadConstants.MULTIPART_UPLOAD_PREFIX + uploadId;
+        String metadataKey = MultipartUploadConstants.MULTIPART_METADATA_PREFIX + uploadId;
+        String ownerKey = MultipartUploadConstants.MULTIPART_OWNER_PREFIX + uploadId;
+        redisKeys.add(sessionKey);
+        redisKeys.add(metadataKey);
+        redisKeys.add(ownerKey);
+        FileStorageService storage = mock(FileStorageService.class);
+        StorageMapper storageMapper = mock(StorageMapper.class);
+        FileRecorderImpl recorder = new FileRecorderImpl(fileMapper, storageMapper, storage);
+        runAs(TENANT_A, USER_A, () -> {
+            assertThat(UploadOwnershipUtils.createMultipartOwnerIfAbsent(uploadId)).isTrue();
+            MultipartInitResp session = new MultipartInitResp();
+            session.setUploadId(uploadId);
+            session.setPlatform("local");
+            session.setBucket("bucket");
+            session.setPath(uploadId + ".txt");
+            Map<String, String> metadata = Map.of("k", "v");
+            IllegalStateException failure = new IllegalStateException("session down");
+            try (MockedStatic<RedisUtils> redis = mockStatic(RedisUtils.class,
+                CALLS_REAL_METHODS)) {
+                redis.when(() -> RedisUtils.set(eq(sessionKey), any(), any(Duration.class)))
+                    .thenThrow(failure);
+
+                assertThatThrownBy(() -> recorder.saveMultipartSession(uploadId, session,
+                    metadata)).isInstanceOf(RuntimeException.class).hasCause(failure);
+            }
+
+            verify(storage).abortMultipartUpload("local", "bucket", uploadId + ".txt", uploadId);
+            Object owner = RedisUtils.get(ownerKey);
+            assertThat(owner).isEqualTo(TENANT_A + ":" + USER_A);
+            assertThat(stringRedisTemplate.hasKey(sessionKey)).isFalse();
+            assertThat(stringRedisTemplate.hasKey(metadataKey)).isFalse();
         });
     }
 

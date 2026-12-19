@@ -218,8 +218,10 @@ public class FileRecycleServiceImpl implements FileRecycleService {
         String name = FileNameUtil.getName(dbPath);
         String parentPath = StrUtil.blankToDefault(
             StrUtil.removeSuffix(dbPath, StringConstants.SLASH + name), StringConstants.SLASH);
+        Long tenantId =
+            TenantContextHolder.isIgnore() ? null : TenantContextHolder.getTenantId();
         return fileMapper.countRecycleBinReferences(storage.getId(), dbPath, parentPath, name,
-            selfId, TenantContextHolder.getTenantId()) > 0;
+            selfId, tenantId) > 0;
     }
 
     /**

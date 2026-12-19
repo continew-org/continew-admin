@@ -249,6 +249,10 @@ public class FileRecorderImpl implements FileRecorder {
         } catch (Exception e) {
             log.error("缓存MD5映射失败，执行回滚: md5={}, uploadId={}", md5, uploadId, e);
             PendingMultipartSession pending = this.pendingSessions.remove(uploadId);
+            if (pending == null && !UploadOwnershipUtils.isOwnedUploadId(uploadId)) {
+                log.warn("分片会话归属未确认，跳过回滚: uploadId={}", uploadId);
+                throw new RuntimeException("缓存MD5映射失败", e);
+            }
             MultipartInitResp session = pending != null
                 ? pending.initResp()
                 : this.readMultipartSession(uploadId);
@@ -314,14 +318,26 @@ public class FileRecorderImpl implements FileRecorder {
         Map<String, String> metadata) {
         String key = MultipartUploadConstants.MULTIPART_UPLOAD_PREFIX + uploadId;
         String metadataKey = MultipartUploadConstants.MULTIPART_METADATA_PREFIX + uploadId;
-        boolean ownerBindReturned = false;
-        boolean ownerCreated = false;
+        boolean ownerCreated;
         try {
             ownerCreated = UploadOwnershipUtils.createMultipartOwnerIfAbsent(uploadId);
-            ownerBindReturned = true;
-            if (!ownerCreated) {
+        } catch (BadRequestException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("缓存分片上传归属失败，执行回滚: uploadId={}", uploadId, e);
+            this.rollbackMultipartSession(uploadId, initResp, true, null);
+            throw new RuntimeException("缓存分片上传信息失败", e);
+        }
+        if (!ownerCreated) {
+            try {
                 UploadOwnershipUtils.verifyMultipartOwner(uploadId);
+            } catch (BadRequestException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new RuntimeException("校验分片上传归属失败", e);
             }
+        }
+        try {
             MultipartUploadCreateResp target = toCreateResp(initResp);
             String sessionJson = JSONUtil.toJsonStr(target);
             RedisUtils.set(key, sessionJson, Duration
@@ -341,14 +357,8 @@ public class FileRecorderImpl implements FileRecorder {
         } catch (BadRequestException e) {
             throw e;
         } catch (Exception e) {
-            // setIfAbsent 返回 false 且归属校验抛错时，归属键可能属于其他用户，不得清理或中止其上传
-            if (ownerBindReturned && !ownerCreated) {
-                throw new RuntimeException("校验分片上传归属失败", e);
-            }
             log.error("缓存分片上传信息失败，执行回滚: uploadId={}", uploadId, e);
-            // setIfAbsent 抛错时归属键是否已写入未知，与本次新建归属一样都需尝试删除
-            this.rollbackMultipartSession(uploadId, initResp, ownerCreated || !ownerBindReturned,
-                null);
+            this.rollbackMultipartSession(uploadId, initResp, ownerCreated, null);
             throw new RuntimeException("缓存分片上传信息失败", e);
         }
     }

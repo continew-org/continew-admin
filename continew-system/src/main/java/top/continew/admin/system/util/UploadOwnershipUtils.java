@@ -63,7 +63,9 @@ public final class UploadOwnershipUtils {
      */
     public static String requireOwner() {
         String owner = currentOwner();
-        AdminMessages.reject(StrUtil.isBlank(owner), "system.dataPermission.contextMissing");
+        if (owner == null || StrUtil.isBlank(owner)) {
+            throw AdminMessages.badRequest("system.dataPermission.contextMissing");
+        }
         return owner;
     }
 
@@ -103,7 +105,9 @@ public final class UploadOwnershipUtils {
      */
     public static String buildUploadIdMappingKey(String md5) {
         String key = resolveUploadIdMappingKey(md5);
-        AdminMessages.reject(key == null, "system.dataPermission.contextMissing");
+        if (key == null) {
+            throw AdminMessages.badRequest("system.dataPermission.contextMissing");
+        }
         return key;
     }
 
