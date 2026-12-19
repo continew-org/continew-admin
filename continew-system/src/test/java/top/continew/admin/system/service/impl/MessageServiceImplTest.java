@@ -19,12 +19,16 @@ package top.continew.admin.system.service.impl;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -56,6 +60,10 @@ import top.continew.admin.system.service.MessageLogService;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.MonitorInfo;
+import java.lang.management.ThreadInfo;
+import java.lang.management.ThreadMXBean;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -153,7 +161,7 @@ class MessageServiceImplTest {
 
     @Test
     void shouldReadAllUnreadWhenIdsEmpty() {
-        stubReadAllCandidates(1L, List.of(5L));
+        stubReadAllCandidates(List.of(5L));
         when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(5L)))
             .thenReturn(List.of(5L));
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(0L);
@@ -163,6 +171,52 @@ class MessageServiceImplTest {
 
         verify(messageLogService).addWithUserId(List.of(5L), 1L);
         webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "0"));
+    }
+
+    @Test
+    void shouldReadAllIncludeNonPositiveCandidateIdAndUseNullFirstCursor() {
+        List<Long> candidates = List.of(-2L, -1L);
+        stubReadAllCandidates(candidates);
+        when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, candidates))
+            .thenReturn(candidates);
+        when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(0L);
+        stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L)).thenReturn(List.of("t1"));
+
+        messageService.readMessage(List.of(), 1L);
+
+        verify(messageMapper).selectReadCandidateIds(isNull(), eq(500));
+        verify(messageLogService).addWithUserId(candidates, 1L);
+        webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "0"));
+    }
+
+    @Test
+    void shouldInsertReadCandidatesWithCurrentNonDefaultTenant() {
+        tenantContextHolderMock.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
+        tenantContextHolderMock.when(TenantContextHolder::isIgnore).thenReturn(false);
+        tenantContextHolderMock.when(TenantContextHolder::getTenantId).thenReturn(7L);
+        stubReadAllCandidates(List.of());
+        when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(0L);
+        stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId(1L)).thenReturn(List.of());
+
+        messageService.readMessage(List.of(), 1L);
+
+        verify(messageMapper).insertReadCandidates(1L, 7L);
+        verify(messageMapper, times(2)).dropReadCandidateTable();
+    }
+
+    @Test
+    void shouldPreservePrimaryFailureWhenCandidateCleanupAlsoFails() {
+        RuntimeException primary = new IllegalStateException("candidate query failed");
+        RuntimeException cleanup = new IllegalStateException("drop failed");
+        when(messageMapper.selectReadCandidateIds(any(), any())).thenThrow(primary);
+        doNothing().doThrow(cleanup).when(messageMapper).dropReadCandidateTable();
+
+        RuntimeException thrown = assertThrows(RuntimeException.class,
+            () -> messageService.readMessage(List.of(), 1L));
+
+        assertSame(primary, thrown);
+        assertEquals(1, thrown.getSuppressed().length);
+        assertSame(cleanup, thrown.getSuppressed()[0]);
     }
 
     @Test
@@ -184,7 +238,7 @@ class MessageServiceImplTest {
         List<Long> candidates = IntStream.rangeClosed(1, 501).mapToObj(i -> i * 2L).toList();
         List<Long> firstBatch = candidates.subList(0, 500);
         List<Long> tailBatch = candidates.subList(500, 501);
-        stubReadAllCandidates(1L, candidates);
+        stubReadAllCandidates(candidates);
         when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, firstBatch))
             .thenReturn(firstBatch);
         when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, tailBatch)).thenReturn(tailBatch);
@@ -207,7 +261,7 @@ class MessageServiceImplTest {
     @Test
     void shouldReadAllSingleBatchWhenSnapshotHasExactlyFiveHundred() {
         List<Long> candidates = IntStream.rangeClosed(1, 500).mapToObj(i -> i * 2L).toList();
-        stubReadAllCandidates(1L, candidates);
+        stubReadAllCandidates(candidates);
         when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, candidates))
             .thenReturn(candidates);
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(0L);
@@ -226,7 +280,7 @@ class MessageServiceImplTest {
         List<Long> candidates = IntStream.rangeClosed(1, 501).mapToObj(i -> i * 2L).toList();
         List<Long> firstBatch = candidates.subList(0, 500);
         List<Long> tailBatch = candidates.subList(500, 501);
-        stubReadAllCandidates(1L, candidates);
+        stubReadAllCandidates(candidates);
         when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, firstBatch))
             .thenReturn(List.of());
         when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, tailBatch)).thenReturn(tailBatch);
@@ -245,7 +299,7 @@ class MessageServiceImplTest {
 
     @Test
     void shouldPushUnreadCountAfterTransactionCommit() {
-        stubReadAllCandidates(1L, List.of(5L));
+        stubReadAllCandidates(List.of(5L));
         when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(5L)))
             .thenReturn(List.of(5L));
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(4L);
@@ -265,7 +319,7 @@ class MessageServiceImplTest {
 
     @Test
     void shouldNotPushUnreadCountWhenTransactionRollsBack() {
-        stubReadAllCandidates(1L, List.of(5L));
+        stubReadAllCandidates(List.of(5L));
         when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(5L)))
             .thenReturn(List.of(5L));
         TransactionSynchronizationManager.initSynchronization();
@@ -281,7 +335,7 @@ class MessageServiceImplTest {
 
     @Test
     void shouldIsolateNotificationFailuresAfterCommit() {
-        stubReadAllCandidates(1L, List.of(5L));
+        stubReadAllCandidates(List.of(5L));
         when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(5L)))
             .thenReturn(List.of(5L));
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null)).thenReturn(0L);
@@ -307,7 +361,7 @@ class MessageServiceImplTest {
 
     @Test
     void shouldNotPropagateUnreadCountQueryFailureAfterCommit() {
-        stubReadAllCandidates(1L, List.of(5L));
+        stubReadAllCandidates(List.of(5L));
         when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(5L)))
             .thenReturn(List.of(5L));
         when(messageMapper.selectUnreadCountByUserIdAndType(1L, null))
@@ -352,17 +406,22 @@ class MessageServiceImplTest {
         assertEquals(3, callbacks.size());
         AtomicInteger totalPushes = new AtomicInteger();
         AtomicReference<Throwable> failure = new AtomicReference<>();
+        CountDownLatch secondReady = new CountDownLatch(1);
         Thread first = new Thread(
-            () -> runCallbackWithLocalMocks(callbacks.get(0), totalPushes, failure));
+            () -> runCallbackWithLocalMocks(callbacks.get(0), totalPushes, failure, null));
         Thread second = new Thread(
-            () -> runCallbackWithLocalMocks(callbacks.get(1), totalPushes, failure));
+            () -> runCallbackWithLocalMocks(callbacks.get(1), totalPushes, failure, secondReady));
         Thread other = new Thread(
-            () -> runCallbackWithLocalMocks(callbacks.get(2), totalPushes, failure));
+            () -> runCallbackWithLocalMocks(callbacks.get(2), totalPushes, failure, null));
         try {
             first.start();
             assertTrue(firstQueryStarted.await(5, TimeUnit.SECONDS));
             second.start();
+            assertTrue(secondReady.await(5, TimeUnit.SECONDS));
             awaitThreadBlocked(second);
+            Object user1Lock = unreadPushLocks().get(1L);
+            assertNotNull(user1Lock);
+            assertThreadWaitingOnMonitor(first, second, user1Lock);
             verify(messageMapper, times(1)).selectUnreadCountByUserIdAndType(1L, null);
             assertEquals(0, totalPushes.get());
             other.start();
@@ -485,12 +544,14 @@ class MessageServiceImplTest {
         stpUtilMock.verify(() -> StpUtil.getTokenValueListByLoginId(any()), never());
     }
 
-    private void stubReadAllCandidates(Long userId, List<Long> candidates) {
+    private void stubReadAllCandidates(List<Long> candidates) {
         when(messageMapper.selectReadCandidateIds(any(), eq(500))).thenAnswer(inv -> {
-            long lastId = inv.getArgument(0);
+            Long lastId = inv.getArgument(0);
             int start = 0;
-            while (start < candidates.size() && candidates.get(start) <= lastId) {
-                start++;
+            if (lastId != null) {
+                while (start < candidates.size() && candidates.get(start) <= lastId) {
+                    start++;
+                }
             }
             if (start == candidates.size()) {
                 return List.of();
@@ -500,7 +561,7 @@ class MessageServiceImplTest {
     }
 
     private void runCallbackWithLocalMocks(TransactionSynchronization callback,
-        AtomicInteger pushes, AtomicReference<Throwable> failure) {
+        AtomicInteger pushes, AtomicReference<Throwable> failure, CountDownLatch ready) {
         try (MockedStatic<StpUtil> localStp = mockStatic(StpUtil.class);
             MockedStatic<WebSocketUtils> localWs = mockStatic(WebSocketUtils.class)) {
             localStp.when(() -> StpUtil.getTokenValueListByLoginId(any()))
@@ -509,10 +570,35 @@ class MessageServiceImplTest {
                 pushes.incrementAndGet();
                 return null;
             });
+            if (ready != null) {
+                ready.countDown();
+            }
             callback.afterCommit();
         } catch (Throwable t) {
             failure.compareAndSet(null, t);
         }
+    }
+
+    private void assertThreadWaitingOnMonitor(Thread owner, Thread waiting, Object expectedLock) {
+        ThreadMXBean bean = ManagementFactory.getThreadMXBean();
+        ThreadInfo waitingInfo = bean.getThreadInfo(waiting.getId());
+        assertEquals(owner.getId(), waitingInfo.getLockOwnerId());
+        assertNotNull(waitingInfo.getLockInfo());
+        int lockIdentity = System.identityHashCode(expectedLock);
+        assertEquals(lockIdentity, waitingInfo.getLockInfo().getIdentityHashCode());
+        ThreadInfo[] ownerInfos =
+            bean.getThreadInfo(new long[] {owner.getId()}, true, true);
+        ThreadInfo ownerInfo = ownerInfos.length > 0 ? ownerInfos[0] : null;
+        boolean ownsLock = false;
+        if (ownerInfo != null && ownerInfo.getLockedMonitors() != null) {
+            for (MonitorInfo monitor : ownerInfo.getLockedMonitors()) {
+                if (monitor.getIdentityHashCode() == lockIdentity) {
+                    ownsLock = true;
+                    break;
+                }
+            }
+        }
+        assertTrue(ownsLock, "首个回调应持有用户 1 的推送锁监视器");
     }
 
     private void awaitThreadBlocked(Thread thread) throws InterruptedException {

@@ -107,26 +107,36 @@ public class MessageServiceImpl implements MessageService {
         // 用数据库临时表固定本轮初始快照的候选 ID，避免分批间新提交或延迟提交的消息进入本轮
         baseMapper.dropReadCandidateTable();
         baseMapper.createReadCandidateTable();
+        RuntimeException failure = null;
         try {
             baseMapper.insertReadCandidates(userId, currentTenantId());
-            long lastId = 0L;
-            while (true) {
-                List<Long> batch = baseMapper.selectReadCandidateIds(lastId,
-                    MessageLogServiceImpl.BATCH_SIZE);
-                if (CollUtil.isEmpty(batch)) {
-                    break;
-                }
+            List<Long> batch =
+                baseMapper.selectReadCandidateIds(null, MessageLogServiceImpl.BATCH_SIZE);
+            while (CollUtil.isNotEmpty(batch)) {
                 List<Long> unreadIds = baseMapper.selectUnreadIdsByUserIdForUpdate(userId, batch);
                 if (CollUtil.isNotEmpty(unreadIds)) {
                     messageLogService.addWithUserId(unreadIds, userId);
                 }
-                lastId = batch.get(batch.size() - 1);
                 if (batch.size() < MessageLogServiceImpl.BATCH_SIZE) {
-                    break;
+                    batch = List.of();
+                } else {
+                    batch = baseMapper.selectReadCandidateIds(batch.get(batch.size() - 1),
+                        MessageLogServiceImpl.BATCH_SIZE);
                 }
             }
+        } catch (RuntimeException e) {
+            failure = e;
+            throw e;
         } finally {
-            baseMapper.dropReadCandidateTable();
+            try {
+                baseMapper.dropReadCandidateTable();
+            } catch (RuntimeException cleanupFailure) {
+                if (failure != null) {
+                    failure.addSuppressed(cleanupFailure);
+                } else {
+                    throw cleanupFailure;
+                }
+            }
         }
     }
 

@@ -107,7 +107,7 @@
     <select id="selectReadCandidateIds" resultType="java.lang.Long">
         SELECT id
         FROM tmp_message_read_candidates
-        WHERE id &gt; #{lastId}
+        <if test="lastId != null">WHERE id &gt; #{lastId}</if>
         ORDER BY id
         LIMIT #{limit}
     </select>

@@ -30,10 +30,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.it.BaseIntegrationTest;
 import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.enums.NoticeStatusEnum;
+import top.continew.admin.system.mapper.MessageMapper;
 import top.continew.admin.system.model.query.MessageQuery;
 import top.continew.admin.system.model.resp.message.MessageDetailResp;
 import top.continew.admin.system.model.resp.message.MessageResp;
@@ -85,6 +88,12 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private MessageMapper messageMapper;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private DataSource dataSource;
@@ -240,6 +249,30 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void readAllCandidatesShouldFilterByCurrentTenant() {
+        String suffix = Long.toString(System.nanoTime(), 36);
+        long defaultTenantMessageId =
+            insertMessage(probePrefix + "_t0_" + suffix, NoticeScopeEnum.USER,
+                List.of(String.valueOf(USER_A)));
+        long probeTenantMessageId =
+            insertMessageForTenant(probePrefix + "_t1_" + suffix, NoticeScopeEnum.USER,
+                List.of(String.valueOf(USER_A)), 999L);
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        List<Long> candidates = transactionTemplate.execute(status -> {
+            messageMapper.dropReadCandidateTable();
+            messageMapper.createReadCandidateTable();
+            try {
+                messageMapper.insertReadCandidates(USER_A, 999L);
+                return messageMapper.selectReadCandidateIds(null, 100);
+            } finally {
+                messageMapper.dropReadCandidateTable();
+            }
+        });
+        assertThat(candidates).contains(probeTenantMessageId)
+            .doesNotContain(defaultTenantMessageId);
+    }
+
+    @Test
     void readAllShouldExcludeSmallerIdCommittedAfterSnapshot() throws Exception {
         String suffix = Long.toString(System.nanoTime(), 36);
         ExecutorService pool = Executors.newSingleThreadExecutor();
@@ -357,11 +390,16 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
     }
 
     private long insertMessage(String title, NoticeScopeEnum scope, List<String> users) {
+        return insertMessageForTenant(title, scope, users, DEFAULT_TENANT_ID);
+    }
+
+    private long insertMessageForTenant(String title, NoticeScopeEnum scope, List<String> users,
+        Long tenantId) {
         jdbcTemplate.update(
             "INSERT INTO sys_message (title, content, type, path, scope, users, create_time, "
                 + "deleted, tenant_id) VALUES (?, ?, 1, NULL, ?, ?, NOW(), 0, ?)",
             title, "probe content", scope.getValue(),
-            users == null ? null : JSONUtil.toJsonStr(users), DEFAULT_TENANT_ID);
+            users == null ? null : JSONUtil.toJsonStr(users), tenantId);
         return jdbcTemplate.queryForObject("SELECT id FROM sys_message WHERE title = ?", Long.class,
             title);
     }
