@@ -36,6 +36,7 @@ import top.continew.admin.system.util.UploadOwnershipUtils;
 import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.constant.StringConstants;
 import top.continew.starter.core.exception.BadRequestException;
+import top.continew.starter.core.exception.BaseException;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.core.util.UrlUtils;
 import top.continew.starter.storage.core.FileStorageService;
@@ -304,7 +305,7 @@ public class FileRecorderImpl implements FileRecorder {
         boolean ownerCreated;
         try {
             ownerCreated = UploadOwnershipUtils.createMultipartOwnerIfAbsent(uploadId);
-        } catch (BadRequestException e) {
+        } catch (BaseException e) {
             throw e;
         } catch (Exception e) {
             log.error("缓存分片上传归属失败，执行回滚: uploadId={}", uploadId, e);

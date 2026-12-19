@@ -152,7 +152,11 @@ public final class UploadOwnershipUtils {
             return RedisUtils.setIfAbsent(buildMultipartOwnerKey(uploadId), owner, Duration
                 .ofHours(MultipartUploadConstants.DEFAULT_EXPIRE_HOURS));
         } finally {
-            lock.unlock();
+            try {
+                lock.unlock();
+            } catch (Exception e) {
+                log.warn("释放分片归属锁失败: uploadId={}", uploadId, e);
+            }
         }
     }
 
@@ -184,7 +188,11 @@ public final class UploadOwnershipUtils {
                 uploadId);
             action.run();
         } finally {
-            lock.unlock();
+            try {
+                lock.unlock();
+            } catch (Exception e) {
+                log.warn("释放分片归属锁失败: uploadId={}", uploadId, e);
+            }
         }
     }
 
@@ -229,7 +237,11 @@ public final class UploadOwnershipUtils {
                 RedisUtils.delete(buildMultipartOwnerKey(uploadId));
             }
         } finally {
-            lock.unlock();
+            try {
+                lock.unlock();
+            } catch (Exception e) {
+                log.warn("释放分片归属锁失败: uploadId={}", uploadId, e);
+            }
         }
     }
 

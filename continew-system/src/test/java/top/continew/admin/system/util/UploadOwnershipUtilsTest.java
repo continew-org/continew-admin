@@ -16,6 +16,7 @@
 
 package top.continew.admin.system.util;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -24,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -139,6 +141,34 @@ class UploadOwnershipUtilsTest {
     }
 
     @Test
+    void shouldPreserveActionResultWhenUnlockFails() {
+        String ownerKey = UploadOwnershipUtils.buildMultipartOwnerKey(UPLOAD_ID);
+        this.redisMock.when(() -> RedisUtils.get(ownerKey)).thenReturn("0:1");
+        doThrow(new IllegalMonitorStateException("lock lost")).when(this.lock).unlock();
+        AtomicBoolean invoked = new AtomicBoolean();
+
+        assertDoesNotThrow(
+            () -> UploadOwnershipUtils.withOwnedUploadId(UPLOAD_ID, () -> invoked.set(true)));
+
+        assertTrue(invoked.get());
+    }
+
+    @Test
+    void shouldPreserveActionFailureWhenUnlockFails() {
+        String ownerKey = UploadOwnershipUtils.buildMultipartOwnerKey(UPLOAD_ID);
+        this.redisMock.when(() -> RedisUtils.get(ownerKey)).thenReturn("0:1");
+        doThrow(new IllegalMonitorStateException("lock lost")).when(this.lock).unlock();
+        IllegalStateException failure = new IllegalStateException("storage down");
+
+        IllegalStateException actual = assertThrows(IllegalStateException.class,
+            () -> UploadOwnershipUtils.withOwnedUploadId(UPLOAD_ID, () -> {
+                throw failure;
+            }));
+
+        assertSame(failure, actual);
+    }
+
+    @Test
     void shouldRejectWithoutRunningActionWhenLockWaitTimesOut() throws InterruptedException {
         when(this.lock.tryLock(anyLong(), any(TimeUnit.class))).thenReturn(false);
         AtomicBoolean invoked = new AtomicBoolean();
@@ -148,7 +178,27 @@ class UploadOwnershipUtilsTest {
 
         assertTrue(exception.getMessage().contains("请稍后重试"));
         assertFalse(invoked.get());
+        verify(this.lock).tryLock(5L, TimeUnit.SECONDS);
         verify(this.lock, never()).unlock();
+    }
+
+    @Test
+    void shouldRestoreInterruptAndRejectWhenLockWaitInterrupted() throws InterruptedException {
+        when(this.lock.tryLock(anyLong(), any(TimeUnit.class)))
+            .thenThrow(new InterruptedException("interrupted"));
+        AtomicBoolean invoked = new AtomicBoolean();
+        try {
+            BusinessException exception = assertThrows(BusinessException.class,
+                () -> UploadOwnershipUtils.withOwnedUploadId(UPLOAD_ID, () -> invoked.set(true)));
+
+            assertTrue(exception.getMessage().contains("请稍后重试"));
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertFalse(invoked.get());
+            verify(this.lock).tryLock(5L, TimeUnit.SECONDS);
+            verify(this.lock, never()).unlock();
+        } finally {
+            Thread.interrupted();
+        }
     }
 
     @Test

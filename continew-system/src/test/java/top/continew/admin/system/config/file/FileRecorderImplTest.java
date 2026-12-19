@@ -55,6 +55,7 @@ import top.continew.admin.system.model.resp.file.MultipartUploadCreateResp;
 import top.continew.admin.system.util.UploadOwnershipUtils;
 import top.continew.starter.cache.redisson.util.RedisUtils;
 import top.continew.starter.core.exception.BadRequestException;
+import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.storage.core.FileStorageService;
 import top.continew.starter.storage.domain.model.resp.FileInfo;
@@ -90,6 +91,8 @@ class FileRecorderImplTest {
 
     private RedissonClient redissonClient;
 
+    private RLock ownerLock;
+
     private MockedStatic<SpringUtil> springUtilMock;
 
     private MockedStatic<RedisUtils> redisUtilsMock;
@@ -108,9 +111,9 @@ class FileRecorderImplTest {
         // RedisUtils 静态块经 SpringUtil 取 RedissonClient，先桩 SpringUtil 再模拟 RedisUtils
         this.springUtilMock = mockStatic(SpringUtil.class);
         this.redissonClient = mock(RedissonClient.class);
-        RLock ownerLock = mock(RLock.class);
-        when(ownerLock.tryLock(anyLong(), any(TimeUnit.class))).thenReturn(true);
-        when(this.redissonClient.getLock(anyString())).thenReturn(ownerLock);
+        this.ownerLock = mock(RLock.class);
+        when(this.ownerLock.tryLock(anyLong(), any(TimeUnit.class))).thenReturn(true);
+        when(this.redissonClient.getLock(anyString())).thenReturn(this.ownerLock);
         this.springUtilMock.when(() -> SpringUtil.getBean(RedissonClient.class))
             .thenReturn(this.redissonClient);
         this.redisUtilsMock = mockStatic(RedisUtils.class);
@@ -283,6 +286,28 @@ class FileRecorderImplTest {
             this.redisUtilsMock.verify(() -> RedisUtils.delete(
                 MultipartUploadConstants.MULTIPART_METADATA_PREFIX + uploadId));
             this.redisUtilsMock.verify(() -> RedisUtils.delete(ownerKey), never());
+        }
+    }
+
+    @Test
+    void shouldPropagateOwnerLockBusyWithoutRollback() throws InterruptedException {
+        String uploadId = "upload-owner-lock-busy";
+        try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class);
+            MockedStatic<UserContextHolder> user = mockStatic(UserContextHolder.class)) {
+            tenant.when(TenantContextHolder::getTenantId).thenReturn(0L);
+            user.when(UserContextHolder::getUserId).thenReturn(1L);
+            when(this.ownerLock.tryLock(anyLong(), any(TimeUnit.class))).thenReturn(false);
+
+            MultipartInitResp session = buildSession(uploadId);
+            BusinessException exception = assertThrows(BusinessException.class,
+                () -> this.fileRecorder.saveMultipartSession(uploadId, session, Map.of("k", "v")));
+
+            assertTrue(exception.getMessage().contains("请稍后重试"));
+            this.redisUtilsMock.verify(() -> RedisUtils.setIfAbsent(anyString(), any(), any(
+                Duration.class)), never());
+            this.redisUtilsMock.verify(() -> RedisUtils.delete(anyString()), never());
+            verify(this.fileStorageService, never()).abortMultipartUpload(any(), any(), any(),
+                any());
         }
     }
 
