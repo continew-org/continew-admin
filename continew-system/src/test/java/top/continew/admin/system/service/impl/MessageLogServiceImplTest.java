@@ -210,6 +210,27 @@ class MessageLogServiceImplTest {
     }
 
     @Test
+    void shouldReadExistingLogFromSecondBatchWithoutReinserting() {
+        realQueryChain();
+        realUpdateChain();
+        MessageLogDO existing = new MessageLogDO(501L, USER_ID, null, false);
+        when(messageLogMapper.selectList(any())).thenReturn(List.of(), List.of(existing));
+        when(messageLogMapper.update(isNull(), any())).thenReturn(1);
+        List<Long> ids = IntStream.rangeClosed(1, 501).mapToObj(Long::valueOf).toList();
+
+        messageLogService.addWithUserId(ids, USER_ID);
+
+        verify(messageLogMapper, times(2)).selectList(any());
+        verify(messageLogMapper, times(1)).update(isNull(), any());
+        ArgumentCaptor<List<MessageLogDO>> captor = forMessageLogs();
+        verify(messageLogMapper, times(1)).insert(captor.capture());
+        List<Long> insertedIds =
+            captor.getValue().stream().map(MessageLogDO::getMessageId).toList();
+        assertEquals(500, insertedIds.size());
+        assertEquals(ids.subList(0, 500), insertedIds);
+    }
+
+    @Test
     void shouldBatchLargeDeleteLogWrites() {
         stubExistingLogs(List.of());
         List<Long> ids = IntStream.rangeClosed(1, 501).mapToObj(Long::valueOf).toList();
@@ -260,9 +281,7 @@ class MessageLogServiceImplTest {
     private LambdaQueryChainWrapper<MessageLogDO> realQueryChain() {
         when(messageLogMapper.currentEntityClass()).thenReturn((Class) MessageLogDO.class);
         when(messageLogMapper.lambdaQuery()).thenCallRealMethod();
-        LambdaQueryChainWrapper<MessageLogDO> chain = messageLogMapper.lambdaQuery();
-        doReturn(chain).when(messageLogMapper).lambdaQuery();
-        return chain;
+        return messageLogMapper.lambdaQuery();
     }
 
     private LambdaUpdateChainWrapper<MessageLogDO> realUpdateChain() {

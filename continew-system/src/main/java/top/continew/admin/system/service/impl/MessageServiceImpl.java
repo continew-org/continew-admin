@@ -46,6 +46,7 @@ import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 消息业务实现
@@ -59,11 +60,10 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class MessageServiceImpl implements MessageService {
 
-    private static final int UNREAD_PUSH_LOCK_COUNT = 64;
-
     private final MessageMapper baseMapper;
     private final MessageLogService messageLogService;
-    private final Object[] unreadPushLocks = createPushLocks();
+    private final ConcurrentHashMap<Long, UserPushLock> unreadPushLocks =
+        new ConcurrentHashMap<>();
 
     @Override
     @AutoOperate(type = MessageResp.class, on = "list")
@@ -96,24 +96,27 @@ public class MessageServiceImpl implements MessageService {
             }
             for (List<Long> batch : CollUtil.split(targetIds, MessageLogServiceImpl.BATCH_SIZE)) {
                 List<Long> unreadIds =
-                    baseMapper.selectUnreadIdsByUserIdForUpdate(userId, batch, null, null);
+                    baseMapper.selectUnreadIdsByUserIdForUpdate(userId, batch, null, null, null);
                 if (CollUtil.isNotEmpty(unreadIds)) {
                     messageLogService.addWithUserId(unreadIds, userId);
                 }
             }
         } else {
-            // 与个人删除共用消息行锁，按 ID 游标分批锁定未读消息，避免一次加载全部 ID
-            long lastId = 0L;
-            while (true) {
-                List<Long> unreadIds = baseMapper.selectUnreadIdsByUserIdForUpdate(userId, null,
-                    lastId, MessageLogServiceImpl.BATCH_SIZE);
-                if (CollUtil.isEmpty(unreadIds)) {
-                    break;
-                }
-                messageLogService.addWithUserId(unreadIds, userId);
-                lastId = unreadIds.get(unreadIds.size() - 1);
-                if (unreadIds.size() < MessageLogServiceImpl.BATCH_SIZE) {
-                    break;
+            // 固定本轮最大消息 ID 并分批锁定未读消息，避免分批间新提交的消息被纳入本轮全部已读
+            Long maxId = baseMapper.selectMaxRecipientMessageId(userId);
+            if (maxId != null) {
+                long lastId = 0L;
+                while (lastId < maxId) {
+                    List<Long> unreadIds = baseMapper.selectUnreadIdsByUserIdForUpdate(userId,
+                        null, lastId, maxId, MessageLogServiceImpl.BATCH_SIZE);
+                    if (CollUtil.isEmpty(unreadIds)) {
+                        break;
+                    }
+                    messageLogService.addWithUserId(unreadIds, userId);
+                    lastId = unreadIds.get(unreadIds.size() - 1);
+                    if (unreadIds.size() < MessageLogServiceImpl.BATCH_SIZE) {
+                        break;
+                    }
                 }
             }
         }
@@ -190,10 +193,9 @@ public class MessageServiceImpl implements MessageService {
 
     private void notifyUnreadCountAfterCommit(Long userId) {
         TransactionUtils.afterCommit(() -> {
+            UserPushLock pushLock = acquirePushLock(userId);
             try {
-                Object lock = unreadPushLocks[(int) Math.floorMod(userId,
-                    (long) unreadPushLocks.length)];
-                synchronized (lock) {
+                synchronized (pushLock) {
                     String unreadCount = String.valueOf(
                         baseMapper.selectUnreadCountByUserIdAndType(userId, null));
                     List<String> tokens = StpUtil.getTokenValueListByLoginId(userId);
@@ -206,7 +208,27 @@ public class MessageServiceImpl implements MessageService {
                 }
             } catch (Exception e) {
                 log.warn("刷新消息未读数失败，用户 ID：{}，原因：{}", userId, e.getMessage());
+            } finally {
+                releasePushLock(userId, pushLock);
             }
+        });
+    }
+
+    private UserPushLock acquirePushLock(Long userId) {
+        return unreadPushLocks.compute(userId, (key, existing) -> {
+            UserPushLock lock = existing == null ? new UserPushLock() : existing;
+            lock.references++;
+            return lock;
+        });
+    }
+
+    private void releasePushLock(Long userId, UserPushLock lock) {
+        unreadPushLocks.computeIfPresent(userId, (key, existing) -> {
+            if (existing != lock) {
+                return existing;
+            }
+            existing.references--;
+            return existing.references == 0 ? null : existing;
         });
     }
 
@@ -218,11 +240,8 @@ public class MessageServiceImpl implements MessageService {
         }
     }
 
-    private static Object[] createPushLocks() {
-        Object[] locks = new Object[UNREAD_PUSH_LOCK_COUNT];
-        for (int i = 0; i < locks.length; i++) {
-            locks[i] = new Object();
-        }
-        return locks;
+    private static final class UserPushLock {
+
+        private int references;
     }
 }

@@ -82,6 +82,7 @@
             </when>
             <otherwise>
                 AND t1.id &gt; #{lastId}
+                AND t1.id &lt;= #{maxId}
             </otherwise>
         </choose>
         <choose>
@@ -100,6 +101,22 @@
             LIMIT #{limit}
         </if>
         FOR UPDATE OF t1
+    </select>
+
+    <select id="selectMaxRecipientMessageId" resultType="java.lang.Long">
+        SELECT
+            MAX(t1.id)
+        FROM sys_message AS t1
+        WHERE t1.deleted = 0
+        <choose>
+            <when test="_databaseId == 'mysql'">
+                AND (t1.scope = 1 OR (t1.scope = 2 AND JSON_CONTAINS(t1.users, CONCAT('"', #{userId}, '"'))))
+            </when>
+            <when test="_databaseId == 'pgsql'">
+                AND (t1.scope = 1 OR (t1.scope = 2 AND t1.users::jsonb @> jsonb_build_array(#{userId}::text)))
+            </when>
+            <otherwise>AND 1 = 0</otherwise>
+        </choose>
     </select>
 
     <select id="selectUnreadCountByUserIdAndType" resultType="java.lang.Long">

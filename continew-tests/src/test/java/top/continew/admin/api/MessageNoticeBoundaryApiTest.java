@@ -257,6 +257,10 @@ class MessageNoticeBoundaryApiTest extends L3FixtureSupport {
             "全部已读不得为个人已删除消息补写读取时间");
         Assertions.assertEquals(unreadB0 + 1, unreadTotal(tokenB),
             "A 的全部已读不得影响 B 的未读数");
+        Assertions.assertEquals(0, queryMysqlInt(
+            "SELECT COUNT(*) FROM sys_message_log WHERE message_id = " + otherOnlyMessageId
+                + " AND user_id = " + userAId),
+            "全部已读不得为越权消息落日志");
     }
 
     private void assertNoticeBoundary(String tokenA, String tokenB, long draftNoticeId,

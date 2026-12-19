@@ -61,13 +61,23 @@ public interface MessageMapper extends BaseMapper<MessageDO> {
      * @param userId 用户 ID
      * @param ids    消息 ID 列表（为空则按游标查询全部未读消息）
      * @param lastId 游标消息 ID（为空查询不使用）
+     * @param maxId  最大消息 ID 上界（为空查询不使用）
      * @param limit  查询上限（为空查询不使用）
      * @return 未读消息 ID 列表
      * @since 5.0.0
      */
     List<Long> selectUnreadIdsByUserIdForUpdate(@Param("userId") Long userId,
         @Param("ids") List<Long> ids, @Param("lastId") Long lastId,
-        @Param("limit") Integer limit);
+        @Param("maxId") Long maxId, @Param("limit") Integer limit);
+
+    /**
+     * 查询当前用户可访问的最大消息 ID
+     *
+     * @param userId 用户 ID
+     * @return 最大消息 ID
+     * @since 5.0.0
+     */
+    Long selectMaxRecipientMessageId(@Param("userId") Long userId);
 
     /**
      * 按 ID 升序锁定当前用户可访问的消息 ID

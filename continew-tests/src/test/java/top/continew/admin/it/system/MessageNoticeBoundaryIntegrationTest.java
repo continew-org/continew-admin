@@ -137,9 +137,9 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
 
         run(() -> messageService.delete(
             List.of(allMessageId, multiMessageId, otherOnlyMessageId), USER_A));
+        assertPersonalDeletePersisted(allMessageId, multiMessageId, otherOnlyMessageId, aReadTime);
         // 重复删除保持幂等，不因无日志或已删除日志产生额外影响
         run(() -> messageService.delete(List.of(allMessageId, multiMessageId), USER_A));
-
         assertPersonalDeletePersisted(allMessageId, multiMessageId, otherOnlyMessageId, aReadTime);
         assertPersonalDeleteHiddenAndIdempotent(allMessageId, multiMessageId, otherOnlyMessageId,
             unreadBeforeA, unreadBeforeB, aReadTime);
@@ -160,6 +160,8 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         long unreadBeforeB) {
         run(() -> messageService.readMessage(List.of(multiMessageId), USER_A));
         run(() -> messageService.readMessage(List.of(multiMessageId), USER_B));
+        assertThat(logReadTime(multiMessageId, USER_A)).as("已读应写入读取时间").isNotNull();
+        assertThat(logReadTime(multiMessageId, USER_B)).as("其他收件人已读应写入读取时间").isNotNull();
         LocalDateTime fixedReadTime = LocalDateTime.of(2020, 1, 1, 0, 0);
         jdbcTemplate.update(
             "UPDATE sys_message_log SET read_time = ? WHERE message_id = ? AND user_id = ?",
@@ -435,7 +437,13 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
                         return;
                     }
                 }
+                if (Thread.interrupted()) {
+                    throw new InterruptedException("等待数据库行锁竞争被中断");
+                }
                 LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+                if (Thread.interrupted()) {
+                    throw new InterruptedException("等待数据库行锁竞争被中断");
+                }
             }
         }
         throw new AssertionError("等待数据库行锁竞争超时: " + table + "#" + id);
