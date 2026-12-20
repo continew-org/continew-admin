@@ -258,8 +258,9 @@ public class TenantServiceImpl extends
             TransactionUtils.afterCommit(() -> TenantUtils.execute(tenantId,
                 () -> roleApi.updateUserContext(roleId)));
         }));
-        // 删除缓存
-        CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX);
+        // 缓存失效与角色上下文刷新同在提交后执行，事务回滚时不提前失效缓存
+        TransactionUtils
+            .afterCommit(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
     }
 
     @Override

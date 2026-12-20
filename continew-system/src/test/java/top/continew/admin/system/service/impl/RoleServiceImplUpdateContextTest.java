@@ -17,6 +17,7 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doReturn;
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
+import top.continew.admin.auth.support.UserContextLock;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
@@ -41,6 +43,7 @@ import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.UserRoleService;
+import top.continew.starter.auth.refresh.token.support.RefreshSessionStore;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import java.util.List;
@@ -65,14 +68,18 @@ class RoleServiceImplUpdateContextTest {
     private UserRoleService userRoleService;
     private RoleServiceImpl roleService;
     private UserContext currentContext;
+    private RefreshSessionStore refreshSessionStore;
     private MockedStatic<TenantContextHolder> tenantContextHolderMock;
 
     @BeforeEach
     void setUp() {
         userRoleService = mock(UserRoleService.class);
+        refreshSessionStore = mock(RefreshSessionStore.class);
         roleService =
             spy(new RoleServiceImpl(mock(RoleMenuService.class), mock(RoleDeptService.class),
                 mock(RoleDataRuleMapper.class), mock(RoleDataFieldMapper.class)));
+        ReflectionTestUtils.setField(roleService, "userContextLock",
+            new UserContextLock(refreshSessionStore));
         ReflectionTestUtils.setField(roleService, "userRoleService", userRoleService);
         // 权限与角色集合由被测方法内部自取，此处只关注上下文写到哪里
         doReturn(Set.of()).when(roleService).listByUserId(anyLong());
@@ -156,4 +163,34 @@ class RoleServiceImplUpdateContextTest {
         when(session.getModel(SaSession.USER, UserContext.class)).thenReturn(context);
         return session;
     }
+
+    @Test
+    void shouldReadLatestSessionSnapshotInsideUserLock() {
+        java.util.concurrent.atomic.AtomicBoolean locked =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+        when(refreshSessionStore.lockUserPolicy(TARGET_USER_ID)).thenAnswer(invocation -> {
+            locked.set(true);
+            return null;
+        });
+        UserContext targetContext = context(TARGET_USER_ID);
+        SaSession targetSession = mock(SaSession.class);
+        when(targetSession.getModel(SaSession.USER, UserContext.class)).thenAnswer(invocation -> {
+            assertTrue(locked.get());
+            return targetContext;
+        });
+        doReturn(Set.of()).when(roleService).listByUserId(TARGET_USER_ID);
+        doReturn(Set.of()).when(roleService).listPermissionByUserId(TARGET_USER_ID);
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            stpUtil.when(() -> StpUtil.getLoginIdDefaultNull()).thenReturn(CURRENT_USER_ID);
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
+                .thenReturn(targetSession);
+            when(userRoleService.listUserIdByRoleId(ROLE_ID)).thenReturn(List.of(TARGET_USER_ID));
+
+            roleService.updateUserContext(ROLE_ID);
+
+            verify(refreshSessionStore).lockUserPolicy(TARGET_USER_ID);
+            verify(targetSession).set(SaSession.USER, targetContext);
+        }
+    }
+
 }

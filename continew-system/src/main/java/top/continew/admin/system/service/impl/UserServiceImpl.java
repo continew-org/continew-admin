@@ -56,6 +56,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import top.continew.admin.auth.service.OnlineUserService;
+import top.continew.admin.auth.support.UserContextLock;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.constant.DataResourceConstants;
@@ -152,6 +153,9 @@ public class UserServiceImpl
     private final OnlineUserService onlineUserService;
     private final FileService fileService;
     private final DataFieldPermissionService dataFieldPermissionService;
+
+    @Resource
+    private UserContextLock userContextLock;
 
     @Resource
     private DeptService deptService;
@@ -1279,23 +1283,26 @@ public class UserServiceImpl
      * @param id ID
      */
     private void updateContext(Long id) {
-        UserContext userContext = UserContextHolder.getContext(id);
-        if (userContext == null) {
-            return;
-        }
-        // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
-        Long currentTenantId = TenantContextHolder.getTenantId();
-        if (currentTenantId != null && !ObjectUtil.equal(currentTenantId, userContext
-            .getTenantId())) {
-            return;
-        }
-        // 提交线程缺失租户上下文时按会话所属租户恢复，避免按默认租户查询串到其他租户数据
-        if (currentTenantId == null) {
-            TenantUtils.execute(userContext.getTenantId(),
-                () -> this.refreshSessionSnapshot(id, userContext));
-            return;
-        }
-        this.refreshSessionSnapshot(id, userContext);
+        // 刷新令牌、登录与撤销共用该用户策略锁；读当前会话与重算快照都须在锁内，避免旧快照覆盖新状态
+        userContextLock.execute(id, () -> {
+            UserContext userContext = UserContextHolder.getContext(id);
+            if (userContext == null) {
+                return;
+            }
+            // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
+            Long currentTenantId = TenantContextHolder.getTenantId();
+            if (currentTenantId != null && !ObjectUtil.equal(currentTenantId, userContext
+                .getTenantId())) {
+                return;
+            }
+            // 提交线程缺失租户上下文时按会话所属租户恢复，避免按默认租户查询串到其他租户数据
+            if (currentTenantId == null) {
+                TenantUtils.execute(userContext.getTenantId(),
+                    () -> this.refreshSessionSnapshot(id, userContext));
+                return;
+            }
+            this.refreshSessionSnapshot(id, userContext);
+        });
     }
 
     private void refreshSessionSnapshot(Long id, UserContext userContext) {

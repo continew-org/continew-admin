@@ -33,7 +33,6 @@ import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.enums.DataScopeEnum;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.i18n.AdminMessages;
-import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.mapper.DeptMapper;
 import top.continew.admin.system.model.entity.DeptDO;
 import top.continew.admin.system.model.entity.data.DataResourceDO;
@@ -179,9 +178,9 @@ public class DeptServiceImpl
     @Override
     public void afterUpdate(DeptReq req, DeptDO entity) {
         if (DisEnableStatusEnum.DISABLE.equals(req.getStatus())) {
-            // 部门禁用后，直属用户的 Access/Refresh Session 必须立即失效；事务回滚则不刷新
+            // 会话组件自行将失效挂到事务提交后回调；不在这里二次包 afterCommit
             List<Long> userIds = userService.listIdByDeptId(entity.getId());
-            TransactionUtils.afterCommit(() -> userIds.forEach(onlineUserService::kickOut));
+            userIds.forEach(onlineUserService::kickOut);
         }
     }
 

@@ -72,7 +72,14 @@ if [[ -z "$BASE_URL" ]]; then
     BASE_URL="http://127.0.0.1:${APP_PORT:-18020}"
 fi
 BASE_URL="${BASE_URL:-http://127.0.0.1:18020}"
-echo "L3 测试目标：$BASE_URL"
+SECOND_BASE_URL="${API_BASE_URL_2:-}"
+if [[ -z "$SECOND_BASE_URL" ]]; then
+    APP_PORT_2="$(dotenv_get APP_PORT_2)"
+    if [[ -n "$APP_PORT_2" ]]; then
+        SECOND_BASE_URL="http://127.0.0.1:${APP_PORT_2}"
+    fi
+fi
+echo "L3 测试目标：$BASE_URL（第二实例：${SECOND_BASE_URL:-未配置}）"
 
 # 判定目标是否脚本管理的本地实例（评审 F5）：同时核对「本地容器在跑」与「目标 URL 端口
 # 与 up.sh 探测并记录的端口一致」，两个条件都满足才对本地实例执行验证码关闭；
@@ -91,6 +98,7 @@ fi
 
 # 测试侧读取优先级：系统属性 > 环境变量 > 默认值（计划 T1.2），此处经环境变量传入
 export API_BASE_URL="$BASE_URL"
+export API_BASE_URL_2="$SECOND_BASE_URL"
 
 cd "$REPO_ROOT"
 exec ./mvnw -B -pl :continew-tests -am -Papi-test test -Dsurefire.failIfNoSpecifiedTests=false

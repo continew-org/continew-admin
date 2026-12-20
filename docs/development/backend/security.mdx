@@ -35,6 +35,14 @@ Refresh Token 的密钥来自独立环境变量 `REFRESH_TOKEN_SECRET`，配置�
 
 需要同步在线用户权限数据时调用 `UserContextHolder.updateSessionContext(context)`，它只写用户级 SaSession，不改动当前线程。`setContext(context)` 会同时写线程本地，用于上下文属主就是当前登录用户的场景（如 `AuthTokenServiceImpl` 登录签发令牌）。
 
+## 在线会话撤权与快照刷新
+
+会话失效、权限变更与在线用户上下文刷新都以用户为粒度串行化，不会锁住整个租户。刷新令牌、登录、撤销与 Admin 的快照重算共用 `RefreshSessionStore.lockUserPolicy(userId)` 的同一用户策略锁：读取 SaSession、重新查询角色与权限、写回快照都在锁内完成，避免延迟回调或并发刷新把旧快照覆盖到新状态上。`@AuthPolicyWriteLocked` 在数据库事务外解析目标用户、按类型与键去重排序后逐个加锁，事务内调用会被直接拒绝；角色权限、角色分配、用户角色解绑与数据权限聚合保存均标注该锁。
+
+部门禁用、角色权限与角色解绑引起的会话失效和快照刷新统一挂在事务提交后执行，回滚时不写会话、不踢出在线用户；事务内直接调用 `OnlineUserService.kickOut` 交给 Starter 登记提交后回调，不要在外面再包一层 `TransactionUtils.afterCommit`，否则回调永远不会触发。角色菜单缓存失效（`ROLE_MENU_KEY_PREFIX`，含租户套餐菜单变更）同样移到提交后通过 `CacheUtils` 清理，保证事务回滚不会提前失效缓存，提交后多实例经缓存广播重新加载。
+
+Access Token 校验会核对 Refresh Session 状态：会话被撤销后，已签发的 Access Token 在下一次请求即被 401 拒绝，无需等待自然过期，也不依赖重新登录或预热请求；其他实例直接读共享 Redis 会话，不依赖本机一级缓存。已撤销会话即便再次刷新令牌也无法恢复。
+
 ## 密码加密传输
 
 登录、注册、重置密码等接口不接收明文密码。前端用 RSA 公钥加密后传输，后端用 `SecureUtils.decryptPasswordByRsaPrivateKey` 以私钥解密，解密失败抛传入的错误信息（如「密码解密失败」）。重置密码等设置新密码的场景用三参重载并传 `isVerifyPattern = true`，解密后顺带校验密码格式（8-32 位，字母与数字至少各一）。

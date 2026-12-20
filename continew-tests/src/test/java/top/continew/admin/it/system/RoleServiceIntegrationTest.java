@@ -28,6 +28,7 @@ import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.it.BaseIntegrationTest;
 import top.continew.admin.system.model.req.RolePermissionUpdateReq;
 import top.continew.admin.system.model.resp.MenuResp;
+import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.exception.BusinessException;
@@ -60,6 +61,9 @@ class RoleServiceIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private RoleService roleService;
+
+    @Autowired
+    private MenuService menuService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -118,7 +122,7 @@ class RoleServiceIntegrationTest extends BaseIntegrationTest {
         Long roleId = insertProbeRole();
 
         MenuResp cachedMenu = new MenuResp();
-        cachedMenu.setId(SEEDED_MENU_ID);
+        cachedMenu.setId(999999L);
         CacheUtils.put(CacheConstants.ROLE_MENU_KEY_PREFIX, roleId, List.of(cachedMenu));
         RolePermissionUpdateReq req = new RolePermissionUpdateReq();
         req.setMenuIds(List.of(SEEDED_MENU_ID));
@@ -137,6 +141,14 @@ class RoleServiceIntegrationTest extends BaseIntegrationTest {
 
         Object cached = CacheUtils.get(CacheConstants.ROLE_MENU_KEY_PREFIX, roleId);
         assertThat(cached).as("权限分配后角色菜单缓存应失效").isNull();
+        List<MenuResp> freshMenus = new java.util.ArrayList<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID,
+            () -> freshMenus.addAll(menuService.listByRoleId(roleId)));
+        List<Long> freshMenuIds =
+            freshMenus.stream().map(MenuResp::getId).toList();
+        assertThat(freshMenuIds).as("回读角色菜单应来自最新关联而非旧缓存")
+            .contains(SEEDED_MENU_ID)
+            .doesNotContain(999999L);
     }
 
     /**

@@ -235,7 +235,7 @@ jobs:
         run: bash scripts/test/up.sh
 
       - name: Run L3 API tests
-        # api-smoke.sh：-Papi-test 执行 @Tag("api") 套件（42 用例），目标为 up.sh 起的独立实例。
+        # api-smoke.sh：-Papi-test 执行 @Tag("api") 套件（71 用例），目标为 up.sh 起的独立实例。
         # 不加 continue-on-error：L3 失败即为失败，检查结论真实反映质量。
         run: bash scripts/test/api-smoke.sh
 

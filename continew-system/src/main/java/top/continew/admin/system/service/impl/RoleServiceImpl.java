@@ -21,9 +21,10 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.auth.adapter.RoleUserPolicyLockTargetResolver;
+import top.continew.admin.auth.support.UserContextLock;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.context.RoleContext;
@@ -54,6 +55,8 @@ import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.RoleService;
 import top.continew.admin.system.service.UserRoleService;
+import top.continew.starter.auth.refresh.token.api.AuthPolicyWriteLocked;
+import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.extension.crud.model.query.SortQuery;
 import top.continew.starter.extension.crud.model.resp.LabelValueResp;
@@ -92,6 +95,9 @@ public class RoleServiceImpl
     private final RoleDeptService roleDeptService;
     private final RoleDataRuleMapper roleDataRuleMapper;
     private final RoleDataFieldMapper roleDataFieldMapper;
+
+    @Resource
+    private UserContextLock userContextLock;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -220,7 +226,7 @@ public class RoleServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @CacheEvict(cacheNames = CacheConstants.ROLE_MENU_KEY_PREFIX, key = "#id")
+    @AuthPolicyWriteLocked(RoleUserPolicyLockTargetResolver.class)
     public void updatePermission(Long id, RolePermissionUpdateReq req) {
         RoleDO role = this.getById(id);
         AdminMessages.check(role == null, ROLE_UNAVAILABLE);
@@ -234,14 +240,18 @@ public class RoleServiceImpl
             .set(RoleDO::getMenuCheckStrictly, req.getMenuCheckStrictly())
             .eq(RoleDO::getId, id)
             .update();
-        // 功能权限有变更时同步在线用户权限信息
+        // 缓存失效与在线会话刷新都等提交成功后再做，回滚不留下提前失效或未落库的权限快照
         if (isSaveMenuSuccess) {
-            TransactionUtils.afterCommit(() -> this.updateUserContext(id));
+            TransactionUtils.afterCommit(() -> {
+                CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, id);
+                this.updateUserContext(id);
+            });
         }
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @AuthPolicyWriteLocked(RoleUserPolicyLockTargetResolver.class)
     public void assignToUsers(Long id, List<Long> userIds) {
         RoleDO role = this.getById(id);
         AdminMessages.check(role == null, ROLE_UNAVAILABLE);
@@ -271,7 +281,7 @@ public class RoleServiceImpl
     public void updateUserContext(Long roleId) {
         List<Long> userIds = userRoleService.listUserIdByRoleId(roleId);
         Long currentTenantId = TenantContextHolder.getTenantId();
-        userIds.forEach(userId -> {
+        userIds.forEach(userId -> userContextLock.execute(userId, () -> {
             UserContext userContext = UserContextHolder.getContext(userId);
             // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
             if (userContext != null && Objects.equals(currentTenantId, userContext.getTenantId())) {
@@ -280,7 +290,7 @@ public class RoleServiceImpl
                 // 目标是他人会话，只写会话不写线程本地，否则当前请求后续会把他人的上下文当作自己的
                 UserContextHolder.updateSessionContext(userContext);
             }
-        });
+        }));
     }
 
     @Override

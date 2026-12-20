@@ -44,7 +44,7 @@ L3 的全部物料在 `scripts/test/` 与 `docker/docker-compose-test.yml`，社
 
 | 脚本 | 作用 |
 |:--|:--|
-| `scripts/test/up.sh` | 起全套环境（MySQL、Redis、应用独立实例），默认随用随走 |
+| `scripts/test/up.sh` | 起全套环境（MySQL、Redis、应用双实例），默认随用随走 |
 | `scripts/test/api-smoke.sh` | 以 Maven 执行 L3 套件（`@Tag("api")`） |
 | `scripts/test/down.sh` | 停止环境并清理数据卷 |
 | `scripts/test/reset.sh` | 强制重建（先 `down.sh` 再 `up.sh`，参数透传） |
@@ -67,11 +67,11 @@ bash scripts/test/down.sh        # 停环境并清卷
 2. `--build`（自包含镜像）：经 `docker/test/Dockerfile` 多阶段构建，build 阶段用 `maven:3.9-eclipse-temurin-25`，运行时镜像 `bellsoft/liberica-openjdk-debian:17.0.14` 与生产部署一致。首次较慢，适合没有本地 Maven 缓存的环境。
 3. `--keep`（复用健康容器）：现有容器全部健康时直接复用，沿用 `docker/test/.ports.env` 中记录的端口。仅用于本地人工调试，不参与验收与 CI。容器存在但不健康时 `--keep` 直接报错退出，需先执行 `down.sh` 或 `reset.sh`。
 
-默认模式与 `--build` 每次启动都会重建环境（清理旧容器与数据卷后全新启动），测试数据不跨轮残留。
+默认模式与 `--build` 每次启动都会重建环境（清理旧容器与数据卷后全新启动），测试数据不跨轮残留。`up.sh` 会先启动第一实例并等待就绪，再启动第二实例，避免两个实例在空库上并发执行 Liquibase 迁移产生竞争。
 
 ### 端口探测
 
-应用端口默认从 18020 起、Redis 端口默认从 16379 起，逐个 +1 探测空闲端口，被占用的候选跳过，最多探测 10 个。MySQL 容器只在内网可达，不映射宿主端口，L3 黑盒测试不直连数据库。探测结果写入 `docker/test/.ports.env`（`.gitignore` 忽略，不入库），compose 与 `api-smoke.sh` 共同消费该文件。文档中的端口统一按默认 18020/16379 描述，实际以 `up.sh` 探测输出为准。
+应用端口默认从 18020 起、Redis 端口默认从 16379 起，逐个 +1 探测空闲端口，被占用的候选跳过，最多探测 10 个。测试环境启动两个应用实例（`app-test` 与 `app-test-2`），各自映射独立宿主端口，分别持有本机一级缓存与会话上下文，并共享同一套 MySQL 与 Redis，用于验证跨实例撤权与缓存广播；第二个应用端口在第一个应用端口之后继续探测，结果与 `APP_PORT` 一并写入 `docker/test/.ports.env`。MySQL 容器只在内网可达，不映射宿主端口，L3 黑盒测试不直连数据库。探测结果写入 `docker/test/.ports.env`（`.gitignore` 忽略，不入库），compose 与 `api-smoke.sh` 共同消费该文件。文档中的端口统一按默认 18020/18021/16379 描述，实际以 `up.sh` 探测输出为准。
 
 ### 凭据与环境文件
 
@@ -91,6 +91,7 @@ L3 用例以 `@Tag("api")` 标记，经 Maven profile 与普通构建隔离，�
 | 系统属性 | 环境变量 | 默认值 | 含义 |
 |:--|:--|:--|:--|
 | `api.base-url` | `API_BASE_URL` | `http://127.0.0.1:18020` | 被测实例地址 |
+| `api.base-url-2` | `API_BASE_URL_2` | `http://127.0.0.1:18021` | 第二个应用实例地址（跨实例用例使用） |
 | `api.username` | `API_USERNAME` | `admin` | 超管用户名 |
 | `api.password` | `API_PASSWORD` | `admin123` | 超管密码（dev 弱默认） |
 | `api.client-id` | `API_CLIENT_ID` | `ef51c9a3e9046c4f2ea45142c8a8344a` | 客户端 ID（Liquibase 初始数据 `sys_client`） |
@@ -102,7 +103,7 @@ L3 用例以 `@Tag("api")` 标记，经 Maven profile 与普通构建隔离，�
 
 `ApiTestSupport`（`top.continew.admin.api.support`）提供四类能力，新增 L3 用例直接复用：
 
-1. 登录与请求封装：`login()` 向 `POST /auth/login` 发送 RSA 加密后的账号密码，后续请求自动携带 `Authorization: Bearer` 与 `X-Tenant-Id`（默认租户 `0`）。
+1. 登录与请求封装：`login()` 向 `POST /auth/login` 发送 RSA 加密后的账号密码，后续请求自动携带 `Authorization: Bearer` 与 `X-Tenant-Id`（默认租户 `0`）；`givenAt(baseUrl)` 与 `L3FixtureSupport.asTokenOn` 可向指定实例（如第二个实例）发送请求，用于跨实例断言。
 2. 断言工具：`assertBizOk()` 校验 HTTP 200 且业务码为字符串 `"0"`（全局响应 `R.code` 为 String 类型），失败时输出脱敏后的响应体。
 3. 等待工具：`awaitConsistency()` 基于 Awaitility 轮询断言（超时 5 秒、间隔 200 毫秒），用于缓存失效等最终一致场景，不使用固定 `sleep`。
 4. 清理工具：`deleteQuietly()` 发起 DELETE 并吞掉异常，清理失败只记 warning，不会掩盖主断言结果。
@@ -121,7 +122,7 @@ L2 放在 `continew-tests/src/test/java/top/continew/admin/it/` 包下，继承 
 
 ### 新增一个 L3 用例
 
-L3 放在 `continew-tests/src/test/java/top/continew/admin/api/` 包下，类上标注 `@Tag("api")` 并继承 `ApiTestSupport`，现有套件为 `AuthApiTest`、`CoreReadApiTest`、`TenantApiTest`、`CacheEvictApiTest`。执行方式为 `up.sh` 起环境后运行 `api-smoke.sh`，或直接执行 `-Papi-test` 命令指向目标实例。
+L3 放在 `continew-tests/src/test/java/top/continew/admin/api/` 包下，类上标注 `@Tag("api")` 并继承 `ApiTestSupport`，现有套件见该目录（如 `AuthApiTest`、`CoreReadApiTest`、`TenantApiTest`、`CacheEvictApiTest` 与跨实例撤权的 `TwoInstanceRevocationApiTest`）。执行方式为 `up.sh` 起环境后运行 `api-smoke.sh`，或直接执行 `-Papi-test` 命令指向目标实例。跨实例用例在两台实例上分别持有连接并交替发请求，确保不依赖单实例一级缓存；`api-smoke.sh` 会同时注入 `API_BASE_URL` 与 `API_BASE_URL_2`。
 
 L3 用例应验证对外契约而非内部实现，每个端点至少带一条结构断言（如分页端点断言 `data.list` 为数组）。缓存相关断言一律走 `awaitConsistency()`。
 

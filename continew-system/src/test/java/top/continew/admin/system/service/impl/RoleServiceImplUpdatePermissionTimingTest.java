@@ -40,6 +40,8 @@ import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import top.continew.admin.auth.support.UserContextLock;
+import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.system.mapper.RoleMapper;
@@ -52,6 +54,8 @@ import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.UserRoleService;
+import top.continew.starter.auth.refresh.token.support.RefreshSessionStore;
+import top.continew.starter.cache.multicache.util.CacheUtils;
 
 import jakarta.validation.Validator;
 import java.util.List;
@@ -76,11 +80,13 @@ class RoleServiceImplUpdatePermissionTimingTest {
     private SaSession targetSession;
     private RolePermissionUpdateReq req;
     private MockedStatic<SpringUtil> springUtilMock;
+    private MockedStatic<CacheUtils> cacheUtilsMock;
 
     @BeforeEach
     void setUp() {
         // 校验工具的校验器实例取自 Spring 上下文，单测环境以 mock 供给
         springUtilMock = mockStatic(SpringUtil.class);
+        cacheUtilsMock = mockStatic(CacheUtils.class);
         Validator validator = mock(Validator.class);
         springUtilMock.when(() -> SpringUtil.getBean(Validator.class)).thenReturn(validator);
         userRoleService = mock(UserRoleService.class);
@@ -91,6 +97,8 @@ class RoleServiceImplUpdatePermissionTimingTest {
         when(menuService.listByIds(any())).thenReturn(List.of(menu(1L), menu(2L)));
         roleService = spy(new RoleServiceImpl(roleMenuService, mock(RoleDeptService.class),
             mock(RoleDataRuleMapper.class), mock(RoleDataFieldMapper.class)));
+        ReflectionTestUtils.setField(roleService, "userContextLock",
+            new UserContextLock(mock(RefreshSessionStore.class)));
         ReflectionTestUtils.setField(roleService, "menuService", menuService);
         ReflectionTestUtils.setField(roleService, "userRoleService", userRoleService);
         roleMapper = mock(RoleMapper.class);
@@ -120,6 +128,7 @@ class RoleServiceImplUpdatePermissionTimingTest {
             TransactionSynchronizationManager.clearSynchronization();
         }
         UserContextHolder.clearContext();
+        cacheUtilsMock.close();
         springUtilMock.close();
     }
 
@@ -149,8 +158,9 @@ class RoleServiceImplUpdatePermissionTimingTest {
         try (MockedStatic<StpUtil> stpUtil = stubOnlineTargetUser()) {
             roleService.updatePermission(ROLE_ID, req);
 
-            // 事务未提交时不写会话快照
+            // 事务未提交时不写会话快照，也不提前失效角色菜单缓存；回滚则不执行提交后动作
             stpUtil.verify(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false), never());
+            cacheUtilsMock.verifyNoInteractions();
         }
     }
 
@@ -164,8 +174,10 @@ class RoleServiceImplUpdatePermissionTimingTest {
             TransactionSynchronizationManager.getSynchronizations()
                 .forEach(TransactionSynchronization::afterCommit);
 
-            // 提交后写入快照，在线用户的角色与权限随会话刷新
+            // 提交后写入快照并按角色失效菜单缓存，在线用户的角色与权限随会话刷新
             verify(targetSession).set(SaSession.USER, targetContext);
+            cacheUtilsMock
+                .verify(() -> CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, ROLE_ID));
             assertEquals(Set.of(), targetContext.getRoles());
             assertEquals(Set.of(), targetContext.getPermissions());
         }
@@ -178,8 +190,9 @@ class RoleServiceImplUpdatePermissionTimingTest {
 
         roleService.updatePermission(ROLE_ID, req);
 
-        // 功能权限无变更时不注册同步，事务同步表保持为空
+        // 功能权限无变更时不注册同步，事务同步表保持为空，也不失效缓存
         assertTrue(TransactionSynchronizationManager.getSynchronizations().isEmpty());
+        cacheUtilsMock.verifyNoInteractions();
     }
 
     private static UserContext context(Long id) {

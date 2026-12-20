@@ -139,7 +139,8 @@ compose_service_status() {
 print_ready_hint() {
     echo ""
     echo "测试环境已就绪（project：$PROJECT）"
-    echo "  应用  ：http://127.0.0.1:${APP_PORT}（仅本机可达）"
+    echo "  应用 1：http://127.0.0.1:${APP_PORT}（仅本机可达）"
+    echo "  应用 2：http://127.0.0.1:${APP_PORT_2}（仅本机可达）"
     echo "  验证码：已关闭（sys_option.LOGIN_CAPTCHA_ENABLED=0）"
     echo "运行 L3 测试：bash scripts/test/api-smoke.sh"
     echo "停止环境    ：bash scripts/test/down.sh"
@@ -157,22 +158,26 @@ fi
 
 # 用户可配置项经白名单读取（评审 F4）：调用者已导出的环境变量优先于文件值
 APP_PORT="${APP_PORT:-$(dotenv_get APP_PORT)}"
+APP_PORT_2="${APP_PORT_2:-$(dotenv_get APP_PORT_2)}"
 
 # --keep：容器全部健康且端口文件存在才复用；存在但不健康直接报错，不自动修复（计划 4.6）
 if [[ "$MODE" == "keep" ]]; then
     STATUS="$(compose_service_status)"
+    APP_COUNT="$(printf '%s\n' "$STATUS" | awk '$1 ~ /^app-test(-built)?(-2)?$/ && $2 == "running" {count++} END {print count+0}')"
     if [[ -n "$STATUS" && -f "$PORTS_FILE" ]] \
         && grep -q '^mysql-test running healthy' <<<"$STATUS" \
         && grep -q '^redis-test running healthy' <<<"$STATUS" \
-        && grep -Eq '^app-test(-built)? running' <<<"$STATUS"; then
+        && [[ "$APP_COUNT" -eq 2 ]]; then
         # 实际发布端口以 .ports.env 探测记录为准（.env 只是探测起点，可能已被 +1 偏移）
         APP_PORT="$(dotenv_get APP_PORT "$PORTS_FILE")"
-        if [[ -z "$APP_PORT" ]]; then
-            echo "错误：$PORTS_FILE 缺少 APP_PORT 记录，无法确定复用端口，请先执行 bash scripts/test/down.sh 清理后重新启动" >&2
+        APP_PORT_2="$(dotenv_get APP_PORT_2 "$PORTS_FILE")"
+        if [[ -z "$APP_PORT" || -z "$APP_PORT_2" ]]; then
+            echo "错误：$PORTS_FILE 缺少 APP_PORT/APP_PORT_2 记录，无法确定复用端口，请先执行 bash scripts/test/down.sh 清理后重新启动" >&2
             exit 1
         fi
         echo "--keep：现有容器全部健康，复用（沿用 .ports.env 端口）"
         wait_app_healthy "$APP_PORT"
+        wait_app_healthy "$APP_PORT_2"
         disable_login_captcha
         print_ready_hint
         exit 0
@@ -189,11 +194,13 @@ fi
 
 echo "[1/4] 探测空闲应用端口（从 ${APP_PORT:-18020} 起）..."
 APP_PORT="$(detect_free_port "${APP_PORT:-18020}" "应用端口")"
+APP_PORT_2="$(detect_free_port "${APP_PORT_2:-$((APP_PORT + 1))}" "第二应用端口")"
 cat > "$PORTS_FILE" <<EOF
 # 由 scripts/test/up.sh 探测生成（不入库），docker compose 与 scripts/test/api-smoke.sh 共同消费
 APP_PORT=$APP_PORT
+APP_PORT_2=$APP_PORT_2
 EOF
-echo "  应用端口：$APP_PORT（已写入 docker/test/.ports.env）"
+echo "  应用端口：$APP_PORT / $APP_PORT_2（已写入 docker/test/.ports.env）"
 
 if [[ "$MODE" == "mount" ]]; then
     echo "[2/4] 宿主构建瘦包（-DskipTests，产物挂载进容器）..."
@@ -206,13 +213,18 @@ echo "[3/4] 清理既有测试环境（仅限 project：$PROJECT），当前容�
 compose --profile mount --profile build ps || true
 compose --profile mount --profile build down -v --remove-orphans
 
-echo "[4/4] 启动测试环境..."
+echo "[4/4] 启动测试环境（先起第一实例完成 Liquibase 迁移，再起第二实例）..."
 if [[ "$MODE" == "mount" ]]; then
-    compose --profile mount up -d
+    compose --profile mount up -d mysql-test redis-test app-test
 else
-    compose --profile build up -d --build
+    compose --profile build up -d --build mysql-test redis-test app-test-built
 fi
-
 wait_app_healthy "$APP_PORT"
+if [[ "$MODE" == "mount" ]]; then
+    compose --profile mount up -d app-test-2
+else
+    compose --profile build up -d app-test-built-2
+fi
+wait_app_healthy "$APP_PORT_2"
 disable_login_captcha
 print_ready_hint
