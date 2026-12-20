@@ -54,12 +54,14 @@ class InstanceHeaderFilterTest {
         properties.setEnabled(true);
         InstanceHeaderFilter filter = new InstanceHeaderFilter(properties);
         MockHttpServletResponse successResponse = new MockHttpServletResponse();
+        MockHttpServletRequest errorRequest = new MockHttpServletRequest("GET", "/system/user");
         MockHttpServletResponse errorResponse = new MockHttpServletResponse();
 
         filter.doFilter(new MockHttpServletRequest("GET", "/"), successResponse,
             new MockFilterChain());
-        assertThatThrownBy(() -> filter.doFilter(new MockHttpServletRequest("GET", "/system/user"),
-            errorResponse, InstanceHeaderFilterTest::rejectForbidden))
+        assertThatThrownBy(
+            () -> filter.doFilter(errorRequest, errorResponse,
+                InstanceHeaderFilterTest::rejectForbidden))
             .isInstanceOf(IllegalStateException.class);
 
         String instanceId = successResponse.getHeader(InstanceHeaderFilter.HEADER_NAME);
