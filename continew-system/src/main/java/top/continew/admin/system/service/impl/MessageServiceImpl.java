@@ -105,10 +105,7 @@ public class MessageServiceImpl implements MessageService {
 
     private void readAllInBatches(Long userId) {
         // 用数据库临时表固定本轮初始快照的候选 ID，避免分批间新提交或延迟提交的消息进入本轮
-        baseMapper.dropReadCandidateTable();
-        baseMapper.createReadCandidateTable();
-        Throwable failure = null;
-        try {
+        try (ReadCandidateTableScope ignored = new ReadCandidateTableScope(baseMapper)) {
             baseMapper.insertReadCandidates(userId, currentTenantId());
             List<Long> batch =
                 baseMapper.selectReadCandidateIds(null, MessageLogServiceImpl.BATCH_SIZE);
@@ -124,23 +121,6 @@ public class MessageServiceImpl implements MessageService {
                         MessageLogServiceImpl.BATCH_SIZE);
                 }
             }
-        } catch (RuntimeException | Error e) {
-            failure = e;
-        }
-        try {
-            baseMapper.dropReadCandidateTable();
-        } catch (RuntimeException | Error cleanupFailure) {
-            if (failure != null) {
-                failure.addSuppressed(cleanupFailure);
-            } else {
-                failure = cleanupFailure;
-            }
-        }
-        if (failure instanceof RuntimeException runtimeException) {
-            throw runtimeException;
-        }
-        if (failure instanceof Error error) {
-            throw error;
         }
     }
 
@@ -278,5 +258,21 @@ public class MessageServiceImpl implements MessageService {
     private static final class UserPushLock {
 
         private int references;
+    }
+
+    private static final class ReadCandidateTableScope implements AutoCloseable {
+
+        private final MessageMapper baseMapper;
+
+        private ReadCandidateTableScope(MessageMapper baseMapper) {
+            this.baseMapper = baseMapper;
+            baseMapper.dropReadCandidateTable();
+            baseMapper.createReadCandidateTable();
+        }
+
+        @Override
+        public void close() {
+            baseMapper.dropReadCandidateTable();
+        }
     }
 }

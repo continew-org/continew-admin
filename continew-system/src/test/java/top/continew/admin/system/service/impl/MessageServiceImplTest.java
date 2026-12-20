@@ -235,6 +235,33 @@ class MessageServiceImplTest {
     }
 
     @Test
+    void shouldPreservePrimaryRuntimeFailureWhenCleanupThrowsError() {
+        RuntimeException primary = new IllegalStateException("candidate query failed");
+        Error cleanup = new AssertionError("drop crashed");
+        when(messageMapper.selectReadCandidateIds(any(), any())).thenThrow(primary);
+        doNothing().doThrow(cleanup).when(messageMapper).dropReadCandidateTable();
+
+        RuntimeException thrown = assertThrows(RuntimeException.class,
+            () -> messageService.readMessage(List.of(), 1L));
+
+        assertSame(primary, thrown);
+        assertEquals(1, thrown.getSuppressed().length);
+        assertSame(cleanup, thrown.getSuppressed()[0]);
+    }
+
+    @Test
+    void shouldPropagateCleanupErrorWhenBusinessSucceeds() {
+        Error cleanup = new AssertionError("drop crashed");
+        stubReadAllCandidates(List.of());
+        doNothing().doThrow(cleanup).when(messageMapper).dropReadCandidateTable();
+
+        Error thrown = assertThrows(Error.class,
+            () -> messageService.readMessage(List.of(), 1L));
+
+        assertSame(cleanup, thrown);
+    }
+
+    @Test
     void shouldReadOnlyRequestedUnreadMessagesWithinRecipient() {
         when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(6L, 7L)))
             .thenReturn(List.of(6L));
@@ -603,10 +630,9 @@ class MessageServiceImplTest {
             if (waitingInfo != null && waitingInfo.getThreadState() == Thread.State.BLOCKED
                 && waitingInfo.getLockOwnerId() == owner.getId()
                 && waitingInfo.getLockInfo() != null
-                && waitingInfo.getLockInfo().getIdentityHashCode() == lockIdentity) {
-                if (ownerHoldsMonitor(bean, owner, lockIdentity)) {
-                    return;
-                }
+                && waitingInfo.getLockInfo().getIdentityHashCode() == lockIdentity
+                && ownerHoldsMonitor(bean, owner, lockIdentity)) {
+                return;
             }
             if (!waiting.isAlive()) {
                 throw new AssertionError("等待同用户推送锁的线程提前结束");

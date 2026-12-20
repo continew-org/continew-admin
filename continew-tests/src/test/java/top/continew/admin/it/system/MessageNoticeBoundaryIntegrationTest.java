@@ -271,7 +271,9 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         assertThat(candidates).contains(probeTenantMessageId)
             .doesNotContain(defaultTenantMessageId);
         TenantUtils.execute(999L, () -> messageService.readMessage(null, USER_A));
-        assertThat(logCount(probeTenantMessageId, USER_A)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT tenant_id FROM sys_message_log WHERE message_id = ? AND user_id = ?",
+            Long.class, probeTenantMessageId, USER_A)).isEqualTo(999L);
         assertThat(logCount(defaultTenantMessageId, USER_A)).isZero();
     }
 
