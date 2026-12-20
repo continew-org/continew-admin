@@ -89,7 +89,8 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         }
         AuthPolicyLockTargetResolver resolver =
             applicationContext.getBean(annotation.value());
-        RolePolicyLockTargetResolver roleResolver = this.getRoleResolver(annotation);
+        RolePolicyLockTargetResolver roleResolver =
+            applicationContext.getBean(annotation.role());
         Object[] args = joinPoint.getArgs();
         List<Long> roleIds = normalizeRoleIds(roleResolver.resolve(args));
         List<AuthPolicyLockTarget> targets = normalize(resolver.resolve(args));
@@ -121,14 +122,6 @@ public class AuthPolicyWriteLockWithRecheckAspect {
             this.release(policyLocks);
             this.release(roleLocks);
         }
-    }
-
-    private RolePolicyLockTargetResolver getRoleResolver(
-        AuthPolicyWriteLockWithRecheck annotation) {
-        if (annotation.role() == NoopRolePolicyLockTargetResolver.class) {
-            return new NoopRolePolicyLockTargetResolver();
-        }
-        return applicationContext.getBean(annotation.role());
     }
 
     private AuthPolicyWriteLockWithRecheck getAnnotation(ProceedingJoinPoint joinPoint) {

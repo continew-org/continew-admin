@@ -49,7 +49,7 @@ public @interface AuthPolicyWriteLockWithRecheck {
     /**
      * 角色级锁目标解析器
      *
-     * @return 角色锁目标解析器类型，默认不获取角色级锁
+     * @return 角色锁目标解析器类型
      */
-    Class<? extends RolePolicyLockTargetResolver> role() default NoopRolePolicyLockTargetResolver.class;
+    Class<? extends RolePolicyLockTargetResolver> role();
 }

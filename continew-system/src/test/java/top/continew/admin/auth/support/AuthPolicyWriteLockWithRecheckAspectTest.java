@@ -370,7 +370,7 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
 
     public static class AnnotatedTarget {
 
-        @AuthPolicyWriteLockWithRecheck(TestResolver.class)
+        @AuthPolicyWriteLockWithRecheck(value = TestResolver.class, role = TestRoleResolver.class)
         public String update(Long id, List<Long> userIds) {
             return "ok";
         }
