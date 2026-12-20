@@ -25,12 +25,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.auth.support.UserContextLock;
 import top.continew.admin.it.BaseIntegrationTest;
+import top.continew.starter.auth.refresh.token.support.AuthPolicyLock;
+import top.continew.starter.auth.refresh.token.support.RefreshSessionStore;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 用户上下文写入锁集成测试（L2）
@@ -52,32 +55,43 @@ class UserContextLockIntegrationTest extends BaseIntegrationTest {
     @Autowired
     private UserContextLock userContextLock;
 
+    @Autowired
+    private RefreshSessionStore refreshSessionStore;
+
     @Test
     void shouldSerializeSameUserAndNotBlockDifferentUsers() throws Exception {
         CountDownLatch firstEntered = new CountDownLatch(1);
         CountDownLatch releaseFirst = new CountDownLatch(1);
-        CountDownLatch secondAttempted = new CountDownLatch(1);
+        CountDownLatch secondStarted = new CountDownLatch(1);
         CountDownLatch secondEntered = new CountDownLatch(1);
         CountDownLatch otherEntered = new CountDownLatch(1);
+        AtomicReference<Thread> secondThread = new AtomicReference<>();
         ExecutorService executor = Executors.newFixedThreadPool(3);
         try {
-            Future<?> first = executor.submit(() -> userContextLock.execute(USER_A, () -> {
-                firstEntered.countDown();
-                await(releaseFirst);
-            }));
+            // 首线程直接持有 Starter 用户策略锁，验证 UserContextLock 使用同一锁键而非本机独立锁
+            Future<?> first = executor.submit(() -> {
+                try (AuthPolicyLock ignored = refreshSessionStore.lockUserPolicy(USER_A)) {
+                    firstEntered.countDown();
+                    await(releaseFirst);
+                }
+            });
             assertTrue(firstEntered.await(5, TimeUnit.SECONDS));
             Future<?> second = executor.submit(() -> {
-                secondAttempted.countDown();
+                secondThread.set(Thread.currentThread());
+                secondStarted.countDown();
                 userContextLock.execute(USER_A, secondEntered::countDown);
             });
             Future<?> other = executor.submit(
                 () -> userContextLock.execute(USER_B, otherEntered::countDown));
-            assertTrue(secondAttempted.await(5, TimeUnit.SECONDS));
+            assertTrue(secondStarted.await(5, TimeUnit.SECONDS));
+            // 先确认第二个线程确实在等待锁，而不是尚未调度到加锁位置
+            assertTrue(awaitWaiting(secondThread.get(), 5, TimeUnit.SECONDS),
+                "同一用户锁竞争者应进入等待锁状态");
 
             // 不同用户不受同一用户锁阻塞，不引入全局串行化
             assertThat(otherEntered.await(5, TimeUnit.SECONDS)).isTrue();
             // 同一用户的后续动作必须等待前一个动作释放锁
-            assertThat(secondEntered.await(500, TimeUnit.MILLISECONDS)).isFalse();
+            assertThat(secondEntered.await(300, TimeUnit.MILLISECONDS)).isFalse();
             releaseFirst.countDown();
             assertThat(secondEntered.await(5, TimeUnit.SECONDS)).isTrue();
             first.get(5, TimeUnit.SECONDS);
@@ -105,6 +119,23 @@ class UserContextLockIntegrationTest extends BaseIntegrationTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    private static boolean awaitWaiting(Thread thread, long timeout, TimeUnit unit)
+        throws InterruptedException {
+        long deadline = System.nanoTime() + unit.toNanos(timeout);
+        while (System.nanoTime() < deadline) {
+            if (!thread.isAlive()) {
+                return false;
+            }
+            Thread.State state = thread.getState();
+            if (state == Thread.State.WAITING || state == Thread.State.TIMED_WAITING
+                || state == Thread.State.BLOCKED) {
+                return true;
+            }
+            Thread.sleep(10);
+        }
+        return false;
     }
 
     private static void await(CountDownLatch latch) {

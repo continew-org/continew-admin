@@ -44,7 +44,7 @@ org.springframework.web.servlet.NoHandlerFoundException: No endpoint GET /xxx
 
 `BaseController.preHandle` 按「路径推导前缀 + API 名」校验权限码（如 `POST /biz/goods` → `biz:goods:create`），非超级管理员必须在「菜单管理」里录入了对应按钮权限并授给当前角色。
 
-在菜单管理中为资源补齐按钮权限码，重新登录或刷新令牌后重试。权限码的推导规则见 [CRUD 开发 · 权限码生成](./crud)，与代码里写的字符串不一致时以推导规则为准。
+在菜单管理中为资源补齐按钮权限码并保存角色权限；权限变更在事务提交后刷新受影响在线用户的会话快照，旧令牌的下一次请求即按新权限判断，无需重新登录。权限码的推导规则见 [CRUD 开发 · 权限码生成](./crud)，与代码里写的字符串不一致时以推导规则为准。
 
 ### 字典接口（/dict）不需要权限但业务接口要
 
@@ -66,9 +66,9 @@ org.springframework.web.servlet.NoHandlerFoundException: No endpoint GET /xxx
 
 ### 改了角色或权限后行为没变化
 
-用户上下文（权限、角色、数据范围）在登录时写入 SaSession，运行期改角色授权不影响已签发的会话。
+用户上下文（权限、角色、数据范围）在登录时写入 SaSession，但角色权限、数据范围、规则绑定、角色分配或部门等变更在事务提交后会刷新受影响在线用户的会话快照，回滚时不刷新；旧令牌的下一次请求即按新权限与新数据范围判断，无需重新登录。数据规则与字段策略在每次查询时从数据库读取。
 
-让用户重新登录，或调 `POST /auth/refresh` 刷新令牌。`AuthTokenServiceImpl.buildUserContext` 在刷新时重新加载权限与角色，刷新后即生效。
+若会话快照异常或需要重新构建上下文，可让用户重新登录，或调 `POST /auth/refresh` 刷新令牌；`AuthTokenServiceImpl.buildUserContext` 会在刷新时按数据库重新加载权限与角色。
 
 ### 刷新令牌报「登录状态已失效」
 

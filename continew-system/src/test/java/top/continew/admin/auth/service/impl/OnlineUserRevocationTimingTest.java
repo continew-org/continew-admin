@@ -49,6 +49,22 @@ class OnlineUserRevocationTimingTest {
     }
 
     @Test
+    void shouldNotRevokeWhenTransactionRollsBack() {
+        RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
+        OnlineUserServiceImpl onlineUserService = new OnlineUserServiceImpl(
+            new SessionInvalidationServiceImpl(refreshTokenService),
+            mock(SessionQueryService.class), mock(SessionActivityService.class),
+            mock(ClientPolicyCache.class), new OnlineUserProperties());
+        TransactionSynchronizationManager.initSynchronization();
+
+        onlineUserService.kickOut(USER_ID);
+        TransactionSynchronizationManager.getSynchronizations()
+            .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+
+        verify(refreshTokenService, never()).revokeByUser(USER_ID);
+    }
+
+    @Test
     void shouldDeferUserSessionRevocationUntilAfterCommit() {
         RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
         OnlineUserServiceImpl onlineUserService = new OnlineUserServiceImpl(

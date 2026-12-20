@@ -23,7 +23,9 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.auth.adapter.RoleAssignPolicyLockTargetResolver;
 import top.continew.admin.auth.adapter.RoleUserPolicyLockTargetResolver;
+import top.continew.admin.auth.support.AuthPolicyWriteLockWithRecheck;
 import top.continew.admin.auth.support.UserContextLock;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.constant.CacheConstants;
@@ -55,7 +57,6 @@ import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.RoleService;
 import top.continew.admin.system.service.UserRoleService;
-import top.continew.starter.auth.refresh.token.api.AuthPolicyWriteLocked;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.extension.crud.model.query.SortQuery;
@@ -226,7 +227,7 @@ public class RoleServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @AuthPolicyWriteLocked(RoleUserPolicyLockTargetResolver.class)
+    @AuthPolicyWriteLockWithRecheck(RoleUserPolicyLockTargetResolver.class)
     public void updatePermission(Long id, RolePermissionUpdateReq req) {
         RoleDO role = this.getById(id);
         AdminMessages.check(role == null, ROLE_UNAVAILABLE);
@@ -243,23 +244,29 @@ public class RoleServiceImpl
         // 缓存失效与在线会话刷新都等提交成功后再做，回滚不留下提前失效或未落库的权限快照
         if (isSaveMenuSuccess) {
             TransactionUtils.afterCommit(() -> {
-                CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, id);
-                this.updateUserContext(id);
+                try {
+                    CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, id);
+                } finally {
+                    this.updateUserContext(id);
+                }
             });
         }
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @AuthPolicyWriteLocked(RoleUserPolicyLockTargetResolver.class)
+    @AuthPolicyWriteLockWithRecheck(RoleAssignPolicyLockTargetResolver.class)
     public void assignToUsers(Long id, List<Long> userIds) {
         RoleDO role = this.getById(id);
         AdminMessages.check(role == null, ROLE_UNAVAILABLE);
         this.checkAssignable(role);
         // 保存用户和角色关联
         userRoleService.assignRoleToUsers(id, userIds);
-        // 关联落库后刷新会话，事务回滚时不写入未提交的角色
-        TransactionUtils.afterCommit(() -> this.updateUserContext(id));
+        List<Long> assignedUserIds = userIds == null
+            ? Collections.emptyList()
+            : userIds.stream().filter(Objects::nonNull).distinct().toList();
+        // 关联落库后仅刷新本次分配的用户，事务回滚时不写入未提交的角色
+        TransactionUtils.afterCommit(() -> this.updateUserContexts(assignedUserIds));
     }
 
     @Override
@@ -279,18 +286,26 @@ public class RoleServiceImpl
 
     @Override
     public void updateUserContext(Long roleId) {
-        List<Long> userIds = userRoleService.listUserIdByRoleId(roleId);
+        this.updateUserContexts(userRoleService.listUserIdByRoleId(roleId));
+    }
+
+    private void updateUserContexts(Collection<Long> userIds) {
+        if (CollUtil.isEmpty(userIds)) {
+            return;
+        }
         Long currentTenantId = TenantContextHolder.getTenantId();
-        userIds.forEach(userId -> userContextLock.execute(userId, () -> {
-            UserContext userContext = UserContextHolder.getContext(userId);
-            // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
-            if (userContext != null && Objects.equals(currentTenantId, userContext.getTenantId())) {
-                userContext.setRoles(this.listByUserId(userId));
-                userContext.setPermissions(this.listPermissionByUserId(userId));
-                // 目标是他人会话，只写会话不写线程本地，否则当前请求后续会把他人的上下文当作自己的
-                UserContextHolder.updateSessionContext(userContext);
-            }
-        }));
+        userIds.stream().filter(Objects::nonNull).distinct().forEach(
+            userId -> userContextLock.execute(userId, () -> {
+                UserContext userContext = UserContextHolder.getContext(userId);
+                // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
+                if (userContext != null
+                    && Objects.equals(currentTenantId, userContext.getTenantId())) {
+                    userContext.setRoles(this.listByUserId(userId));
+                    userContext.setPermissions(this.listPermissionByUserId(userId));
+                    // 目标是他人会话，只写会话不写线程本地，否则当前请求后续会把他人的上下文当作自己的
+                    UserContextHolder.updateSessionContext(userContext);
+                }
+            }));
     }
 
     @Override

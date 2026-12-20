@@ -239,6 +239,9 @@ public class TenantServiceImpl extends
         if (CollUtil.isEmpty(tenantIds)) {
             return;
         }
+        // 缓存失效回调须先注册：后续角色刷新回调抛出异常会中断回调链，仍要保证已提交的菜单变更失效缓存
+        TransactionUtils
+            .afterCommit(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
         // 所有租户角色：删除旧菜单
         tenantIds.forEach(tenantId -> TenantUtils.execute(tenantId, () -> {
             Set<Long> affectedRoleIds = roleMenuApi.listRoleIdByNotInMenuIds(newMenuIds);
@@ -258,9 +261,6 @@ public class TenantServiceImpl extends
             TransactionUtils.afterCommit(() -> TenantUtils.execute(tenantId,
                 () -> roleApi.updateUserContext(roleId)));
         }));
-        // 缓存失效与角色上下文刷新同在提交后执行，事务回滚时不提前失效缓存
-        TransactionUtils
-            .afterCommit(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
     }
 
     @Override
@@ -284,8 +284,11 @@ public class TenantServiceImpl extends
             }
             // 越界授权已撤销，提交后刷新受影响角色上下文，避免旧令牌携带超额权限继续访问
             TransactionUtils.afterCommit(() -> TenantUtils.execute(tenantId, () -> {
-                affectedRoleIds.forEach(roleApi::updateUserContext);
-                CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX);
+                try {
+                    affectedRoleIds.forEach(roleApi::updateUserContext);
+                } finally {
+                    CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX);
+                }
             }));
             // 会话失效须在当前事务内注册，由会话组件自行挂载提交后回调；在提交后回调中再注册会因同步已清理而不执行
             tenantDataApiMap.forEach((key, value) -> value.invalidateSessions());

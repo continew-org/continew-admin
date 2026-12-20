@@ -2,6 +2,8 @@
 # 运行 L3 API 黑盒测试（@Tag("api")），目标为 scripts/test/up.sh 起的独立实例
 # 用法：bash scripts/test/api-smoke.sh [--base-url http://127.0.0.1:18020]
 # base-url 优先级：--base-url 参数 > docker/test/.ports.env > 默认 18020（计划 4.4）
+# 第二实例：本地脚本实例自动读取 .ports.env 的 APP_PORT_2，或由 API_BASE_URL_2 显式覆盖；
+# 外部目标必须显式提供 API_BASE_URL_2，且两地址不能相同
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -54,6 +56,16 @@ compose() {
     docker compose "${env_args[@]}" -f "$(to_host_path "$COMPOSE_FILE")" -p "$PROJECT" "$@"
 }
 
+normalize_url() {
+    local url="$1"
+    url="${url#"${url%%[![:space:]]*}"}"
+    url="${url%"${url##*[![:space:]]}"}"
+    while [[ "$url" == */ ]]; do
+        url="${url%/}"
+    done
+    printf '%s\n' "$url"
+}
+
 BASE_URL=""
 if [[ "${1:-}" == "--base-url" ]]; then
     if [[ $# -lt 2 || -z "${2:-}" ]]; then
@@ -71,23 +83,49 @@ if [[ -z "$BASE_URL" ]]; then
     APP_PORT="$(dotenv_get APP_PORT)"
     BASE_URL="http://127.0.0.1:${APP_PORT:-18020}"
 fi
-BASE_URL="${BASE_URL:-http://127.0.0.1:18020}"
+BASE_URL="$(normalize_url "${BASE_URL:-http://127.0.0.1:18020}")"
+if [[ -z "$BASE_URL" ]]; then
+    echo "错误：主实例地址不能为空" >&2
+    exit 1
+fi
+
+# 判定目标是否脚本管理的本地实例（评审 F5）：同时核对「本地容器在跑」与「目标 URL
+# 精确等于 up.sh 探测并记录的本地端口地址」，两个条件都满足才对本地实例执行验证码关闭，
+# 且只在这种情况下自动推导第二实例地址；指向外部实例时完全跳过本地 Docker 写操作，
+# 且必须显式提供 API_BASE_URL_2，避免把外部令牌发到无关本地服务。
+LOCAL_PORT="$(dotenv_get APP_PORT)"
+IS_LOCAL_TARGET=false
+if [[ -n "$LOCAL_PORT" && "$BASE_URL" == "http://127.0.0.1:${LOCAL_PORT}" ]] \
+    && compose --profile mount --profile build ps --format '{{.Service}}' 2>/dev/null | grep -q '^app-test'; then
+    IS_LOCAL_TARGET=true
+fi
+
 SECOND_BASE_URL="${API_BASE_URL_2:-}"
 if [[ -z "$SECOND_BASE_URL" ]]; then
-    APP_PORT_2="$(dotenv_get APP_PORT_2)"
-    if [[ -n "$APP_PORT_2" ]]; then
+    if [[ "$IS_LOCAL_TARGET" == true ]]; then
+        APP_PORT_2="$(dotenv_get APP_PORT_2)"
+        if [[ -z "$APP_PORT_2" ]]; then
+            echo "错误：$PORTS_FILE 缺少 APP_PORT_2，无法推导第二实例地址；请重新执行 scripts/test/up.sh 或显式设置 API_BASE_URL_2" >&2
+            exit 1
+        fi
         SECOND_BASE_URL="http://127.0.0.1:${APP_PORT_2}"
+    else
+        echo "错误：测试目标不是脚本管理的本地实例，必须显式设置 API_BASE_URL_2 指向第二实例" >&2
+        exit 1
     fi
 fi
-echo "L3 测试目标：$BASE_URL（第二实例：${SECOND_BASE_URL:-未配置}）"
+SECOND_BASE_URL="$(normalize_url "$SECOND_BASE_URL")"
+if [[ -z "$SECOND_BASE_URL" ]]; then
+    echo "错误：第二实例地址不能为空" >&2
+    exit 1
+fi
+if [[ "$BASE_URL" == "$SECOND_BASE_URL" ]]; then
+    echo "错误：主实例与第二实例地址不能相同（$BASE_URL），请检查 API_BASE_URL_2 / .ports.env" >&2
+    exit 1
+fi
+echo "L3 测试目标：$BASE_URL（第二实例：$SECOND_BASE_URL）"
 
-# 判定目标是否脚本管理的本地实例（评审 F5）：同时核对「本地容器在跑」与「目标 URL 端口
-# 与 up.sh 探测并记录的端口一致」，两个条件都满足才对本地实例执行验证码关闭；
-# 指向外部实例时完全跳过本地 Docker 写操作，由外部实例自行保证验证码已关闭。
-# 只判容器在跑不判端口会把验证码 UPDATE/DEL 打到与测试无关的本地实例上。
-LOCAL_PORT="$(dotenv_get APP_PORT)"
-if [[ "$BASE_URL" == "http://127.0.0.1:${LOCAL_PORT}"* && -n "$LOCAL_PORT" ]] \
-    && compose --profile mount --profile build ps --format '{{.Service}}' 2>/dev/null | grep -q '^app-test'; then
+if [[ "$IS_LOCAL_TARGET" == true ]]; then
     echo "关闭登录验证码（sys_option.LOGIN_CAPTCHA_ENABLED）..."
     # 密码经 MYSQL_PWD 环境变量传入（与 Redis 侧 REDISCLI_AUTH 同理），不进 ps/命令行
     compose exec -T mysql-test sh -c "MYSQL_PWD=\"\$MYSQL_ROOT_PASSWORD\" mysql -uroot continew_admin -e \"UPDATE sys_option SET value='0' WHERE code='LOGIN_CAPTCHA_ENABLED'\"" >/dev/null

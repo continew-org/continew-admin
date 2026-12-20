@@ -17,15 +17,17 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cn.dev33.satoken.session.SaSession;
@@ -39,6 +41,7 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -62,6 +65,7 @@ import top.continew.admin.system.service.RoleService;
 import top.continew.admin.system.service.UserPasswordHistoryService;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.admin.system.service.UserSocialService;
+import top.continew.starter.auth.refresh.token.support.AuthPolicyLock;
 import top.continew.starter.auth.refresh.token.support.RefreshSessionStore;
 import top.continew.starter.extension.tenant.autoconfigure.TenantProperties;
 import top.continew.starter.extension.tenant.config.TenantProvider;
@@ -71,6 +75,7 @@ import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import jakarta.validation.Validator;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
@@ -292,11 +297,16 @@ class UserServiceImplUpdateContextTimingTest {
 
     @Test
     void shouldReadLatestSessionSnapshotInsideUserLock() {
-        AtomicReference<Boolean> locked = new AtomicReference<>(false);
+        AtomicBoolean locked = new AtomicBoolean(false);
+        AuthPolicyLock lock = mock(AuthPolicyLock.class);
         when(refreshSessionStore.lockUserPolicy(TARGET_USER_ID)).thenAnswer(invocation -> {
             locked.set(true);
-            return null;
+            return lock;
         });
+        doAnswer(invocation -> {
+            locked.set(false);
+            return null;
+        }).when(lock).close();
         when(roleService.listByUserId(TARGET_USER_ID)).thenAnswer(invocation -> {
             assertTrue(locked.get());
             return Set.of();
@@ -317,11 +327,23 @@ class UserServiceImplUpdateContextTimingTest {
                     assertTrue(locked.get());
                     return targetContext;
                 });
+            doAnswer(invocation -> {
+                assertTrue(locked.get());
+                return null;
+            }).when(targetSession).set(SaSession.USER, targetContext);
 
             userService.refreshContext(Set.of(TARGET_USER_ID));
 
-            verify(refreshSessionStore).lockUserPolicy(TARGET_USER_ID);
-            assertTrue(locked.get());
+            InOrder inOrder =
+                inOrder(refreshSessionStore, targetSession, roleService, userMapper, lock);
+            inOrder.verify(refreshSessionStore).lockUserPolicy(TARGET_USER_ID);
+            inOrder.verify(targetSession).getModel(SaSession.USER, UserContext.class);
+            inOrder.verify(roleService).listByUserId(TARGET_USER_ID);
+            inOrder.verify(roleService).listPermissionByUserId(TARGET_USER_ID);
+            inOrder.verify(userMapper).selectById(TARGET_USER_ID);
+            inOrder.verify(targetSession).set(SaSession.USER, targetContext);
+            inOrder.verify(lock).close();
+            assertFalse(locked.get());
         }
     }
 

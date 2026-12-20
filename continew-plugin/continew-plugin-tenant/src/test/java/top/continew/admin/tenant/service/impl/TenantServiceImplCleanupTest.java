@@ -16,8 +16,10 @@
 
 package top.continew.admin.tenant.service.impl;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -31,10 +33,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import top.continew.admin.common.api.system.RoleApi;
 import top.continew.admin.common.api.system.RoleMenuApi;
 import top.continew.admin.common.api.tenant.TenantDataApi;
 import top.continew.admin.common.config.TenantExtensionProperties;
+import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.tenant.service.PackageMenuService;
 import top.continew.admin.tenant.service.PackageService;
@@ -82,6 +87,9 @@ class TenantServiceImplCleanupTest {
 
     @AfterEach
     void tearDown() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
         springUtilsMock.close();
     }
 
@@ -126,6 +134,24 @@ class TenantServiceImplCleanupTest {
 
         verify(roleApi).updateUserContext(9L);
         verify(tenantDataApi).invalidateSessions();
+    }
+
+    @Test
+    void shouldEvictMenuCacheWhenRefreshFailsAfterCommit() {
+        when(roleMenuApi.deleteOverPackageMenusForNonSystemRoles(PACKAGE_MENU_IDS))
+            .thenReturn(Set.of(1L));
+        doThrow(new IllegalStateException("refresh failed")).when(roleApi).updateUserContext(1L);
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class)) {
+            tenantService.cleanupOverPackageRoleMenus(TENANT_ID, PACKAGE_MENU_IDS);
+
+            assertThrows(IllegalStateException.class, () -> TransactionSynchronizationManager
+                .getSynchronizations()
+                .forEach(TransactionSynchronization::afterCommit));
+
+            // 角色会话刷新异常时仍须失效已提交的套餐菜单缓存
+            cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
+        }
     }
 
     @Test

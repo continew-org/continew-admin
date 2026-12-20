@@ -26,7 +26,6 @@ import top.continew.starter.auth.refresh.token.api.AuthPolicyLockTargetResolver;
 
 import java.util.Collection;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -64,9 +63,6 @@ public class RoleUserPolicyLockTargetResolver implements AuthPolicyLockTargetRes
                     .forEach(userIds::add);
             }
         }
-        List<AuthPolicyLockTarget> targets = userIds.stream()
-            .map(AuthPolicyLockTarget::user)
-            .toList();
-        return targets;
+        return userIds.stream().map(AuthPolicyLockTarget::user).toList();
     }
 }

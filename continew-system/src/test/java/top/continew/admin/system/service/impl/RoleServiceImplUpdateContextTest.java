@@ -16,11 +16,14 @@
 
 package top.continew.admin.system.service.impl;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -33,6 +36,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.auth.support.UserContextLock;
@@ -43,11 +47,13 @@ import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.UserRoleService;
+import top.continew.starter.auth.refresh.token.support.AuthPolicyLock;
 import top.continew.starter.auth.refresh.token.support.RefreshSessionStore;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 角色权限变更后同步在线用户上下文的测试。
@@ -166,30 +172,50 @@ class RoleServiceImplUpdateContextTest {
 
     @Test
     void shouldReadLatestSessionSnapshotInsideUserLock() {
-        java.util.concurrent.atomic.AtomicBoolean locked =
-            new java.util.concurrent.atomic.AtomicBoolean(false);
+        AtomicBoolean locked = new AtomicBoolean(false);
+        AuthPolicyLock lock = mock(AuthPolicyLock.class);
         when(refreshSessionStore.lockUserPolicy(TARGET_USER_ID)).thenAnswer(invocation -> {
             locked.set(true);
-            return null;
+            return lock;
         });
+        doAnswer(invocation -> {
+            locked.set(false);
+            return null;
+        }).when(lock).close();
         UserContext targetContext = context(TARGET_USER_ID);
         SaSession targetSession = mock(SaSession.class);
         when(targetSession.getModel(SaSession.USER, UserContext.class)).thenAnswer(invocation -> {
             assertTrue(locked.get());
             return targetContext;
         });
-        doReturn(Set.of()).when(roleService).listByUserId(TARGET_USER_ID);
-        doReturn(Set.of()).when(roleService).listPermissionByUserId(TARGET_USER_ID);
+        doAnswer(invocation -> {
+            assertTrue(locked.get());
+            return Set.of();
+        }).when(roleService).listByUserId(TARGET_USER_ID);
+        doAnswer(invocation -> {
+            assertTrue(locked.get());
+            return Set.of();
+        }).when(roleService).listPermissionByUserId(TARGET_USER_ID);
+        doAnswer(invocation -> {
+            assertTrue(locked.get());
+            return null;
+        }).when(targetSession).set(SaSession.USER, targetContext);
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
-            stpUtil.when(() -> StpUtil.getLoginIdDefaultNull()).thenReturn(CURRENT_USER_ID);
+            stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(CURRENT_USER_ID);
             stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
                 .thenReturn(targetSession);
             when(userRoleService.listUserIdByRoleId(ROLE_ID)).thenReturn(List.of(TARGET_USER_ID));
 
             roleService.updateUserContext(ROLE_ID);
 
-            verify(refreshSessionStore).lockUserPolicy(TARGET_USER_ID);
-            verify(targetSession).set(SaSession.USER, targetContext);
+            InOrder inOrder = inOrder(refreshSessionStore, targetSession, roleService, lock);
+            inOrder.verify(refreshSessionStore).lockUserPolicy(TARGET_USER_ID);
+            inOrder.verify(targetSession).getModel(SaSession.USER, UserContext.class);
+            inOrder.verify(roleService).listByUserId(TARGET_USER_ID);
+            inOrder.verify(roleService).listPermissionByUserId(TARGET_USER_ID);
+            inOrder.verify(targetSession).set(SaSession.USER, targetContext);
+            inOrder.verify(lock).close();
+            assertFalse(locked.get());
         }
     }
 

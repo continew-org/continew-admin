@@ -76,22 +76,24 @@ port_in_use() {
     (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
 }
 
-# 从起点逐个 +1 探测空闲端口；被占端口跳过继续探测下一个，连续 10 个候选全被占才报错
-# （评审 R2：16380 已被演示 Redis 占用，遇占即停会误判；报错时打印已占用端口段）
+# 从起点逐个 +1 探测空闲端口；被占端口与 exclude 已分配端口跳过，连续 10 个候选都不可用才报错
+# （评审 R2：16380 已被演示 Redis 占用，遇占即停会误判；报错时打印不可用端口段）
 # Redis 自评审 F1 起不再映射宿主端口，只有应用端口需要探测
 detect_free_port() {
-    local base="$1" label="$2"
-    local occupied="" candidate i
+    local base="$1" label="$2" exclude="${3:-}"
+    local occupied="" candidate i reason
     for i in $(seq 0 9); do
         candidate=$((base + i))
-        if port_in_use "$candidate"; then
+        if [[ -n "$exclude" && "$candidate" -eq "$exclude" ]]; then
+            occupied="${occupied:+$occupied, }$candidate（已分配给其他实例）"
+        elif port_in_use "$candidate"; then
             occupied="${occupied:+$occupied, }$candidate"
         else
             printf '%s\n' "$candidate"
             return 0
         fi
     done
-    echo "错误：$label 从 $base 起连续 10 个候选端口（$occupied）均被占用，无法启动测试环境" >&2
+    echo "错误：$label 从 $base 起连续 10 个候选端口（$occupied）均不可用，无法启动测试环境" >&2
     return 1
 }
 
@@ -194,7 +196,7 @@ fi
 
 echo "[1/4] 探测空闲应用端口（从 ${APP_PORT:-18020} 起）..."
 APP_PORT="$(detect_free_port "${APP_PORT:-18020}" "应用端口")"
-APP_PORT_2="$(detect_free_port "${APP_PORT_2:-$((APP_PORT + 1))}" "第二应用端口")"
+APP_PORT_2="$(detect_free_port "${APP_PORT_2:-$((APP_PORT + 1))}" "第二应用端口" "$APP_PORT")"
 cat > "$PORTS_FILE" <<EOF
 # 由 scripts/test/up.sh 探测生成（不入库），docker compose 与 scripts/test/api-smoke.sh 共同消费
 APP_PORT=$APP_PORT

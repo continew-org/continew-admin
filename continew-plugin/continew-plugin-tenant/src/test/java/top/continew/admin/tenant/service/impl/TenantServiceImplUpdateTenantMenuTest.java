@@ -16,7 +16,10 @@
 
 package top.continew.admin.tenant.service.impl;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -34,10 +37,13 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import top.continew.admin.common.api.system.RoleApi;
 import top.continew.admin.common.api.system.RoleMenuApi;
 import top.continew.admin.common.api.tenant.TenantDataApi;
 import top.continew.admin.common.config.TenantExtensionProperties;
+import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.tenant.mapper.TenantMapper;
 import top.continew.admin.tenant.model.entity.TenantDO;
@@ -86,6 +92,9 @@ class TenantServiceImplUpdateTenantMenuTest {
 
     @AfterEach
     void tearDown() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
         springUtilsMock.close();
     }
 
@@ -139,6 +148,27 @@ class TenantServiceImplUpdateTenantMenuTest {
         verify(roleMenuApi).add(NEW_MENU_IDS, TENANT_ADMIN_ROLE_ID);
         // 租户管理员角色持有新套餐菜单，在线上下文同步刷新
         verify(roleApi).updateUserContext(TENANT_ADMIN_ROLE_ID);
+    }
+
+    @Test
+    void shouldEvictMenuCacheEvenWhenRefreshCallbackFails() {
+        when(roleMenuApi.listRoleIdByNotInMenuIds(NEW_MENU_IDS)).thenReturn(Set.of(1L));
+        when(roleApi.getIdByCode(RoleCodeEnum.TENANT_ADMIN.getCode()))
+            .thenReturn(TENANT_ADMIN_ROLE_ID);
+        doThrow(new IllegalStateException("refresh failed")).when(roleApi).updateUserContext(1L);
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class)) {
+            tenantService.updateTenantMenu(NEW_MENU_IDS, PACKAGE_ID);
+
+            List<TransactionSynchronization> synchronizations =
+                TransactionSynchronizationManager.getSynchronizations();
+            assertFalse(synchronizations.isEmpty());
+            assertThrows(IllegalStateException.class, () -> synchronizations
+                .forEach(TransactionSynchronization::afterCommit));
+
+            // 缓存失效回调先于角色刷新回调执行，前序刷新异常不能导致已提交菜单变更的缓存未失效
+            cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
+        }
     }
 
     @Test

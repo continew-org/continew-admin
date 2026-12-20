@@ -17,6 +17,7 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -178,6 +179,27 @@ class RoleServiceImplUpdatePermissionTimingTest {
             verify(targetSession).set(SaSession.USER, targetContext);
             cacheUtilsMock
                 .verify(() -> CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, ROLE_ID));
+            assertEquals(Set.of(), targetContext.getRoles());
+            assertEquals(Set.of(), targetContext.getPermissions());
+        }
+    }
+
+    @Test
+    void shouldRefreshSessionWhenCacheEvictFailsAfterCommit() {
+        when(roleMenuService.add(req.getMenuIds(), ROLE_ID)).thenReturn(true);
+        cacheUtilsMock.when(
+            () -> CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, ROLE_ID))
+            .thenThrow(new IllegalStateException("cache unavailable"));
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<StpUtil> stpUtil = stubOnlineTargetUser()) {
+            roleService.updatePermission(ROLE_ID, req);
+
+            assertThrows(IllegalStateException.class, () -> TransactionSynchronizationManager
+                .getSynchronizations()
+                .forEach(TransactionSynchronization::afterCommit));
+
+            // 缓存失效异常不能跳过在线会话刷新，否则旧令牌继续携带已撤销权限
+            verify(targetSession).set(SaSession.USER, targetContext);
             assertEquals(Set.of(), targetContext.getRoles());
             assertEquals(Set.of(), targetContext.getPermissions());
         }

@@ -24,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.auth.adapter.RoleUserPolicyLockTargetResolver;
+import top.continew.admin.auth.support.AuthPolicyWriteLockWithRecheck;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.enums.DataFieldAccessEnum;
@@ -56,7 +57,6 @@ import top.continew.admin.system.service.DataResourceService;
 import top.continew.admin.system.service.DataRuleService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleService;
-import top.continew.starter.auth.refresh.token.api.AuthPolicyWriteLocked;
 import top.continew.starter.core.util.CollUtils;
 
 import java.util.Collection;
@@ -183,7 +183,7 @@ public class DataRuleServiceImpl implements DataRuleService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @AuthPolicyWriteLocked(RoleUserPolicyLockTargetResolver.class)
+    @AuthPolicyWriteLockWithRecheck(RoleUserPolicyLockTargetResolver.class)
     public void updateRolePermission(Long roleId, RoleDataPermissionReq req) {
         roleService.updateDataScope(roleId, req.getDataScope(), req.getDeptIds(),
             req.getDeptCheckStrictly());

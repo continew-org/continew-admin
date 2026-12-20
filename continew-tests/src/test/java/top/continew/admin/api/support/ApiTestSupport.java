@@ -95,10 +95,9 @@ public abstract class ApiTestSupport {
     protected static final String BASE_ORIGIN = BASE_URL.replaceAll("/$", "");
 
     /**
-     * 第二应用实例地址，用于跨实例撤权与会话上下文隔离验收（默认 localhost:18021）。
+     * 第二应用实例地址，用于跨实例撤权与会话上下文隔离验收（无默认值，须显式配置）。
      */
-    protected static final String SECOND_BASE_URL = config("api.base-url-2", "API_BASE_URL_2",
-        "http://127.0.0.1:18021");
+    protected static final String SECOND_BASE_URL = config("api.base-url-2", "API_BASE_URL_2", "");
 
     /**
      * 平台超管用户名，仅 dev 环境默认 admin。
