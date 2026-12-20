@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 
@@ -34,6 +35,11 @@ import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
  * @since 5.0.0
  */
 class CrudApiPermissionPrefixCacheTest {
+
+    @BeforeEach
+    void setUp() {
+        CrudApiPermissionPrefixCache.clear();
+    }
 
     @AfterEach
     void tearDown() {
