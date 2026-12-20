@@ -31,6 +31,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import cn.crane4j.core.support.OperateTemplate;
 import cn.hutool.extra.spring.SpringUtil;
 import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWrapper;
 import org.junit.jupiter.api.AfterEach;
@@ -50,6 +51,7 @@ import top.continew.admin.system.mapper.NoticeMapper;
 import top.continew.admin.system.model.entity.NoticeDO;
 import top.continew.admin.system.model.req.MessageReq;
 import top.continew.admin.system.model.req.NoticeReq;
+import top.continew.admin.system.model.resp.notice.NoticeDetailResp;
 import top.continew.admin.system.service.MessageService;
 import top.continew.admin.system.service.NoticeLogService;
 import top.continew.starter.core.exception.BusinessException;
@@ -92,6 +94,9 @@ class NoticeServiceImplTest {
         springUtilMock = mockStatic(SpringUtil.class);
         springUtilMock.when(() -> SpringUtil.getBean(Validator.class))
             .thenReturn(Validation.buildDefaultValidatorFactory().getValidator());
+        OperateTemplate operateTemplate = mock(OperateTemplate.class);
+        springUtilMock.when(() -> SpringUtil.getBean(OperateTemplate.class))
+            .thenReturn(operateTemplate);
     }
 
     @AfterEach
@@ -310,6 +315,83 @@ class NoticeServiceImplTest {
         noticeService.publish(notice);
 
         verifyNoInteractions(messageService);
+    }
+
+    @Test
+    void shouldReturnDetailOnlyForPublishedNoticeVisibleToUser() {
+        NoticeDO draft = oldNotice(NoticeStatusEnum.DRAFT, false, NoticeScopeEnum.ALL);
+        draft.setTitle("草稿");
+        NoticeDO pending = oldNotice(NoticeStatusEnum.PENDING, false, NoticeScopeEnum.ALL);
+        NoticeDO userScoped = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);
+        userScoped.setNoticeUsers(List.of("2"));
+        NoticeDO allPublished = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.ALL);
+        allPublished.setTitle("已发布");
+        NoticeDO ownPublished = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);
+        ownPublished.setTitle("指定用户");
+        ownPublished.setNoticeUsers(List.of("1"));
+        when(noticeMapper.selectById(1L)).thenReturn(draft, pending, userScoped, allPublished,
+            ownPublished);
+
+        assertNull(noticeService.getForUser(1L, 1L));
+        assertNull(noticeService.getForUser(1L, 1L));
+        assertNull(noticeService.getForUser(1L, 1L));
+        NoticeDetailResp allDetail = noticeService.getForUser(1L, 1L);
+        assertNotNull(allDetail);
+        assertEquals("已发布", allDetail.getTitle());
+        NoticeDetailResp ownDetail = noticeService.getForUser(1L, 1L);
+        assertNotNull(ownDetail);
+        assertEquals("指定用户", ownDetail.getTitle());
+    }
+
+    @Test
+    void shouldReturnNullWhenNoticeVisibilityTargetMissing() {
+        assertNull(noticeService.getForUser(null, 1L));
+        assertNull(noticeService.getForUser(1L, null));
+        verifyNoInteractions(noticeMapper);
+    }
+
+    @Test
+    void shouldRejectNoticeWithoutExplicitAllScope() {
+        NoticeDO published = oldNotice(NoticeStatusEnum.PUBLISHED, false, null);
+        when(noticeMapper.selectById(1L)).thenReturn(published);
+
+        assertNull(noticeService.getForUser(1L, 1L));
+    }
+
+    @Test
+    void shouldSkipReadLogWhenRowLockMissing() {
+        when(noticeMapper.selectIdByIdForUpdate(1L)).thenReturn(null);
+
+        noticeService.readNotice(1L, 1L);
+
+        verify(noticeMapper, never()).selectById(any());
+        verifyNoInteractions(noticeLogService);
+    }
+
+    @Test
+    void shouldSkipReadNoticeWhenTargetMissing() {
+        noticeService.readNotice(null, 1L);
+        noticeService.readNotice(1L, null);
+
+        verifyNoInteractions(noticeMapper, noticeLogService);
+    }
+
+    @Test
+    void shouldWriteReadLogOnlyForVisibleNotice() {
+        NoticeDO draft = oldNotice(NoticeStatusEnum.DRAFT, false, NoticeScopeEnum.ALL);
+        NoticeDO otherUser = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);
+        otherUser.setNoticeUsers(List.of("2"));
+        NoticeDO visible = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.ALL);
+        when(noticeMapper.selectIdByIdForUpdate(1L)).thenReturn(1L, 1L, 1L);
+        when(noticeMapper.selectById(1L)).thenReturn(draft, otherUser, visible);
+
+        noticeService.readNotice(1L, 1L);
+        noticeService.readNotice(1L, 1L);
+        verifyNoInteractions(noticeLogService);
+
+        noticeService.readNotice(1L, 1L);
+
+        verify(noticeLogService).add(List.of(1L), 1L);
     }
 
     private NoticeReq newNoticeReq() {

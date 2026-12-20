@@ -18,10 +18,12 @@ package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -36,10 +38,12 @@ import top.continew.admin.system.mapper.FileMapper;
 import top.continew.admin.system.model.entity.FileDO;
 import top.continew.admin.system.model.entity.StorageDO;
 import top.continew.admin.system.service.StorageService;
+import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.storage.core.FileStorageService;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -249,6 +253,8 @@ class FileServiceImplTest {
         storage.setRecycleBinEnabled(false);
         when(storageService.list()).thenReturn(List.of(storage));
         when(storageService.listByIds(any())).thenReturn(List.of(storage));
+        when(baseMapper.deleteWithoutRecycleBin(anyList(), nullable(Long.class), any()))
+            .thenReturn(1);
 
         FileDO avatar = new FileDO();
         avatar.setId(10L);
@@ -320,11 +326,35 @@ class FileServiceImplTest {
         when(wrapper.in(any(), anyList())).thenReturn(wrapper);
         when(wrapper.list()).thenReturn(List.of(avatar));
         when(storageService.listByIds(any())).thenReturn(List.of(storage));
+        when(baseMapper.deleteWithoutRecycleBin(anyList(), nullable(Long.class), any()))
+            .thenReturn(1);
 
         assertTrue(fileService.deleteByPath("/user/avatar/x.png"));
 
         // 库内路径精确命中记录，物理文件按不带前导斜杠的形态删除
         verify(fileStorageService).delete("local", "bucket", "user/avatar/x.png");
+    }
+
+    @Test
+    void shouldRejectNullIdInBatchDeleteBeforeAnyWrite() throws Exception {
+        FileStorageService fileStorageService = mock(FileStorageService.class);
+        StorageService storageService = mock(StorageService.class);
+        FileMapper baseMapper = mock(FileMapper.class);
+        FileServiceImpl fileService = newFileService(fileStorageService, storageService);
+        injectBaseMapper(fileService, baseMapper);
+
+        List<Long> nullOnlyIds = Arrays.asList((Long) null);
+        BusinessException nullOnly = assertThrows(BusinessException.class,
+            () -> fileService.delete(nullOnlyIds));
+        assertTrue(nullOnly.getMessage().contains("已不存在"));
+        List<Long> mixedIds = Arrays.asList(7L, (Long) null);
+        BusinessException mixed = assertThrows(BusinessException.class,
+            () -> fileService.delete(mixedIds));
+        assertTrue(mixed.getMessage().contains("已不存在"));
+
+        verify(baseMapper, never()).lambdaQuery();
+        verify(storageService, never()).listByIds(any());
+        verify(fileStorageService, never()).delete(any(), any(), any());
     }
 
     @Test

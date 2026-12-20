@@ -24,8 +24,10 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -33,8 +35,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cn.hutool.core.io.file.FileNameUtil;
-import com.baomidou.mybatisplus.core.plugins.IgnoreStrategy;
-import com.baomidou.mybatisplus.core.plugins.InterceptorIgnoreHelper;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,6 +50,7 @@ import top.continew.admin.system.service.StorageService;
 import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.storage.core.FileStorageService;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -85,6 +86,14 @@ class FileRecycleOrchestrationTest {
             fileStorageService);
         userContextHolderMock = mockStatic(UserContextHolder.class);
         userContextHolderMock.when(UserContextHolder::getUserId).thenReturn(1L);
+        lenient().when(fileMapper.restoreInRecycleBin(anyLong(), nullable(Long.class),
+            any(LocalDateTime.class))).thenReturn(1);
+        lenient().when(fileMapper.deleteRecycledByIds(anyList(), nullable(Long.class),
+            any(LocalDateTime.class))).thenReturn(1);
+        lenient().when(fileMapper.cleanRecycleBinByIds(anyList(), nullable(Long.class),
+            any(LocalDateTime.class))).thenAnswer(
+                invocation -> ((List<?>) invocation
+                    .getArgument(0)).size());
     }
 
     @AfterEach
@@ -177,7 +186,7 @@ class FileRecycleOrchestrationTest {
 
         fileRecycleService.delete(FILE_ID);
 
-        verify(fileMapper).deleteWithoutRecycleBin(eq(List.of(FILE_ID)), eq(1L), any());
+        verify(fileMapper).deleteRecycledByIds(eq(List.of(FILE_ID)), eq(1L), any());
         verifyNoStorageOperations();
     }
 
@@ -227,7 +236,7 @@ class FileRecycleOrchestrationTest {
 
         fileRecycleService.delete(FILE_ID);
 
-        verify(fileMapper).deleteWithoutRecycleBin(eq(List.of(FILE_ID)), eq(1L), any());
+        verify(fileMapper).deleteRecycledByIds(eq(List.of(FILE_ID)), eq(1L), any());
     }
 
     @Test
@@ -237,14 +246,9 @@ class FileRecycleOrchestrationTest {
         when(storageService.listByIds(Set.of(STORAGE_ID))).thenReturn(List.of(storage()));
         mockChainList(List.of(), List.of());
 
-        try (MockedStatic<InterceptorIgnoreHelper> ignoreHelper = mockStatic(
-            InterceptorIgnoreHelper.class)) {
-            fileRecycleService.clean();
-            ignoreHelper.verify(() -> InterceptorIgnoreHelper.handle(any(IgnoreStrategy.class)));
-            ignoreHelper.verify(InterceptorIgnoreHelper::clearIgnoreStrategy);
-        }
+        fileRecycleService.clean();
 
-        verify(fileMapper).cleanRecycleBin(eq(1L), any());
+        verify(fileMapper).cleanRecycleBinByIds(eq(List.of(FILE_ID)), eq(1L), any());
         List<String> paths = captureBatchDeletePaths();
         assertTrue(paths.contains("recycle-bin/upload/a.txt"));
     }
@@ -255,7 +259,7 @@ class FileRecycleOrchestrationTest {
 
         fileRecycleService.clean();
 
-        verify(fileMapper, never()).cleanRecycleBin(anyLong(), any());
+        verify(fileMapper, never()).cleanRecycleBinByIds(anyList(), anyLong(), any());
         verifyNoStorageOperations();
     }
 
@@ -269,14 +273,50 @@ class FileRecycleOrchestrationTest {
         // 候选缩略图路径已被有效记录用作主文件路径
         mockChainList(List.of(file(FileTypeEnum.UNKNOWN, "upload/a_thumb.png")), List.of());
 
-        try (MockedStatic<InterceptorIgnoreHelper> ignoreHelper = mockStatic(
-            InterceptorIgnoreHelper.class)) {
-            fileRecycleService.clean();
-        }
+        fileRecycleService.clean();
 
         List<String> paths = captureBatchDeletePaths();
         // 回收站内主文件与缩略图正常删除；遗留原目录缩略图因已被有效记录用作主文件路径而跳过
         assertEquals(List.of("recycle-bin/upload/a.txt", "recycle-bin/upload/a_thumb.png"), paths);
+    }
+
+    @Test
+    void shouldRejectRestoreWhenConditionalUpdateMisses() {
+        when(fileMapper.selectByIdInRecycleBin(FILE_ID)).thenReturn(file(FileTypeEnum.DIR, null));
+        when(fileMapper.restoreInRecycleBin(eq(FILE_ID), any(), any())).thenReturn(0);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> fileRecycleService
+            .restore(FILE_ID));
+
+        assertEquals("ID 为 [9] 的文件已不存在", exception.getMessage());
+        verifyNoStorageOperations();
+    }
+
+    @Test
+    void shouldRejectDeleteWhenConditionalUpdateMisses() {
+        when(fileMapper.selectByIdInRecycleBin(FILE_ID)).thenReturn(file(FileTypeEnum.DIR, null));
+        when(fileMapper.deleteRecycledByIds(eq(List.of(FILE_ID)), any(), any())).thenReturn(0);
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> fileRecycleService
+            .delete(FILE_ID));
+
+        assertEquals("ID 为 [9] 的文件已不存在", exception.getMessage());
+        verifyNoStorageOperations();
+    }
+
+    @Test
+    void shouldRejectCleanWhenConditionalUpdateMisses() {
+        when(fileMapper.selectListInRecycleBin()).thenReturn(List.of(file(FileTypeEnum.UNKNOWN,
+            "upload/a.txt")));
+        when(storageService.listByIds(Set.of(STORAGE_ID))).thenReturn(List.of(storage()));
+        mockChainList(List.of(), List.of());
+        when(fileMapper.cleanRecycleBinByIds(anyList(), any(), any())).thenReturn(0);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> fileRecycleService.clean());
+
+        assertEquals("ID 为 [9] 的文件已不存在", exception.getMessage());
+        verifyNoStorageOperations();
     }
 
     @SuppressWarnings("unchecked")
@@ -306,7 +346,7 @@ class FileRecycleOrchestrationTest {
         when(fileMapper.selectByIdInRecycleBin(FILE_ID)).thenReturn(file);
         when(storageService.getById(STORAGE_ID)).thenReturn(storage());
         when(fileMapper.countRecycleBinReferences(anyLong(), anyString(), anyString(), anyString(),
-            anyLong())).thenReturn(referenceCount);
+            anyLong(), nullable(Long.class))).thenReturn(referenceCount);
     }
 
     private void stubDelete(FileDO file, long referenceCount) {

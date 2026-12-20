@@ -21,7 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -30,13 +33,16 @@ import static org.mockito.Mockito.when;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 import top.continew.admin.system.enums.FileTypeEnum;
 import top.continew.admin.system.mapper.FileMapper;
 import top.continew.admin.system.model.entity.FileDO;
 import top.continew.admin.system.model.entity.StorageDO;
 import top.continew.admin.system.service.StorageService;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.storage.core.FileStorageService;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -100,14 +106,16 @@ class FileRecycleServiceImplTest {
 
         FileDO file = recycledFile(10L, "a.png", "thumb.png");
         when(fileMapper.selectByIdInRecycleBin(10L)).thenReturn(file);
+        when(fileMapper.restoreInRecycleBin(eq(10L), nullable(Long.class),
+            any(LocalDateTime.class))).thenReturn(1);
         when(storageService.getById(1L)).thenReturn(storage);
         when(fileStorageService.exists("local", "bucket",
             "recycle/user/avatar/thumb.png")).thenReturn(true);
         // 主文件无其他回收记录引用（移动），缩略图仍被 B 引用（复制）
         when(fileMapper.countRecycleBinReferences(eq(1L), eq("/user/avatar/a.png"), any(), any(),
-            eq(10L))).thenReturn(0L);
+            eq(10L), nullable(Long.class))).thenReturn(0L);
         when(fileMapper.countRecycleBinReferences(eq(1L), eq("/user/avatar/thumb.png"), any(),
-            any(), eq(10L))).thenReturn(1L);
+            any(), eq(10L), nullable(Long.class))).thenReturn(1L);
 
         recycleService.restore(10L);
 
@@ -119,6 +127,38 @@ class FileRecycleServiceImplTest {
             "recycle/user/avatar/thumb.png", "user/avatar/thumb.png");
         verify(fileStorageService, never()).move(anyString(), anyString(), anyString(),
             eq("recycle/user/avatar/thumb.png"), anyString());
+    }
+
+    @Test
+    void shouldIgnoreTenantFilterOnReferenceQueryWhenTenantIgnored() {
+        FileMapper fileMapper = mock(FileMapper.class);
+        StorageService storageService = mock(StorageService.class);
+        FileStorageService fileStorageService = mock(FileStorageService.class);
+        FileRecycleServiceImpl recycleService =
+            new FileRecycleServiceImpl(fileMapper, storageService, fileStorageService);
+        StorageDO storage = new StorageDO();
+        storage.setId(1L);
+        storage.setCode("local");
+        storage.setBucketName("bucket");
+        storage.setRecycleBinPath("recycle/");
+        FileDO file = recycledFile(10L, "a.png", "thumb.png");
+        when(fileMapper.selectByIdInRecycleBin(10L)).thenReturn(file);
+        when(fileMapper.restoreInRecycleBin(eq(10L), nullable(Long.class),
+            any(LocalDateTime.class))).thenReturn(1);
+        when(storageService.getById(1L)).thenReturn(storage);
+        when(fileStorageService.exists("local", "bucket",
+            "recycle/user/avatar/thumb.png")).thenReturn(false);
+        when(fileMapper.countRecycleBinReferences(eq(1L), eq("/user/avatar/a.png"), any(), any(),
+            eq(10L), isNull())).thenReturn(0L);
+        try (MockedStatic<TenantContextHolder> tenant = mockStatic(TenantContextHolder.class)) {
+            tenant.when(TenantContextHolder::isIgnore).thenReturn(true);
+            tenant.when(TenantContextHolder::getTenantId).thenReturn(0L);
+
+            recycleService.restore(10L);
+        }
+
+        verify(fileMapper).countRecycleBinReferences(eq(1L), eq("/user/avatar/a.png"), any(),
+            any(), eq(10L), isNull());
     }
 
     @Test
@@ -140,12 +180,14 @@ class FileRecycleServiceImplTest {
 
         FileDO file = recycledFile(10L, "a.png", "thumb.png");
         when(fileMapper.selectByIdInRecycleBin(10L)).thenReturn(file);
+        when(fileMapper.deleteRecycledByIds(eq(List.of(10L)), nullable(Long.class),
+            any(LocalDateTime.class))).thenReturn(1);
         when(storageService.getById(1L)).thenReturn(storage);
         // 主文件无其他回收记录引用（删除），缩略图仍被 B 引用（跳过）
         when(fileMapper.countRecycleBinReferences(eq(1L), eq("/user/avatar/a.png"), any(), any(),
-            eq(10L))).thenReturn(0L);
+            eq(10L), nullable(Long.class))).thenReturn(0L);
         when(fileMapper.countRecycleBinReferences(eq(1L), eq("/user/avatar/thumb.png"), any(),
-            any(), eq(10L))).thenReturn(1L);
+            any(), eq(10L), nullable(Long.class))).thenReturn(1L);
         // 原目录缩略图仍被有效记录引用，跳过补偿清理
         mockOriginalThumbnailReferenced(fileMapper);
 
@@ -183,6 +225,10 @@ class FileRecycleServiceImplTest {
         }
         when(fileMapper.selectListInRecycleBin()).thenReturn(files);
         when(storageService.listByIds(any())).thenReturn(List.of(storage));
+        when(fileMapper.cleanRecycleBinByIds(any(), nullable(Long.class),
+            any(LocalDateTime.class))).thenAnswer(
+                invocation -> ((List<?>) invocation
+                    .getArgument(0)).size());
 
         recycleService.clean();
 

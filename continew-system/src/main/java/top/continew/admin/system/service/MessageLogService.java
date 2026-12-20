@@ -36,9 +36,11 @@ public interface MessageLogService {
     void addWithUserId(List<Long> messageIds, Long userId);
 
     /**
-     * 根据消息 ID 删除
+     * 标记当前用户的消息为已删除（不删除共享消息本体）
      *
      * @param messageIds 消息 ID 列表
+     * @param userId     用户 ID
+     * @since 5.0.0
      */
-    void deleteByMessageIds(List<Long> messageIds);
+    void deleteByUserId(List<Long> messageIds, Long userId);
 }

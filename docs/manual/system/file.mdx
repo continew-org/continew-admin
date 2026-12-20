@@ -18,7 +18,11 @@ description: 文件的上传、预览、分片上传、秒传与回收站，以�
 | 文件资源统计 | `GET /system/file/statistics` | `system:file:list` |
 | 检测文件是否存在 | `GET /system/file/check` | `system:file:check` |
 
-业务页面的公共上传入口（如头像、编辑器插图）走 `POST /system/common/file`（`CommonController`），与文件管理共用 `FileService.upload`。
+<Callout type="warn">
+`system:file:check` 暂未预置到 `sys_menu` 种子菜单，标准种子数据下普通角色与租户管理员无法在权限树中勾选该权限码，只有拥有通配权限的平台超级管理员可以调用 `GET /system/file/check`。在种子菜单补齐前，不要把查重接口作为普通角色的必需能力接入。
+</Callout>
+
+业务页面的公共上传入口（如头像、编辑器插图）走 `POST /system/common/file`（`CommonController`），与文件管理共用 `FileService.upload`。该入口只要求登录，不校验文件管理权限码，文件仍写入当前租户的文件空间。
 
 ## 文件记录
 
@@ -52,7 +56,7 @@ description: 文件的上传、预览、分片上传、秒传与回收站，以�
 
 ## 秒传与分片上传
 
-前端上传前先调 `GET /system/file/check?fileHash=xxx` 提交 SHA256，命中已有文件时直接复用记录，不再传输内容。
+查重接口 `GET /system/file/check?fileHash=xxx` 接收 SHA256，按当前租户的 `sys_file.sha256` 查询已存在的文件记录并返回 `FileResp`。当前文件管理页的上传弹窗尚未调用该接口，上传仍按单次 multipart 请求提交。
 
 大文件走分片上传，接口前缀为 `/system/multipart-upload`，对应 `MultipartUploadController`，自 4.1.0 起同时支持本地与 S3 存储。
 
@@ -62,7 +66,11 @@ description: 文件的上传、预览、分片上传、秒传与回收站，以�
   <Step>`GET /system/multipart-upload/complete/{uploadId}` 合并分片，生成文件记录。</Step>
 </Steps>
 
-中途放弃可调 `GET /system/multipart-upload/cancel/{uploadId}` 清理缓存与临时分片。是否触发分片以及分片大小由默认存储的「分片上传阈值」与「分片上传大小」决定（默认 10MB 阈值、5MB 分片），配置见[存储管理](./storage)。前端大文件上传使用 `MultipartUpload` 组件，进度经 `GET /system/file/upload/progress/{uploadTaskId}` 轮询。
+中途放弃可调 `GET /system/multipart-upload/cancel/{uploadId}` 清理缓存与临时分片。是否触发分片以及分片大小由默认存储的「分片上传阈值」与「分片上传大小」决定（默认 10MB 阈值、5MB 分片），配置见[存储管理](./storage)。
+
+上传进度与分片会话按当前租户和当前用户归属，不跨用户共享。进度键为 `file:upload:progress:{tenantId}:{userId}:{uploadTaskId}`，查询他人在同一任务 ID 下的进度返回 `NOT_FOUND`，响应不含文件 ID 与 URL；分片会话通过 `multipart:owner:{uploadId}` 绑定上传者，对他人 `uploadId` 执行上传分片、完成或取消返回业务码 `system.file.invalidUploadId`。上述接口未登录调用返回 HTTP 401；已登录但租户或用户归属上下文缺失时，返回业务拒绝 `system.dataPermission.contextMissing`。
+
+升级前已处于进行中的分片会话不存在 `multipart:owner:{uploadId}` 归属键，升级后对其上传分片、完成或取消都会被拒绝（`system.file.invalidUploadId`），需要重新发起上传。取消时会话已不存在同样返回 `system.file.invalidUploadId`；同一分片会话正在执行取消等归属操作时，其余操作最多等待 5 秒，超时返回 `system.file.multipartBusy`，不会中止存储上传或清理已有会话。Redis 会话元数据在 24 小时后过期，本地临时目录与 S3 未完成 multipart upload 不会因此自动删除，仍需依赖存储生命周期规则或人工清理。
 
 ## 预览与统计
 
@@ -82,6 +90,12 @@ description: 文件的上传、预览、分片上传、秒传与回收站，以�
 <Callout type="warn">
 回收站开关与路径按存储配置生效（`sys_storage.recycle_bin_enabled`）。关闭回收站后删除操作直接移除物理文件，不可恢复。
 </Callout>
+
+## 共享空间与租户边界
+
+文件管理是当前租户内的共享文件空间，不按 `create_user` 隔离上传人，持有对应功能权限码的租户成员可以查看和操作本租户文件。文件分页、统计、查重、目录大小、修改、批量删除以及回收站还原、彻底删除与清空都限定在当前租户，提交其他租户或不存在的文件 ID 均按记录不存在拒绝并返回 `system.file.notFound`；清空回收站只处理当前租户的回收数据。
+
+批量删除要求整批文件都属于当前租户且存在，混入不存在或其他租户的 ID 时整批拒绝，不会删除其中合法的记录；待删目录下仍有未选中的子项时同样拒绝。目录大小递归只统计当前租户、同存储下的子项。
 
 ## 相关源码
 
