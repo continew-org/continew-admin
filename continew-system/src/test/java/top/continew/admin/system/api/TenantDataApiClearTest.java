@@ -150,9 +150,10 @@ class TenantDataApiClearTest {
             stpUtil.when(() -> StpUtil.kickout(1L)).thenThrow(kickoutFailure);
 
             api.clear();
+            List<TransactionSynchronization> synchronizations =
+                TransactionSynchronizationManager.getSynchronizations();
             IllegalStateException thrown = assertThrows(IllegalStateException.class,
-                () -> TransactionSynchronizationManager.getSynchronizations()
-                    .forEach(TransactionSynchronization::afterCommit));
+                () -> synchronizations.forEach(TransactionSynchronization::afterCommit));
 
             assertSame(kickoutFailure, thrown);
             stpUtil.verify(() -> StpUtil.kickout(2L));

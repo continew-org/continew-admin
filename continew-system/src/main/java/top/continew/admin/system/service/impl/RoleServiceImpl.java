@@ -470,7 +470,7 @@ public class RoleServiceImpl
         } catch (RuntimeException retryFailure) {
             log.error("重试刷新用户在线会话上下文仍失败，执行会话失效补偿，用户 ID：{}", userId,
                 retryFailure);
-            this.addSuppressed(firstFailure, retryFailure);
+            addSuppressed(firstFailure, retryFailure);
             if (this.compensateFailedRefresh(userId, retryFailure)) {
                 this.completeSessionRefreshTask(currentTenantId, userId);
             }

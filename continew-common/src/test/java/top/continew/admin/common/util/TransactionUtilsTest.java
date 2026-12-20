@@ -107,8 +107,11 @@ class TransactionUtilsTest {
         }, () -> executed.add("after"));
         TransactionUtils.afterCommitEach(actions);
 
-        IllegalStateException thrown = assertThrows(IllegalStateException.class,
-            () -> TransactionSynchronizationManager.getSynchronizations().get(0).afterCommit());
+        TransactionSynchronization synchronization = TransactionSynchronizationManager
+            .getSynchronizations()
+            .get(0);
+        IllegalStateException thrown =
+            assertThrows(IllegalStateException.class, synchronization::afterCommit);
 
         assertSame(firstFailure, thrown);
         assertEquals(1, thrown.getSuppressed().length);

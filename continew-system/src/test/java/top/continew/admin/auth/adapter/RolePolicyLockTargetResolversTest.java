@@ -126,7 +126,7 @@ class RolePolicyLockTargetResolversTest {
         assertThat(captor.getAllValues()).allSatisfy(wrapper -> {
             assertThat(wrapper.getSqlSelect()).contains("role_id");
             assertThat(wrapper.getSqlSegment()).contains("user_id");
-            assertThat(wrapper.getParamNameValuePairs().values()).contains(2L);
+            assertThat(wrapper.getParamNameValuePairs()).containsValue(2L);
         });
     }
 
@@ -146,7 +146,7 @@ class RolePolicyLockTargetResolversTest {
         LambdaQueryWrapper<UserRoleDO> wrapper = captor.getValue();
         assertThat(wrapper.getSqlSelect()).contains("role_id");
         assertThat(wrapper.getSqlSegment()).contains("user_id");
-        assertThat(wrapper.getParamNameValuePairs().values()).contains(1L, 2L);
+        assertThat(wrapper.getParamNameValuePairs()).containsValue(1L).containsValue(2L);
     }
 
     @Test

@@ -24,6 +24,8 @@ import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
@@ -57,14 +59,17 @@ class InstanceHeaderFilterTest {
         filter.doFilter(new MockHttpServletRequest("GET", "/"), successResponse,
             new MockFilterChain());
         assertThatThrownBy(() -> filter.doFilter(new MockHttpServletRequest("GET", "/system/user"),
-            errorResponse, (request, response) -> {
-                ((HttpServletResponse) response).setStatus(403);
-                throw new IllegalStateException("forbidden");
-            })).isInstanceOf(IllegalStateException.class);
+            errorResponse, InstanceHeaderFilterTest::rejectForbidden))
+            .isInstanceOf(IllegalStateException.class);
 
         String instanceId = successResponse.getHeader(InstanceHeaderFilter.HEADER_NAME);
         assertThat(instanceId).isNotBlank();
         assertThat(errorResponse.getHeader(InstanceHeaderFilter.HEADER_NAME))
             .isEqualTo(instanceId);
+    }
+
+    private static void rejectForbidden(ServletRequest request, ServletResponse response) {
+        ((HttpServletResponse) response).setStatus(403);
+        throw new IllegalStateException("forbidden");
     }
 }

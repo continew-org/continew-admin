@@ -119,8 +119,8 @@ class TwoInstanceRevocationApiTest extends L3FixtureSupport {
             assertUnauthorizedOn(asToken(bToken).get(USER_INFO_PATH), firstInstanceId, "第一实例");
 
             // 撤销 B 后，管理员在两个实例的上下文仍归属自身，不与已撤销用户串用
-            assertContextIsolationOn(secondBaseUrl, firstInstanceId, secondInstanceId, aToken,
-                bToken, aId, userId, username, "会话撤销后");
+            assertAdminContextIsolationOn(secondBaseUrl, firstInstanceId, secondInstanceId, aToken,
+                aId, "会话撤销后");
         } finally {
             if (bToken != null) {
                 logoutQuietly(bToken, bCookies);
@@ -201,6 +201,17 @@ class TwoInstanceRevocationApiTest extends L3FixtureSupport {
             secondInstanceId, userId, username, stage + "第二实例 B 自读");
         assertOwnerOn(userInfo(aToken), firstInstanceId, aId, USERNAME,
             stage + "第一实例 A 自读");
+        assertOwnerOn(asTokenOn(secondBaseUrl, aToken, DEFAULT_TENANT_ID).get(USER_INFO_PATH),
+            secondInstanceId, aId, USERNAME, stage + "第二实例 A 自读");
+    }
+
+    private void assertAdminContextIsolationOn(String secondBaseUrl,
+        String firstInstanceId,
+        String secondInstanceId,
+        String aToken,
+        Long aId,
+        String stage) {
+        assertOwnerOn(userInfo(aToken), firstInstanceId, aId, USERNAME, stage + "第一实例 A 自读");
         assertOwnerOn(asTokenOn(secondBaseUrl, aToken, DEFAULT_TENANT_ID).get(USER_INFO_PATH),
             secondInstanceId, aId, USERNAME, stage + "第二实例 A 自读");
     }
