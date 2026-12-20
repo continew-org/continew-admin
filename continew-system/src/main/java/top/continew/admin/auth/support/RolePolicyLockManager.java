@@ -46,7 +46,19 @@ public class RolePolicyLockManager {
      * @return 认证策略锁
      */
     public AuthPolicyLock lock(Long roleId) {
+        return this.lock(roleId, LOCK_WAIT_MILLIS);
+    }
+
+    /**
+     * 按指定等待时长获取角色策略写锁
+     *
+     * @param roleId     角色 ID
+     * @param waitMillis 最大等待时长（毫秒）
+     * @return 认证策略锁
+     * @since 5.0.0
+     */
+    public AuthPolicyLock lock(Long roleId, long waitMillis) {
         return AuthPolicyLock.acquire(redissonClient.getLock(ROLE_POLICY_LOCK_PREFIX + roleId),
-            LOCK_WAIT_MILLIS);
+            waitMillis);
     }
 }

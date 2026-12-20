@@ -16,6 +16,8 @@
 
 package top.continew.admin.system.api;
 
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -120,5 +122,43 @@ class TenantDataApiClearTest {
         verify(roleDataFieldMapper, times(1)).delete(any());
         verify(dataRuleConditionMapper, times(1)).delete(any());
         verify(dataRuleMapper, times(1)).delete(any());
+    }
+
+    @Test
+    void shouldContinueKickoutRemainingUsersWhenFirstKickoutFails() {
+        FileService fileService = mock(FileService.class);
+        when(fileService.list()).thenReturn(List.of());
+        UserMapper userMapper = mock(UserMapper.class);
+        when(userMapper.selectIdsByTenantId(any())).thenReturn(List.of(1L, 2L));
+        SessionInvalidationService sessionInvalidationService = mock(
+            SessionInvalidationService.class);
+        TenantDataApiForSystemImpl api = new TenantDataApiForSystemImpl(
+            mock(PackageMenuApi.class), mock(TenantApi.class), mock(UserRoleService.class),
+            fileService, mock(RoleMenuService.class), mock(DeptMapper.class),
+            mock(RoleMapper.class), mock(RoleMenuMapper.class), mock(DataRuleMapper.class),
+            mock(DataRuleConditionMapper.class), mock(RoleDataRuleMapper.class),
+            mock(RoleDataFieldMapper.class), mock(LogMapper.class), mock(MessageMapper.class),
+            mock(MessageLogMapper.class), mock(NoticeMapper.class), mock(RoleDeptMapper.class),
+            userMapper, mock(UserPasswordHistoryMapper.class), mock(UserRoleMapper.class),
+            mock(UserSocialMapper.class), sessionInvalidationService);
+        IllegalStateException kickoutFailure = new IllegalStateException("kickout failed");
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<TenantContextHolder> tenantContextHolder =
+            mockStatic(TenantContextHolder.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantContextHolder.when(TenantContextHolder::getTenantId).thenReturn(0L);
+            stpUtil.when(() -> StpUtil.kickout(1L)).thenThrow(kickoutFailure);
+
+            api.clear();
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(TransactionSynchronization::afterCommit));
+
+            assertSame(kickoutFailure, thrown);
+            stpUtil.verify(() -> StpUtil.kickout(2L));
+            verify(sessionInvalidationService).invalidateTenant(0L);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 }

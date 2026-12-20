@@ -43,9 +43,6 @@ import top.continew.starter.web.annotation.EnableGlobalResponse;
 import top.continew.starter.web.model.R;
 import top.nextdoc4j.core.configuration.NextDoc4jProperties;
 
-import jakarta.servlet.http.HttpServletResponse;
-import java.util.UUID;
-
 /**
  * 启动程序
  *
@@ -64,8 +61,6 @@ import java.util.UUID;
 @MapperScan(basePackages = {"top.continew.admin.**.mapper"})
 public class ContiNewAdminApplication implements ApplicationRunner {
 
-    private static final String INSTANCE_ID = UUID.randomUUID().toString();
-
     private final ApplicationProperties applicationProperties;
     private final ServerProperties serverProperties;
 
@@ -79,14 +74,12 @@ public class ContiNewAdminApplication implements ApplicationRunner {
     /**
      * 应用信息
      *
-     * @param response 响应对象
      * @return 应用信息
      */
     @Hidden
     @SaIgnore
     @GetMapping("/")
-    public R index(HttpServletResponse response) {
-        response.setHeader("X-Instance-Id", INSTANCE_ID);
+    public R index() {
         return R.ok(applicationProperties);
     }
 

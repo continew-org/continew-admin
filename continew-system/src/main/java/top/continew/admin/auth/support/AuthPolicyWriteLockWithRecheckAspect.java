@@ -44,6 +44,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 认证策略写锁（锁后复核目标集合）切面
@@ -62,6 +63,7 @@ import java.util.Set;
 public class AuthPolicyWriteLockWithRecheckAspect {
 
     private static final int MAX_ATTEMPTS = 8;
+    private static final long LOCK_WAIT_TIMEOUT_MILLIS = 5000L;
 
     private final RefreshSessionStore refreshSessionStore;
     private final ApplicationContext applicationContext;
@@ -93,14 +95,17 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         List<AuthPolicyLockTarget> targets = normalize(resolver.resolve(args));
         List<AuthPolicyLock> roleLocks = List.of();
         List<AuthPolicyLock> policyLocks = List.of();
+        long deadlineNanos =
+            System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LOCK_WAIT_TIMEOUT_MILLIS);
         try {
             for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-                roleLocks = this.acquireRoles(roleIds);
-                policyLocks = this.acquire(targets);
+                roleLocks = this.acquireRoles(roleIds, deadlineNanos);
+                policyLocks = this.acquire(targets, deadlineNanos);
                 List<Long> currentRoleIds = normalizeRoleIds(roleResolver.resolve(args));
                 List<AuthPolicyLockTarget> current = normalize(resolver.resolve(args));
+                Set<Long> lockedRoleIds = new HashSet<>(roleIds);
                 Set<AuthPolicyLockTarget> lockedTargets = new HashSet<>(targets);
-                if (roleIds.containsAll(currentRoleIds) && lockedTargets
+                if (lockedRoleIds.containsAll(currentRoleIds) && lockedTargets
                     .containsAll(current)) {
                     return joinPoint.proceed();
                 }
@@ -157,11 +162,12 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         return roleIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
     }
 
-    private List<AuthPolicyLock> acquireRoles(List<Long> roleIds) {
+    private List<AuthPolicyLock> acquireRoles(List<Long> roleIds, long deadlineNanos) {
         List<AuthPolicyLock> locks = new ArrayList<>(roleIds.size());
         try {
             for (Long roleId : roleIds) {
-                locks.add(rolePolicyLockManager.lock(roleId));
+                locks.add(rolePolicyLockManager.lock(roleId,
+                    remainingWaitMillis(deadlineNanos)));
             }
             return locks;
         } catch (RuntimeException e) {
@@ -170,10 +176,14 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         }
     }
 
-    private List<AuthPolicyLock> acquire(List<AuthPolicyLockTarget> targets) {
+    private List<AuthPolicyLock> acquire(List<AuthPolicyLockTarget> targets,
+        long deadlineNanos) {
         List<AuthPolicyLock> locks = new ArrayList<>(targets.size());
         try {
             for (AuthPolicyLockTarget target : targets) {
+                if (remainingWaitMillis(deadlineNanos) <= 0) {
+                    throw RefreshTokenException.tooManyRequests("获取认证策略写锁超时，请稍后重试");
+                }
                 locks.add(this.lock(target));
             }
             return locks;
@@ -181,6 +191,14 @@ public class AuthPolicyWriteLockWithRecheckAspect {
             this.release(locks);
             throw e;
         }
+    }
+
+    private static long remainingWaitMillis(long deadlineNanos) {
+        long remaining = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+        if (remaining <= 0) {
+            throw RefreshTokenException.tooManyRequests("获取认证策略写锁超时，请稍后重试");
+        }
+        return remaining;
     }
 
     private AuthPolicyLock lock(AuthPolicyLockTarget target) {

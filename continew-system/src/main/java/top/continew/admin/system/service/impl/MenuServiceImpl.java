@@ -38,6 +38,7 @@ import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.enums.MenuTypeEnum;
 import top.continew.admin.system.mapper.MenuMapper;
+import top.continew.admin.system.model.dto.UserPermissionDTO;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.query.MenuQuery;
 import top.continew.admin.system.model.req.MenuReq;
@@ -53,7 +54,10 @@ import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -167,6 +171,19 @@ public class MenuServiceImpl
     @Override
     public Set<String> listPermissionByUserId(Long userId) {
         return baseMapper.selectPermissionByUserId(userId);
+    }
+
+    @Override
+    public Map<Long, Set<String>> listPermissionsByUserIds(Collection<Long> userIds) {
+        if (CollUtil.isEmpty(userIds)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Set<String>> permissions = new HashMap<>();
+        for (UserPermissionDTO dto : baseMapper.selectPermissionsByUserIds(userIds)) {
+            permissions.computeIfAbsent(dto.getUserId(), key -> new HashSet<>())
+                .add(dto.getPermission());
+        }
+        return permissions;
     }
 
     @Override

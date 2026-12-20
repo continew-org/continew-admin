@@ -73,7 +73,7 @@ canonical_url() {
         printf '%s\n' "$url"
         return 0
     fi
-    scheme="${BASH_REMATCH[1],,}"
+    scheme="$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')"
     authority="${BASH_REMATCH[2]}"
     path="${BASH_REMATCH[3]:-}"
     if [[ "$authority" =~ ^\[(.+)\]:([0-9]+)$ ]]; then
@@ -89,7 +89,7 @@ canonical_url() {
         host="$authority"
         port=""
     fi
-    host="${host,,}"
+    host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')"
     case "$host" in
         localhost|127.0.0.1|::1) host="127.0.0.1" ;;
     esac
@@ -189,21 +189,19 @@ if [[ -n "$LOCAL_PORT" && "$BASE_URL" == "http://127.0.0.1:${LOCAL_PORT}" ]]; th
     fi
 fi
 
-SECOND_BASE_URL="${API_BASE_URL_2:-}"
-if [[ -z "$SECOND_BASE_URL" ]]; then
-    if [[ "$IS_LOCAL_TARGET" == true ]]; then
-        APP_PORT_2="$LOCAL_APP_PORT_2"
-        if [[ -z "$APP_PORT_2" ]]; then
-            echo "错误：$PORTS_FILE 缺少 APP_PORT_2，无法推导第二实例地址；请重新执行 scripts/test/up.sh 或显式设置 API_BASE_URL_2" >&2
-            exit 1
-        fi
-        SECOND_BASE_URL="http://127.0.0.1:${APP_PORT_2}"
-    else
-        echo "错误：测试目标不是脚本管理的本地实例，必须显式设置 API_BASE_URL_2 指向第二实例" >&2
+SECOND_BASE_URL="$(normalize_url "${API_BASE_URL_2:-}")"
+if [[ "$IS_LOCAL_TARGET" == true ]]; then
+    LOCAL_SECOND_BASE_URL="http://127.0.0.1:${LOCAL_APP_PORT_2}"
+    if [[ -n "$SECOND_BASE_URL" \
+        && "$(canonical_url "$SECOND_BASE_URL")" != "$(canonical_url "$LOCAL_SECOND_BASE_URL")" ]]; then
+        echo "错误：本地目标已由 scripts/test/up.sh 管理，API_BASE_URL_2 必须指向本地第二实例（$LOCAL_SECOND_BASE_URL），当前为 $SECOND_BASE_URL" >&2
         exit 1
     fi
+    SECOND_BASE_URL="$LOCAL_SECOND_BASE_URL"
+elif [[ -z "$SECOND_BASE_URL" ]]; then
+    echo "错误：测试目标不是脚本管理的本地实例，必须显式设置 API_BASE_URL_2 指向第二实例" >&2
+    exit 1
 fi
-SECOND_BASE_URL="$(normalize_url "$SECOND_BASE_URL")"
 if [[ -z "$SECOND_BASE_URL" ]]; then
     echo "错误：第二实例地址不能为空" >&2
     exit 1

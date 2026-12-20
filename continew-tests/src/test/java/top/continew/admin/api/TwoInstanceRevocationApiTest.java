@@ -38,7 +38,8 @@ import java.util.Map;
  * 先在第二实例预热角色路由缓存，撤权后在第二实例直接使用原 token 请求：角色权限撤销应
  * 立即按新边界拒绝（403）且路由不再返回已撤销菜单，用户会话撤销后原 token 立即失效
  * （401）；撤权前后在两个实例交替自读均保持各自属主，不共用或污染上下文。不重新登录，
- * 也不在撤权后先请求第一实例做缓存热身。
+ * 也不在撤权后先请求第一实例做缓存热身。业务请求显式指定目标实例，所有断言响应都核对
+ * {@code X-Instance-Id}，确认请求确实落在预期实例。
  * </p>
  *
  * @author Charles7c
@@ -57,19 +58,10 @@ class TwoInstanceRevocationApiTest extends L3FixtureSupport {
     void revocationAndContextBoundariesHoldAcrossInstancesWithoutRelogin() {
         String firstBaseUrl = normalizeBaseUrl(BASE_URL);
         String secondBaseUrl = normalizeBaseUrl(SECOND_BASE_URL);
-        Assertions.assertFalse(firstBaseUrl.isBlank(), "第一实例地址不能为空");
-        Assertions.assertFalse(secondBaseUrl.isBlank(),
-            "第二实例地址未配置，请显式设置 API_BASE_URL_2 或通过 scripts/test/api-smoke.sh 运行");
-        Assertions.assertNotEquals(canonicalBaseUrl(firstBaseUrl),
-            canonicalBaseUrl(secondBaseUrl), "第一实例与第二实例地址不能相同，两个地址必须指向不同应用实例");
+        assertDistinctBaseUrls(firstBaseUrl, secondBaseUrl);
         String firstInstanceId = instanceId(firstBaseUrl);
         String secondInstanceId = instanceId(secondBaseUrl);
-        Assertions.assertFalse(firstInstanceId.isBlank(),
-            "第一实例未返回 X-Instance-Id，无法确认目标为应用实例");
-        Assertions.assertFalse(secondInstanceId.isBlank(),
-            "第二实例未返回 X-Instance-Id，无法确认目标为应用实例");
-        Assertions.assertNotEquals(firstInstanceId, secondInstanceId,
-            "第一实例与第二实例实际为同一应用实例，请检查端口映射与地址配置");
+        assertDistinctInstances(firstInstanceId, secondInstanceId);
 
         long timestamp = System.currentTimeMillis();
         String roleCode = "qa_two_" + timestamp;
@@ -93,52 +85,26 @@ class TwoInstanceRevocationApiTest extends L3FixtureSupport {
             // 正向锚点：授权后第二实例首次接收该令牌即按新权限放行，并验证两实例上下文不串用
             updateRolePermission(roleId,
                 List.of(2000L, MENU_ID_MONITOR_LOG_DIR, MENU_ID_MONITOR_LOG_LIST));
-            Response grantedOnSecond = asTokenOn(secondBaseUrl, bToken, DEFAULT_TENANT_ID)
-                .get(LOG_PATH + "?page=1&size=10");
-            assertBizOk(grantedOnSecond);
-            Response routeBeforeRevoke =
-                asTokenOn(secondBaseUrl, bToken, DEFAULT_TENANT_ID).get(USER_ROUTE_PATH);
-            assertBizOk(routeBeforeRevoke);
-            Assertions.assertTrue(routePaths(routeBeforeRevoke).contains("/monitor/log"),
-                "授权后第二实例路由应包含已授予的监控日志菜单");
-            assertOwner(userInfo(bToken), userId, username, "授权后第一实例 B 自读");
-            assertOwner(asTokenOn(secondBaseUrl, bToken, DEFAULT_TENANT_ID).get(USER_INFO_PATH),
-                userId, username, "授权后第二实例 B 自读");
-            assertOwner(userInfo(aToken), aId, USERNAME, "授权后第一实例 A 自读");
-            assertOwner(asTokenOn(secondBaseUrl, aToken, DEFAULT_TENANT_ID).get(USER_INFO_PATH),
-                aId, USERNAME, "授权后第二实例 A 自读");
+            assertGrantedOnSecond(secondBaseUrl, secondInstanceId, bToken, "授权后");
+            assertContextIsolationOn(secondBaseUrl, firstInstanceId, secondInstanceId, aToken,
+                bToken, aId, userId, username, "授权后");
 
             // 撤销角色权限：不重登、不回第一实例热身，原 token 直接在第二实例被新边界拒绝
             updateRolePermission(roleId, List.of());
             Response revokedPermissionOnSecond =
                 asTokenOn(secondBaseUrl, bToken, DEFAULT_TENANT_ID).get(LOG_PATH);
-            assertForbidden(revokedPermissionOnSecond, "角色权限撤销后第二实例业务码应为 403");
-            assertOwner(userInfo(bToken), userId, username, "权限撤销后第一实例 B 仍可自读");
-            assertOwner(asTokenOn(secondBaseUrl, bToken, DEFAULT_TENANT_ID).get(USER_INFO_PATH),
-                userId, username, "权限撤销后第二实例 B 仍可自读");
-            assertOwner(userInfo(aToken), aId, USERNAME, "权限撤销后第一实例 A 自读");
-            assertOwner(asTokenOn(secondBaseUrl, aToken, DEFAULT_TENANT_ID).get(USER_INFO_PATH),
-                aId, USERNAME, "权限撤销后第二实例 A 自读");
+            assertForbiddenOn(revokedPermissionOnSecond, secondInstanceId,
+                "角色权限撤销后第二实例业务码应为 403");
+            assertContextIsolationOn(secondBaseUrl, firstInstanceId, secondInstanceId, aToken,
+                bToken, aId, userId, username, "权限撤销后");
 
             // 重新授权并在第二实例预热路由缓存，随后再次撤销：该撤权后的路由请求是第二实例
             // 首个撤权后请求，不回第一实例热身、不轮询重试，必须直接返回空菜单
             updateRolePermission(roleId,
                 List.of(2000L, MENU_ID_MONITOR_LOG_DIR, MENU_ID_MONITOR_LOG_LIST));
-            Response routeBeforeSecondRevoke =
-                asTokenOn(secondBaseUrl, bToken, DEFAULT_TENANT_ID).get(USER_ROUTE_PATH);
-            assertBizOk(routeBeforeSecondRevoke);
-            Assertions.assertTrue(routePaths(routeBeforeSecondRevoke).contains("/monitor/log"),
-                "重新授权并预热后第二实例路由应包含监控日志菜单");
+            assertRouteContains(secondBaseUrl, secondInstanceId, bToken, "重新授权并预热后");
             updateRolePermission(roleId, List.of());
-            Response routeAfterSecondRevoke =
-                asTokenOn(secondBaseUrl, bToken, DEFAULT_TENANT_ID).get(USER_ROUTE_PATH);
-            assertBizOk(routeAfterSecondRevoke);
-            Assertions.assertEquals(List.of(),
-                routeAfterSecondRevoke.jsonPath().getList("data"),
-                "角色权限撤销后第二实例首个撤权后路由请求应直接返回空菜单，响应体：" + sanitize(
-                    routeAfterSecondRevoke.getBody().asString()));
-            Assertions.assertFalse(routePaths(routeAfterSecondRevoke).contains("/monitor/log"),
-                "角色权限撤销后第二实例路由不应再返回已撤销菜单");
+            assertRouteRevokedOnSecond(secondBaseUrl, secondInstanceId, bToken);
 
             // 重置密码撤销全部会话：原 token 在第二实例与第一实例均立即失效
             Map<String, Object> resetBody =
@@ -146,18 +112,15 @@ class TwoInstanceRevocationApiTest extends L3FixtureSupport {
             Response resetResp = givenAuth().contentType(ContentType.JSON)
                 .body(resetBody)
                 .patch(USER_PATH + "/" + userId + "/password");
-            assertBizOk(resetResp);
-
-            Response revokedSessionOnSecond =
-                asTokenOn(secondBaseUrl, bToken, DEFAULT_TENANT_ID).get(USER_INFO_PATH);
-            assertUnauthorized(revokedSessionOnSecond, "第二实例");
-            Response revokedSessionOnFirst = asToken(bToken).get(USER_INFO_PATH);
-            assertUnauthorized(revokedSessionOnFirst, "第一实例");
+            assertBizOkOn(resetResp, firstInstanceId, "重置密码");
+            assertUnauthorizedOn(
+                asTokenOn(secondBaseUrl, bToken, DEFAULT_TENANT_ID).get(USER_INFO_PATH),
+                secondInstanceId, "第二实例");
+            assertUnauthorizedOn(asToken(bToken).get(USER_INFO_PATH), firstInstanceId, "第一实例");
 
             // 撤销 B 后，管理员在两个实例的上下文仍归属自身，不与已撤销用户串用
-            assertOwner(userInfo(aToken), aId, USERNAME, "会话撤销后第一实例 A 自读");
-            assertOwner(asTokenOn(secondBaseUrl, aToken, DEFAULT_TENANT_ID).get(USER_INFO_PATH),
-                aId, USERNAME, "会话撤销后第二实例 A 自读");
+            assertContextIsolationOn(secondBaseUrl, firstInstanceId, secondInstanceId, aToken,
+                bToken, aId, userId, username, "会话撤销后");
         } finally {
             if (bToken != null) {
                 logoutQuietly(bToken, bCookies);
@@ -170,6 +133,121 @@ class TwoInstanceRevocationApiTest extends L3FixtureSupport {
                 deleteIgnoringFailure(ROLE_PATH, Map.of("ids", List.of(roleId)));
             }
         }
+    }
+
+    private void assertDistinctBaseUrls(String firstBaseUrl, String secondBaseUrl) {
+        Assertions.assertFalse(firstBaseUrl.isBlank(), "第一实例地址不能为空");
+        Assertions.assertFalse(secondBaseUrl.isBlank(),
+            "第二实例地址未配置，请显式设置 API_BASE_URL_2 或通过 scripts/test/api-smoke.sh 运行");
+        Assertions.assertNotEquals(canonicalBaseUrl(firstBaseUrl),
+            canonicalBaseUrl(secondBaseUrl), "第一实例与第二实例地址不能相同，两个地址必须指向不同应用实例");
+    }
+
+    private void assertDistinctInstances(String firstInstanceId, String secondInstanceId) {
+        Assertions.assertFalse(firstInstanceId.isBlank(),
+            "第一实例未返回 X-Instance-Id，无法确认目标为应用实例");
+        Assertions.assertFalse(secondInstanceId.isBlank(),
+            "第二实例未返回 X-Instance-Id，无法确认目标为应用实例");
+        Assertions.assertNotEquals(firstInstanceId, secondInstanceId,
+            "第一实例与第二实例实际为同一应用实例，请检查端口映射与地址配置");
+    }
+
+    private void assertGrantedOnSecond(String secondBaseUrl,
+        String secondInstanceId,
+        String token,
+        String stage) {
+        Response logResp = asTokenOn(secondBaseUrl, token, DEFAULT_TENANT_ID)
+            .get(LOG_PATH + "?page=1&size=10");
+        assertBizOkOn(logResp, secondInstanceId, stage + "第二实例监控日志访问");
+        assertRouteContains(secondBaseUrl, secondInstanceId, token, stage);
+    }
+
+    private void assertRouteContains(String secondBaseUrl,
+        String secondInstanceId,
+        String token,
+        String stage) {
+        Response routeResp = asTokenOn(secondBaseUrl, token, DEFAULT_TENANT_ID)
+            .get(USER_ROUTE_PATH);
+        assertBizOkOn(routeResp, secondInstanceId, stage + "第二实例路由");
+        Assertions.assertTrue(routePaths(routeResp).contains("/monitor/log"),
+            stage + "第二实例路由应包含已授予的监控日志菜单");
+    }
+
+    private void assertRouteRevokedOnSecond(String secondBaseUrl,
+        String secondInstanceId,
+        String token) {
+        Response routeResp = asTokenOn(secondBaseUrl, token, DEFAULT_TENANT_ID)
+            .get(USER_ROUTE_PATH);
+        assertBizOkOn(routeResp, secondInstanceId, "角色权限撤销后第二实例路由");
+        Assertions.assertEquals(List.of(), routeResp.jsonPath().getList("data"),
+            "角色权限撤销后第二实例首个撤权后路由请求应直接返回空菜单，响应体：" + sanitize(routeResp
+                .getBody().asString()));
+        Assertions.assertFalse(routePaths(routeResp).contains("/monitor/log"),
+            "角色权限撤销后第二实例路由不应再返回已撤销菜单");
+    }
+
+    private void assertContextIsolationOn(String secondBaseUrl,
+        String firstInstanceId,
+        String secondInstanceId,
+        String aToken,
+        String bToken,
+        Long aId,
+        Long userId,
+        String username,
+        String stage) {
+        assertOwnerOn(userInfo(bToken), firstInstanceId, userId, username,
+            stage + "第一实例 B 自读");
+        assertOwnerOn(asTokenOn(secondBaseUrl, bToken, DEFAULT_TENANT_ID).get(USER_INFO_PATH),
+            secondInstanceId, userId, username, stage + "第二实例 B 自读");
+        assertOwnerOn(userInfo(aToken), firstInstanceId, aId, USERNAME,
+            stage + "第一实例 A 自读");
+        assertOwnerOn(asTokenOn(secondBaseUrl, aToken, DEFAULT_TENANT_ID).get(USER_INFO_PATH),
+            secondInstanceId, aId, USERNAME, stage + "第二实例 A 自读");
+    }
+
+    private void assertOwnerOn(Response response,
+        String expectedInstanceId,
+        Long expectedId,
+        String expectedUsername,
+        String stage) {
+        assertInstanceHeader(response, expectedInstanceId, stage);
+        assertOwner(response, expectedId, expectedUsername, stage);
+    }
+
+    private void assertBizOkOn(Response response, String expectedInstanceId, String stage) {
+        assertInstanceHeader(response, expectedInstanceId, stage);
+        assertBizOk(response);
+    }
+
+    private void assertForbiddenOn(Response response,
+        String expectedInstanceId,
+        String codeMessage) {
+        assertInstanceHeader(response, expectedInstanceId, codeMessage);
+        Assertions.assertEquals(403, response.statusCode(),
+            "角色权限撤销后第二实例应拒绝原 token 越权访问，响应体：" + sanitize(response.getBody()
+                .asString()));
+        Assertions.assertEquals("403", response.jsonPath().getString("code"), codeMessage);
+    }
+
+    private void assertUnauthorizedOn(Response response,
+        String expectedInstanceId,
+        String instanceLabel) {
+        assertInstanceHeader(response, expectedInstanceId, "会话撤销后" + instanceLabel);
+        Assertions.assertEquals(401, response.statusCode(),
+            "会话撤销后" + instanceLabel + "原 token 应立即 401，响应体：" + sanitize(response
+                .getBody().asString()));
+        Assertions.assertEquals("401", response.jsonPath().getString("code"),
+            "会话撤销后" + instanceLabel + "业务码应为 401");
+    }
+
+    private void assertInstanceHeader(Response response,
+        String expectedInstanceId,
+        String stage) {
+        String actual = response.getHeader("X-Instance-Id");
+        String normalized = actual == null ? "" : actual.trim();
+        Assertions.assertEquals(expectedInstanceId, normalized,
+            stage + "：响应未来自预期实例（期望 " + expectedInstanceId + "），响应体：" + sanitize(response
+                .getBody().asString()));
     }
 
     private static String normalizeBaseUrl(String raw) {
@@ -216,23 +294,15 @@ class TwoInstanceRevocationApiTest extends L3FixtureSupport {
 
     private String instanceId(String baseUrl) {
         Response response = givenAt(baseUrl).get("/");
+        Assertions.assertEquals(200, response.statusCode(),
+            "实例探测请求失败，地址：" + baseUrl + "，HTTP " + response.statusCode() + "，响应体：" + sanitize(
+                response.getBody().asString()));
+        assertBizOk(response);
         String instanceId = response.getHeader("X-Instance-Id");
-        return instanceId == null ? "" : instanceId.trim();
-    }
-
-    private void assertForbidden(Response response, String codeMessage) {
-        Assertions.assertEquals(403, response.statusCode(),
-            "角色权限撤销后第二实例应拒绝原 token 越权访问，响应体：" + sanitize(response.getBody()
-                .asString()));
-        Assertions.assertEquals("403", response.jsonPath().getString("code"), codeMessage);
-    }
-
-    private void assertUnauthorized(Response response, String instanceLabel) {
-        Assertions.assertEquals(401, response.statusCode(),
-            "会话撤销后" + instanceLabel + "原 token 应立即 401，响应体：" + sanitize(response
+        Assertions.assertFalse(instanceId == null || instanceId.isBlank(),
+            "实例探测响应未返回 X-Instance-Id，地址：" + baseUrl + "，响应体：" + sanitize(response
                 .getBody().asString()));
-        Assertions.assertEquals("401", response.jsonPath().getString("code"),
-            "会话撤销后" + instanceLabel + "业务码应为 401");
+        return instanceId.trim();
     }
 
     private List<String> routePaths(Response response) {

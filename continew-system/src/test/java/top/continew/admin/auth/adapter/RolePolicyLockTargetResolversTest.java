@@ -20,14 +20,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import top.continew.admin.system.mapper.UserRoleMapper;
 import top.continew.admin.system.model.entity.UserRoleDO;
 import top.continew.admin.system.model.req.user.UserReq;
@@ -74,7 +78,7 @@ class RolePolicyLockTargetResolversTest {
             new UserRoleRowPolicyLockTargetResolver(mapper);
 
         assertThat(resolver.resolve(new Object[] {List.of(101L, 102L, 103L)}))
-            .containsOnly(3L, 5L);
+            .containsExactlyInAnyOrder(3L, 5L);
     }
 
     @Test
@@ -110,12 +114,20 @@ class RolePolicyLockTargetResolversTest {
         UserReq req = new UserReq();
         req.setRoleIds(Arrays.asList(5L, 7L, null));
 
-        assertThat(resolver.resolve(new Object[] {req, 2L})).containsOnly(3L, 5L, 7L);
+        assertThat(resolver.resolve(new Object[] {req, 2L})).containsExactlyInAnyOrder(3L, 5L, 7L);
 
         UserRoleUpdateReq roleUpdateReq = new UserRoleUpdateReq();
         roleUpdateReq.setRoleIds(List.of(8L));
         assertThat(resolver.resolve(new Object[] {roleUpdateReq, 2L}))
-            .containsOnly(3L, 5L, 8L);
+            .containsExactlyInAnyOrder(3L, 5L, 8L);
+        ArgumentCaptor<LambdaQueryWrapper<UserRoleDO>> captor = ArgumentCaptor
+            .forClass(LambdaQueryWrapper.class);
+        verify(mapper, times(2)).selectList(captor.capture());
+        assertThat(captor.getAllValues()).allSatisfy(wrapper -> {
+            assertThat(wrapper.getSqlSelect()).contains("role_id");
+            assertThat(wrapper.getSqlSegment()).contains("user_id");
+            assertThat(wrapper.getParamNameValuePairs().values()).contains(2L);
+        });
     }
 
     @Test
@@ -127,7 +139,14 @@ class RolePolicyLockTargetResolversTest {
             new UserRoleChangePolicyLockTargetResolver(mapper);
 
         assertThat(resolver.resolve(new Object[] {Arrays.asList(1L, 2L, null)}))
-            .containsOnly(3L, 7L);
+            .containsExactlyInAnyOrder(3L, 7L);
+        ArgumentCaptor<LambdaQueryWrapper<UserRoleDO>> captor = ArgumentCaptor
+            .forClass(LambdaQueryWrapper.class);
+        verify(mapper).selectList(captor.capture());
+        LambdaQueryWrapper<UserRoleDO> wrapper = captor.getValue();
+        assertThat(wrapper.getSqlSelect()).contains("role_id");
+        assertThat(wrapper.getSqlSegment()).contains("user_id");
+        assertThat(wrapper.getParamNameValuePairs().values()).contains(1L, 2L);
     }
 
     @Test
@@ -146,9 +165,11 @@ class RolePolicyLockTargetResolversTest {
         UserRoleChangePolicyLockTargetResolver resolver =
             new UserRoleChangePolicyLockTargetResolver(mapper);
 
-        assertThatThrownBy(() -> resolver.resolve(new Object[] {new UserReq()}))
+        Object[] missingUserArgs = {new UserReq()};
+        Object[] invalidUserArgs = {new UserReq(), "2"};
+        assertThatThrownBy(() -> resolver.resolve(missingUserArgs))
             .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> resolver.resolve(new Object[] {new UserReq(), "2"}))
+        assertThatThrownBy(() -> resolver.resolve(invalidUserArgs))
             .isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(mapper);
     }

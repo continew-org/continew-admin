@@ -16,17 +16,20 @@
 
 package top.continew.admin.tenant.service.impl;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -48,6 +51,7 @@ import top.continew.admin.common.api.tenant.TenantDataApi;
 import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.enums.RoleCodeEnum;
+import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.tenant.mapper.TenantMapper;
 import top.continew.admin.tenant.model.entity.TenantDO;
 import top.continew.admin.tenant.service.PackageMenuService;
@@ -58,6 +62,8 @@ import top.continew.starter.core.util.SpringUtils;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 套餐菜单变更同步租户角色菜单的测试。
@@ -74,6 +80,7 @@ class TenantServiceImplUpdateTenantMenuTest {
 
     private RoleMenuApi roleMenuApi;
     private RoleApi roleApi;
+    private TenantDataApi tenantDataApi;
     private TenantServiceImpl tenantService;
     private MockedStatic<SpringUtils> springUtilsMock;
 
@@ -83,6 +90,7 @@ class TenantServiceImplUpdateTenantMenuTest {
         springUtilsMock = mockStatic(SpringUtils.class);
         roleMenuApi = mock(RoleMenuApi.class);
         roleApi = mock(RoleApi.class);
+        tenantDataApi = mock(TenantDataApi.class);
         tenantService = buildService();
         TenantMapper tenantMapper = mock(TenantMapper.class);
         LambdaQueryChainWrapper<TenantDO> chain = mockChain();
@@ -102,10 +110,10 @@ class TenantServiceImplUpdateTenantMenuTest {
     }
 
     private TenantServiceImpl buildService() {
-        // 构造期读取 Spring 上下文中的 TenantDataApi，单测环境置空
+        // 构造期读取 Spring 上下文中的 TenantDataApi
         try (MockedStatic<SpringUtil> springUtil = mockStatic(SpringUtil.class)) {
             springUtil.when(() -> SpringUtil.getBeansOfType(TenantDataApi.class))
-                .thenReturn(Map.of());
+                .thenReturn(Map.of("tenantDataApi", tenantDataApi));
             return new TenantServiceImpl(mock(TenantExtensionProperties.class),
                 mock(PackageService.class),
                 mock(PackageMenuService.class),
@@ -215,7 +223,8 @@ class TenantServiceImplUpdateTenantMenuTest {
             RuntimeException thrown = assertThrows(RuntimeException.class,
                 TenantServiceImplUpdateTenantMenuTest::triggerAfterCommitCallbacks);
             assertSame(cacheFailure, thrown);
-            assertTrue(thrown.getSuppressed().length >= 1);
+            assertEquals(1, thrown.getSuppressed().length);
+            assertSame(refreshFailure, thrown.getSuppressed()[0]);
             verify(roleApi).updateUserContext(1L);
             verify(roleApi).updateUserContext(TENANT_ADMIN_ROLE_ID);
         }
@@ -224,6 +233,60 @@ class TenantServiceImplUpdateTenantMenuTest {
     private static void triggerAfterCommitCallbacks() {
         TransactionSynchronizationManager.getSynchronizations()
             .forEach(TransactionSynchronization::afterCommit);
+    }
+
+    @Test
+    void shouldRefreshTenantAdminRoleOnceWhenAlsoAffectedByMenuDeletion() {
+        when(roleMenuApi.listRoleIdByNotInMenuIds(NEW_MENU_IDS))
+            .thenReturn(Set.of(TENANT_ADMIN_ROLE_ID, 1L));
+        when(roleApi.getIdByCode(RoleCodeEnum.TENANT_ADMIN.getCode()))
+            .thenReturn(TENANT_ADMIN_ROLE_ID);
+        try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class)) {
+            tenantService.updateTenantMenu(NEW_MENU_IDS, PACKAGE_ID);
+        }
+
+        verify(roleApi, times(1)).updateUserContext(TENANT_ADMIN_ROLE_ID);
+        verify(roleApi).updateUserContext(1L);
+    }
+
+    @Test
+    void shouldContinueOtherTenantsAndMenuCallbacksWhenFirstTenantKickoutFails() {
+        TenantMapper tenantMapper = mock(TenantMapper.class);
+        LambdaQueryChainWrapper<TenantDO> chain = mockChain();
+        when(tenantMapper.lambdaQuery()).thenReturn(chain);
+        TenantDO firstTenant = new TenantDO();
+        firstTenant.setId(10L);
+        TenantDO secondTenant = new TenantDO();
+        secondTenant.setId(20L);
+        when(chain.list()).thenReturn(List.of(firstTenant, secondTenant));
+        ReflectionTestUtils.setField(tenantService, "baseMapper", tenantMapper);
+        when(roleMenuApi.listRoleIdByNotInMenuIds(NEW_MENU_IDS)).thenReturn(Set.of(1L));
+        IllegalStateException kickoutFailure = new IllegalStateException("kickout failed");
+        AtomicInteger invalidateCalls = new AtomicInteger();
+        AtomicBoolean secondTenantKicked = new AtomicBoolean();
+        doAnswer(invocation -> {
+            int call = invalidateCalls.incrementAndGet();
+            TransactionUtils.afterCommitEach(List.of(() -> {
+                if (call == 1) {
+                    throw kickoutFailure;
+                }
+                secondTenantKicked.set(true);
+            }));
+            return null;
+        }).when(tenantDataApi).invalidateSessions();
+
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class)) {
+            tenantService.invalidateSessionsByPackageId(PACKAGE_ID);
+            tenantService.updateTenantMenu(NEW_MENU_IDS, PACKAGE_ID);
+
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                TenantServiceImplUpdateTenantMenuTest::triggerAfterCommitCallbacks);
+            assertSame(kickoutFailure, thrown);
+            assertTrue(secondTenantKicked.get());
+            cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
+            verify(roleApi, times(2)).updateUserContext(1L);
+        }
     }
 
     @Test

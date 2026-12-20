@@ -61,6 +61,7 @@ import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
+import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.exception.BusinessException;
@@ -121,6 +122,8 @@ class RoleServiceImplGuardTest {
         ReflectionTestUtils.setField(roleService, "menuService", menuService);
         ReflectionTestUtils.setField(roleService, "deptService", deptService);
         ReflectionTestUtils.setField(roleService, "baseMapper", roleMapper);
+        ReflectionTestUtils.setField(roleService, "sessionRefreshTaskManager",
+            mock(SessionRefreshTaskManager.class));
         // 父类 getById 经实体类缓存推导实体类型，mock Mapper 缺少代理元数据，预置绕开
         ReflectionTestUtils.setField(roleService, "entityClass", RoleDO.class);
     }

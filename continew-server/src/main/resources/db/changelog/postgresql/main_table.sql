@@ -928,3 +928,22 @@ WHERE ("resource_id" = 1 AND "field_key" IN ('createUser', 'createTime', 'update
 ALTER TABLE "sys_message_log"
     ADD COLUMN "is_deleted" boolean NOT NULL DEFAULT FALSE;
 COMMENT ON COLUMN "sys_message_log"."is_deleted" IS '是否已删除（false：否；true：是）';
+
+
+-- changeset charles7c:session-refresh-task-postgresql
+-- comment 新增会话刷新补偿任务表
+CREATE TABLE IF NOT EXISTS "sys_session_refresh_task" (
+    "id"          int8      NOT NULL,
+    "tenant_id"   int8      NOT NULL DEFAULT 0,
+    "user_id"     int8      NOT NULL,
+    "retry_count" int4      NOT NULL DEFAULT 0,
+    "create_user" int8      DEFAULT NULL,
+    "create_time" timestamp NOT NULL,
+    "update_user" int8      DEFAULT NULL,
+    "update_time" timestamp DEFAULT NULL,
+    "deleted"     int8      NOT NULL DEFAULT 0,
+    PRIMARY KEY ("id")
+);
+CREATE INDEX IF NOT EXISTS "idx_session_refresh_task_tenant_user" ON "sys_session_refresh_task" ("tenant_id", "user_id");
+CREATE INDEX IF NOT EXISTS "idx_session_refresh_task_deleted" ON "sys_session_refresh_task" ("deleted");
+COMMENT ON TABLE "sys_session_refresh_task" IS '会话刷新补偿任务表';

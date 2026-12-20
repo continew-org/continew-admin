@@ -31,6 +31,7 @@ import top.continew.starter.encrypt.field.annotation.FieldEncrypt;
 import top.continew.starter.extension.datapermission.annotation.DataPermission;
 
 import java.io.Serializable;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -91,6 +92,25 @@ public interface UserMapper extends DataPermissionMapper<UserDO> {
      */
     @Select("SELECT id FROM sys_user WHERE tenant_id = #{tenantId} AND deleted = 0")
     List<Long> selectIdsByTenantId(@Param("tenantId") Long tenantId);
+
+    /**
+     * 批量查询指定租户下的用户 ID
+     *
+     * <p>会话刷新前批量确认用户归属，避免按不可信的会话上下文补偿外租户用户。</p>
+     *
+     * @param ids      用户 ID 列表
+     * @param tenantId 租户 ID
+     * @return 属于该租户且未删除的用户 ID 列表
+     * @since 5.0.0
+     */
+    @Select("""
+        <script>
+        SELECT id FROM sys_user WHERE tenant_id = #{tenantId} AND deleted = 0 AND id IN
+        <foreach collection="ids" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </script>
+        """)
+    List<Long> selectIdsByIdsAndTenantId(@Param("ids") Collection<Long> ids,
+        @Param("tenantId") Long tenantId);
 
     /**
      * 查询部门的直属用户 ID

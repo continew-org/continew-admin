@@ -23,7 +23,9 @@ import top.continew.admin.system.model.req.MenuReq;
 import top.continew.admin.system.model.resp.MenuResp;
 import top.continew.starter.data.service.IService;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -42,6 +44,15 @@ public interface MenuService
      * @return 权限码集合
      */
     Set<String> listPermissionByUserId(Long userId);
+
+    /**
+     * 批量查询用户权限码
+     *
+     * @param userIds 用户 ID 列表
+     * @return 以用户 ID 为键的权限码集合
+     * @since 5.0.0
+     */
+    Map<Long, Set<String>> listPermissionsByUserIds(Collection<Long> userIds);
 
     /**
      * 根据角色 ID 查询

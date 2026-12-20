@@ -49,9 +49,13 @@ import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
 
 import jakarta.annotation.Resource;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -203,6 +207,23 @@ public class UserRoleServiceImpl implements UserRoleService {
             .stream()
             .map(UserRoleDO::getUserId)
             .toList();
+    }
+
+    @Override
+    public Map<Long, List<Long>> listRoleIdsByUserIds(Collection<Long> userIds) {
+        if (CollUtil.isEmpty(userIds)) {
+            return Map.of();
+        }
+        Map<Long, List<Long>> roleIdsByUser = new HashMap<>();
+        List<UserRoleDO> userRoles = baseMapper.lambdaQuery()
+            .select(UserRoleDO::getUserId, UserRoleDO::getRoleId)
+            .in(UserRoleDO::getUserId, userIds)
+            .list();
+        for (UserRoleDO userRole : userRoles) {
+            roleIdsByUser.computeIfAbsent(userRole.getUserId(), key -> new ArrayList<>())
+                .add(userRole.getRoleId());
+        }
+        return roleIdsByUser;
     }
 
     @Override

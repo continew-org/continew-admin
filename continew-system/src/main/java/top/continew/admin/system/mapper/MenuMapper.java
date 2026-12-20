@@ -17,9 +17,11 @@
 package top.continew.admin.system.mapper;
 
 import org.apache.ibatis.annotations.Param;
+import top.continew.admin.system.model.dto.UserPermissionDTO;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.starter.data.mapper.BaseMapper;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -38,6 +40,15 @@ public interface MenuMapper extends BaseMapper<MenuDO> {
      * @return 权限码集合
      */
     Set<String> selectPermissionByUserId(@Param("userId") Long userId);
+
+    /**
+     * 批量查询用户权限码
+     *
+     * @param userIds 用户 ID 列表
+     * @return 用户权限码列表
+     * @since 5.0.0
+     */
+    List<UserPermissionDTO> selectPermissionsByUserIds(@Param("userIds") Collection<Long> userIds);
 
     /**
      * 根据角色 ID 查询

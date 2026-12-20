@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -205,10 +206,10 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
         AuthPolicyLock roleLock3 = mock(AuthPolicyLock.class);
         AuthPolicyLock roleLock5 = mock(AuthPolicyLock.class);
         AuthPolicyLock userLock = mock(AuthPolicyLock.class);
-        when(rolePolicyLockManager.lock(3L)).thenReturn(roleLock3);
-        when(rolePolicyLockManager.lock(5L)).thenReturn(roleLock5);
+        when(rolePolicyLockManager.lock(eq(3L), anyLong())).thenReturn(roleLock3);
+        when(rolePolicyLockManager.lock(eq(5L), anyLong())).thenReturn(roleLock5);
         when(refreshSessionStore.lockUserPolicy(1L)).thenReturn(userLock);
-        Object[] roleArgs = new Object[] {9L};
+        Object[] roleArgs = {9L};
         when(joinPoint.getArgs()).thenReturn(roleArgs);
         when(roleResolver.resolve(roleArgs)).thenReturn(Arrays.asList(5L, null, 3L, 5L));
         when(resolver.resolve(roleArgs)).thenReturn(List.of(AuthPolicyLockTarget.user(1L)));
@@ -218,8 +219,8 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
 
         assertThat(result).isEqualTo("ok");
         InOrder lockOrder = inOrder(rolePolicyLockManager, refreshSessionStore);
-        lockOrder.verify(rolePolicyLockManager).lock(3L);
-        lockOrder.verify(rolePolicyLockManager).lock(5L);
+        lockOrder.verify(rolePolicyLockManager).lock(eq(3L), anyLong());
+        lockOrder.verify(rolePolicyLockManager).lock(eq(5L), anyLong());
         lockOrder.verify(refreshSessionStore).lockUserPolicy(1L);
         InOrder releaseOrder = inOrder(userLock, roleLock3, roleLock5);
         releaseOrder.verify(userLock).close();
@@ -231,12 +232,15 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
     void shouldRetryWhenNewRoleAppearsAfterRoleLock() throws Throwable {
         useTargetMethod("updateWithRole");
         AuthPolicyLock roleLock3 = mock(AuthPolicyLock.class);
+        AuthPolicyLock roleLock3Retry = mock(AuthPolicyLock.class);
         AuthPolicyLock roleLock5 = mock(AuthPolicyLock.class);
-        AuthPolicyLock userLock = mock(AuthPolicyLock.class);
-        when(rolePolicyLockManager.lock(3L)).thenReturn(roleLock3);
-        when(rolePolicyLockManager.lock(5L)).thenReturn(roleLock5);
-        when(refreshSessionStore.lockUserPolicy(1L)).thenReturn(userLock);
-        Object[] roleArgs = new Object[] {9L};
+        AuthPolicyLock userLock1 = mock(AuthPolicyLock.class);
+        AuthPolicyLock userLock2 = mock(AuthPolicyLock.class);
+        when(rolePolicyLockManager.lock(eq(3L), anyLong()))
+            .thenReturn(roleLock3, roleLock3Retry);
+        when(rolePolicyLockManager.lock(eq(5L), anyLong())).thenReturn(roleLock5);
+        when(refreshSessionStore.lockUserPolicy(1L)).thenReturn(userLock1, userLock2);
+        Object[] roleArgs = {9L};
         when(joinPoint.getArgs()).thenReturn(roleArgs);
         when(roleResolver.resolve(roleArgs))
             .thenReturn(List.of(3L), List.of(3L, 5L), List.of(3L, 5L));
@@ -249,31 +253,54 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
         Object result = aspect.execute(joinPoint);
 
         assertThat(result).isEqualTo("ok");
-        verify(rolePolicyLockManager, times(2)).lock(3L);
-        verify(rolePolicyLockManager).lock(5L);
+        verify(rolePolicyLockManager, times(2)).lock(eq(3L), anyLong());
+        verify(rolePolicyLockManager).lock(eq(5L), anyLong());
         verify(refreshSessionStore, times(2)).lockUserPolicy(1L);
-        InOrder lockOrder =
-            inOrder(roleResolver, rolePolicyLockManager, refreshSessionStore);
-        lockOrder.verify(roleResolver).resolve(roleArgs);
-        lockOrder.verify(rolePolicyLockManager).lock(3L);
-        lockOrder.verify(refreshSessionStore).lockUserPolicy(1L);
-        lockOrder.verify(roleResolver).resolve(roleArgs);
-        lockOrder.verify(rolePolicyLockManager).lock(3L);
-        lockOrder.verify(rolePolicyLockManager).lock(5L);
-        lockOrder.verify(refreshSessionStore).lockUserPolicy(1L);
-        verify(roleLock3, times(2)).close();
-        verify(roleLock5).close();
-        verify(userLock, times(2)).close();
+        InOrder order = inOrder(roleResolver, rolePolicyLockManager, refreshSessionStore,
+            userLock1, roleLock3, roleLock3Retry, roleLock5, userLock2, joinPoint);
+        order.verify(roleResolver).resolve(roleArgs);
+        order.verify(rolePolicyLockManager).lock(eq(3L), anyLong());
+        order.verify(refreshSessionStore).lockUserPolicy(1L);
+        order.verify(roleResolver).resolve(roleArgs);
+        order.verify(userLock1).close();
+        order.verify(roleLock3).close();
+        order.verify(rolePolicyLockManager).lock(eq(3L), anyLong());
+        order.verify(rolePolicyLockManager).lock(eq(5L), anyLong());
+        order.verify(refreshSessionStore).lockUserPolicy(1L);
+        order.verify(roleResolver).resolve(roleArgs);
+        order.verify(joinPoint).proceed();
+        order.verify(userLock2).close();
+        order.verify(roleLock5).close();
+        order.verify(roleLock3Retry).close();
+    }
+
+    @Test
+    void shouldReleaseFirstRoleLockWhenLaterRoleLockFails() throws Throwable {
+        useTargetMethod("updateWithRole");
+        AuthPolicyLock roleLock = mock(AuthPolicyLock.class);
+        when(rolePolicyLockManager.lock(eq(3L), anyLong())).thenReturn(roleLock);
+        when(rolePolicyLockManager.lock(eq(5L), anyLong()))
+            .thenThrow(new IllegalStateException("role lock failed"));
+        Object[] roleArgs = {9L};
+        when(joinPoint.getArgs()).thenReturn(roleArgs);
+        when(roleResolver.resolve(roleArgs)).thenReturn(List.of(3L, 5L));
+
+        assertThatThrownBy(() -> aspect.execute(joinPoint))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("role lock failed");
+        verify(roleLock).close();
+        verifyNoInteractions(refreshSessionStore);
+        verify(joinPoint, never()).proceed();
     }
 
     @Test
     void shouldReleaseRoleLocksWhenLaterPolicyLockFails() throws NoSuchMethodException {
         useTargetMethod("updateWithRole");
         AuthPolicyLock roleLock = mock(AuthPolicyLock.class);
-        when(rolePolicyLockManager.lock(3L)).thenReturn(roleLock);
+        when(rolePolicyLockManager.lock(eq(3L), anyLong())).thenReturn(roleLock);
         when(refreshSessionStore.lockUserPolicy(1L))
             .thenThrow(new IllegalStateException("lock failed"));
-        Object[] roleArgs = new Object[] {9L};
+        Object[] roleArgs = {9L};
         when(joinPoint.getArgs()).thenReturn(roleArgs);
         when(roleResolver.resolve(roleArgs)).thenReturn(List.of(3L));
         when(resolver.resolve(roleArgs)).thenReturn(List.of(AuthPolicyLockTarget.user(1L)));

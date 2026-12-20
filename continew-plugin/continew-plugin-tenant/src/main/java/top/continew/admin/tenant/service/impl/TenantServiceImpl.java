@@ -241,6 +241,7 @@ public class TenantServiceImpl extends
             return;
         }
         List<Runnable> afterCommitActions = new ArrayList<>();
+        Set<TenantRole> scheduledRoles = new HashSet<>();
         afterCommitActions
             .add(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
         // 所有租户角色：删除旧菜单
@@ -250,9 +251,8 @@ public class TenantServiceImpl extends
                 // 删除旧菜单
                 roleMenuApi.deleteByNotInMenuIds(newMenuIds);
                 // 复用事务提交后刷新，避免提交前把未落库的菜单变更写入在线会话
-                affectedRoleIds.forEach(roleId -> afterCommitActions
-                    .add(() -> TenantUtils.execute(tenantId,
-                        () -> roleApi.updateUserContext(roleId))));
+                affectedRoleIds.forEach(roleId -> addRoleRefreshAction(afterCommitActions,
+                    scheduledRoles, tenantId, roleId));
             });
         }
         // 租户管理员：新增菜单
@@ -263,11 +263,10 @@ public class TenantServiceImpl extends
                     return;
                 }
                 roleMenuApi.add(newMenuIds, roleId);
-                afterCommitActions.add(() -> TenantUtils.execute(tenantId,
-                    () -> roleApi.updateUserContext(roleId)));
+                addRoleRefreshAction(afterCommitActions, scheduledRoles, tenantId, roleId);
             });
         }
-        TransactionUtils.afterCommit(() -> runAfterCommitActions(afterCommitActions));
+        TransactionUtils.afterCommitEach(afterCommitActions);
     }
 
     @Override
@@ -290,14 +289,15 @@ public class TenantServiceImpl extends
                 return;
             }
             List<Runnable> afterCommitActions = new ArrayList<>();
+            Set<TenantRole> scheduledRoles = new HashSet<>();
             afterCommitActions
                 .add(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
-            affectedRoleIds.forEach(roleId -> afterCommitActions
-                .add(() -> TenantUtils.execute(tenantId, () -> roleApi.updateUserContext(roleId))));
+            affectedRoleIds.forEach(roleId -> addRoleRefreshAction(afterCommitActions,
+                scheduledRoles, tenantId, roleId));
             // 会话失效须在当前事务内注册，由会话组件自行挂载提交后回调；在提交后回调中再注册会因同步已清理而不执行
             tenantDataApiMap.forEach((key, value) -> value.invalidateSessions());
             // 越界授权已撤销，提交后刷新受影响角色上下文，避免旧令牌携带超额权限继续访问
-            TransactionUtils.afterCommit(() -> runAfterCommitActions(afterCommitActions));
+            TransactionUtils.afterCommitEach(afterCommitActions);
             log.warn("租户 [{}] 收敛租户管理员角色并清理非内置角色超套餐菜单授权：受影响角色 {}，已强制失效该租户会话",
                 tenantId, affectedRoleIds);
         });
@@ -369,22 +369,16 @@ public class TenantServiceImpl extends
             () -> tenantDataApiMap.forEach((key, value) -> value.invalidateSessions()));
     }
 
-    private static void runAfterCommitActions(List<Runnable> actions) {
-        RuntimeException aggregateFailure = null;
-        for (Runnable action : actions) {
-            try {
-                action.run();
-            } catch (RuntimeException e) {
-                log.error("事务提交后动作执行失败", e);
-                if (aggregateFailure == null) {
-                    aggregateFailure = e;
-                } else if (aggregateFailure != e) {
-                    aggregateFailure.addSuppressed(e);
-                }
-            }
+    private void addRoleRefreshAction(List<Runnable> actions,
+        Set<TenantRole> scheduledRoles,
+        Long tenantId,
+        Long roleId) {
+        if (scheduledRoles.add(new TenantRole(tenantId, roleId))) {
+            actions.add(() -> TenantUtils.execute(tenantId,
+                () -> roleApi.updateUserContext(roleId)));
         }
-        if (aggregateFailure != null) {
-            throw aggregateFailure;
-        }
+    }
+
+    private record TenantRole(Long tenantId, Long roleId) {
     }
 }

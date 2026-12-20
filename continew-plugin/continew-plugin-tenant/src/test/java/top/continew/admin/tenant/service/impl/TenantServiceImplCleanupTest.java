@@ -16,6 +16,8 @@
 
 package top.continew.admin.tenant.service.impl;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -184,10 +186,9 @@ class TenantServiceImplCleanupTest {
             tenantService.cleanupOverPackageRoleMenus(TENANT_ID, PACKAGE_MENU_IDS);
             RuntimeException thrown = assertThrows(RuntimeException.class,
                 TenantServiceImplCleanupTest::triggerAfterCommitCallbacks);
-            assertTrue(thrown == refreshFailure || thrown == refreshFailure2);
-            assertTrue(thrown.getSuppressed().length == 1);
-            assertTrue(thrown.getSuppressed()[0] == (thrown == refreshFailure ? refreshFailure2
-                : refreshFailure));
+            assertSame(refreshFailure, thrown);
+            assertEquals(1, thrown.getSuppressed().length);
+            assertSame(refreshFailure2, thrown.getSuppressed()[0]);
             cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
         }
     }

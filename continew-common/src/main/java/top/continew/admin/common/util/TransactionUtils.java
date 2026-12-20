@@ -16,8 +16,13 @@
 
 package top.continew.admin.common.util;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 
 /**
  * 事务工具类
@@ -25,6 +30,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * @author Charles7c
  * @since 5.0.0
  */
+@Slf4j
 public class TransactionUtils {
 
     private TransactionUtils() {
@@ -49,5 +55,78 @@ public class TransactionUtils {
                 action.run();
             }
         });
+    }
+
+    /**
+     * 将多个动作注册为事务提交后的回调，同一事务内复用同一收集器并聚合各动作失败
+     *
+     * <p>无活动事务时立即执行全部动作，任一动作失败不阻断其余动作，最后保留首个异常。</p>
+     *
+     * @param actions 事务提交后执行的动作集合
+     * @since 5.0.0
+     */
+    public static void afterCommitEach(Collection<Runnable> actions) {
+        if (actions == null || actions.isEmpty()) {
+            return;
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            runAll(actions);
+            return;
+        }
+        for (TransactionSynchronization synchronization : TransactionSynchronizationManager
+            .getSynchronizations()) {
+            if (synchronization instanceof AfterCommitCollector collector && collector
+                .isPending()) {
+                collector.addAll(actions);
+                return;
+            }
+        }
+        AfterCommitCollector collector = new AfterCommitCollector();
+        TransactionSynchronizationManager.registerSynchronization(collector);
+        collector.addAll(actions);
+    }
+
+    private static void runAll(Collection<Runnable> actions) {
+        RuntimeException aggregateFailure = null;
+        for (Runnable action : actions) {
+            try {
+                action.run();
+            } catch (RuntimeException e) {
+                log.error("事务提交后动作执行失败", e);
+                if (aggregateFailure == null) {
+                    aggregateFailure = e;
+                } else if (aggregateFailure != e) {
+                    aggregateFailure.addSuppressed(e);
+                }
+            }
+        }
+        if (aggregateFailure != null) {
+            throw aggregateFailure;
+        }
+    }
+
+    private static final class AfterCommitCollector implements TransactionSynchronization {
+
+        private final List<Runnable> actions = new ArrayList<>();
+        private boolean pending = true;
+
+        private void addAll(Collection<Runnable> newActions) {
+            actions.addAll(newActions);
+        }
+
+        private boolean isPending() {
+            return pending;
+        }
+
+        @Override
+        public void afterCommit() {
+            pending = false;
+            runAll(new ArrayList<>(actions));
+        }
+
+        @Override
+        public void afterCompletion(int status) {
+            pending = false;
+        }
     }
 }

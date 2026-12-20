@@ -23,6 +23,7 @@ import cn.hutool.core.util.ObjectUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.auth.adapter.RoleArgumentPolicyLockTargetResolver;
@@ -43,9 +44,11 @@ import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.mapper.RoleMapper;
 import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
 import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
+import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.entity.DeptDO;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.entity.RoleDO;
+import top.continew.admin.system.model.entity.SessionRefreshTaskDO;
 import top.continew.admin.system.model.entity.data.RoleDataFieldDO;
 import top.continew.admin.system.model.entity.data.RoleDataRuleDO;
 import top.continew.admin.system.model.query.RoleQuery;
@@ -59,6 +62,7 @@ import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.RoleService;
+import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.starter.auth.refresh.token.service.RefreshTokenService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
@@ -66,15 +70,20 @@ import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.extension.crud.model.query.SortQuery;
 import top.continew.starter.extension.crud.model.resp.LabelValueResp;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
+import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import jakarta.annotation.Resource;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 角色业务实现
@@ -90,6 +99,7 @@ public class RoleServiceImpl
     implements RoleService {
 
     private static final String ROLE_UNAVAILABLE = "system.role.unavailable";
+    private static final int PENDING_SESSION_REFRESH_BATCH_SIZE = 100;
 
     @Resource
     private MenuService menuService;
@@ -97,6 +107,8 @@ public class RoleServiceImpl
     private DeptService deptService;
     @Resource
     private UserRoleService userRoleService;
+    @Resource
+    private UserMapper userMapper;
     private final RoleMenuService roleMenuService;
     private final RoleDeptService roleDeptService;
     private final RoleDataRuleMapper roleDataRuleMapper;
@@ -106,6 +118,8 @@ public class RoleServiceImpl
     private UserContextLock userContextLock;
     @Resource
     private RefreshTokenService refreshTokenService;
+    @Resource
+    private SessionRefreshTaskManager sessionRefreshTaskManager;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -188,7 +202,11 @@ public class RoleServiceImpl
         }
         boolean deptChanged = roleDeptService.add(normalizedDeptIds, roleId);
         if (dataScopeChanged || deptChanged) {
-            TransactionUtils.afterCommit(() -> this.updateUserContext(roleId));
+            List<Long> targetUserIds = normalizeUserIds(userRoleService.listUserIdByRoleId(roleId));
+            Long currentTenantId = TenantContextHolder.getTenantId();
+            sessionRefreshTaskManager.schedule(targetUserIds, currentTenantId);
+            TransactionUtils
+                .afterCommit(() -> this.updateUserContexts(targetUserIds, currentTenantId));
         }
     }
 
@@ -249,13 +267,22 @@ public class RoleServiceImpl
             .set(RoleDO::getMenuCheckStrictly, req.getMenuCheckStrictly())
             .eq(RoleDO::getId, id)
             .update();
+        // 受影响用户须在事务内持锁快照，提交后再查失败会丢失整批刷新且无法回滚
+        List<Long> targetUserIds = isSaveMenuSuccess
+            ? normalizeUserIds(userRoleService.listUserIdByRoleId(id))
+            : Collections.emptyList();
+        Long currentTenantId = TenantContextHolder.getTenantId();
         // 缓存失效与在线会话刷新都等提交成功后再做，回滚不留下提前失效或未落库的权限快照
         if (isSaveMenuSuccess) {
-            TransactionUtils.afterCommit(() -> this.evictRoleMenuCacheAndRefreshUsers(id));
+            sessionRefreshTaskManager.schedule(targetUserIds, currentTenantId);
+            TransactionUtils.afterCommit(() -> this
+                .evictRoleMenuCacheAndRefreshUsers(id, targetUserIds, currentTenantId));
         }
     }
 
-    private void evictRoleMenuCacheAndRefreshUsers(Long roleId) {
+    private void evictRoleMenuCacheAndRefreshUsers(Long roleId,
+        Collection<Long> targetUserIds,
+        Long currentTenantId) {
         RuntimeException cacheFailure = null;
         try {
             CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, roleId);
@@ -263,7 +290,7 @@ public class RoleServiceImpl
             cacheFailure = e;
         }
         try {
-            this.updateUserContext(roleId);
+            this.updateUserContexts(targetUserIds, currentTenantId);
         } catch (RuntimeException refreshFailure) {
             if (cacheFailure != null) {
                 if (cacheFailure != refreshFailure) {
@@ -291,8 +318,11 @@ public class RoleServiceImpl
         List<Long> assignedUserIds = userIds == null
             ? Collections.emptyList()
             : userIds.stream().filter(Objects::nonNull).distinct().toList();
+        Long currentTenantId = TenantContextHolder.getTenantId();
+        sessionRefreshTaskManager.schedule(assignedUserIds, currentTenantId);
         // 关联落库后仅刷新本次分配的用户，事务回滚时不写入未提交的角色
-        TransactionUtils.afterCommit(() -> this.updateUserContexts(assignedUserIds));
+        TransactionUtils
+            .afterCommit(() -> this.updateUserContexts(assignedUserIds, currentTenantId));
     }
 
     @Override
@@ -316,42 +346,154 @@ public class RoleServiceImpl
     }
 
     private void updateUserContexts(Collection<Long> userIds) {
-        List<Long> distinctUserIds = CollUtil.isEmpty(userIds)
-            ? Collections.emptyList()
-            : userIds.stream().filter(Objects::nonNull).distinct().toList();
+        this.updateUserContexts(userIds, TenantContextHolder.getTenantId());
+    }
+
+    private void updateUserContexts(Collection<Long> userIds, Long currentTenantId) {
+        List<Long> distinctUserIds = normalizeUserIds(userIds);
         if (distinctUserIds.isEmpty()) {
             return;
         }
-        Long currentTenantId = TenantContextHolder.getTenantId();
+        List<Long> tenantUserIds = this.filterTenantUsers(distinctUserIds, currentTenantId);
+        this.completeUnconfirmedSessionRefreshTasks(distinctUserIds, tenantUserIds,
+            currentTenantId);
+        if (tenantUserIds.isEmpty()) {
+            return;
+        }
+        RefreshBatch refreshBatch = this.loadRefreshBatch(tenantUserIds);
         RuntimeException aggregateFailure = null;
-        for (Long userId : distinctUserIds) {
-            try {
-                this.refreshUserContext(userId, currentTenantId);
-            } catch (RuntimeException firstFailure) {
-                log.warn("刷新用户在线会话上下文失败，用户 ID：{}", userId, firstFailure);
-                try {
-                    this.refreshUserContext(userId, currentTenantId);
-                } catch (RuntimeException retryFailure) {
-                    log.error("重试刷新用户在线会话上下文仍失败，执行会话失效补偿，用户 ID：{}", userId,
-                        retryFailure);
-                    if (firstFailure != retryFailure) {
-                        firstFailure.addSuppressed(retryFailure);
-                    }
-                    this.compensateFailedRefresh(userId, retryFailure);
-                    if (aggregateFailure == null) {
-                        aggregateFailure = firstFailure;
-                    } else if (aggregateFailure != firstFailure) {
-                        aggregateFailure.addSuppressed(firstFailure);
-                    }
-                }
-            }
+        for (Long userId : tenantUserIds) {
+            aggregateFailure = this
+                .refreshUserWithRetry(userId, currentTenantId, refreshBatch, aggregateFailure);
         }
         if (aggregateFailure != null) {
             throw aggregateFailure;
         }
     }
 
-    private void refreshUserContext(Long userId, Long currentTenantId) {
+    private void completeUnconfirmedSessionRefreshTasks(Collection<Long> requestedUserIds,
+        Collection<Long> confirmedUserIds,
+        Long currentTenantId) {
+        Set<Long> confirmedIds = new HashSet<>(confirmedUserIds);
+        for (Long userId : requestedUserIds) {
+            if (!confirmedIds.contains(userId)) {
+                this.completeSessionRefreshTask(currentTenantId, userId);
+            }
+        }
+    }
+
+    private static List<Long> normalizeUserIds(Collection<Long> userIds) {
+        return CollUtil.isEmpty(userIds)
+            ? Collections.emptyList()
+            : userIds.stream().filter(Objects::nonNull).distinct().toList();
+    }
+
+    private List<Long> filterTenantUsers(List<Long> userIds, Long currentTenantId) {
+        // 历史越权关联或损坏会话可能指向外租户用户，刷新与补偿前先按租户隔离表确认归属
+        Set<Long> confirmedUserIds =
+            new HashSet<>(userMapper.selectIdsByIdsAndTenantId(userIds, currentTenantId));
+        return userIds.stream().filter(confirmedUserIds::contains).toList();
+    }
+
+    private RefreshBatch loadRefreshBatch(List<Long> userIds) {
+        Map<Long, List<Long>> roleIdsByUser = userRoleService.listRoleIdsByUserIds(userIds);
+        Map<Long, RoleDO> rolesById = this.loadRolesByIds(roleIdsByUser);
+        List<Long> permissionUserIds = new ArrayList<>();
+        for (Long userId : userIds) {
+            List<Long> roleIds = roleIdsByUser.getOrDefault(userId, Collections.emptyList());
+            if (!roleIds.isEmpty() && !isSuperAdminRole(roleIds, rolesById)) {
+                permissionUserIds.add(userId);
+            }
+        }
+        Map<Long, Set<String>> permissionsByUser = permissionUserIds.isEmpty()
+            ? Collections.emptyMap()
+            : menuService.listPermissionsByUserIds(permissionUserIds);
+        return new RefreshBatch(roleIdsByUser, rolesById, permissionsByUser);
+    }
+
+    private Map<Long, RoleDO> loadRolesByIds(Map<Long, List<Long>> roleIdsByUser) {
+        Set<Long> roleIds = new HashSet<>();
+        roleIdsByUser.values().forEach(roleIds::addAll);
+        roleIds.remove(null);
+        if (roleIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<RoleDO> roles = baseMapper.lambdaQuery()
+            .select(RoleDO::getId, RoleDO::getCode, RoleDO::getDataScope)
+            .in(RoleDO::getId, roleIds)
+            .list();
+        Map<Long, RoleDO> rolesById = new HashMap<>(roles.size());
+        for (RoleDO role : roles) {
+            rolesById.putIfAbsent(role.getId(), role);
+        }
+        return rolesById;
+    }
+
+    private static boolean isSuperAdminRole(List<Long> roleIds, Map<Long, RoleDO> rolesById) {
+        for (Long roleId : roleIds) {
+            RoleDO role = rolesById.get(roleId);
+            if (role != null
+                && ObjectUtil.equal(RoleCodeEnum.SUPER_ADMIN.getCode(), role.getCode())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private RuntimeException refreshUserWithRetry(Long userId,
+        Long currentTenantId,
+        RefreshBatch refreshBatch,
+        RuntimeException aggregateFailure) {
+        try {
+            this.refreshAndComplete(userId, currentTenantId, refreshBatch);
+            return aggregateFailure;
+        } catch (RuntimeException firstFailure) {
+            log.warn("刷新用户在线会话上下文失败，用户 ID：{}", userId, firstFailure);
+            return this.retryRefreshOrCompensate(userId, currentTenantId, refreshBatch,
+                firstFailure, aggregateFailure);
+        }
+    }
+
+    private void refreshAndComplete(Long userId, Long currentTenantId, RefreshBatch refreshBatch) {
+        this.refreshUserContext(userId, currentTenantId, refreshBatch);
+        this.completeSessionRefreshTask(currentTenantId, userId);
+    }
+
+    private RuntimeException retryRefreshOrCompensate(Long userId,
+        Long currentTenantId,
+        RefreshBatch refreshBatch,
+        RuntimeException firstFailure,
+        RuntimeException aggregateFailure) {
+        try {
+            this.refreshAndComplete(userId, currentTenantId, refreshBatch);
+            return aggregateFailure;
+        } catch (RuntimeException retryFailure) {
+            log.error("重试刷新用户在线会话上下文仍失败，执行会话失效补偿，用户 ID：{}", userId,
+                retryFailure);
+            this.addSuppressed(firstFailure, retryFailure);
+            if (this.compensateFailedRefresh(userId, retryFailure)) {
+                this.completeSessionRefreshTask(currentTenantId, userId);
+            }
+            return mergeFailure(aggregateFailure, firstFailure);
+        }
+    }
+
+    private static RuntimeException mergeFailure(RuntimeException aggregateFailure,
+        RuntimeException failure) {
+        if (aggregateFailure == null) {
+            return failure;
+        }
+        addSuppressed(aggregateFailure, failure);
+        return aggregateFailure;
+    }
+
+    private static void addSuppressed(RuntimeException primary, RuntimeException failure) {
+        if (primary != failure) {
+            primary.addSuppressed(failure);
+        }
+    }
+
+    private void refreshUserContext(Long userId, Long currentTenantId, RefreshBatch refreshBatch) {
         userContextLock.execute(userId, () -> {
             UserContext userContext = UserContextHolder.getContext(userId);
             // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
@@ -359,13 +501,15 @@ public class RoleServiceImpl
                 || !Objects.equals(currentTenantId, userContext.getTenantId())) {
                 return;
             }
-            List<Long> roleIds = userRoleService.listRoleIdByUserId(userId);
-            List<RoleDO> roles = CollUtil.isEmpty(roleIds)
-                ? Collections.emptyList()
-                : baseMapper.lambdaQuery()
-                    .select(RoleDO::getId, RoleDO::getCode, RoleDO::getDataScope)
-                    .in(RoleDO::getId, roleIds)
-                    .list();
+            List<Long> roleIds =
+                refreshBatch.roleIdsByUser().getOrDefault(userId, Collections.emptyList());
+            List<RoleDO> roles = new ArrayList<>(roleIds.size());
+            for (Long roleId : roleIds) {
+                RoleDO role = refreshBatch.rolesById().get(roleId);
+                if (role != null) {
+                    roles.add(role);
+                }
+            }
             Set<RoleContext> roleContexts = CollUtils.mapToSet(roles,
                 role -> new RoleContext(role.getId(), role.getCode(), role.getDataScope()));
             Set<String> roleCodes = CollUtils.mapToSet(roles, RoleDO::getCode);
@@ -375,7 +519,8 @@ public class RoleServiceImpl
             } else if (CollUtil.isEmpty(roleIds)) {
                 permissions = Collections.emptySet();
             } else {
-                permissions = menuService.listPermissionByUserId(userId);
+                permissions = new HashSet<>(refreshBatch.permissionsByUser()
+                    .getOrDefault(userId, Collections.emptySet()));
             }
             userContext.setRoles(roleContexts);
             userContext.setPermissions(permissions);
@@ -384,16 +529,110 @@ public class RoleServiceImpl
         });
     }
 
-    private void compensateFailedRefresh(Long userId, RuntimeException retryFailure) {
+    private record RefreshBatch(Map<Long, List<Long>> roleIdsByUser,
+        Map<Long, RoleDO> rolesById,
+        Map<Long, Set<String>> permissionsByUser) {
+    }
+
+    private boolean compensateFailedRefresh(Long userId, RuntimeException retryFailure) {
+        boolean kickoutSucceeded = true;
         try {
             StpUtil.kickout(userId);
         } catch (RuntimeException e) {
+            kickoutSucceeded = false;
             this.recordCompensationFailure(retryFailure, userId, "踢出在线会话", e);
         }
+        boolean revokeSucceeded = true;
         try {
             refreshTokenService.revokeByUser(userId);
         } catch (RuntimeException e) {
+            revokeSucceeded = false;
             this.recordCompensationFailure(retryFailure, userId, "撤销刷新会话", e);
+        }
+        return kickoutSucceeded && revokeSucceeded;
+    }
+
+    private void completeSessionRefreshTask(Long tenantId, Long userId) {
+        try {
+            sessionRefreshTaskManager.complete(tenantId, userId);
+        } catch (RuntimeException e) {
+            log.warn("标记会话刷新补偿任务完成失败，用户 ID：{}", userId, e);
+        }
+    }
+
+    /**
+     * 重试持久化的会话刷新补偿任务
+     */
+    @Scheduled(fixedDelay = 30, initialDelay = 30, timeUnit = TimeUnit.SECONDS)
+    public void retryPendingSessionRefreshTasks() {
+        List<SessionRefreshTaskDO> tasks = sessionRefreshTaskManager
+            .listPending(PENDING_SESSION_REFRESH_BATCH_SIZE);
+        for (SessionRefreshTaskDO task : tasks) {
+            this.retryPendingSessionRefreshTaskInTenant(task);
+        }
+    }
+
+    private void retryPendingSessionRefreshTaskInTenant(SessionRefreshTaskDO task) {
+        Long tenantId = this.resolveTenantId(task);
+        try {
+            TenantUtils.execute(tenantId, () -> this.retryPendingSessionRefreshTask(task));
+        } catch (RuntimeException e) {
+            log.error("重试会话刷新补偿任务失败，任务 ID：{}，用户 ID：{}", task.getId(),
+                task.getUserId(), e);
+            this.recordSessionRefreshTaskFailure(task);
+        }
+    }
+
+    private void retryPendingSessionRefreshTask(SessionRefreshTaskDO task) {
+        Long tenantId = this.resolveTenantId(task);
+        Long userId = task.getUserId();
+        if (userId == null) {
+            return;
+        }
+        if (this.filterTenantUsers(List.of(userId), tenantId).isEmpty()) {
+            this.completeSessionRefreshTask(tenantId, userId);
+            return;
+        }
+        RefreshBatch refreshBatch = this.loadRefreshBatch(List.of(userId));
+        try {
+            this.refreshAndComplete(userId, tenantId, refreshBatch);
+        } catch (RuntimeException firstFailure) {
+            log.warn("重试刷新用户在线会话上下文失败，用户 ID：{}", userId, firstFailure);
+            this.retryPendingRefreshOrCompensate(task, tenantId, userId, refreshBatch,
+                firstFailure);
+        }
+    }
+
+    private void retryPendingRefreshOrCompensate(SessionRefreshTaskDO task,
+        Long tenantId,
+        Long userId,
+        RefreshBatch refreshBatch,
+        RuntimeException firstFailure) {
+        try {
+            this.refreshAndComplete(userId, tenantId, refreshBatch);
+        } catch (RuntimeException retryFailure) {
+            log.error("补偿会话刷新仍失败，执行会话失效补偿，用户 ID：{}", userId, retryFailure);
+            addSuppressed(firstFailure, retryFailure);
+            if (this.compensateFailedRefresh(userId, retryFailure)) {
+                this.completeSessionRefreshTask(tenantId, userId);
+            } else {
+                this.recordSessionRefreshTaskFailure(task);
+            }
+        }
+    }
+
+    private Long resolveTenantId(SessionRefreshTaskDO task) {
+        return task.getTenantId() == null ? 0L : task.getTenantId();
+    }
+
+    private void recordSessionRefreshTaskFailure(SessionRefreshTaskDO task) {
+        if (task.getId() == null) {
+            return;
+        }
+        try {
+            sessionRefreshTaskManager.recordFailure(task.getId());
+        } catch (RuntimeException e) {
+            log.error("记录会话刷新补偿任务失败次数异常，任务 ID：{}", task.getId(), e);
         }
     }
 

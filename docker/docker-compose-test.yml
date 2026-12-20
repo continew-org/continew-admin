@@ -26,6 +26,7 @@ x-app-common: &app-common
     REDIS_PORT: 6379
     REDIS_PWD: ${REDIS_PASSWORD}
     REDIS_DB: 0
+    INSTANCE_HEADER_ENABLED: "true"
     JAVA_OPTS: ${JAVA_OPTS:-}
   depends_on:
     mysql-test:
