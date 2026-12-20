@@ -16,12 +16,14 @@
 
 package top.continew.admin.system.service.impl;
 
+import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.context.UserContextHolder;
@@ -183,8 +185,49 @@ public class NoticeServiceImpl extends
     }
 
     @Override
+    public NoticeDetailResp getForUser(Long id, Long userId) {
+        NoticeDO notice = selectVisibleNotice(id, userId);
+        if (notice == null) {
+            return null;
+        }
+        NoticeDetailResp detail = BeanUtil.toBean(notice, NoticeDetailResp.class);
+        this.fill(detail);
+        return detail;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void readNotice(Long id, Long userId) {
+        if (id == null || userId == null) {
+            return;
+        }
+        if (baseMapper.selectIdByIdForUpdate(id) == null) {
+            return;
+        }
+        NoticeDO notice = baseMapper.selectById(id);
+        if (!isVisibleNotice(notice, userId)) {
+            return;
+        }
         noticeLogService.add(List.of(userId), id);
+    }
+
+    private NoticeDO selectVisibleNotice(Long id, Long userId) {
+        if (id == null || userId == null) {
+            return null;
+        }
+        NoticeDO notice = baseMapper.selectById(id);
+        return isVisibleNotice(notice, userId) ? notice : null;
+    }
+
+    private boolean isVisibleNotice(NoticeDO notice, Long userId) {
+        if (notice == null || !NoticeStatusEnum.PUBLISHED.equals(notice.getStatus())) {
+            return false;
+        }
+        if (NoticeScopeEnum.ALL.equals(notice.getNoticeScope())) {
+            return true;
+        }
+        return NoticeScopeEnum.USER.equals(notice.getNoticeScope()) && CollUtil
+            .contains(notice.getNoticeUsers(), userId.toString());
     }
 
     @Override

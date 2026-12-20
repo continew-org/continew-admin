@@ -45,12 +45,13 @@ public interface MessageService {
     PageResp<MessageResp> page(MessageQuery query, PageQuery pageQuery);
 
     /**
-     * 查询详情
+     * 查询当前用户可访问且未删除的消息详情
      *
-     * @param id ID
+     * @param id     消息 ID
+     * @param userId 用户 ID
      * @return 详情信息
      */
-    MessageDetailResp get(Long id);
+    MessageDetailResp get(Long id, Long userId);
 
     /**
      * 将消息标记已读
