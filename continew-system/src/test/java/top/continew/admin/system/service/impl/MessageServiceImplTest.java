@@ -220,6 +220,21 @@ class MessageServiceImplTest {
     }
 
     @Test
+    void shouldPreservePrimaryErrorWhenCandidateCleanupAlsoFails() {
+        Error primary = new AssertionError("candidate query crashed");
+        RuntimeException cleanup = new IllegalStateException("drop failed");
+        when(messageMapper.selectReadCandidateIds(any(), any())).thenThrow(primary);
+        doNothing().doThrow(cleanup).when(messageMapper).dropReadCandidateTable();
+
+        Error thrown = assertThrows(Error.class,
+            () -> messageService.readMessage(List.of(), 1L));
+
+        assertSame(primary, thrown);
+        assertEquals(1, thrown.getSuppressed().length);
+        assertSame(cleanup, thrown.getSuppressed()[0]);
+    }
+
+    @Test
     void shouldReadOnlyRequestedUnreadMessagesWithinRecipient() {
         when(messageMapper.selectUnreadIdsByUserIdForUpdate(1L, List.of(6L, 7L)))
             .thenReturn(List.of(6L));
@@ -416,12 +431,11 @@ class MessageServiceImplTest {
         try {
             first.start();
             assertTrue(firstQueryStarted.await(5, TimeUnit.SECONDS));
-            second.start();
-            assertTrue(secondReady.await(5, TimeUnit.SECONDS));
-            awaitThreadBlocked(second);
             Object user1Lock = unreadPushLocks().get(1L);
             assertNotNull(user1Lock);
-            assertThreadWaitingOnMonitor(first, second, user1Lock);
+            second.start();
+            assertTrue(secondReady.await(5, TimeUnit.SECONDS));
+            awaitThreadWaitingOnMonitor(first, second, user1Lock);
             verify(messageMapper, times(1)).selectUnreadCountByUserIdAndType(1L, null);
             assertEquals(0, totalPushes.get());
             other.start();
@@ -579,35 +593,22 @@ class MessageServiceImplTest {
         }
     }
 
-    private void assertThreadWaitingOnMonitor(Thread owner, Thread waiting, Object expectedLock) {
+    private void awaitThreadWaitingOnMonitor(Thread owner, Thread waiting, Object expectedLock)
+        throws InterruptedException {
         ThreadMXBean bean = ManagementFactory.getThreadMXBean();
-        ThreadInfo waitingInfo = bean.getThreadInfo(waiting.getId());
-        assertEquals(owner.getId(), waitingInfo.getLockOwnerId());
-        assertNotNull(waitingInfo.getLockInfo());
         int lockIdentity = System.identityHashCode(expectedLock);
-        assertEquals(lockIdentity, waitingInfo.getLockInfo().getIdentityHashCode());
-        ThreadInfo[] ownerInfos =
-            bean.getThreadInfo(new long[] {owner.getId()}, true, true);
-        ThreadInfo ownerInfo = ownerInfos.length > 0 ? ownerInfos[0] : null;
-        boolean ownsLock = false;
-        if (ownerInfo != null && ownerInfo.getLockedMonitors() != null) {
-            for (MonitorInfo monitor : ownerInfo.getLockedMonitors()) {
-                if (monitor.getIdentityHashCode() == lockIdentity) {
-                    ownsLock = true;
-                    break;
-                }
-            }
-        }
-        assertTrue(ownsLock, "首个回调应持有用户 1 的推送锁监视器");
-    }
-
-    private void awaitThreadBlocked(Thread thread) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline) {
-            if (thread.getState() == Thread.State.BLOCKED) {
-                return;
+            ThreadInfo waitingInfo = bean.getThreadInfo(waiting.getId());
+            if (waitingInfo != null && waitingInfo.getThreadState() == Thread.State.BLOCKED
+                && waitingInfo.getLockOwnerId() == owner.getId()
+                && waitingInfo.getLockInfo() != null
+                && waitingInfo.getLockInfo().getIdentityHashCode() == lockIdentity) {
+                if (ownerHoldsMonitor(bean, owner, lockIdentity)) {
+                    return;
+                }
             }
-            if (!thread.isAlive()) {
+            if (!waiting.isAlive()) {
                 throw new AssertionError("等待同用户推送锁的线程提前结束");
             }
             if (Thread.interrupted()) {
@@ -619,6 +620,23 @@ class MessageServiceImplTest {
             }
         }
         throw new AssertionError("等待同用户推送锁阻塞超时");
+    }
+
+    private boolean ownerHoldsMonitor(ThreadMXBean bean, Thread owner, int lockIdentity) {
+        if (!bean.isObjectMonitorUsageSupported()) {
+            return true;
+        }
+        ThreadInfo[] ownerInfos = bean.getThreadInfo(new long[] {owner.getId()}, true, false);
+        ThreadInfo ownerInfo = ownerInfos.length > 0 ? ownerInfos[0] : null;
+        if (ownerInfo == null || ownerInfo.getLockedMonitors() == null) {
+            return false;
+        }
+        for (MonitorInfo monitor : ownerInfo.getLockedMonitors()) {
+            if (monitor.getIdentityHashCode() == lockIdentity) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void joinQuietly(Thread thread) {

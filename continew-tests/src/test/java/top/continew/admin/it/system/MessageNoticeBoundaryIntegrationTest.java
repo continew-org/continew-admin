@@ -270,6 +270,28 @@ class MessageNoticeBoundaryIntegrationTest extends BaseIntegrationTest {
         });
         assertThat(candidates).contains(probeTenantMessageId)
             .doesNotContain(defaultTenantMessageId);
+        TenantUtils.execute(999L, () -> messageService.readMessage(null, USER_A));
+        assertThat(logCount(probeTenantMessageId, USER_A)).isEqualTo(1);
+        assertThat(logCount(defaultTenantMessageId, USER_A)).isZero();
+    }
+
+    @Test
+    void candidateCursorShouldHandleNonPositiveIds() {
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        List<List<Long>> pages = transactionTemplate.execute(status -> {
+            messageMapper.dropReadCandidateTable();
+            messageMapper.createReadCandidateTable();
+            try {
+                jdbcTemplate.update(
+                    "INSERT INTO tmp_message_read_candidates (id) VALUES (-1), (0), (1)");
+                return List.of(messageMapper.selectReadCandidateIds(null, 2),
+                    messageMapper.selectReadCandidateIds(0L, 2));
+            } finally {
+                messageMapper.dropReadCandidateTable();
+            }
+        });
+        assertThat(pages.get(0)).containsExactly(-1L, 0L);
+        assertThat(pages.get(1)).containsExactly(1L);
     }
 
     @Test
