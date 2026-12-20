@@ -17,11 +17,10 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -55,6 +54,7 @@ import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.UserRoleService;
+import top.continew.starter.auth.refresh.token.service.RefreshTokenService;
 import top.continew.starter.auth.refresh.token.support.RefreshSessionStore;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 
@@ -77,6 +77,7 @@ class RoleServiceImplUpdatePermissionTimingTest {
     private RoleMenuService roleMenuService;
     private RoleMapper roleMapper;
     private RoleServiceImpl roleService;
+    private RefreshTokenService refreshTokenService;
     private UserContext targetContext;
     private SaSession targetSession;
     private RolePermissionUpdateReq req;
@@ -98,17 +99,17 @@ class RoleServiceImplUpdatePermissionTimingTest {
         when(menuService.listByIds(any())).thenReturn(List.of(menu(1L), menu(2L)));
         roleService = spy(new RoleServiceImpl(roleMenuService, mock(RoleDeptService.class),
             mock(RoleDataRuleMapper.class), mock(RoleDataFieldMapper.class)));
+        refreshTokenService = mock(RefreshTokenService.class);
         ReflectionTestUtils.setField(roleService, "userContextLock",
             new UserContextLock(mock(RefreshSessionStore.class)));
+        ReflectionTestUtils.setField(roleService, "refreshTokenService", refreshTokenService);
         ReflectionTestUtils.setField(roleService, "menuService", menuService);
         ReflectionTestUtils.setField(roleService, "userRoleService", userRoleService);
         roleMapper = mock(RoleMapper.class);
         ReflectionTestUtils.setField(roleService, "baseMapper", roleMapper);
         // 父类 getById 经实体类缓存推导实体类型，mock Mapper 缺少代理元数据，预置绕开
         ReflectionTestUtils.setField(roleService, "entityClass", RoleDO.class);
-        // 权限与角色集合由被测方法内部自取，此处只关注会话快照写入的时机
-        doReturn(Set.of()).when(roleService).listByUserId(anyLong());
-        doReturn(Set.of()).when(roleService).listPermissionByUserId(anyLong());
+        when(userRoleService.listRoleIdByUserId(TARGET_USER_ID)).thenReturn(List.of());
         RoleDO role = new RoleDO();
         role.setId(ROLE_ID);
         role.setName("测试角色");
@@ -172,8 +173,7 @@ class RoleServiceImplUpdatePermissionTimingTest {
         try (MockedStatic<StpUtil> stpUtil = stubOnlineTargetUser()) {
             roleService.updatePermission(ROLE_ID, req);
 
-            TransactionSynchronizationManager.getSynchronizations()
-                .forEach(TransactionSynchronization::afterCommit);
+            triggerAfterCommitCallbacks();
 
             // 提交后写入快照并按角色失效菜单缓存，在线用户的角色与权限随会话刷新
             verify(targetSession).set(SaSession.USER, targetContext);
@@ -187,21 +187,44 @@ class RoleServiceImplUpdatePermissionTimingTest {
     @Test
     void shouldRefreshSessionWhenCacheEvictFailsAfterCommit() {
         when(roleMenuService.add(req.getMenuIds(), ROLE_ID)).thenReturn(true);
+        IllegalStateException cacheFailure = new IllegalStateException("cache unavailable");
         cacheUtilsMock.when(
             () -> CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, ROLE_ID))
-            .thenThrow(new IllegalStateException("cache unavailable"));
+            .thenThrow(cacheFailure);
         TransactionSynchronizationManager.initSynchronization();
         try (MockedStatic<StpUtil> stpUtil = stubOnlineTargetUser()) {
             roleService.updatePermission(ROLE_ID, req);
 
-            assertThrows(IllegalStateException.class, () -> TransactionSynchronizationManager
-                .getSynchronizations()
-                .forEach(TransactionSynchronization::afterCommit));
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                RoleServiceImplUpdatePermissionTimingTest::triggerAfterCommitCallbacks);
+            assertSame(cacheFailure, thrown);
 
             // 缓存失效异常不能跳过在线会话刷新，否则旧令牌继续携带已撤销权限
             verify(targetSession).set(SaSession.USER, targetContext);
             assertEquals(Set.of(), targetContext.getRoles());
             assertEquals(Set.of(), targetContext.getPermissions());
+        }
+    }
+
+    @Test
+    void shouldKeepCacheFailureWhenSessionRefreshAlsoFails() {
+        when(roleMenuService.add(req.getMenuIds(), ROLE_ID)).thenReturn(true);
+        IllegalStateException cacheFailure = new IllegalStateException("cache unavailable");
+        IllegalStateException refreshFailure = new IllegalStateException("refresh failed");
+        cacheUtilsMock.when(
+            () -> CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, ROLE_ID))
+            .thenThrow(cacheFailure);
+        when(userRoleService.listRoleIdByUserId(TARGET_USER_ID)).thenThrow(refreshFailure);
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<StpUtil> stpUtil = stubOnlineTargetUser()) {
+            roleService.updatePermission(ROLE_ID, req);
+
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                RoleServiceImplUpdatePermissionTimingTest::triggerAfterCommitCallbacks);
+            assertSame(cacheFailure, thrown);
+            assertSame(refreshFailure, thrown.getSuppressed()[0]);
+            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID));
+            verify(refreshTokenService).revokeByUser(TARGET_USER_ID);
         }
     }
 
@@ -215,6 +238,11 @@ class RoleServiceImplUpdatePermissionTimingTest {
         // 功能权限无变更时不注册同步，事务同步表保持为空，也不失效缓存
         assertTrue(TransactionSynchronizationManager.getSynchronizations().isEmpty());
         cacheUtilsMock.verifyNoInteractions();
+    }
+
+    private static void triggerAfterCommitCallbacks() {
+        TransactionSynchronizationManager.getSynchronizations()
+            .forEach(TransactionSynchronization::afterCommit);
     }
 
     private static UserContext context(Long id) {

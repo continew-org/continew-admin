@@ -17,8 +17,10 @@
 package top.continew.admin.tenant.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -46,9 +48,11 @@ import top.continew.admin.tenant.service.PackageService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.util.SpringUtils;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 历史超套餐菜单授权清理的会话收敛测试。
@@ -137,19 +141,53 @@ class TenantServiceImplCleanupTest {
     }
 
     @Test
-    void shouldEvictMenuCacheWhenRefreshFailsAfterCommit() {
+    void shouldIsolateRefreshFailuresAndKeepSessionInvalidationAfterCommit() {
         when(roleMenuApi.deleteOverPackageMenusForNonSystemRoles(PACKAGE_MENU_IDS))
-            .thenReturn(Set.of(1L));
+            .thenReturn(Set.of(1L, 2L));
         doThrow(new IllegalStateException("refresh failed")).when(roleApi).updateUserContext(1L);
+        AtomicBoolean sessionsInvalidated = new AtomicBoolean();
+        doAnswer(invocation -> {
+            TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+
+                    @Override
+                    public void afterCommit() {
+                        sessionsInvalidated.set(true);
+                    }
+                });
+            return null;
+        }).when(tenantDataApi).invalidateSessions();
         TransactionSynchronizationManager.initSynchronization();
         try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class)) {
             tenantService.cleanupOverPackageRoleMenus(TENANT_ID, PACKAGE_MENU_IDS);
 
-            assertThrows(IllegalStateException.class, () -> TransactionSynchronizationManager
-                .getSynchronizations()
-                .forEach(TransactionSynchronization::afterCommit));
+            assertThrows(IllegalStateException.class,
+                TenantServiceImplCleanupTest::triggerAfterCommitCallbacks);
 
-            // 角色会话刷新异常时仍须失效已提交的套餐菜单缓存
+            // 单个角色刷新异常不阻断其余角色刷新、缓存失效与租户会话踢出回调
+            verify(roleApi).updateUserContext(2L);
+            cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
+            assertTrue(sessionsInvalidated.get());
+        }
+    }
+
+    @Test
+    void shouldKeepAllAfterCommitActionsWhenMultipleFail() {
+        when(roleMenuApi.deleteOverPackageMenusForNonSystemRoles(PACKAGE_MENU_IDS))
+            .thenReturn(new LinkedHashSet<>(List.of(1L, 2L)));
+        RuntimeException refreshFailure = new IllegalStateException("refresh failed");
+        RuntimeException refreshFailure2 = new IllegalStateException("refresh 2 failed");
+        doThrow(refreshFailure).when(roleApi).updateUserContext(1L);
+        doThrow(refreshFailure2).when(roleApi).updateUserContext(2L);
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class)) {
+            tenantService.cleanupOverPackageRoleMenus(TENANT_ID, PACKAGE_MENU_IDS);
+            RuntimeException thrown = assertThrows(RuntimeException.class,
+                TenantServiceImplCleanupTest::triggerAfterCommitCallbacks);
+            assertTrue(thrown == refreshFailure || thrown == refreshFailure2);
+            assertTrue(thrown.getSuppressed().length == 1);
+            assertTrue(thrown.getSuppressed()[0] == (thrown == refreshFailure ? refreshFailure2
+                : refreshFailure));
             cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
         }
     }
@@ -165,6 +203,11 @@ class TenantServiceImplCleanupTest {
 
         verify(roleApi, never()).updateUserContext(anyLong());
         verifyNoInteractions(tenantDataApi);
+    }
+
+    private static void triggerAfterCommitCallbacks() {
+        TransactionSynchronizationManager.getSynchronizations()
+            .forEach(TransactionSynchronization::afterCommit);
     }
 
     @Test

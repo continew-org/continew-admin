@@ -40,14 +40,16 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 认证策略写锁（锁后复核目标集合）切面
  *
- * <p>锁获取顺序与释放顺序和 Starter 写锁保持一致；目标集合在持锁后复核，出现新增目标时
- * 整体释放并重试，避免变更作用到未加锁的新成员。</p>
+ * <p>角色级锁固定在用户等认证策略锁之前获取并逆序释放；两类目标在持锁后均重新解析，出现新增
+ * 目标时整体释放并重试，避免变更作用到未加锁的新角色或新成员。</p>
  *
  * @author Charles7c
  * @since 5.0.0
@@ -63,6 +65,7 @@ public class AuthPolicyWriteLockWithRecheckAspect {
 
     private final RefreshSessionStore refreshSessionStore;
     private final ApplicationContext applicationContext;
+    private final RolePolicyLockManager rolePolicyLockManager;
 
     /**
      * 在事务外锁定当前策略目标，持锁复核目标集合后执行原方法
@@ -84,24 +87,43 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         }
         AuthPolicyLockTargetResolver resolver =
             applicationContext.getBean(annotation.value());
+        RolePolicyLockTargetResolver roleResolver = this.getRoleResolver(annotation);
         Object[] args = joinPoint.getArgs();
+        List<Long> roleIds = normalizeRoleIds(roleResolver.resolve(args));
         List<AuthPolicyLockTarget> targets = normalize(resolver.resolve(args));
-        List<AuthPolicyLock> locks = List.of();
+        List<AuthPolicyLock> roleLocks = List.of();
+        List<AuthPolicyLock> policyLocks = List.of();
         try {
             for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-                locks = this.acquire(targets);
+                roleLocks = this.acquireRoles(roleIds);
+                policyLocks = this.acquire(targets);
+                List<Long> currentRoleIds = normalizeRoleIds(roleResolver.resolve(args));
                 List<AuthPolicyLockTarget> current = normalize(resolver.resolve(args));
-                if (targets.containsAll(current)) {
+                Set<AuthPolicyLockTarget> lockedTargets = new HashSet<>(targets);
+                if (roleIds.containsAll(currentRoleIds) && lockedTargets
+                    .containsAll(current)) {
                     return joinPoint.proceed();
                 }
-                this.release(locks);
-                locks = List.of();
+                this.release(policyLocks);
+                policyLocks = List.of();
+                this.release(roleLocks);
+                roleLocks = List.of();
+                roleIds = currentRoleIds;
                 targets = current;
             }
             throw RefreshTokenException.tooManyRequests("认证策略目标持续变化，请稍后重试");
         } finally {
-            this.release(locks);
+            this.release(policyLocks);
+            this.release(roleLocks);
         }
+    }
+
+    private RolePolicyLockTargetResolver getRoleResolver(
+        AuthPolicyWriteLockWithRecheck annotation) {
+        if (annotation.role() == NoopRolePolicyLockTargetResolver.class) {
+            return new NoopRolePolicyLockTargetResolver();
+        }
+        return applicationContext.getBean(annotation.role());
     }
 
     private AuthPolicyWriteLockWithRecheck getAnnotation(ProceedingJoinPoint joinPoint) {
@@ -126,6 +148,26 @@ public class AuthPolicyWriteLockWithRecheckAspect {
             .sorted(Comparator.comparing(AuthPolicyLockTarget::type)
                 .thenComparing(AuthPolicyLockTarget::key))
             .toList();
+    }
+
+    private static List<Long> normalizeRoleIds(Collection<Long> roleIds) {
+        if (roleIds == null) {
+            return List.of();
+        }
+        return roleIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
+    }
+
+    private List<AuthPolicyLock> acquireRoles(List<Long> roleIds) {
+        List<AuthPolicyLock> locks = new ArrayList<>(roleIds.size());
+        try {
+            for (Long roleId : roleIds) {
+                locks.add(rolePolicyLockManager.lock(roleId));
+            }
+            return locks;
+        } catch (RuntimeException e) {
+            this.release(locks);
+            throw e;
+        }
     }
 
     private List<AuthPolicyLock> acquire(List<AuthPolicyLockTarget> targets) {

@@ -55,7 +55,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import top.continew.admin.auth.adapter.UserRoleChangePolicyLockTargetResolver;
 import top.continew.admin.auth.service.OnlineUserService;
+import top.continew.admin.auth.support.AuthPolicyWriteLockWithRecheck;
 import top.continew.admin.auth.support.UserContextLock;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.constant.CacheConstants;
@@ -328,7 +330,8 @@ public class UserServiceImpl
     @Override
     @Transactional(rollbackFor = Exception.class)
     @CacheEvict(cacheNames = CacheConstants.USER_KEY_PREFIX, key = "#id")
-    @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
+    @AuthPolicyWriteLockWithRecheck(value = UserArgumentPolicyLockTargetResolver.class,
+        role = UserRoleChangePolicyLockTargetResolver.class)
     public void update(UserReq req, Long id) {
         UserDO oldUser = this.getByIdForUpdate(id);
         List<Long> oldRoleIds = userRoleService.listRoleIdByUserId(id);
@@ -392,7 +395,8 @@ public class UserServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
+    @AuthPolicyWriteLockWithRecheck(value = UserArgumentPolicyLockTargetResolver.class,
+        role = UserRoleChangePolicyLockTargetResolver.class)
     public void delete(List<Long> userIds) {
         AdminMessages.check(CollUtil.contains(userIds, UserContextHolder.getUserId()),
             "system.user.selfDelete");
@@ -638,7 +642,8 @@ public class UserServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
+    @AuthPolicyWriteLockWithRecheck(value = UserArgumentPolicyLockTargetResolver.class,
+        role = UserRoleChangePolicyLockTargetResolver.class)
     public void updateRole(UserRoleUpdateReq req, Long id) {
         this.getByIdForUpdate(id);
         List<Long> roleIds = req.getRoleIds();

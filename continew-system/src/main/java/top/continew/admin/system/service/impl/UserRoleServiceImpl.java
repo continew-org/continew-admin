@@ -29,6 +29,8 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.auth.adapter.UserRolePolicyLockTargetResolver;
+import top.continew.admin.auth.adapter.UserRoleRowPolicyLockTargetResolver;
+import top.continew.admin.auth.support.AuthPolicyWriteLockWithRecheck;
 import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.util.TransactionUtils;
@@ -41,7 +43,6 @@ import top.continew.admin.system.model.resp.role.RoleUserResp;
 import top.continew.admin.system.service.RoleService;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.admin.system.service.UserService;
-import top.continew.starter.auth.refresh.token.api.AuthPolicyWriteLocked;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.data.util.QueryWrapperHelper;
 import top.continew.starter.extension.crud.model.query.PageQuery;
@@ -155,7 +156,8 @@ public class UserRoleServiceImpl implements UserRoleService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @AuthPolicyWriteLocked(UserRolePolicyLockTargetResolver.class)
+    @AuthPolicyWriteLockWithRecheck(value = UserRolePolicyLockTargetResolver.class,
+        role = UserRoleRowPolicyLockTargetResolver.class)
     public void deleteByIds(List<Long> ids) {
         List<UserRoleDO> userRoles = baseMapper.selectByIds(ids);
         Set<Long> userIds = CollUtils.mapToSet(userRoles, UserRoleDO::getUserId);

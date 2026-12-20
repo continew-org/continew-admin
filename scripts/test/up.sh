@@ -81,7 +81,7 @@ port_in_use() {
 # Redis 自评审 F1 起不再映射宿主端口，只有应用端口需要探测
 detect_free_port() {
     local base="$1" label="$2" exclude="${3:-}"
-    local occupied="" candidate i reason
+    local occupied="" candidate i
     for i in $(seq 0 9); do
         candidate=$((base + i))
         if [[ -n "$exclude" && "$candidate" -eq "$exclude" ]]; then

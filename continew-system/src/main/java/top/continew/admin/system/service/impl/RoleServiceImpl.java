@@ -16,13 +16,16 @@
 
 package top.continew.admin.system.service.impl;
 
+import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.auth.adapter.RoleArgumentPolicyLockTargetResolver;
 import top.continew.admin.auth.adapter.RoleAssignPolicyLockTargetResolver;
 import top.continew.admin.auth.adapter.RoleUserPolicyLockTargetResolver;
 import top.continew.admin.auth.support.AuthPolicyWriteLockWithRecheck;
@@ -57,6 +60,7 @@ import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.RoleService;
 import top.continew.admin.system.service.UserRoleService;
+import top.continew.starter.auth.refresh.token.service.RefreshTokenService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.extension.crud.model.query.SortQuery;
@@ -78,6 +82,7 @@ import java.util.Set;
  * @author Charles7c
  * @since 1.0.0
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class RoleServiceImpl
@@ -99,6 +104,8 @@ public class RoleServiceImpl
 
     @Resource
     private UserContextLock userContextLock;
+    @Resource
+    private RefreshTokenService refreshTokenService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -227,7 +234,8 @@ public class RoleServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @AuthPolicyWriteLockWithRecheck(RoleUserPolicyLockTargetResolver.class)
+    @AuthPolicyWriteLockWithRecheck(value = RoleUserPolicyLockTargetResolver.class,
+        role = RoleArgumentPolicyLockTargetResolver.class)
     public void updatePermission(Long id, RolePermissionUpdateReq req) {
         RoleDO role = this.getById(id);
         AdminMessages.check(role == null, ROLE_UNAVAILABLE);
@@ -243,19 +251,37 @@ public class RoleServiceImpl
             .update();
         // 缓存失效与在线会话刷新都等提交成功后再做，回滚不留下提前失效或未落库的权限快照
         if (isSaveMenuSuccess) {
-            TransactionUtils.afterCommit(() -> {
-                try {
-                    CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, id);
-                } finally {
-                    this.updateUserContext(id);
+            TransactionUtils.afterCommit(() -> this.evictRoleMenuCacheAndRefreshUsers(id));
+        }
+    }
+
+    private void evictRoleMenuCacheAndRefreshUsers(Long roleId) {
+        RuntimeException cacheFailure = null;
+        try {
+            CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, roleId);
+        } catch (RuntimeException e) {
+            cacheFailure = e;
+        }
+        try {
+            this.updateUserContext(roleId);
+        } catch (RuntimeException refreshFailure) {
+            if (cacheFailure != null) {
+                if (cacheFailure != refreshFailure) {
+                    cacheFailure.addSuppressed(refreshFailure);
                 }
-            });
+                throw cacheFailure;
+            }
+            throw refreshFailure;
+        }
+        if (cacheFailure != null) {
+            throw cacheFailure;
         }
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @AuthPolicyWriteLockWithRecheck(RoleAssignPolicyLockTargetResolver.class)
+    @AuthPolicyWriteLockWithRecheck(value = RoleAssignPolicyLockTargetResolver.class,
+        role = RoleArgumentPolicyLockTargetResolver.class)
     public void assignToUsers(Long id, List<Long> userIds) {
         RoleDO role = this.getById(id);
         AdminMessages.check(role == null, ROLE_UNAVAILABLE);
@@ -290,22 +316,95 @@ public class RoleServiceImpl
     }
 
     private void updateUserContexts(Collection<Long> userIds) {
-        if (CollUtil.isEmpty(userIds)) {
+        List<Long> distinctUserIds = CollUtil.isEmpty(userIds)
+            ? Collections.emptyList()
+            : userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinctUserIds.isEmpty()) {
             return;
         }
         Long currentTenantId = TenantContextHolder.getTenantId();
-        userIds.stream().filter(Objects::nonNull).distinct().forEach(
-            userId -> userContextLock.execute(userId, () -> {
-                UserContext userContext = UserContextHolder.getContext(userId);
-                // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
-                if (userContext != null
-                    && Objects.equals(currentTenantId, userContext.getTenantId())) {
-                    userContext.setRoles(this.listByUserId(userId));
-                    userContext.setPermissions(this.listPermissionByUserId(userId));
-                    // 目标是他人会话，只写会话不写线程本地，否则当前请求后续会把他人的上下文当作自己的
-                    UserContextHolder.updateSessionContext(userContext);
+        RuntimeException aggregateFailure = null;
+        for (Long userId : distinctUserIds) {
+            try {
+                this.refreshUserContext(userId, currentTenantId);
+            } catch (RuntimeException firstFailure) {
+                log.warn("刷新用户在线会话上下文失败，用户 ID：{}", userId, firstFailure);
+                try {
+                    this.refreshUserContext(userId, currentTenantId);
+                } catch (RuntimeException retryFailure) {
+                    log.error("重试刷新用户在线会话上下文仍失败，执行会话失效补偿，用户 ID：{}", userId,
+                        retryFailure);
+                    if (firstFailure != retryFailure) {
+                        firstFailure.addSuppressed(retryFailure);
+                    }
+                    this.compensateFailedRefresh(userId, retryFailure);
+                    if (aggregateFailure == null) {
+                        aggregateFailure = firstFailure;
+                    } else if (aggregateFailure != firstFailure) {
+                        aggregateFailure.addSuppressed(firstFailure);
+                    }
                 }
-            }));
+            }
+        }
+        if (aggregateFailure != null) {
+            throw aggregateFailure;
+        }
+    }
+
+    private void refreshUserContext(Long userId, Long currentTenantId) {
+        userContextLock.execute(userId, () -> {
+            UserContext userContext = UserContextHolder.getContext(userId);
+            // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
+            if (userContext == null
+                || !Objects.equals(currentTenantId, userContext.getTenantId())) {
+                return;
+            }
+            List<Long> roleIds = userRoleService.listRoleIdByUserId(userId);
+            List<RoleDO> roles = CollUtil.isEmpty(roleIds)
+                ? Collections.emptyList()
+                : baseMapper.lambdaQuery()
+                    .select(RoleDO::getId, RoleDO::getCode, RoleDO::getDataScope)
+                    .in(RoleDO::getId, roleIds)
+                    .list();
+            Set<RoleContext> roleContexts = CollUtils.mapToSet(roles,
+                role -> new RoleContext(role.getId(), role.getCode(), role.getDataScope()));
+            Set<String> roleCodes = CollUtils.mapToSet(roles, RoleDO::getCode);
+            Set<String> permissions;
+            if (roleCodes.contains(RoleCodeEnum.SUPER_ADMIN.getCode())) {
+                permissions = CollUtil.newHashSet(SystemConstants.ALL_PERMISSION);
+            } else if (CollUtil.isEmpty(roleIds)) {
+                permissions = Collections.emptySet();
+            } else {
+                permissions = menuService.listPermissionByUserId(userId);
+            }
+            userContext.setRoles(roleContexts);
+            userContext.setPermissions(permissions);
+            // 目标是他人会话，只写会话不写线程本地，否则当前请求后续会把他人的上下文当作自己的
+            UserContextHolder.updateSessionContext(userContext);
+        });
+    }
+
+    private void compensateFailedRefresh(Long userId, RuntimeException retryFailure) {
+        try {
+            StpUtil.kickout(userId);
+        } catch (RuntimeException e) {
+            this.recordCompensationFailure(retryFailure, userId, "踢出在线会话", e);
+        }
+        try {
+            refreshTokenService.revokeByUser(userId);
+        } catch (RuntimeException e) {
+            this.recordCompensationFailure(retryFailure, userId, "撤销刷新会话", e);
+        }
+    }
+
+    private void recordCompensationFailure(RuntimeException retryFailure,
+        Long userId,
+        String action,
+        RuntimeException failure) {
+        if (retryFailure != failure) {
+            retryFailure.addSuppressed(failure);
+        }
+        log.error("用户在线会话失效补偿失败（{}），用户 ID：{}", action, userId, failure);
     }
 
     @Override

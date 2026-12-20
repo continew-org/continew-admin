@@ -28,6 +28,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cn.dev33.satoken.session.SaSession;
@@ -49,8 +50,10 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.auth.support.UserContextLock;
+import top.continew.admin.common.context.RoleContext;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.enums.DataScopeEnum;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.enums.GenderEnum;
 import top.continew.admin.system.enums.DataFieldAccessEnum;
@@ -275,6 +278,10 @@ class UserServiceImplUpdateContextTimingTest {
         refreshedUser.setId(TARGET_USER_ID);
         refreshedUser.setDeptId(20L);
         when(userMapper.selectById(TARGET_USER_ID)).thenReturn(refreshedUser);
+        RoleContext roleContext = new RoleContext(1L, "role_test", DataScopeEnum.SELF);
+        when(roleService.listByUserId(TARGET_USER_ID)).thenReturn(Set.of(roleContext));
+        when(roleService.listPermissionByUserId(TARGET_USER_ID))
+            .thenReturn(Set.of("system:user:list"));
         UserReq req = new UserReq();
         req.setUsername("user2");
         req.setStatus(DisEnableStatusEnum.ENABLE);
@@ -282,6 +289,13 @@ class UserServiceImplUpdateContextTimingTest {
         TransactionSynchronizationManager.initSynchronization();
         try (MockedStatic<StpUtil> stpUtil = stubOnlineTargetUser()) {
             UserContextHolder.setContext(context(CURRENT_USER_ID), false);
+            doAnswer(invocation -> {
+                UserContext written = invocation.getArgument(1);
+                assertEquals(Set.of(roleContext), written.getRoles());
+                assertEquals(Set.of("system:user:list"), written.getPermissions());
+                assertEquals(20L, written.getDeptId());
+                return null;
+            }).when(targetSession).set(SaSession.USER, targetContext);
 
             userService.update(req, TARGET_USER_ID);
 
@@ -289,8 +303,9 @@ class UserServiceImplUpdateContextTimingTest {
                 .forEach(TransactionSynchronization::afterCommit);
 
             // 提交后写入快照，目标在线用户的角色、权限与部门随会话刷新
-            assertEquals(Set.of(), targetContext.getRoles());
-            assertEquals(Set.of(), targetContext.getPermissions());
+            verify(targetSession).set(SaSession.USER, targetContext);
+            assertEquals(Set.of(roleContext), targetContext.getRoles());
+            assertEquals(Set.of("system:user:list"), targetContext.getPermissions());
             assertEquals(20L, targetContext.getDeptId());
         }
     }
@@ -307,18 +322,20 @@ class UserServiceImplUpdateContextTimingTest {
             locked.set(false);
             return null;
         }).when(lock).close();
+        RoleContext roleContext = new RoleContext(2L, "role_locked", DataScopeEnum.DEPT);
         when(roleService.listByUserId(TARGET_USER_ID)).thenAnswer(invocation -> {
             assertTrue(locked.get());
-            return Set.of();
+            return Set.of(roleContext);
         });
         when(roleService.listPermissionByUserId(TARGET_USER_ID)).thenAnswer(invocation -> {
             assertTrue(locked.get());
-            return Set.of();
+            return Set.of("system:role:update");
         });
         when(userMapper.selectById(TARGET_USER_ID)).thenAnswer(invocation -> {
             assertTrue(locked.get());
             UserDO refreshedUser = new UserDO();
             refreshedUser.setId(TARGET_USER_ID);
+            refreshedUser.setDeptId(21L);
             return refreshedUser;
         });
         try (MockedStatic<StpUtil> ignored = stubOnlineTargetUser()) {
@@ -329,6 +346,10 @@ class UserServiceImplUpdateContextTimingTest {
                 });
             doAnswer(invocation -> {
                 assertTrue(locked.get());
+                UserContext written = invocation.getArgument(1);
+                assertEquals(Set.of(roleContext), written.getRoles());
+                assertEquals(Set.of("system:role:update"), written.getPermissions());
+                assertEquals(21L, written.getDeptId());
                 return null;
             }).when(targetSession).set(SaSession.USER, targetContext);
 

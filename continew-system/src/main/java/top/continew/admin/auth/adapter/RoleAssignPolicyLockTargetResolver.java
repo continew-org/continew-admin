@@ -21,7 +21,6 @@ import top.continew.starter.auth.refresh.token.api.AuthPolicyLockTarget;
 import top.continew.starter.auth.refresh.token.api.AuthPolicyLockTargetResolver;
 
 import java.util.Collection;
-import java.util.Objects;
 
 /**
  * 将角色分配用户参数解析为认证会话策略锁目标
@@ -44,7 +43,6 @@ public class RoleAssignPolicyLockTargetResolver implements AuthPolicyLockTargetR
         return values.stream()
             .filter(Long.class::isInstance)
             .map(Long.class::cast)
-            .filter(Objects::nonNull)
             .distinct()
             .map(AuthPolicyLockTarget::user)
             .toList();

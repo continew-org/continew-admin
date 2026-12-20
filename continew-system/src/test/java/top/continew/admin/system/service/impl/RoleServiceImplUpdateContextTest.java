@@ -16,23 +16,28 @@
 
 package top.continew.admin.system.service.impl;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import cn.dev33.satoken.session.SaSession;
 import cn.dev33.satoken.stp.StpUtil;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
+import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,17 +47,23 @@ import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.auth.support.UserContextLock;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.enums.DataScopeEnum;
+import top.continew.admin.common.enums.RoleCodeEnum;
+import top.continew.admin.system.constant.SystemConstants;
+import top.continew.admin.system.mapper.RoleMapper;
 import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
 import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
+import top.continew.admin.system.model.entity.RoleDO;
+import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.UserRoleService;
+import top.continew.starter.auth.refresh.token.service.RefreshTokenService;
 import top.continew.starter.auth.refresh.token.support.AuthPolicyLock;
 import top.continew.starter.auth.refresh.token.support.RefreshSessionStore;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -72,6 +83,9 @@ class RoleServiceImplUpdateContextTest {
     private static final long TARGET_USER_ID = 2L;
 
     private UserRoleService userRoleService;
+    private RoleMapper roleMapper;
+    private MenuService menuService;
+    private RefreshTokenService refreshTokenService;
     private RoleServiceImpl roleService;
     private UserContext currentContext;
     private RefreshSessionStore refreshSessionStore;
@@ -84,12 +98,16 @@ class RoleServiceImplUpdateContextTest {
         roleService =
             spy(new RoleServiceImpl(mock(RoleMenuService.class), mock(RoleDeptService.class),
                 mock(RoleDataRuleMapper.class), mock(RoleDataFieldMapper.class)));
+        roleMapper = mock(RoleMapper.class);
+        menuService = mock(MenuService.class);
+        refreshTokenService = mock(RefreshTokenService.class);
         ReflectionTestUtils.setField(roleService, "userContextLock",
             new UserContextLock(refreshSessionStore));
+        ReflectionTestUtils.setField(roleService, "refreshTokenService", refreshTokenService);
+        ReflectionTestUtils.setField(roleService, "menuService", menuService);
         ReflectionTestUtils.setField(roleService, "userRoleService", userRoleService);
-        // 权限与角色集合由被测方法内部自取，此处只关注上下文写到哪里
-        doReturn(Set.of()).when(roleService).listByUserId(anyLong());
-        doReturn(Set.of()).when(roleService).listPermissionByUserId(anyLong());
+        ReflectionTestUtils.setField(roleService, "baseMapper", roleMapper);
+        ReflectionTestUtils.setField(roleService, "entityClass", RoleDO.class);
         tenantContextHolderMock = mockStatic(TenantContextHolder.class);
         tenantContextHolderMock.when(TenantContextHolder::getTenantId).thenReturn(null);
         currentContext = context(CURRENT_USER_ID);
@@ -188,14 +206,10 @@ class RoleServiceImplUpdateContextTest {
             assertTrue(locked.get());
             return targetContext;
         });
-        doAnswer(invocation -> {
+        when(userRoleService.listRoleIdByUserId(TARGET_USER_ID)).thenAnswer(invocation -> {
             assertTrue(locked.get());
-            return Set.of();
-        }).when(roleService).listByUserId(TARGET_USER_ID);
-        doAnswer(invocation -> {
-            assertTrue(locked.get());
-            return Set.of();
-        }).when(roleService).listPermissionByUserId(TARGET_USER_ID);
+            return List.of();
+        });
         doAnswer(invocation -> {
             assertTrue(locked.get());
             return null;
@@ -208,14 +222,92 @@ class RoleServiceImplUpdateContextTest {
 
             roleService.updateUserContext(ROLE_ID);
 
-            InOrder inOrder = inOrder(refreshSessionStore, targetSession, roleService, lock);
+            InOrder inOrder = inOrder(refreshSessionStore, targetSession, userRoleService, lock);
             inOrder.verify(refreshSessionStore).lockUserPolicy(TARGET_USER_ID);
             inOrder.verify(targetSession).getModel(SaSession.USER, UserContext.class);
-            inOrder.verify(roleService).listByUserId(TARGET_USER_ID);
-            inOrder.verify(roleService).listPermissionByUserId(TARGET_USER_ID);
+            inOrder.verify(userRoleService).listRoleIdByUserId(TARGET_USER_ID);
             inOrder.verify(targetSession).set(SaSession.USER, targetContext);
             inOrder.verify(lock).close();
             assertFalse(locked.get());
+            verifyNoInteractions(menuService);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldUseRoleCodeAndAvoidMenuPermissionQueryForSuperAdmin() {
+        RoleDO role = new RoleDO();
+        role.setId(ROLE_ID);
+        role.setCode(RoleCodeEnum.SUPER_ADMIN.getCode());
+        role.setDataScope(DataScopeEnum.ALL);
+        LambdaQueryChainWrapper<RoleDO> chain = mock(LambdaQueryChainWrapper.class);
+        when(roleMapper.lambdaQuery()).thenReturn(chain);
+        when(chain.select(any(SFunction.class), any(SFunction.class), any(SFunction.class)))
+            .thenReturn(chain);
+        when(chain.in(any(SFunction.class), anyCollection())).thenReturn(chain);
+        when(chain.list()).thenReturn(List.of(role));
+        UserContext targetContext = context(TARGET_USER_ID);
+        SaSession targetSession = sessionOf(targetContext);
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
+                .thenReturn(targetSession);
+            when(userRoleService.listUserIdByRoleId(ROLE_ID)).thenReturn(List.of(TARGET_USER_ID));
+            when(userRoleService.listRoleIdByUserId(TARGET_USER_ID)).thenReturn(List.of(ROLE_ID));
+
+            roleService.updateUserContext(ROLE_ID);
+
+            assertThat(targetContext.getRoles()).hasSize(1);
+            assertThat(targetContext.getPermissions()).contains(SystemConstants.ALL_PERMISSION);
+            verifyNoInteractions(menuService);
+        }
+    }
+
+    @Test
+    void shouldRetryFailedUserRefreshAndContinueRemainingUsers() {
+        UserContext context2 = context(2L);
+        UserContext context3 = context(3L);
+        SaSession session2 = sessionOf(context2);
+        SaSession session3 = sessionOf(context3);
+        IllegalStateException transientFailure = new IllegalStateException("transient");
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(2L, false)).thenReturn(session2);
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(3L, false)).thenReturn(session3);
+            when(userRoleService.listUserIdByRoleId(ROLE_ID)).thenReturn(List.of(2L, 3L));
+            when(userRoleService.listRoleIdByUserId(2L))
+                .thenThrow(transientFailure)
+                .thenReturn(List.of());
+            when(userRoleService.listRoleIdByUserId(3L)).thenReturn(List.of());
+
+            roleService.updateUserContext(ROLE_ID);
+
+            verify(session2).set(SaSession.USER, context2);
+            verify(session3).set(SaSession.USER, context3);
+            verify(refreshTokenService, never()).revokeByUser(anyLong());
+        }
+    }
+
+    @Test
+    void shouldIsolatePersistentUserFailureAndCompensateSession() {
+        UserContext context2 = context(2L);
+        UserContext context3 = context(3L);
+        SaSession session2 = sessionOf(context2);
+        SaSession session3 = sessionOf(context3);
+        IllegalStateException refreshFailure = new IllegalStateException("refresh failed");
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(2L, false)).thenReturn(session2);
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(3L, false)).thenReturn(session3);
+            when(userRoleService.listUserIdByRoleId(ROLE_ID)).thenReturn(List.of(2L, 3L));
+            when(userRoleService.listRoleIdByUserId(2L)).thenThrow(refreshFailure);
+            when(userRoleService.listRoleIdByUserId(3L)).thenReturn(List.of());
+
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> roleService.updateUserContext(ROLE_ID));
+            assertSame(refreshFailure, thrown);
+
+            verify(session3).set(SaSession.USER, context3);
+            verify(session2, never()).set(any(), any());
+            stpUtil.verify(() -> StpUtil.kickout(2L));
+            verify(refreshTokenService).revokeByUser(2L);
         }
     }
 

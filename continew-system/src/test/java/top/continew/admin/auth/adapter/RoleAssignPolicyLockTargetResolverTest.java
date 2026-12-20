@@ -48,12 +48,29 @@ class RoleAssignPolicyLockTargetResolverTest {
     }
 
     @Test
+    void shouldReturnEmptyWhenAssignedUsersEmptyOrAllNull() {
+        assertThat(resolver.resolve(new Object[] {9L, List.of()})).isEmpty();
+        assertThat(resolver.resolve(new Object[] {9L, Arrays.asList(null, null)})).isEmpty();
+    }
+
+    @Test
+    void shouldIgnoreNonLongElementsInMixedAssignedUsers() {
+        Collection<AuthPolicyLockTarget> targets =
+            resolver.resolve(new Object[] {9L, Arrays.asList(1L, "2", 3L, null, 1L)});
+
+        assertThat(targets).extracting(AuthPolicyLockTarget::key).containsExactly("1", "3");
+    }
+
+    @Test
     void shouldRejectInvalidArguments() {
-        assertThatThrownBy(() -> resolver.resolve(new Object[] {9L}))
+        Object[] missingUsers = {9L};
+        Object[] invalidRoleId = {"9", List.of(1L)};
+        Object[] invalidUsers = {9L, 1L};
+        assertThatThrownBy(() -> resolver.resolve(missingUsers))
             .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> resolver.resolve(new Object[] {"9", List.of(1L)}))
+        assertThatThrownBy(() -> resolver.resolve(invalidRoleId))
             .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> resolver.resolve(new Object[] {9L, 1L}))
+        assertThatThrownBy(() -> resolver.resolve(invalidUsers))
             .isInstanceOf(IllegalArgumentException.class);
     }
 }

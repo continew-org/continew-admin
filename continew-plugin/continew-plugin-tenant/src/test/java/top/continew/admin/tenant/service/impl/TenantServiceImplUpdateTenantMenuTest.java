@@ -17,8 +17,11 @@
 package top.continew.admin.tenant.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -151,24 +154,76 @@ class TenantServiceImplUpdateTenantMenuTest {
     }
 
     @Test
-    void shouldEvictMenuCacheEvenWhenRefreshCallbackFails() {
+    void shouldDeferCacheEvictionAndRefreshUntilAfterCommit() {
         when(roleMenuApi.listRoleIdByNotInMenuIds(NEW_MENU_IDS)).thenReturn(Set.of(1L));
         when(roleApi.getIdByCode(RoleCodeEnum.TENANT_ADMIN.getCode()))
             .thenReturn(TENANT_ADMIN_ROLE_ID);
-        doThrow(new IllegalStateException("refresh failed")).when(roleApi).updateUserContext(1L);
         TransactionSynchronizationManager.initSynchronization();
         try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class)) {
             tenantService.updateTenantMenu(NEW_MENU_IDS, PACKAGE_ID);
 
-            List<TransactionSynchronization> synchronizations =
-                TransactionSynchronizationManager.getSynchronizations();
-            assertFalse(synchronizations.isEmpty());
-            assertThrows(IllegalStateException.class, () -> synchronizations
-                .forEach(TransactionSynchronization::afterCommit));
+            assertFalse(TransactionSynchronizationManager.getSynchronizations().isEmpty());
+            cacheUtils.verifyNoInteractions();
+            verify(roleApi, never()).updateUserContext(anyLong());
 
-            // 缓存失效回调先于角色刷新回调执行，前序刷新异常不能导致已提交菜单变更的缓存未失效
+            triggerAfterCommitCallbacks();
+
             cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
+            verify(roleApi).updateUserContext(1L);
+            verify(roleApi).updateUserContext(TENANT_ADMIN_ROLE_ID);
         }
+    }
+
+    @Test
+    void shouldRefreshRemainingRolesWhenOneRoleFailsAfterCommit() {
+        when(roleMenuApi.listRoleIdByNotInMenuIds(NEW_MENU_IDS)).thenReturn(Set.of(1L, 2L));
+        when(roleApi.getIdByCode(RoleCodeEnum.TENANT_ADMIN.getCode()))
+            .thenReturn(TENANT_ADMIN_ROLE_ID);
+        IllegalStateException refreshFailure = new IllegalStateException("refresh failed");
+        doThrow(refreshFailure).when(roleApi).updateUserContext(1L);
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class)) {
+            tenantService.updateTenantMenu(NEW_MENU_IDS, PACKAGE_ID);
+
+            cacheUtils.verifyNoInteractions();
+            RuntimeException thrown = assertThrows(RuntimeException.class,
+                TenantServiceImplUpdateTenantMenuTest::triggerAfterCommitCallbacks);
+            assertSame(refreshFailure, thrown);
+
+            // 缓存失效与其余角色刷新不受前序刷新异常影响
+            cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
+            verify(roleApi).updateUserContext(2L);
+            verify(roleApi).updateUserContext(TENANT_ADMIN_ROLE_ID);
+        }
+    }
+
+    @Test
+    void shouldPreserveCacheFailureAndStillRefreshRoles() {
+        when(roleMenuApi.listRoleIdByNotInMenuIds(NEW_MENU_IDS)).thenReturn(Set.of(1L));
+        when(roleApi.getIdByCode(RoleCodeEnum.TENANT_ADMIN.getCode()))
+            .thenReturn(TENANT_ADMIN_ROLE_ID);
+        IllegalStateException cacheFailure = new IllegalStateException("cache unavailable");
+        IllegalStateException refreshFailure = new IllegalStateException("refresh failed");
+        doThrow(refreshFailure).when(roleApi).updateUserContext(1L);
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class)) {
+            cacheUtils.when(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX))
+                .thenThrow(cacheFailure);
+            tenantService.updateTenantMenu(NEW_MENU_IDS, PACKAGE_ID);
+
+            cacheUtils.verifyNoInteractions();
+            RuntimeException thrown = assertThrows(RuntimeException.class,
+                TenantServiceImplUpdateTenantMenuTest::triggerAfterCommitCallbacks);
+            assertSame(cacheFailure, thrown);
+            assertTrue(thrown.getSuppressed().length >= 1);
+            verify(roleApi).updateUserContext(1L);
+            verify(roleApi).updateUserContext(TENANT_ADMIN_ROLE_ID);
+        }
+    }
+
+    private static void triggerAfterCommitCallbacks() {
+        TransactionSynchronizationManager.getSynchronizations()
+            .forEach(TransactionSynchronization::afterCommit);
     }
 
     @Test

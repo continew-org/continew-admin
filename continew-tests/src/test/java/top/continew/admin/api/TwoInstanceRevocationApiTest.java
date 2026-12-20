@@ -24,8 +24,10 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import top.continew.admin.api.support.L3FixtureSupport;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -58,8 +60,16 @@ class TwoInstanceRevocationApiTest extends L3FixtureSupport {
         Assertions.assertFalse(firstBaseUrl.isBlank(), "第一实例地址不能为空");
         Assertions.assertFalse(secondBaseUrl.isBlank(),
             "第二实例地址未配置，请显式设置 API_BASE_URL_2 或通过 scripts/test/api-smoke.sh 运行");
-        Assertions.assertNotEquals(firstBaseUrl, secondBaseUrl,
-            "第一实例与第二实例地址不能相同，两个地址必须指向不同应用实例");
+        Assertions.assertNotEquals(canonicalBaseUrl(firstBaseUrl),
+            canonicalBaseUrl(secondBaseUrl), "第一实例与第二实例地址不能相同，两个地址必须指向不同应用实例");
+        String firstInstanceId = instanceId(firstBaseUrl);
+        String secondInstanceId = instanceId(secondBaseUrl);
+        Assertions.assertFalse(firstInstanceId.isBlank(),
+            "第一实例未返回 X-Instance-Id，无法确认目标为应用实例");
+        Assertions.assertFalse(secondInstanceId.isBlank(),
+            "第二实例未返回 X-Instance-Id，无法确认目标为应用实例");
+        Assertions.assertNotEquals(firstInstanceId, secondInstanceId,
+            "第一实例与第二实例实际为同一应用实例，请检查端口映射与地址配置");
 
         long timestamp = System.currentTimeMillis();
         String roleCode = "qa_two_" + timestamp;
@@ -168,6 +178,46 @@ class TwoInstanceRevocationApiTest extends L3FixtureSupport {
             value = value.substring(0, value.length() - 1);
         }
         return value;
+    }
+
+    private static String canonicalBaseUrl(String normalized) {
+        if (normalized.isBlank()) {
+            return "";
+        }
+        try {
+            URI uri = URI.create(normalized);
+            String scheme =
+                uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+            String host = uri.getHost();
+            if (host == null) {
+                return normalized;
+            }
+            host = host.toLowerCase(Locale.ROOT);
+            if ("localhost".equals(host) || "127.0.0.1".equals(host) || "::1".equals(host)
+                || "[::1]".equals(host)) {
+                host = "127.0.0.1";
+            }
+            int port = uri.getPort();
+            int defaultPort = "https".equals(scheme) ? 443 : 80;
+            if (port == -1) {
+                port = defaultPort;
+            }
+            String path = uri.getPath() == null ? "" : uri.getPath();
+            while (path.endsWith("/")) {
+                path = path.substring(0, path.length() - 1);
+            }
+            boolean explicitDefaultPort =
+                ("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443);
+            return scheme + "://" + host + (explicitDefaultPort ? "" : ":" + port) + path;
+        } catch (IllegalArgumentException e) {
+            return normalized;
+        }
+    }
+
+    private String instanceId(String baseUrl) {
+        Response response = givenAt(baseUrl).get("/");
+        String instanceId = response.getHeader("X-Instance-Id");
+        return instanceId == null ? "" : instanceId.trim();
     }
 
     private void assertForbidden(Response response, String codeMessage) {

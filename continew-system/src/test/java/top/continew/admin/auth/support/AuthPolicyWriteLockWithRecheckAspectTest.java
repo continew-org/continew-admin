@@ -46,6 +46,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -60,8 +61,11 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
     private RefreshSessionStore refreshSessionStore;
     private ApplicationContext applicationContext;
     private TestResolver resolver;
+    private TestRoleResolver roleResolver;
+    private RolePolicyLockManager rolePolicyLockManager;
     private AuthPolicyWriteLockWithRecheckAspect aspect;
     private ProceedingJoinPoint joinPoint;
+    private MethodSignature signature;
     private Object[] args;
 
     @BeforeEach
@@ -69,17 +73,24 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
         refreshSessionStore = mock(RefreshSessionStore.class);
         applicationContext = mock(ApplicationContext.class);
         resolver = mock(TestResolver.class);
+        roleResolver = mock(TestRoleResolver.class);
         when(applicationContext.getBean(TestResolver.class)).thenReturn(resolver);
+        when(applicationContext.getBean(TestRoleResolver.class)).thenReturn(roleResolver);
+        rolePolicyLockManager = mock(RolePolicyLockManager.class);
         aspect = new AuthPolicyWriteLockWithRecheckAspect(refreshSessionStore,
-            applicationContext);
+            applicationContext, rolePolicyLockManager);
         joinPoint = mock(ProceedingJoinPoint.class);
-        Method method = AnnotatedTarget.class.getMethod("update", Long.class, List.class);
-        MethodSignature signature = mock(MethodSignature.class);
+        useTargetMethod("update");
+        args = new Object[] {9L, List.of(1L)};
+        when(joinPoint.getArgs()).thenReturn(args);
+    }
+
+    private void useTargetMethod(String methodName) throws NoSuchMethodException {
+        Method method = AnnotatedTarget.class.getMethod(methodName, Long.class, List.class);
+        signature = mock(MethodSignature.class);
         when(signature.getMethod()).thenReturn(method);
         when(joinPoint.getSignature()).thenReturn(signature);
         when(joinPoint.getTarget()).thenReturn(new AnnotatedTarget());
-        args = new Object[] {9L, List.of(1L)};
-        when(joinPoint.getArgs()).thenReturn(args);
     }
 
     @AfterEach
@@ -173,10 +184,104 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
         assertThat(result).isEqualTo("ok");
         verify(refreshSessionStore, times(2)).lockUserPolicy(1L);
         verify(refreshSessionStore).lockUserPolicy(2L);
-        InOrder order = inOrder(lock1, lock1Retry, lock2);
+        InOrder order = inOrder(resolver, refreshSessionStore, joinPoint, lock1, lock2,
+            lock1Retry);
+        order.verify(resolver).resolve(args);
+        order.verify(refreshSessionStore).lockUserPolicy(1L);
+        order.verify(resolver).resolve(args);
         order.verify(lock1).close();
+        order.verify(refreshSessionStore).lockUserPolicy(1L);
+        order.verify(refreshSessionStore).lockUserPolicy(2L);
+        order.verify(resolver).resolve(args);
+        order.verify(joinPoint).proceed();
         order.verify(lock2).close();
         order.verify(lock1Retry).close();
+        verifyNoInteractions(rolePolicyLockManager);
+    }
+
+    @Test
+    void shouldAcquireRoleLocksBeforePolicyLocksAndReleaseInReverseOrder() throws Throwable {
+        useTargetMethod("updateWithRole");
+        AuthPolicyLock roleLock3 = mock(AuthPolicyLock.class);
+        AuthPolicyLock roleLock5 = mock(AuthPolicyLock.class);
+        AuthPolicyLock userLock = mock(AuthPolicyLock.class);
+        when(rolePolicyLockManager.lock(3L)).thenReturn(roleLock3);
+        when(rolePolicyLockManager.lock(5L)).thenReturn(roleLock5);
+        when(refreshSessionStore.lockUserPolicy(1L)).thenReturn(userLock);
+        Object[] roleArgs = new Object[] {9L};
+        when(joinPoint.getArgs()).thenReturn(roleArgs);
+        when(roleResolver.resolve(roleArgs)).thenReturn(Arrays.asList(5L, null, 3L, 5L));
+        when(resolver.resolve(roleArgs)).thenReturn(List.of(AuthPolicyLockTarget.user(1L)));
+        when(joinPoint.proceed()).thenReturn("ok");
+
+        Object result = aspect.execute(joinPoint);
+
+        assertThat(result).isEqualTo("ok");
+        InOrder lockOrder = inOrder(rolePolicyLockManager, refreshSessionStore);
+        lockOrder.verify(rolePolicyLockManager).lock(3L);
+        lockOrder.verify(rolePolicyLockManager).lock(5L);
+        lockOrder.verify(refreshSessionStore).lockUserPolicy(1L);
+        InOrder releaseOrder = inOrder(userLock, roleLock3, roleLock5);
+        releaseOrder.verify(userLock).close();
+        releaseOrder.verify(roleLock5).close();
+        releaseOrder.verify(roleLock3).close();
+    }
+
+    @Test
+    void shouldRetryWhenNewRoleAppearsAfterRoleLock() throws Throwable {
+        useTargetMethod("updateWithRole");
+        AuthPolicyLock roleLock3 = mock(AuthPolicyLock.class);
+        AuthPolicyLock roleLock5 = mock(AuthPolicyLock.class);
+        AuthPolicyLock userLock = mock(AuthPolicyLock.class);
+        when(rolePolicyLockManager.lock(3L)).thenReturn(roleLock3);
+        when(rolePolicyLockManager.lock(5L)).thenReturn(roleLock5);
+        when(refreshSessionStore.lockUserPolicy(1L)).thenReturn(userLock);
+        Object[] roleArgs = new Object[] {9L};
+        when(joinPoint.getArgs()).thenReturn(roleArgs);
+        when(roleResolver.resolve(roleArgs))
+            .thenReturn(List.of(3L), List.of(3L, 5L), List.of(3L, 5L));
+        when(resolver.resolve(roleArgs))
+            .thenReturn(List.of(AuthPolicyLockTarget.user(1L)),
+                List.of(AuthPolicyLockTarget.user(1L)),
+                List.of(AuthPolicyLockTarget.user(1L)));
+        when(joinPoint.proceed()).thenReturn("ok");
+
+        Object result = aspect.execute(joinPoint);
+
+        assertThat(result).isEqualTo("ok");
+        verify(rolePolicyLockManager, times(2)).lock(3L);
+        verify(rolePolicyLockManager).lock(5L);
+        verify(refreshSessionStore, times(2)).lockUserPolicy(1L);
+        InOrder lockOrder =
+            inOrder(roleResolver, rolePolicyLockManager, refreshSessionStore);
+        lockOrder.verify(roleResolver).resolve(roleArgs);
+        lockOrder.verify(rolePolicyLockManager).lock(3L);
+        lockOrder.verify(refreshSessionStore).lockUserPolicy(1L);
+        lockOrder.verify(roleResolver).resolve(roleArgs);
+        lockOrder.verify(rolePolicyLockManager).lock(3L);
+        lockOrder.verify(rolePolicyLockManager).lock(5L);
+        lockOrder.verify(refreshSessionStore).lockUserPolicy(1L);
+        verify(roleLock3, times(2)).close();
+        verify(roleLock5).close();
+        verify(userLock, times(2)).close();
+    }
+
+    @Test
+    void shouldReleaseRoleLocksWhenLaterPolicyLockFails() throws NoSuchMethodException {
+        useTargetMethod("updateWithRole");
+        AuthPolicyLock roleLock = mock(AuthPolicyLock.class);
+        when(rolePolicyLockManager.lock(3L)).thenReturn(roleLock);
+        when(refreshSessionStore.lockUserPolicy(1L))
+            .thenThrow(new IllegalStateException("lock failed"));
+        Object[] roleArgs = new Object[] {9L};
+        when(joinPoint.getArgs()).thenReturn(roleArgs);
+        when(roleResolver.resolve(roleArgs)).thenReturn(List.of(3L));
+        when(resolver.resolve(roleArgs)).thenReturn(List.of(AuthPolicyLockTarget.user(1L)));
+
+        assertThatThrownBy(() -> aspect.execute(joinPoint))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("lock failed");
+        verify(roleLock).close();
     }
 
     @Test
@@ -190,13 +295,23 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
             }
             return targets;
         });
-        when(refreshSessionStore.lockUserPolicy(anyLong()))
-            .thenAnswer(invocation -> mock(AuthPolicyLock.class));
+        List<AuthPolicyLock> acquired = Collections.synchronizedList(new ArrayList<>());
+        when(refreshSessionStore.lockUserPolicy(anyLong())).thenAnswer(invocation -> {
+            AuthPolicyLock lock = mock(AuthPolicyLock.class);
+            acquired.add(lock);
+            return lock;
+        });
 
         assertThatThrownBy(() -> aspect.execute(joinPoint))
             .isInstanceOf(RefreshTokenException.class)
             .hasMessage("认证策略目标持续变化，请稍后重试");
+        assertThat(size.get()).isEqualTo(9);
+        assertThat(acquired).hasSize(36);
+        for (AuthPolicyLock lock : acquired) {
+            verify(lock, times(1)).close();
+        }
         verify(joinPoint, never()).proceed();
+        verifyNoInteractions(rolePolicyLockManager);
     }
 
     @Test
@@ -218,10 +333,23 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
         }
     }
 
+    public static class TestRoleResolver implements RolePolicyLockTargetResolver {
+
+        @Override
+        public Collection<Long> resolve(Object[] args) {
+            return List.of();
+        }
+    }
+
     public static class AnnotatedTarget {
 
         @AuthPolicyWriteLockWithRecheck(TestResolver.class)
         public String update(Long id, List<Long> userIds) {
+            return "ok";
+        }
+
+        @AuthPolicyWriteLockWithRecheck(value = TestResolver.class, role = TestRoleResolver.class)
+        public String updateWithRole(Long id, List<Long> userIds) {
             return "ok";
         }
     }

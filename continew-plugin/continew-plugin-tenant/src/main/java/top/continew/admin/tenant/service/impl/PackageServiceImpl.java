@@ -76,12 +76,12 @@ public class PackageServiceImpl extends
         super.update(req, id);
         // 保存套餐和菜单关联
         boolean isSaveMenuSuccess = packageMenuService.add(req.getMenuIds(), id);
+        // 套餐状态、权限或其他配置变化后，关联租户的旧会话统一重新认证；会话失效回调先于菜单刷新回调注册，避免前者因后者提交后异常被跳过
+        tenantService.invalidateSessionsByPackageId(id);
         if (isSaveMenuSuccess) {
             // 更新租户菜单
             tenantService.updateTenantMenu(req.getMenuIds(), id);
         }
-        // 套餐状态、权限或其他配置变化后，关联租户的旧会话统一重新认证。
-        tenantService.invalidateSessionsByPackageId(id);
     }
 
     @Override
