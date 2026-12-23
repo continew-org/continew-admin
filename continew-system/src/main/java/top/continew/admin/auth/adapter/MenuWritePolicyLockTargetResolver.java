@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import top.continew.admin.auth.support.MenuPolicyLockTargetResolver;
 import top.continew.admin.common.constant.GlobalConstants;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.system.mapper.MenuMapper;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.req.MenuReq;
@@ -63,7 +64,12 @@ public class MenuWritePolicyLockTargetResolver implements MenuPolicyLockTargetRe
         List<Long> menuIds = new ArrayList<>();
         addMenuId(menuIds, parentId);
         if (parentId != null && !GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
-            menuIds.addAll(MenuCascadeUtils.resolveAncestorMenuIds(menuMapper, parentId));
+            try {
+                menuIds.addAll(MenuCascadeUtils.resolveAncestorMenuIds(menuMapper, parentId));
+            } catch (IllegalStateException e) {
+                throw AdminMessages.business("system.menu.parentInvalid",
+                    selfId != null ? selfId : parentId);
+            }
         }
         addMenuId(menuIds, selfId);
         return menuIds.stream().distinct().toList();

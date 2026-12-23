@@ -18,12 +18,17 @@ package top.continew.admin.it.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.common.constant.CacheConstants;
@@ -33,6 +38,7 @@ import top.continew.admin.system.enums.MenuTypeEnum;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.req.MenuReq;
 import top.continew.admin.system.service.MenuService;
+import top.continew.admin.system.service.RoleMenuService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
@@ -163,9 +169,9 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
             req.setName(name);
             req.setSort(stale.getSort());
             req.setStatus(stale.getStatus());
-            req.setTitleEn("x".repeat(101));
-            assertThatThrownBy(() -> menuService.update(req, id))
-                .isInstanceOf(RuntimeException.class);
+            req.setTitleEn("New title");
+            req.setPermission("system:probe_rollback");
+            this.updateWithRollbackFailure(req, id);
             MenuDO rolledBack = menuService.getById(id);
             assertThat(rolledBack.getTitle()).isEqualTo(PROBE_MENU_TITLE_PREFIX + "双语菜单");
             assertThat(rolledBack.getTitleEn()).isEqualTo("Original");
@@ -199,6 +205,23 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
             .hasMessage("认证策略变更必须在数据库事务外发起");
         assertThat(jdbcTemplate.queryForObject("SELECT title FROM sys_menu WHERE id = ?",
             String.class, id)).isEqualTo(PROBE_MENU_TITLE_PREFIX + "事务内更新");
+    }
+
+    private void updateWithRollbackFailure(MenuReq req, Long id) {
+        Object target = AopTestUtils.getTargetObject(menuService);
+        RoleMenuService previous =
+            (RoleMenuService) ReflectionTestUtils.getField(target, "roleMenuService");
+        RoleMenuService failing = mock(RoleMenuService.class);
+        when(failing.listRoleIdByMenuIds(anyList()))
+            .thenThrow(new IllegalStateException("rollback probe"));
+        ReflectionTestUtils.setField(target, "roleMenuService", failing);
+        try {
+            assertThatThrownBy(() -> menuService.update(req, id))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("rollback probe");
+        } finally {
+            ReflectionTestUtils.setField(target, "roleMenuService", previous);
+        }
     }
 
     /**

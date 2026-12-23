@@ -68,26 +68,33 @@ public final class MenuCascadeUtils {
         Map<Long, Long> parentById = new HashMap<>();
         List<Long> frontier = roots;
         while (!frontier.isEmpty()) {
-            List<MenuDO> children = menuMapper.lambdaQuery()
-                .select(MenuDO::getId, MenuDO::getParentId)
-                .in(MenuDO::getParentId, frontier)
-                .list();
-            List<Long> nextFrontier = new ArrayList<>();
-            for (MenuDO child : children) {
-                if (child == null || child.getId() == null) {
-                    continue;
-                }
-                if (child.getParentId() != null) {
-                    parentById.put(child.getId(), child.getParentId());
-                }
-                if (visited.add(child.getId())) {
-                    nextFrontier.add(child.getId());
-                }
-            }
-            frontier = nextFrontier;
+            frontier = collectNextFrontier(menuMapper, frontier, visited, parentById);
         }
         checkNoCycle(visited, parentById);
         return List.copyOf(visited);
+    }
+
+    private static List<Long> collectNextFrontier(MenuMapper menuMapper,
+        List<Long> frontier,
+        Set<Long> visited,
+        Map<Long, Long> parentById) {
+        List<MenuDO> children = menuMapper.lambdaQuery()
+            .select(MenuDO::getId, MenuDO::getParentId)
+            .in(MenuDO::getParentId, frontier)
+            .list();
+        List<Long> nextFrontier = new ArrayList<>();
+        for (MenuDO child : children) {
+            if (child == null || child.getId() == null) {
+                continue;
+            }
+            if (child.getParentId() != null) {
+                parentById.put(child.getId(), child.getParentId());
+            }
+            if (visited.add(child.getId())) {
+                nextFrontier.add(child.getId());
+            }
+        }
+        return nextFrontier;
     }
 
     /**
@@ -102,21 +109,33 @@ public final class MenuCascadeUtils {
         if (menuId == null || GlobalConstants.ROOT_PARENT_ID.equals(menuId)) {
             return List.of();
         }
-        MenuDO menu = menuMapper.selectById(menuId);
-        if (menu == null) {
+        List<MenuDO> chain = menuMapper.selectAncestorsById(menuId);
+        if (chain == null || chain.isEmpty()) {
             return List.of();
         }
         LinkedHashSet<Long> ancestors = new LinkedHashSet<>();
-        Long parentId = menu.getParentId();
-        while (parentId != null && !GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
-            if (!ancestors.add(parentId)) {
+        Set<Long> visited = new HashSet<>();
+        visited.add(menuId);
+        MenuDO last = chain.get(0);
+        for (int i = 1; i < chain.size(); i++) {
+            MenuDO node = chain.get(i);
+            if (node == null || node.getId() == null) {
+                continue;
+            }
+            if (!visited.add(node.getId())) {
                 throw new IllegalStateException("菜单层级存在循环引用，无法解析上级菜单");
             }
-            MenuDO parent = menuMapper.selectById(parentId);
-            if (parent == null) {
-                break;
+            ancestors.add(node.getId());
+            last = node;
+        }
+        if (last != null) {
+            Long parentId = last.getParentId();
+            if (parentId != null && !GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
+                if (!visited.add(parentId)) {
+                    throw new IllegalStateException("菜单层级存在循环引用，无法解析上级菜单");
+                }
+                ancestors.add(parentId);
             }
-            parentId = parent.getParentId();
         }
         return List.copyOf(ancestors);
     }

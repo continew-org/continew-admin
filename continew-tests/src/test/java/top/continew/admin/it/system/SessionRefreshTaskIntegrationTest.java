@@ -25,11 +25,14 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.spy;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -41,16 +44,21 @@ import top.continew.admin.system.model.entity.SessionRefreshTaskDO;
 import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
+import javax.sql.DataSource;
 
 /**
  * 会话刷新补偿任务持久化集成测试（L2）
@@ -77,6 +85,9 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private SqlSessionTemplate sqlSessionTemplate;
+
+    @Autowired
+    private DataSource dataSource;
 
     private final Long probeUserId = 900_000_000_000L + System.nanoTime() % 1_000_000_000L;
 
@@ -297,36 +308,23 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
         Long taskId = scheduleInDefaultTenant(List.of(probeUserId)).get(probeUserId).get(0);
         SessionRefreshTaskManager.ClaimLease lease =
             sessionRefreshTaskManager.claim(List.of(taskId));
-        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
-        CountDownLatch rowLocked = new CountDownLatch(1);
-        CountDownLatch updateCommitted = new CountDownLatch(1);
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        try {
-            Future<?> holder = executor.submit(() -> transactionTemplate.executeWithoutResult(
-                status -> {
-                    jdbcTemplate.queryForObject(
-                        "SELECT revoke_required FROM sys_session_refresh_task "
-                            + "WHERE id = ? FOR UPDATE",
-                        Integer.class, taskId);
-                    rowLocked.countDown();
-                    awaitLatch(updateCommitted, "等待释放任务行锁超时");
-                    jdbcTemplate.update(
-                        "UPDATE sys_session_refresh_task SET claim_token = ? WHERE id = ?",
-                        "other-token", taskId);
-                }));
-            assertThat(rowLocked.await(5, TimeUnit.SECONDS)).isTrue();
-
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (Connection lockConnection = openRootConnection();
+            Connection monitorConnection = openRootConnection()) {
+            lockConnection.setAutoCommit(false);
+            long blockingConnectionId = connectionId(lockConnection);
+            lockTaskRowForUpdate(lockConnection, taskId);
             Future<Boolean> markFuture = executor.submit(
                 () -> sessionRefreshTaskManager.markCompensationRequired(lease.tasks(),
                     lease.token()));
-            Thread.sleep(300);
-            assertThat(markFuture.isDone()).isFalse();
+            awaitRecordLockWaiters(monitorConnection, taskId, blockingConnectionId, markFuture);
 
-            updateCommitted.countDown();
-            holder.get(5, TimeUnit.SECONDS);
-            assertThat(markFuture.get(5, TimeUnit.SECONDS)).isFalse();
+            updateTask(lockConnection,
+                "UPDATE sys_session_refresh_task SET claim_token = ? WHERE id = ?",
+                "other-token", taskId);
+            lockConnection.commit();
+            assertThat(markFuture.get(10, TimeUnit.SECONDS)).isFalse();
         } finally {
-            updateCommitted.countDown();
             executor.shutdownNow();
         }
         Map<String, Object> state = jdbcTemplate.queryForMap(
@@ -334,6 +332,37 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
             taskId);
         assertThat(state).containsEntry("revoke_required", 0)
             .containsEntry("claim_token", "other-token");
+    }
+
+    @Test
+    void shouldRejectCompensationWhenLeaseExpiresDuringRowLockWait() throws Exception {
+        Long taskId = scheduleInDefaultTenant(List.of(probeUserId)).get(probeUserId).get(0);
+        SessionRefreshTaskManager.ClaimLease lease =
+            sessionRefreshTaskManager.claim(List.of(taskId));
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (Connection lockConnection = openRootConnection();
+            Connection monitorConnection = openRootConnection()) {
+            lockConnection.setAutoCommit(false);
+            long blockingConnectionId = connectionId(lockConnection);
+            lockTaskRowForUpdate(lockConnection, taskId);
+            Future<Boolean> markFuture = executor.submit(
+                () -> sessionRefreshTaskManager.markCompensationRequired(lease.tasks(),
+                    lease.token()));
+            awaitRecordLockWaiters(monitorConnection, taskId, blockingConnectionId, markFuture);
+
+            updateTask(lockConnection,
+                "UPDATE sys_session_refresh_task SET claim_until = ? WHERE id = ?",
+                LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).minusMinutes(1), taskId);
+            lockConnection.commit();
+            assertThat(markFuture.get(10, TimeUnit.SECONDS)).isFalse();
+        } finally {
+            executor.shutdownNow();
+        }
+        Map<String, Object> state = jdbcTemplate.queryForMap(
+            "SELECT revoke_required, claim_token FROM sys_session_refresh_task WHERE id = ?",
+            taskId);
+        assertThat(state).containsEntry("revoke_required", 0)
+            .containsEntry("claim_token", lease.token());
     }
 
     @Test
@@ -359,14 +388,17 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
         }).when(interceptingMapper).markCompensationRequired(anyCollection(),
             eq(lease.token()), any(LocalDateTime.class));
 
-        SessionRefreshTaskManager interceptingManager =
-            new SessionRefreshTaskManager(interceptingMapper);
-        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
-        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(
-            status -> interceptingManager.markCompensationRequired(lease.tasks(),
-                lease.token())))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessage("会话刷新任务补偿阶段写入数量不一致");
+        SessionRefreshTaskManager targetManager =
+            AopTestUtils.getTargetObject(sessionRefreshTaskManager);
+        Object originalMapper = ReflectionTestUtils.getField(targetManager, "baseMapper");
+        try {
+            ReflectionTestUtils.setField(targetManager, "baseMapper", interceptingMapper);
+            assertThatThrownBy(() -> sessionRefreshTaskManager.markCompensationRequired(
+                lease.tasks(), lease.token())).isInstanceOf(IllegalStateException.class)
+                .hasMessage("会话刷新任务补偿阶段写入数量不一致");
+        } finally {
+            ReflectionTestUtils.setField(targetManager, "baseMapper", originalMapper);
+        }
         List<Integer> stages = jdbcTemplate.queryForList(
             "SELECT revoke_required FROM sys_session_refresh_task WHERE id IN (?, ?) ORDER BY id",
             Integer.class, firstTaskId, secondTaskId);
@@ -388,14 +420,86 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
         assertThat(rowCount).isZero();
     }
 
-    private static void awaitLatch(CountDownLatch latch, String timeoutMessage) {
-        try {
-            if (!latch.await(5, TimeUnit.SECONDS)) {
-                throw new IllegalStateException(timeoutMessage);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(timeoutMessage, e);
+    private long connectionId(Connection connection) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT CONNECTION_ID()");
+            ResultSet resultSet = statement.executeQuery()) {
+            assertThat(resultSet.next()).isTrue();
+            return resultSet.getLong(1);
         }
+    }
+
+    private Connection openRootConnection() throws Exception {
+        HikariDataSource hikari = dataSource.unwrap(HikariDataSource.class);
+        String rawUrl = hikari.getJdbcUrl().replaceFirst("^jdbc:p6spy:", "jdbc:");
+        return DriverManager.getConnection(rawUrl, "root", hikari.getPassword());
+    }
+
+    private static void lockTaskRowForUpdate(Connection connection, long taskId)
+        throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement(
+            "SELECT id FROM sys_session_refresh_task WHERE id = ? FOR UPDATE")) {
+            statement.setLong(1, taskId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                assertThat(resultSet.next()).isTrue();
+            }
+        }
+    }
+
+    private static void updateTask(Connection connection, String sql, Object value, long taskId)
+        throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            if (value instanceof LocalDateTime dateTime) {
+                statement.setObject(1, dateTime);
+            } else {
+                statement.setObject(1, value);
+            }
+            statement.setLong(2, taskId);
+            assertThat(statement.executeUpdate()).isEqualTo(1);
+        }
+    }
+
+    private void awaitRecordLockWaiters(Connection monitorConnection, long taskId,
+        long blockingConnectionId, Future<?> future) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        String sql = "SELECT COUNT(DISTINCT w.REQUESTING_THREAD_ID) "
+            + "FROM performance_schema.data_lock_waits AS w "
+            + "JOIN performance_schema.data_locks AS bl "
+            + "ON bl.ENGINE_LOCK_ID = w.BLOCKING_ENGINE_LOCK_ID "
+            + "JOIN performance_schema.data_locks AS rl "
+            + "ON rl.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID "
+            + "JOIN performance_schema.threads AS bt ON bt.THREAD_ID = bl.THREAD_ID "
+            + "WHERE bt.PROCESSLIST_ID = ? AND bl.OBJECT_SCHEMA = DATABASE() "
+            + "AND bl.OBJECT_NAME = 'sys_session_refresh_task' "
+            + "AND bl.LOCK_TYPE = 'RECORD' AND bl.INDEX_NAME = 'PRIMARY' "
+            + "AND rl.OBJECT_SCHEMA = DATABASE() "
+            + "AND rl.OBJECT_NAME = 'sys_session_refresh_task' "
+            + "AND rl.LOCK_TYPE = 'RECORD'";
+        try (PreparedStatement statement = monitorConnection.prepareStatement(sql)) {
+            while (System.nanoTime() < deadline) {
+                ensureStillWaiting(future);
+                statement.setLong(1, blockingConnectionId);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (resultSet.next() && resultSet.getInt(1) >= 1) {
+                        return;
+                    }
+                }
+                if (Thread.interrupted()) {
+                    throw new InterruptedException("等待数据库行锁竞争被中断");
+                }
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+                if (Thread.interrupted()) {
+                    throw new InterruptedException("等待数据库行锁竞争被中断");
+                }
+            }
+        }
+        throw new AssertionError("等待数据库行锁竞争超时: sys_session_refresh_task#" + taskId);
+    }
+
+    private void ensureStillWaiting(Future<?> future) throws Exception {
+        if (!future.isDone()) {
+            return;
+        }
+        future.get();
+        throw new AssertionError("并发任务未进入锁等待即完成");
     }
 }

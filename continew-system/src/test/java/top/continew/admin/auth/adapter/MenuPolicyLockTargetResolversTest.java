@@ -34,6 +34,7 @@ import top.continew.admin.system.mapper.MenuMapper;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.req.MenuReq;
 import top.continew.admin.system.model.req.RolePermissionUpdateReq;
+import top.continew.starter.core.exception.BusinessException;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -106,7 +107,7 @@ class MenuPolicyLockTargetResolversTest {
         MenuDeletePolicyLockTargetResolver resolver =
             new MenuDeletePolicyLockTargetResolver(menuMapper);
 
-        Object[] args = new Object[] {List.of(1L)};
+        Object[] args = {List.of(1L)};
         assertThatThrownBy(() -> resolver.resolve(args))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("循环引用");
@@ -152,8 +153,8 @@ class MenuPolicyLockTargetResolversTest {
     @Test
     void shouldLockParentAncestorChainWhenMenuMoves() {
         MenuMapper menuMapper = mock(MenuMapper.class);
-        when(menuMapper.selectById(5L)).thenReturn(menu(5L, 7L));
-        when(menuMapper.selectById(7L)).thenReturn(menu(7L, 0L));
+        when(menuMapper.selectAncestorsById(5L)).thenReturn(List.of(menu(5L, 7L),
+            menu(7L, 0L)));
         MenuWritePolicyLockTargetResolver resolver =
             new MenuWritePolicyLockTargetResolver(menuMapper);
         MenuReq req = new MenuReq();
@@ -166,8 +167,8 @@ class MenuPolicyLockTargetResolversTest {
     @Test
     void shouldLockAncestorChainForMenuCreate() {
         MenuMapper menuMapper = mock(MenuMapper.class);
-        when(menuMapper.selectById(5L)).thenReturn(menu(5L, 7L));
-        when(menuMapper.selectById(7L)).thenReturn(menu(7L, 0L));
+        when(menuMapper.selectAncestorsById(5L)).thenReturn(List.of(menu(5L, 7L),
+            menu(7L, 0L)));
         MenuWritePolicyLockTargetResolver resolver =
             new MenuWritePolicyLockTargetResolver(menuMapper);
         MenuReq req = new MenuReq();
@@ -180,8 +181,8 @@ class MenuPolicyLockTargetResolversTest {
     void shouldUseExistingParentChainWhenMenuUpdateOmitsParent() {
         MenuMapper menuMapper = mock(MenuMapper.class);
         when(menuMapper.selectById(9L)).thenReturn(menu(9L, 5L));
-        when(menuMapper.selectById(5L)).thenReturn(menu(5L, 7L));
-        when(menuMapper.selectById(7L)).thenReturn(menu(7L, 0L));
+        when(menuMapper.selectAncestorsById(5L)).thenReturn(List.of(menu(5L, 7L),
+            menu(7L, 0L)));
         MenuWritePolicyLockTargetResolver resolver =
             new MenuWritePolicyLockTargetResolver(menuMapper);
         MenuReq req = new MenuReq();
@@ -190,12 +191,27 @@ class MenuPolicyLockTargetResolversTest {
     }
 
     @Test
+    void shouldRejectCyclicParentChainForMenuWrite() {
+        MenuMapper menuMapper = mock(MenuMapper.class);
+        when(menuMapper.selectAncestorsById(5L)).thenReturn(List.of(menu(5L, 7L),
+            menu(7L, 5L)));
+        MenuWritePolicyLockTargetResolver resolver =
+            new MenuWritePolicyLockTargetResolver(menuMapper);
+        MenuReq req = new MenuReq();
+        req.setParentId(5L);
+
+        assertThatThrownBy(() -> resolver.resolve(new Object[] {req, 9L}))
+            .isInstanceOf(BusinessException.class)
+            .hasMessage("上级菜单不能选择自身或其子菜单");
+    }
+
+    @Test
     void shouldRejectInvalidMenuWriteArguments() {
         MenuWritePolicyLockTargetResolver resolver =
             new MenuWritePolicyLockTargetResolver(mock(MenuMapper.class));
         Object[] emptyArgs = new Object[0];
-        Object[] invalidReqArgs = new Object[] {"bad"};
-        Object[] invalidIdArgs = new Object[] {new MenuReq(), "bad"};
+        Object[] invalidReqArgs = {"bad"};
+        Object[] invalidIdArgs = {new MenuReq(), "bad"};
 
         assertThatThrownBy(() -> resolver.resolve(emptyArgs))
             .isInstanceOf(IllegalArgumentException.class);
@@ -211,8 +227,8 @@ class MenuPolicyLockTargetResolversTest {
         MenuDeletePolicyLockTargetResolver resolver =
             new MenuDeletePolicyLockTargetResolver(menuMapper);
 
-        Object[] rootOnlyArgs = new Object[] {List.of(0L)};
-        Object[] mixedArgs = new Object[] {Arrays.asList(1L, 0L)};
+        Object[] rootOnlyArgs = {List.of(0L)};
+        Object[] mixedArgs = {Arrays.asList(1L, 0L)};
         assertThatThrownBy(() -> resolver.resolve(rootOnlyArgs))
             .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> resolver.resolve(mixedArgs))

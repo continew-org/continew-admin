@@ -16,7 +16,6 @@
 
 package top.continew.admin.auth.adapter;
 
-import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import top.continew.admin.auth.support.MenuAwareRolePolicyLockTargetResolver;
@@ -25,11 +24,9 @@ import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.system.mapper.MenuMapper;
 import top.continew.admin.system.mapper.RoleMenuMapper;
 import top.continew.admin.system.model.entity.MenuDO;
-import top.continew.admin.system.model.entity.RoleMenuDO;
 import top.continew.admin.system.model.req.MenuReq;
 import top.continew.admin.system.util.MenuPermissionChangeUtils;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
-import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -66,17 +63,13 @@ public class MenuUpdateRolePolicyLockTargetResolver
         if (!MenuPermissionChangeUtils.isPermissionAffecting(target.req(), oldMenu)) {
             return List.of();
         }
-        Set<Long> roleIds = new LinkedHashSet<>();
-        for (Long tenantId : this.listCleanupTenantIds()) {
-            TenantUtils.execute(tenantId, () -> roleIds.addAll(roleMenuMapper.selectList(
-                Wrappers.<RoleMenuDO>lambdaQuery()
-                    .select(RoleMenuDO::getRoleId)
-                    .eq(RoleMenuDO::getMenuId, target.menuId()))
-                .stream()
-                .map(RoleMenuDO::getRoleId)
-                .filter(Objects::nonNull)
-                .toList()));
+        List<Long> affectedRoleIds = roleMenuMapper.selectRoleIdsByMenuIdsAndTenantIds(
+            List.of(target.menuId()), this.listCleanupTenantIds());
+        if (affectedRoleIds == null) {
+            return List.of();
         }
+        Set<Long> roleIds = new LinkedHashSet<>();
+        affectedRoleIds.stream().filter(Objects::nonNull).forEach(roleIds::add);
         return roleIds;
     }
 
@@ -90,11 +83,13 @@ public class MenuUpdateRolePolicyLockTargetResolver
 
     private List<Long> listCleanupTenantIds() {
         if (!TenantContextHolder.isTenantEnabled()) {
-            List<Long> tenantIds = new ArrayList<>(1);
-            tenantIds.add(null);
-            return tenantIds;
+            return List.of();
         }
-        Set<Long> tenantIds = new LinkedHashSet<>(tenantApi.listAllIds());
+        Set<Long> tenantIds = new LinkedHashSet<>();
+        List<Long> allTenantIds = tenantApi.listAllIds();
+        if (allTenantIds != null) {
+            allTenantIds.stream().filter(Objects::nonNull).forEach(tenantIds::add);
+        }
         Long defaultTenantId = tenantExtensionProperties.getDefaultTenantId();
         if (defaultTenantId != null) {
             tenantIds.add(defaultTenantId);

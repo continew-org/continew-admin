@@ -214,6 +214,22 @@ public class UserRoleServiceImpl implements UserRoleService {
     }
 
     @Override
+    public List<Long> listUserIdByRoleIds(Collection<Long> roleIds) {
+        if (CollUtil.isEmpty(roleIds)) {
+            return List.of();
+        }
+        return baseMapper.lambdaQuery()
+            .select(UserRoleDO::getUserId)
+            .in(UserRoleDO::getRoleId, roleIds)
+            .list()
+            .stream()
+            .map(UserRoleDO::getUserId)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList();
+    }
+
+    @Override
     public Map<Long, List<Long>> listRoleIdsByUserIds(Collection<Long> userIds) {
         if (CollUtil.isEmpty(userIds)) {
             return Map.of();

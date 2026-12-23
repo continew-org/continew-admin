@@ -206,36 +206,47 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
                 .stream()
                 .filter(task -> !isRevokeOnly(task))
                 .toList();
-            RuntimeException failure = null;
-            if (!fullInvalidationTasks.isEmpty()) {
-                if (!sessionRefreshTaskManager.markCompensationRequired(fullInvalidationTasks,
-                    lease.token())) {
-                    return;
-                }
-                try {
-                    StpUtil.kickout(userId);
-                    kickoutSucceeded = true;
-                } catch (RuntimeException e) {
-                    failure = e;
-                }
+            boolean kickoutRequired = !fullInvalidationTasks.isEmpty();
+            if (kickoutRequired && !sessionRefreshTaskManager.markCompensationRequired(
+                fullInvalidationTasks, lease.token())) {
+                return;
             }
-            try {
-                refreshTokenService.revokeByUser(userId);
-            } catch (RuntimeException e) {
-                if (failure == null) {
-                    failure = e;
-                } else if (failure != e) {
-                    failure.addSuppressed(e);
-                }
-            }
-            if (failure != null) {
-                throw failure;
+            InvalidationResult result = this.invalidateSession(userId, kickoutRequired);
+            kickoutSucceeded = result.kickoutSucceeded();
+            if (result.failure() != null) {
+                throw result.failure();
             }
             sessionRefreshTaskManager.complete(lease.taskIds(), lease.token());
         } catch (RuntimeException e) {
             this.recordLeaseFailure(lease, e, kickoutSucceeded);
             throw e;
         }
+    }
+
+    private InvalidationResult invalidateSession(Long userId, boolean kickoutRequired) {
+        boolean kickoutSucceeded = false;
+        RuntimeException failure = null;
+        if (kickoutRequired) {
+            try {
+                StpUtil.kickout(userId);
+                kickoutSucceeded = true;
+            } catch (RuntimeException e) {
+                failure = e;
+            }
+        }
+        try {
+            refreshTokenService.revokeByUser(userId);
+        } catch (RuntimeException e) {
+            if (failure == null) {
+                failure = e;
+            } else if (failure != e) {
+                failure.addSuppressed(e);
+            }
+        }
+        return new InvalidationResult(kickoutSucceeded, failure);
+    }
+
+    private record InvalidationResult(boolean kickoutSucceeded, RuntimeException failure) {
     }
 
     private boolean hasActiveLease(SessionRefreshTaskManager.ClaimLease lease) {

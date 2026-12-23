@@ -368,6 +368,11 @@ public class RoleServiceImpl
     }
 
     @Override
+    public Map<Long, List<Long>> scheduleRolesUserContextRefresh(Collection<Long> roleIds) {
+        return this.scheduleUserContextRefresh(userRoleService.listUserIdByRoleIds(roleIds));
+    }
+
+    @Override
     public void refreshUserContexts(Collection<Long> userIds,
         Long tenantId,
         Map<Long, List<Long>> taskIdsByUser) {

@@ -38,4 +38,21 @@
           AND t3.id = #{roleId}
           AND t1.status = 1
     </select>
+
+    <select id="selectAncestorsById"
+            resultType="top.continew.admin.system.model.entity.MenuDO">
+        WITH RECURSIVE menu_ancestor (id, parent_id, depth) AS (
+            SELECT id, parent_id, 0
+            FROM sys_menu
+            WHERE id = #{menuId} AND deleted = 0
+            UNION ALL
+            SELECT m.id, m.parent_id, a.depth + 1
+            FROM sys_menu AS m
+            INNER JOIN menu_ancestor AS a ON m.id = a.parent_id
+            WHERE m.deleted = 0 AND a.depth &lt; 100
+        )
+        SELECT id, parent_id
+        FROM menu_ancestor
+        ORDER BY depth
+    </select>
 </mapper>

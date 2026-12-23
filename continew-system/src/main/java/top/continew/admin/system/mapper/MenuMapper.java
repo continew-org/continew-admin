@@ -57,4 +57,13 @@ public interface MenuMapper extends BaseMapper<MenuDO> {
      * @return 菜单列表
      */
     List<MenuDO> selectListByRoleId(@Param("roleId") Long roleId);
+
+    /**
+     * 查询菜单及其上级菜单链
+     *
+     * @param menuId 菜单 ID
+     * @return 按自身到根节点顺序排列的菜单链（仅包含 id 与 parentId）
+     * @since 5.0.0
+     */
+    List<MenuDO> selectAncestorsById(@Param("menuId") Long menuId);
 }

@@ -111,6 +111,15 @@ public interface UserRoleService {
     List<Long> listUserIdByRoleId(Long roleId);
 
     /**
+     * 批量查询角色关联的去重用户 ID
+     *
+     * @param roleIds 角色 ID 集合
+     * @return 用户 ID 列表
+     * @since 5.0.0
+     */
+    List<Long> listUserIdByRoleIds(Collection<Long> roleIds);
+
+    /**
      * 批量查询用户关联的角色 ID
      *
      * @param userIds 用户 ID 列表

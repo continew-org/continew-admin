@@ -19,7 +19,10 @@ package top.continew.admin.system.service.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cn.hutool.extra.spring.SpringUtil;
@@ -97,10 +100,10 @@ class UserRoleServiceImplTest {
         ReflectionTestUtils.setField(userRoleService, "userService", userService);
         // 分配入口先查原角色集合以判断是否变更，单测固定返回空集
         LambdaQueryChainWrapper<UserRoleDO> chain = mock(LambdaQueryChainWrapper.class);
-        when(chain.select(any(SFunction.class))).thenReturn(chain);
-        when(chain.eq(any(SFunction.class), any())).thenReturn(chain);
-        when(chain.list()).thenReturn(List.of());
-        when(baseMapper.lambdaQuery()).thenReturn(chain);
+        lenient().when(chain.select(any(SFunction.class))).thenReturn(chain);
+        lenient().when(chain.eq(any(SFunction.class), any())).thenReturn(chain);
+        lenient().when(chain.list()).thenReturn(List.of());
+        lenient().when(baseMapper.lambdaQuery()).thenReturn(chain);
     }
 
     @Test
@@ -150,6 +153,30 @@ class UserRoleServiceImplTest {
             () -> userRoleService.assignRolesToUser(roleIds, 2L));
 
         assertEquals("角色不存在或无权限", exception.getMessage());
+    }
+
+    @Test
+    void shouldQueryDistinctUserIdsByRoleIdsInSingleBatch() {
+        LambdaQueryChainWrapper<UserRoleDO> chain = mock(LambdaQueryChainWrapper.class);
+        when(baseMapper.lambdaQuery()).thenReturn(chain);
+        when(chain.select(any(SFunction.class))).thenReturn(chain);
+        when(chain.in(any(SFunction.class), anyCollection())).thenReturn(chain);
+        when(chain.list()).thenReturn(List.of(userRole(2L), userRole(2L), userRole(5L),
+            userRole(null)));
+
+        assertEquals(List.of(2L, 5L), userRoleService.listUserIdByRoleIds(Set.of(3L, 4L)));
+        verify(chain).in(any(SFunction.class), anyCollection());
+    }
+
+    @Test
+    void shouldSkipUserQueryWhenRoleIdsEmpty() {
+        assertEquals(List.of(), userRoleService.listUserIdByRoleIds(List.of()));
+    }
+
+    private static UserRoleDO userRole(Long userId) {
+        UserRoleDO userRole = new UserRoleDO();
+        userRole.setUserId(userId);
+        return userRole;
     }
 
     private void mockUser(boolean isSystem) {

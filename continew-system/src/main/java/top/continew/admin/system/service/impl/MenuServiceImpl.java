@@ -195,17 +195,8 @@ public class MenuServiceImpl
                     roleMenuService.listRoleIdByMenuIds(menuIdsToDelete);
                 AuthPolicyWriteLockContext.requireRolesLocked(affectedRoleIds);
                 roleMenuService.deleteByMenuIds(menuIdsToDelete);
-                for (Long roleId : affectedRoleIds) {
-                    Map<Long, List<Long>> taskIdsByUser =
-                        roleService.scheduleRoleUserContextRefresh(roleId);
-                    if (CollUtil.isEmpty(taskIdsByUser)) {
-                        continue;
-                    }
-                    List<Long> userIds = List.copyOf(taskIdsByUser.keySet());
-                    refreshActions.add(() -> TenantUtils.execute(cleanupTenantId,
-                        () -> roleService.refreshUserContexts(userIds, cleanupTenantId,
-                            taskIdsByUser)));
-                }
+                this.scheduleRoleRefreshAction(cleanupTenantId, affectedRoleIds,
+                    refreshActions);
             });
         }
         packageMenuApi.deleteByMenuIds(menuIdsToDelete);
@@ -277,20 +268,27 @@ public class MenuServiceImpl
                 Set<Long> affectedRoleIds =
                     roleMenuService.listRoleIdByMenuIds(List.of(menuId));
                 AuthPolicyWriteLockContext.requireRolesLocked(affectedRoleIds);
-                for (Long roleId : affectedRoleIds) {
-                    Map<Long, List<Long>> taskIdsByUser =
-                        roleService.scheduleRoleUserContextRefresh(roleId);
-                    if (CollUtil.isEmpty(taskIdsByUser)) {
-                        continue;
-                    }
-                    List<Long> userIds = List.copyOf(taskIdsByUser.keySet());
-                    refreshActions.add(() -> TenantUtils.execute(cleanupTenantId,
-                        () -> roleService.refreshUserContexts(userIds, cleanupTenantId,
-                            taskIdsByUser)));
-                }
+                this.scheduleRoleRefreshAction(cleanupTenantId, affectedRoleIds,
+                    refreshActions);
             });
         }
         TransactionUtils.afterCommitEach(refreshActions);
+    }
+
+    private void scheduleRoleRefreshAction(Long tenantId,
+        Collection<Long> roleIds,
+        List<Runnable> refreshActions) {
+        if (CollUtil.isEmpty(roleIds)) {
+            return;
+        }
+        Map<Long, List<Long>> taskIdsByUser =
+            roleService.scheduleRolesUserContextRefresh(roleIds);
+        if (CollUtil.isEmpty(taskIdsByUser)) {
+            return;
+        }
+        List<Long> userIds = List.copyOf(taskIdsByUser.keySet());
+        refreshActions.add(() -> TenantUtils.execute(tenantId,
+            () -> roleService.refreshUserContexts(userIds, tenantId, taskIdsByUser)));
     }
 
     private void evictRoleMenusAfterCommit() {
@@ -309,8 +307,9 @@ public class MenuServiceImpl
         if (GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
             return List.of();
         }
-        MenuDO parent = baseMapper.selectById(parentId);
-        AdminMessages.check(parent == null, "system.menu.parentUnavailable", parentId);
+        List<MenuDO> chain = baseMapper.selectAncestorsById(parentId);
+        AdminMessages.check(chain == null || chain.isEmpty(), "system.menu.parentUnavailable",
+            parentId);
         List<Long> ancestorIds = new ArrayList<>();
         ancestorIds.add(parentId);
         if (id != null) {
@@ -318,17 +317,31 @@ public class MenuServiceImpl
         }
         Set<Long> visited = new HashSet<>();
         visited.add(parentId);
-        Long currentId = parent.getParentId();
-        while (currentId != null && !GlobalConstants.ROOT_PARENT_ID.equals(currentId)) {
+        MenuDO last = chain.get(0);
+        for (int i = 1; i < chain.size(); i++) {
+            MenuDO ancestor = chain.get(i);
+            if (ancestor == null || ancestor.getId() == null) {
+                continue;
+            }
+            Long currentId = ancestor.getId();
             if (id != null) {
                 AdminMessages.check(ObjectUtil.equal(id, currentId), MENU_PARENT_INVALID_MESSAGE,
                     id);
             }
             AdminMessages.check(!visited.add(currentId), MENU_PARENT_INVALID_MESSAGE, id);
             ancestorIds.add(currentId);
-            MenuDO ancestor = baseMapper.selectById(currentId);
-            AdminMessages.check(ancestor == null, "system.menu.parentUnavailable", currentId);
-            currentId = ancestor.getParentId();
+            last = ancestor;
+        }
+        if (last != null) {
+            Long currentId = last.getParentId();
+            if (currentId != null && !GlobalConstants.ROOT_PARENT_ID.equals(currentId)) {
+                if (id != null) {
+                    AdminMessages.check(ObjectUtil.equal(id, currentId),
+                        MENU_PARENT_INVALID_MESSAGE, id);
+                }
+                AdminMessages.check(visited.contains(currentId), MENU_PARENT_INVALID_MESSAGE, id);
+                throw AdminMessages.business("system.menu.parentUnavailable", currentId);
+            }
         }
         return ancestorIds;
     }

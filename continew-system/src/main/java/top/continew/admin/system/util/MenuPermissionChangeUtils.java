@@ -16,6 +16,7 @@
 
 package top.continew.admin.system.util;
 
+import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.req.MenuReq;
 
@@ -43,7 +44,13 @@ public final class MenuPermissionChangeUtils {
         if (req == null || oldMenu == null) {
             return false;
         }
-        return !Objects.equals(oldMenu.getPermission(), req.getPermission())
-            || !Objects.equals(oldMenu.getStatus(), req.getStatus());
+        String effectivePermission = req.getPermission() == null
+            ? oldMenu.getPermission()
+            : req.getPermission();
+        DisEnableStatusEnum effectiveStatus = req.getStatus() == null
+            ? oldMenu.getStatus()
+            : req.getStatus();
+        return !Objects.equals(oldMenu.getPermission(), effectivePermission)
+            || !Objects.equals(oldMenu.getStatus(), effectiveStatus);
     }
 }

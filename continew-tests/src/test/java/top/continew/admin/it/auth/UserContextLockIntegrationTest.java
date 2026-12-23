@@ -19,6 +19,7 @@ package top.continew.admin.it.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
@@ -127,13 +128,16 @@ class UserContextLockIntegrationTest extends BaseIntegrationTest {
         try {
             assertContendsWithStarterLock(executor,
                 () -> refreshSessionStore.lockUserPolicy(USER_A),
-                () -> authPolicyLockManager.lockUser(USER_A, 200L));
+                () -> authPolicyLockManager.lockUser(USER_A, 200L),
+                () -> authPolicyLockManager.lockUser(USER_B, 200L));
             assertContendsWithStarterLock(executor,
                 () -> refreshSessionStore.lockTenantPolicyWrite(42L),
-                () -> authPolicyLockManager.lockTenantWrite(42L, 200L));
+                () -> authPolicyLockManager.lockTenantWrite(42L, 200L),
+                () -> authPolicyLockManager.lockTenantWrite(43L, 200L));
             assertContendsWithStarterLock(executor,
                 () -> refreshSessionStore.lockClientPolicyWrite("it-client"),
-                () -> authPolicyLockManager.lockClientWrite("it-client", 200L));
+                () -> authPolicyLockManager.lockClientWrite("it-client", 200L),
+                () -> authPolicyLockManager.lockClientWrite("it-other-client", 200L));
         } finally {
             executor.shutdownNow();
         }
@@ -141,7 +145,8 @@ class UserContextLockIntegrationTest extends BaseIntegrationTest {
 
     private static void assertContendsWithStarterLock(ExecutorService executor,
         Supplier<AuthPolicyLock> starterLockSupplier,
-        Supplier<AuthPolicyLock> managedLockSupplier) throws Exception {
+        Supplier<AuthPolicyLock> managedLockSupplier,
+        Supplier<AuthPolicyLock> independentLockSupplier) throws Exception {
         CountDownLatch held = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         Future<?> holder = executor.submit(() -> {
@@ -152,9 +157,15 @@ class UserContextLockIntegrationTest extends BaseIntegrationTest {
         });
         try {
             assertTrue(held.await(5, TimeUnit.SECONDS));
-            assertThatThrownBy(managedLockSupplier::get)
-                .isInstanceOf(RefreshTokenException.class)
+            assertThatThrownBy(() -> {
+                try (AuthPolicyLock ignored = managedLockSupplier.get()) {
+                    fail("Starter 持锁期间不应取得同一策略锁");
+                }
+            }).isInstanceOf(RefreshTokenException.class)
                 .hasMessage("认证请求正在处理中，请稍后重试");
+            try (AuthPolicyLock ignored = independentLockSupplier.get()) {
+                assertThat(ignored).isNotNull();
+            }
         } finally {
             release.countDown();
         }
