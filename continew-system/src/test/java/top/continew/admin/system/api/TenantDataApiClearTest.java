@@ -51,11 +51,13 @@ import top.continew.admin.system.mapper.user.UserPasswordHistoryMapper;
 import top.continew.admin.system.mapper.user.UserSocialMapper;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.RoleMenuService;
+import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.starter.auth.refresh.token.service.SessionInvalidationService;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 租户数据清理的删除目标回归测试。
@@ -83,6 +85,10 @@ class TenantDataApiClearTest {
         when(fileService.list()).thenReturn(List.of());
         UserMapper userMapper = mock(UserMapper.class);
         when(userMapper.selectIdsByTenantId(any())).thenReturn(List.of(1L, 2L));
+        SessionRefreshTaskManager sessionRefreshTaskManager = mock(
+            SessionRefreshTaskManager.class);
+        when(sessionRefreshTaskManager.scheduleInvalidate(List.of(1L, 2L), 0L))
+            .thenReturn(Map.of(1L, List.of(11L), 2L, List.of(12L)));
 
         TenantDataApiForSystemImpl api = new TenantDataApiForSystemImpl(
             mock(PackageMenuApi.class), mock(TenantApi.class), mock(UserRoleService.class),
@@ -92,7 +98,7 @@ class TenantDataApiClearTest {
             mock(LogMapper.class), messageMapper, messageLogMapper, mock(NoticeMapper.class),
             mock(RoleDeptMapper.class), userMapper, mock(UserPasswordHistoryMapper.class),
             mock(UserRoleMapper.class), mock(UserSocialMapper.class),
-            mock(SessionInvalidationService.class));
+            mock(SessionInvalidationService.class), sessionRefreshTaskManager);
 
         // TenantContextHolder 是静态租户上下文，L1 单测不启动 Spring，需替换其取值；
         // 模拟活动事务，锁定“提交后才切出会话”的语义
@@ -112,6 +118,8 @@ class TenantDataApiClearTest {
 
             stpUtil.verify(() -> StpUtil.kickout(1L));
             stpUtil.verify(() -> StpUtil.kickout(2L));
+            verify(sessionRefreshTaskManager).complete(List.of(11L));
+            verify(sessionRefreshTaskManager).complete(List.of(12L));
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
@@ -132,6 +140,10 @@ class TenantDataApiClearTest {
         when(userMapper.selectIdsByTenantId(any())).thenReturn(List.of(1L, 2L));
         SessionInvalidationService sessionInvalidationService = mock(
             SessionInvalidationService.class);
+        SessionRefreshTaskManager sessionRefreshTaskManager = mock(
+            SessionRefreshTaskManager.class);
+        when(sessionRefreshTaskManager.scheduleInvalidate(List.of(1L, 2L), 0L))
+            .thenReturn(Map.of(1L, List.of(11L), 2L, List.of(12L)));
         TenantDataApiForSystemImpl api = new TenantDataApiForSystemImpl(
             mock(PackageMenuApi.class), mock(TenantApi.class), mock(UserRoleService.class),
             fileService, mock(RoleMenuService.class), mock(DeptMapper.class),
@@ -140,7 +152,7 @@ class TenantDataApiClearTest {
             mock(RoleDataFieldMapper.class), mock(LogMapper.class), mock(MessageMapper.class),
             mock(MessageLogMapper.class), mock(NoticeMapper.class), mock(RoleDeptMapper.class),
             userMapper, mock(UserPasswordHistoryMapper.class), mock(UserRoleMapper.class),
-            mock(UserSocialMapper.class), sessionInvalidationService);
+            mock(UserSocialMapper.class), sessionInvalidationService, sessionRefreshTaskManager);
         IllegalStateException kickoutFailure = new IllegalStateException("kickout failed");
         TransactionSynchronizationManager.initSynchronization();
         try (MockedStatic<TenantContextHolder> tenantContextHolder =
@@ -157,6 +169,8 @@ class TenantDataApiClearTest {
 
             assertSame(kickoutFailure, thrown);
             stpUtil.verify(() -> StpUtil.kickout(2L));
+            verify(sessionRefreshTaskManager, never()).complete(List.of(11L));
+            verify(sessionRefreshTaskManager).complete(List.of(12L));
             verify(sessionInvalidationService).invalidateTenant(0L);
         } finally {
             TransactionSynchronizationManager.clearSynchronization();

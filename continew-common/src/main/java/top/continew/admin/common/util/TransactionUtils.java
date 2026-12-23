@@ -70,13 +70,16 @@ public class TransactionUtils {
             return;
         }
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            runAll(actions);
+            RuntimeException failure = runAll(actions);
+            if (failure != null) {
+                throw failure;
+            }
             return;
         }
         for (TransactionSynchronization synchronization : TransactionSynchronizationManager
             .getSynchronizations()) {
             if (synchronization instanceof AfterCommitCollector collector && collector
-                .isPending()) {
+                .isAccepting()) {
                 collector.addAll(actions);
                 return;
             }
@@ -86,7 +89,7 @@ public class TransactionUtils {
         collector.addAll(actions);
     }
 
-    private static void runAll(Collection<Runnable> actions) {
+    private static RuntimeException runAll(Collection<Runnable> actions) {
         RuntimeException aggregateFailure = null;
         for (Runnable action : actions) {
             try {
@@ -100,33 +103,60 @@ public class TransactionUtils {
                 }
             }
         }
-        if (aggregateFailure != null) {
-            throw aggregateFailure;
-        }
+        return aggregateFailure;
     }
 
     private static final class AfterCommitCollector implements TransactionSynchronization {
 
         private final List<Runnable> actions = new ArrayList<>();
-        private boolean pending = true;
+        private boolean completed;
 
         private void addAll(Collection<Runnable> newActions) {
             actions.addAll(newActions);
         }
 
-        private boolean isPending() {
-            return pending;
+        private boolean isAccepting() {
+            return !completed;
+        }
+
+        private RuntimeException drain() {
+            RuntimeException aggregateFailure = null;
+            while (!actions.isEmpty()) {
+                List<Runnable> batch = new ArrayList<>(actions);
+                actions.clear();
+                RuntimeException batchFailure = runAll(batch);
+                if (batchFailure != null) {
+                    if (aggregateFailure == null) {
+                        aggregateFailure = batchFailure;
+                    } else if (aggregateFailure != batchFailure) {
+                        aggregateFailure.addSuppressed(batchFailure);
+                    }
+                }
+            }
+            return aggregateFailure;
         }
 
         @Override
         public void afterCommit() {
-            pending = false;
-            runAll(new ArrayList<>(actions));
+            RuntimeException failure = drain();
+            if (failure != null) {
+                throw failure;
+            }
         }
 
         @Override
         public void afterCompletion(int status) {
-            pending = false;
+            try {
+                if (status == TransactionSynchronization.STATUS_COMMITTED) {
+                    RuntimeException failure = drain();
+                    if (failure != null) {
+                        throw failure;
+                    }
+                }
+            } finally {
+                actions.clear();
+                completed = true;
+            }
         }
     }
 }

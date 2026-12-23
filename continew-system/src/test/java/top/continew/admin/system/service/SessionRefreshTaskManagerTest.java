@@ -18,7 +18,8 @@ package top.continew.admin.system.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -27,10 +28,14 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import top.continew.admin.system.enums.SessionRefreshTaskTypeEnum;
 import top.continew.admin.system.mapper.SessionRefreshTaskMapper;
 import top.continew.admin.system.model.entity.SessionRefreshTaskDO;
 
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 会话刷新补偿任务管理测试。
@@ -52,12 +57,21 @@ class SessionRefreshTaskManagerTest {
     }
 
     @Test
-    void shouldScheduleDistinctUsersWithDefaultTenant() {
+    void shouldScheduleDistinctUsersAndReturnTaskIdsByUser() {
         SessionRefreshTaskMapper mapper = mock(SessionRefreshTaskMapper.class);
+        AtomicLong ids = new AtomicLong(100L);
+        doAnswer(invocation -> {
+            invocation.<SessionRefreshTaskDO>getArgument(0).setId(ids.incrementAndGet());
+            return 1;
+        }).when(mapper).insert(any(SessionRefreshTaskDO.class));
         SessionRefreshTaskManager manager = new SessionRefreshTaskManager(mapper);
+        LocalDateTime before = LocalDateTime.now().minusSeconds(1);
 
-        manager.schedule(List.of(2L, 2L, 3L), null);
+        Map<Long, List<Long>> taskIdsByUser = manager.schedule(List.of(2L, 2L, 3L), null);
 
+        assertThat(taskIdsByUser).containsOnlyKeys(2L, 3L)
+            .containsEntry(2L, List.of(101L))
+            .containsEntry(3L, List.of(102L));
         ArgumentCaptor<SessionRefreshTaskDO> captor =
             ArgumentCaptor.forClass(SessionRefreshTaskDO.class);
         verify(mapper, times(2)).insert(captor.capture());
@@ -65,8 +79,32 @@ class SessionRefreshTaskManagerTest {
             .containsExactly(2L, 3L);
         assertThat(captor.getAllValues()).allSatisfy(task -> {
             assertThat(task.getTenantId()).isZero();
+            assertThat(task.getTaskType()).isEqualTo(SessionRefreshTaskTypeEnum.REFRESH);
             assertThat(task.getRetryCount()).isZero();
+            assertThat(task.getNextRetryTime()).isAfter(before);
         });
+    }
+
+    @Test
+    void shouldScheduleInvalidateTaskTypeForTenantClear() {
+        SessionRefreshTaskMapper mapper = mock(SessionRefreshTaskMapper.class);
+        AtomicLong ids = new AtomicLong(200L);
+        doAnswer(invocation -> {
+            invocation.<SessionRefreshTaskDO>getArgument(0).setId(ids.incrementAndGet());
+            return 1;
+        }).when(mapper).insert(any(SessionRefreshTaskDO.class));
+        SessionRefreshTaskManager manager = new SessionRefreshTaskManager(mapper);
+
+        Map<Long, List<Long>> taskIdsByUser =
+            manager.scheduleInvalidate(List.of(5L), 3L);
+
+        assertThat(taskIdsByUser).containsEntry(5L, List.of(201L));
+        ArgumentCaptor<SessionRefreshTaskDO> captor =
+            ArgumentCaptor.forClass(SessionRefreshTaskDO.class);
+        verify(mapper).insert(captor.capture());
+        assertThat(captor.getValue().getTaskType())
+            .isEqualTo(SessionRefreshTaskTypeEnum.INVALIDATE);
+        assertThat(captor.getValue().getTenantId()).isEqualTo(3L);
     }
 
     @Test
@@ -74,16 +112,42 @@ class SessionRefreshTaskManagerTest {
         SessionRefreshTaskMapper mapper = mock(SessionRefreshTaskMapper.class);
         SessionRefreshTaskManager manager = new SessionRefreshTaskManager(mapper);
         List<SessionRefreshTaskDO> pending = List.of(new SessionRefreshTaskDO());
-        when(mapper.selectPending(anyInt())).thenReturn(pending);
+        when(mapper.selectPending(any(LocalDateTime.class), eq(50))).thenReturn(pending);
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(11L);
+        task.setRetryCount(0);
 
         assertThat(manager.listPending(50)).isSameAs(pending);
-        manager.recordFailure(11L);
-        manager.complete(null, 2L);
-        manager.complete(3L, 4L);
+        LocalDateTime beforeFailure = LocalDateTime.now();
+        manager.recordFailure(task);
+        manager.complete(null);
+        manager.complete(List.of(3L, 4L, 3L));
 
-        verify(mapper).selectPending(50);
-        verify(mapper).recordFailure(11L);
-        verify(mapper).completePending(0L, 2L);
-        verify(mapper).completePending(3L, 4L);
+        verify(mapper).selectPending(any(LocalDateTime.class), eq(50));
+        ArgumentCaptor<LocalDateTime> retryTimeCaptor =
+            ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(mapper).recordFailure(eq(11L), retryTimeCaptor.capture());
+        assertThat(retryTimeCaptor.getValue()).isBetween(beforeFailure.plusSeconds(29),
+            LocalDateTime.now().plusSeconds(31));
+        verify(mapper).completePending(List.of(3L, 4L));
+        verify(mapper, never()).completePending(List.of());
+    }
+
+    @Test
+    void shouldBackoffRetryTimeUpToMaximumDelay() {
+        SessionRefreshTaskMapper mapper = mock(SessionRefreshTaskMapper.class);
+        SessionRefreshTaskManager manager = new SessionRefreshTaskManager(mapper);
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(12L);
+        task.setRetryCount(10);
+
+        LocalDateTime beforeFailure = LocalDateTime.now();
+        manager.recordFailure(task);
+
+        ArgumentCaptor<LocalDateTime> retryTimeCaptor =
+            ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(mapper).recordFailure(eq(12L), retryTimeCaptor.capture());
+        assertThat(retryTimeCaptor.getValue()).isBetween(beforeFailure.plusSeconds(299),
+            LocalDateTime.now().plusSeconds(301));
     }
 }

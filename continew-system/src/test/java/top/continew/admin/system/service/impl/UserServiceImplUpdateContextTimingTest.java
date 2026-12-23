@@ -19,6 +19,7 @@ package top.continew.admin.system.service.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -65,6 +66,7 @@ import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
 import top.continew.admin.system.service.RoleService;
+import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.admin.system.service.UserPasswordHistoryService;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.admin.system.service.UserSocialService;
@@ -77,6 +79,7 @@ import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import jakarta.validation.Validator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -99,6 +102,7 @@ class UserServiceImplUpdateContextTimingTest {
     private UserServiceImpl userService;
     private UserContext targetContext;
     private RefreshSessionStore refreshSessionStore;
+    private SessionRefreshTaskManager sessionRefreshTaskManager;
     private SaSession targetSession;
     private MockedStatic<SpringUtil> springUtilMock;
 
@@ -128,6 +132,11 @@ class UserServiceImplUpdateContextTimingTest {
             dataFieldPermissionService);
         ReflectionTestUtils.setField(userService, "userContextLock",
             new UserContextLock(refreshSessionStore));
+        sessionRefreshTaskManager = mock(SessionRefreshTaskManager.class);
+        when(sessionRefreshTaskManager.schedule(any(), any()))
+            .thenReturn(Map.of(TARGET_USER_ID, List.of(101L)));
+        ReflectionTestUtils.setField(userService, "sessionRefreshTaskManager",
+            sessionRefreshTaskManager);
         userMapper = mock(UserMapper.class);
         ReflectionTestUtils.setField(userService, "baseMapper", userMapper);
         when(roleService.listByUserId(anyLong())).thenReturn(Set.of());
@@ -304,9 +313,40 @@ class UserServiceImplUpdateContextTimingTest {
 
             // 提交后写入快照，目标在线用户的角色、权限与部门随会话刷新
             verify(targetSession).set(SaSession.USER, targetContext);
+            verify(sessionRefreshTaskManager).complete(List.of(101L));
             assertEquals(Set.of(roleContext), targetContext.getRoles());
             assertEquals(Set.of("system:user:list"), targetContext.getPermissions());
             assertEquals(20L, targetContext.getDeptId());
+        }
+    }
+
+    @Test
+    void shouldRefreshWhenSessionTenantNullAndCurrentTenantIsDefault() {
+        targetContext.setTenantId(null);
+        UserDO refreshedUser = new UserDO();
+        refreshedUser.setId(TARGET_USER_ID);
+        refreshedUser.setDeptId(22L);
+        when(userMapper.selectById(TARGET_USER_ID)).thenReturn(refreshedUser);
+        try (MockedStatic<StpUtil> ignored = stubOnlineTargetUser();
+            MockedStatic<TenantContextHolder> tenantContextHolder =
+                mockStatic(TenantContextHolder.class)) {
+            tenantContextHolder.when(TenantContextHolder::getTenantId).thenReturn(0L);
+
+            userService.refreshContext(Set.of(TARGET_USER_ID));
+
+            verify(targetSession).set(SaSession.USER, targetContext);
+            assertEquals(22L, targetContext.getDeptId());
+        }
+    }
+
+    @Test
+    void shouldRejectMismatchedSessionContextIdBeforeWriting() {
+        targetContext.setId(TARGET_USER_ID + 100);
+        try (MockedStatic<StpUtil> ignored = stubOnlineTargetUser()) {
+            assertThrows(IllegalStateException.class,
+                () -> userService.refreshContext(Set.of(TARGET_USER_ID)));
+
+            verify(targetSession, never()).set(any(), any());
         }
     }
 

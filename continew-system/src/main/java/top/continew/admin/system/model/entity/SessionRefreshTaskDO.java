@@ -19,8 +19,10 @@ package top.continew.admin.system.model.entity;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 import top.continew.admin.common.base.model.entity.BaseDO;
+import top.continew.admin.system.enums.SessionRefreshTaskTypeEnum;
 
 import java.io.Serial;
+import java.time.LocalDateTime;
 
 /**
  * 会话刷新补偿任务实体
@@ -46,7 +48,17 @@ public class SessionRefreshTaskDO extends BaseDO {
     private Long userId;
 
     /**
+     * 任务类型
+     */
+    private SessionRefreshTaskTypeEnum taskType;
+
+    /**
      * 重试次数
      */
     private Integer retryCount;
+
+    /**
+     * 下次可重试时间
+     */
+    private LocalDateTime nextRetryTime;
 }

@@ -226,4 +226,5 @@ export API_BASE_URL="$BASE_URL"
 export API_BASE_URL_2="$SECOND_BASE_URL"
 
 cd "$REPO_ROOT"
-exec ./mvnw -B -pl :continew-tests -am -Papi-test test -Dsurefire.failIfNoSpecifiedTests=false
+exec ./mvnw -B -Dapi.base-url="$BASE_URL" -Dapi.base-url-2="$SECOND_BASE_URL" \
+    -pl :continew-tests -am -Papi-test test -Dsurefire.failIfNoSpecifiedTests=false

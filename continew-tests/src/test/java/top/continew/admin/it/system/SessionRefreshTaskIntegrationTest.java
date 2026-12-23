@@ -19,20 +19,28 @@ package top.continew.admin.it.system;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.it.BaseIntegrationTest;
+import top.continew.admin.system.enums.SessionRefreshTaskTypeEnum;
+import top.continew.admin.system.mapper.SessionRefreshTaskMapper;
 import top.continew.admin.system.model.entity.SessionRefreshTaskDO;
 import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 会话刷新补偿任务持久化集成测试（L2）
@@ -49,6 +57,9 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
     private SessionRefreshTaskManager sessionRefreshTaskManager;
 
     @Autowired
+    private SessionRefreshTaskMapper sessionRefreshTaskMapper;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
@@ -63,9 +74,12 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    @Transactional
     void shouldPersistRetryAndCompletePendingTask() {
-        TenantUtils.execute(DEFAULT_TENANT_ID, () -> sessionRefreshTaskManager
-            .schedule(Arrays.asList(probeUserId, probeUserId, null), null));
+        Map<Long, List<Long>> taskIdsByUser = scheduleInDefaultTenant(
+            Arrays.asList(probeUserId, probeUserId, null));
+        assertThat(taskIdsByUser).containsOnlyKeys(probeUserId);
+        assertThat(taskIdsByUser.get(probeUserId)).hasSize(1);
 
         List<SessionRefreshTaskDO> pending = sessionRefreshTaskManager.listPending(1000).stream()
             .filter(task -> probeUserId.equals(task.getUserId()))
@@ -74,21 +88,59 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
         SessionRefreshTaskDO task = pending.get(0);
         assertThat(task.getId()).isNotNull();
         assertThat(task.getTenantId()).isZero();
+        assertThat(task.getTaskType()).isEqualTo(SessionRefreshTaskTypeEnum.REFRESH);
         assertThat(task.getRetryCount()).isZero();
+        assertThat(task.getNextRetryTime()).isNotNull();
         assertThat(task.getCreateTime()).isNotNull();
 
-        sessionRefreshTaskManager.recordFailure(task.getId());
+        sessionRefreshTaskManager.recordFailure(task);
         Integer retryCount = jdbcTemplate.queryForObject(
             "SELECT retry_count FROM sys_session_refresh_task WHERE id = ?", Integer.class,
             task.getId());
         assertThat(retryCount).isEqualTo(1);
+        assertThat(sessionRefreshTaskManager.listPending(1000))
+            .noneMatch(item -> task.getId().equals(item.getId()));
 
-        sessionRefreshTaskManager.complete(task.getTenantId(), probeUserId);
+        sessionRefreshTaskMapper.update(null, Wrappers.<SessionRefreshTaskDO>lambdaUpdate()
+            .set(SessionRefreshTaskDO::getNextRetryTime,
+                LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).minusMinutes(1))
+            .eq(SessionRefreshTaskDO::getId, task.getId()));
+        assertThat(sessionRefreshTaskManager.listPending(1000))
+            .extracting(SessionRefreshTaskDO::getId).contains(task.getId());
+
+        sessionRefreshTaskManager.complete(List.of(task.getId()));
         Long deleted = jdbcTemplate.queryForObject(
             "SELECT deleted FROM sys_session_refresh_task WHERE id = ?", Long.class, task.getId());
         assertThat(deleted).isEqualTo(task.getId());
         assertThat(sessionRefreshTaskManager.listPending(1000))
             .noneMatch(item -> probeUserId.equals(item.getUserId()));
+    }
+
+    @Test
+    @Transactional
+    void shouldCompleteOnlyGivenTaskIdsWithoutClearingNewerTasksForSameUser() {
+        List<Long> firstTaskIds = scheduleInDefaultTenant(List.of(probeUserId))
+            .get(probeUserId);
+        List<Long> secondTaskIds = scheduleInDefaultTenant(List.of(probeUserId))
+            .get(probeUserId);
+        assertThat(firstTaskIds).hasSize(1);
+        assertThat(secondTaskIds).hasSize(1);
+        assertThat(firstTaskIds).doesNotContainAnyElementsOf(secondTaskIds);
+
+        sessionRefreshTaskManager.complete(firstTaskIds);
+
+        List<Long> pendingIds = sessionRefreshTaskManager.listPending(1000).stream()
+            .filter(task -> probeUserId.equals(task.getUserId()))
+            .map(SessionRefreshTaskDO::getId)
+            .toList();
+        assertThat(pendingIds).containsExactlyElementsOf(secondTaskIds);
+    }
+
+    private Map<Long, List<Long>> scheduleInDefaultTenant(List<Long> userIds) {
+        AtomicReference<Map<Long, List<Long>>> result = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID,
+            () -> result.set(sessionRefreshTaskManager.schedule(userIds, DEFAULT_TENANT_ID)));
+        return result.get();
     }
 
     @Test

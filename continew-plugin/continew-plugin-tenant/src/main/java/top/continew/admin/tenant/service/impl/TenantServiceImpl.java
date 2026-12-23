@@ -373,10 +373,16 @@ public class TenantServiceImpl extends
         Set<TenantRole> scheduledRoles,
         Long tenantId,
         Long roleId) {
-        if (scheduledRoles.add(new TenantRole(tenantId, roleId))) {
-            actions.add(() -> TenantUtils.execute(tenantId,
-                () -> roleApi.updateUserContext(roleId)));
+        if (!scheduledRoles.add(new TenantRole(tenantId, roleId))) {
+            return;
         }
+        Map<Long, List<Long>> taskIdsByUser = roleApi.scheduleRoleUserContextRefresh(roleId);
+        if (CollUtil.isEmpty(taskIdsByUser)) {
+            return;
+        }
+        List<Long> userIds = List.copyOf(taskIdsByUser.keySet());
+        actions.add(() -> TenantUtils.execute(tenantId,
+            () -> roleApi.refreshUserContexts(userIds, tenantId, taskIdsByUser)));
     }
 
     private record TenantRole(Long tenantId, Long roleId) {

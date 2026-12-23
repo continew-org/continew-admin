@@ -147,25 +147,30 @@ public class MenuServiceImpl
         List<Long> menuIdsToDelete = this.listCascadingDeleteMenuIds(ids);
         // sys_role_menu 按租户隔离，各租户内的受影响角色须在删除前收集，删除后无法反查
         List<Long> cleanupTenantIds = this.listCleanupTenantIds();
-        Map<Long, Set<Long>> affectedRoleIdsByTenant = new HashMap<>();
+        List<Runnable> refreshActions = new ArrayList<>();
         for (Long cleanupTenantId : cleanupTenantIds) {
             TenantUtils.execute(cleanupTenantId, () -> {
-                affectedRoleIdsByTenant.put(cleanupTenantId,
-                    roleMenuService.listRoleIdByMenuIds(menuIdsToDelete));
+                Set<Long> affectedRoleIds =
+                    roleMenuService.listRoleIdByMenuIds(menuIdsToDelete);
                 roleMenuService.deleteByMenuIds(menuIdsToDelete);
+                for (Long roleId : affectedRoleIds) {
+                    Map<Long, List<Long>> taskIdsByUser =
+                        roleService.scheduleRoleUserContextRefresh(roleId);
+                    if (CollUtil.isEmpty(taskIdsByUser)) {
+                        continue;
+                    }
+                    List<Long> userIds = List.copyOf(taskIdsByUser.keySet());
+                    refreshActions.add(() -> TenantUtils.execute(cleanupTenantId,
+                        () -> roleService.refreshUserContexts(userIds, cleanupTenantId,
+                            taskIdsByUser)));
+                }
             });
         }
         packageMenuApi.deleteByMenuIds(menuIdsToDelete);
         baseMapper.deleteByIds(menuIdsToDelete);
         evictRoleMenusAfterCommit();
         // 在线用户的会话持有权限快照，须在删除生效后重算，否则会话内的已删权限继续生效
-        TransactionUtils.afterCommit(() -> {
-            for (Long cleanupTenantId : cleanupTenantIds) {
-                TenantUtils.execute(cleanupTenantId,
-                    () -> affectedRoleIdsByTenant.getOrDefault(cleanupTenantId, Set.of())
-                        .forEach(roleService::updateUserContext));
-            }
-        });
+        TransactionUtils.afterCommitEach(refreshActions);
     }
 
     @Override

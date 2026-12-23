@@ -51,12 +51,14 @@ import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.enums.DataScopeEnum;
 import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.system.constant.SystemConstants;
+import top.continew.admin.system.enums.SessionRefreshTaskTypeEnum;
 import top.continew.admin.system.mapper.RoleMapper;
 import top.continew.admin.system.mapper.data.RoleDataFieldMapper;
 import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.entity.SessionRefreshTaskDO;
+import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleDeptService;
 import top.continew.admin.system.service.RoleMenuService;
@@ -162,9 +164,27 @@ class RoleServiceImplUpdateContextTest {
 
             // 目标用户的会话被同步，权限变更对其在线会话生效
             verify(targetSession).set(SaSession.USER, targetContext);
+            verify(userMapper).selectIdsByIdsAndTenantId(List.of(TARGET_USER_ID), 0L);
             // 当前线程未被写入：读到的还是自己的上下文，且没有因归属不符而回源会话
             assertSame(currentContext, UserContextHolder.getContext());
             stpUtil.verify(StpUtil::getSession, never());
+        }
+    }
+
+    @Test
+    void shouldRejectMismatchedSessionContextIdAndCompensateTargetUser() {
+        UserContext mismatchedContext = context(CURRENT_USER_ID + 100);
+        SaSession targetSession = sessionOf(mismatchedContext);
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
+                .thenReturn(targetSession);
+            when(userRoleService.listUserIdByRoleId(ROLE_ID)).thenReturn(List.of(TARGET_USER_ID));
+
+            assertThrows(IllegalStateException.class, () -> roleService.updateUserContext(ROLE_ID));
+
+            verify(targetSession, never()).set(any(), any());
+            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID));
+            verify(refreshTokenService).revokeByUser(TARGET_USER_ID);
         }
     }
 
@@ -320,7 +340,7 @@ class RoleServiceImplUpdateContextTest {
             verify(session2, never()).set(any(), any());
             stpUtil.verify(() -> StpUtil.kickout(2L));
             verify(refreshTokenService).revokeByUser(2L);
-            verify(sessionRefreshTaskManager).complete(null, 2L);
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection());
         }
     }
 
@@ -399,7 +419,7 @@ class RoleServiceImplUpdateContextTest {
                 () -> roleService.updateUserContext(ROLE_ID));
 
             assertSame(refreshFailure, thrown);
-            verify(sessionRefreshTaskManager, never()).complete(any(), any());
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection());
         }
     }
 
@@ -416,6 +436,11 @@ class RoleServiceImplUpdateContextTest {
         IllegalStateException transientFailure = new IllegalStateException("transient");
         when(targetSession.getModel(SaSession.USER, UserContext.class))
             .thenThrow(transientFailure).thenReturn(targetContext);
+        UserDO refreshedUser = new UserDO();
+        refreshedUser.setId(TARGET_USER_ID);
+        refreshedUser.setDeptId(30L);
+        when(userMapper.selectDeptByIdAndTenantId(TARGET_USER_ID, 3L))
+            .thenReturn(refreshedUser);
         AtomicLong observedTenantId = new AtomicLong();
         try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
             MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
@@ -434,8 +459,10 @@ class RoleServiceImplUpdateContextTest {
 
             assertThat(observedTenantId.get()).isEqualTo(3L);
             verify(targetSession).set(SaSession.USER, targetContext);
-            verify(sessionRefreshTaskManager).complete(3L, TARGET_USER_ID);
-            verify(sessionRefreshTaskManager, never()).recordFailure(11L);
+            assertThat(targetContext.getDeptId()).isEqualTo(30L);
+            verify(sessionRefreshTaskManager).complete(List.of(11L));
+            verify(sessionRefreshTaskManager, never())
+                .recordFailure(any(SessionRefreshTaskDO.class));
         }
     }
 
@@ -475,22 +502,24 @@ class RoleServiceImplUpdateContextTest {
 
             roleService.retryPendingSessionRefreshTasks();
 
-            verify(sessionRefreshTaskManager).recordFailure(11L);
+            verify(sessionRefreshTaskManager).recordFailure(first);
             verify(session4).set(SaSession.USER, context4);
-            verify(sessionRefreshTaskManager).complete(3L, 4L);
+            verify(sessionRefreshTaskManager).complete(List.of(12L));
         }
     }
 
     @Test
-    void shouldCompletePendingTaskWhenUserNoLongerInTenant() {
+    void shouldCompensateInvalidateTaskEvenWhenUserMissing() {
         SessionRefreshTaskDO task = new SessionRefreshTaskDO();
         task.setId(11L);
         task.setTenantId(3L);
         task.setUserId(TARGET_USER_ID);
+        task.setTaskType(SessionRefreshTaskTypeEnum.INVALIDATE);
         when(sessionRefreshTaskManager.listPending(100)).thenReturn(List.of(task));
         when(userMapper.selectIdsByIdsAndTenantId(List.of(TARGET_USER_ID), 3L))
             .thenReturn(List.of());
-        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
             tenantUtils.when(() -> {
                 TenantUtils.execute(anyLong(), any(Runnable.class));
             })
@@ -501,7 +530,68 @@ class RoleServiceImplUpdateContextTest {
 
             roleService.retryPendingSessionRefreshTasks();
 
-            verify(sessionRefreshTaskManager).complete(3L, TARGET_USER_ID);
+            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID));
+            verify(refreshTokenService).revokeByUser(TARGET_USER_ID);
+            verify(sessionRefreshTaskManager).complete(List.of(11L));
+            verify(sessionRefreshTaskManager, never())
+                .recordFailure(any(SessionRefreshTaskDO.class));
+        }
+    }
+
+    @Test
+    void shouldCompleteRefreshTaskForMissingUserWithoutTouchingAnotherTenant() {
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(11L);
+        task.setTenantId(3L);
+        task.setUserId(TARGET_USER_ID);
+        task.setTaskType(SessionRefreshTaskTypeEnum.REFRESH);
+        when(sessionRefreshTaskManager.listPending(100)).thenReturn(List.of(task));
+        when(userMapper.selectIdsByIdsAndTenantId(List.of(TARGET_USER_ID), 3L))
+            .thenReturn(List.of());
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantUtils.when(() -> {
+                TenantUtils.execute(anyLong(), any(Runnable.class));
+            })
+                .thenAnswer(invocation -> {
+                    ((Runnable) invocation.getArgument(1)).run();
+                    return null;
+                });
+
+            roleService.retryPendingSessionRefreshTasks();
+
+            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID), never());
+            verify(refreshTokenService, never()).revokeByUser(TARGET_USER_ID);
+            verify(sessionRefreshTaskManager).complete(List.of(11L));
+        }
+    }
+
+    @Test
+    void shouldKeepMissingUserTaskPendingWhenCompensationFails() {
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(11L);
+        task.setTenantId(3L);
+        task.setUserId(TARGET_USER_ID);
+        task.setTaskType(SessionRefreshTaskTypeEnum.INVALIDATE);
+        when(sessionRefreshTaskManager.listPending(100)).thenReturn(List.of(task));
+        when(userMapper.selectIdsByIdsAndTenantId(List.of(TARGET_USER_ID), 3L))
+            .thenReturn(List.of());
+        doThrow(new IllegalStateException("revoke failed")).when(refreshTokenService)
+            .revokeByUser(TARGET_USER_ID);
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantUtils.when(() -> {
+                TenantUtils.execute(anyLong(), any(Runnable.class));
+            })
+                .thenAnswer(invocation -> {
+                    ((Runnable) invocation.getArgument(1)).run();
+                    return null;
+                });
+
+            roleService.retryPendingSessionRefreshTasks();
+
+            verify(sessionRefreshTaskManager).recordFailure(task);
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection());
         }
     }
 

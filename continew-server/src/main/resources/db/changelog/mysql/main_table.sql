@@ -659,3 +659,10 @@ CREATE TABLE IF NOT EXISTS `sys_session_refresh_task` (
     INDEX `idx_tenant_user` (`tenant_id`, `user_id`),
     INDEX `idx_deleted` (`deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会话刷新补偿任务表';
+
+-- changeset charles7c:session-refresh-task-retry-mysql
+-- comment 会话刷新补偿任务增加任务类型、公平调度时间与待处理索引
+ALTER TABLE `sys_session_refresh_task`
+    ADD COLUMN `task_type` varchar(16) NOT NULL DEFAULT 'REFRESH' COMMENT '任务类型' AFTER `user_id`,
+    ADD COLUMN `next_retry_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '下次可重试时间' AFTER `retry_count`,
+    ADD INDEX `idx_pending` (`deleted`, `next_retry_time`, `id`);

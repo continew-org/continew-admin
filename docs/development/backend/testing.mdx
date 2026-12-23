@@ -82,11 +82,11 @@ bash scripts/test/down.sh        # 停环境并清卷
 L3 用例以 `@Tag("api")` 标记，经 Maven profile 与普通构建隔离，配置位于集中测试模块的 `continew-tests/pom.xml`：
 
 1. 默认构建：surefire 的 `excludedGroups` 为 `api`，L3 用例不执行，L1 与 L2 不受影响。
-2. `-Papi-test`：反向只执行 `api` 组，命令为 `./mvnw -pl :continew-tests -am -Papi-test test -Dsurefire.failIfNoSpecifiedTests=false`。`api-smoke.sh` 内部执行的就是这条命令，并按 `--base-url` 参数与 `.ports.env` 注入目标地址：本地脚本管理的目标会自动注入第一实例与由 `.ports.env` 的 `APP_PORT_2` 推导的第二实例地址；脚本仅在确认本地成对容器（`app-test`/`app-test-2` 或 `app-test-built`/`app-test-built-2`）与 MySQL/Redis 均运行、且宿主机端口映射与 `.ports.env` 一致后，固定注入 `http://127.0.0.1:${APP_PORT_2}` 并执行本地写入，否则在产生副作用前报错退出；此时显式设置的 `API_BASE_URL_2` 若规范化后与之不符会直接报错，不向其他地址发送本地令牌。指向外部目标时必须显式设置 `API_BASE_URL_2`，且两个地址不能相同。
+2. `-Papi-test`：反向只执行 `api` 组，命令为 `./mvnw -pl :continew-tests -am -Papi-test test -Dsurefire.failIfNoSpecifiedTests=false`。`api-smoke.sh` 内部执行的就是这条命令，并按 `--base-url` 参数与 `.ports.env` 注入目标地址：本地脚本管理的目标会自动注入第一实例与由 `.ports.env` 的 `APP_PORT_2` 推导的第二实例地址；脚本仅在确认本地成对容器（`app-test`/`app-test-2` 或 `app-test-built`/`app-test-built-2`）与 MySQL/Redis 均运行、且宿主机端口映射与 `.ports.env` 一致后，固定注入 `http://127.0.0.1:${APP_PORT_2}` 并执行本地写入，否则在产生副作用前报错退出；此时显式设置的 `API_BASE_URL_2` 若规范化后与之不符会直接报错，不向其他地址发送本地令牌。指向外部目标时必须显式设置 `API_BASE_URL_2`，且两个地址不能相同。脚本同时导出 `API_BASE_URL`/`API_BASE_URL_2` 并向 Maven 显式传入 `-Dapi.base-url` 与 `-Dapi.base-url-2`，确保脚本解析出的地址优先于宿主残留的系统属性。
 
 ### 配置项
 
-测试基类 `ApiTestSupport` 按以下优先级读取配置：系统属性（`-Dapi.*`）> 环境变量（`API_*`）> 默认值。
+测试基类 `ApiTestSupport` 按以下优先级读取配置：系统属性（`-Dapi.*`）> 环境变量（`API_*`）> 默认值。两个地址键（`api.base-url`/`API_BASE_URL` 与 `api.base-url-2`/`API_BASE_URL_2`）若同时以非空值提供且去除尾部斜杠后不一致，会直接以「测试地址配置冲突」失败，避免宿主残留属性把请求发到非预期实例。
 
 | 系统属性 | 环境变量 | 默认值 | 含义 |
 |:--|:--|:--|:--|
@@ -122,7 +122,7 @@ L2 放在 `continew-tests/src/test/java/top/continew/admin/it/` 包下，继承 
 
 ### 新增一个 L3 用例
 
-L3 放在 `continew-tests/src/test/java/top/continew/admin/api/` 包下，类上标注 `@Tag("api")` 并继承 `ApiTestSupport`，现有套件见该目录（如 `AuthApiTest`、`CoreReadApiTest`、`TenantApiTest`、`CacheEvictApiTest` 与跨实例撤权的 `TwoInstanceRevocationApiTest`）。执行方式为 `up.sh` 起环境后运行 `api-smoke.sh`，或直接执行 `-Papi-test` 命令指向目标实例。跨实例用例在两台实例上分别持有连接并交替发请求，确保不依赖单实例一级缓存；用例会比较规范化后的地址（统一 scheme/host 大小写、把 `localhost`/`127.0.0.1`/`::1` 归并为 `127.0.0.1`、省略默认端口并去除尾部斜杠），并通过访问根路径读取响应头 `X-Instance-Id` 验证两个地址确实指向不同应用实例。应用配置 `instance-header.enabled` 默认 `false`，普通环境不返回该响应头；测试环境 `docker/docker-compose-test.yml` 通过 `INSTANCE_HEADER_ENABLED: "true"` 开启，由 `InstanceHeaderFilter` 为成功与错误响应统一写入 `X-Instance-Id`。`api-smoke.sh` 对脚本管理的本地实例先校验成对应用容器、MySQL/Redis 状态与端口映射，再自动注入 `API_BASE_URL` 与 `API_BASE_URL_2`；外部目标须显式提供 `API_BASE_URL_2`，两个地址不能相同。
+L3 放在 `continew-tests/src/test/java/top/continew/admin/api/` 包下，类上标注 `@Tag("api")` 并继承 `ApiTestSupport`，现有套件见该目录（如 `AuthApiTest`、`CoreReadApiTest`、`TenantApiTest`、`CacheEvictApiTest` 与跨实例撤权的 `TwoInstanceRevocationApiTest`）。执行方式为 `up.sh` 起环境后运行 `api-smoke.sh`，或直接执行 `-Papi-test` 命令指向目标实例。跨实例用例在两台实例上分别持有连接并交替发请求，确保不依赖单实例一级缓存；用例会比较规范化后的地址（统一 scheme/host 大小写、把 `localhost`/`127.0.0.1`/`::1` 归并为 `127.0.0.1`、省略默认端口并去除尾部斜杠），并通过访问根路径读取响应头 `X-Instance-Id` 验证两个地址确实指向不同应用实例。应用配置 `instance-header.enabled` 默认 `false`，普通环境不返回该响应头；测试环境 `docker/docker-compose-test.yml` 通过 `INSTANCE_HEADER_ENABLED: "true"` 开启，由 `InstanceHeaderFilter` 为成功与错误响应统一写入 `X-Instance-Id`。`api-smoke.sh` 对脚本管理的本地实例先校验成对应用容器、MySQL/Redis 状态与端口映射，再自动注入 `API_BASE_URL` 与 `API_BASE_URL_2` 并以系统属性显式传给测试 JVM；外部目标须显式提供 `API_BASE_URL_2`，两个地址不能相同，系统属性与环境变量地址不一致时测试基类直接拒绝执行。
 
 L3 用例应验证对外契约而非内部实现，每个端点至少带一条结构断言（如分页端点断言 `data.list` 为数组）。缓存相关断言默认走 `awaitConsistency()`；跨实例撤权用例验证旧令牌撤权后首个请求的确定性边界时直接断言，不轮询，也不先向第一实例热身。
 

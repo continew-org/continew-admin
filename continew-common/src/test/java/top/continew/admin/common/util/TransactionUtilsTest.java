@@ -120,6 +120,48 @@ class TransactionUtilsTest {
     }
 
     @Test
+    void shouldRunAfterCommitEachRegisteredDuringDrain() {
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionUtils.afterCommitEach(List.of(() -> {
+            executed.add("outer");
+            TransactionUtils.afterCommitEach(List.of(() -> executed.add("nested")));
+        }));
+
+        TransactionSynchronizationManager.getSynchronizations()
+            .get(0)
+            .afterCommit();
+
+        assertEquals(List.of("outer", "nested"), executed);
+    }
+
+    @Test
+    void shouldRunActionsRegisteredAfterAfterCommitDuringAfterCompletion() {
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionUtils.afterCommitEach(List.of(() -> executed.add("first")));
+        TransactionSynchronization synchronization = TransactionSynchronizationManager
+            .getSynchronizations()
+            .get(0);
+        synchronization.afterCommit();
+        TransactionUtils.afterCommitEach(List.of(() -> executed.add("late")));
+        synchronization.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+
+        assertEquals(List.of("first", "late"), executed);
+    }
+
+    @Test
+    void shouldDiscardAfterCommitEachActionsWhenTransactionRollsBack() {
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionUtils.afterCommitEach(List.of(() -> executed.add("rolled-back")));
+        TransactionSynchronization synchronization = TransactionSynchronizationManager
+            .getSynchronizations()
+            .get(0);
+
+        synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+
+        assertTrue(executed.isEmpty());
+    }
+
+    @Test
     void shouldRunEachImmediatelyWithoutTransactionAndAggregateFailures() {
         IllegalStateException firstFailure = new IllegalStateException("first");
         IllegalStateException secondFailure = new IllegalStateException("second");

@@ -47,6 +47,7 @@ import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.data.util.QueryWrapperHelper;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
@@ -168,7 +169,10 @@ public class UserRoleServiceImpl implements UserRoleService {
         this.checkAssignableUsers(userIds);
         baseMapper.deleteByIds(ids);
         // 取消关联后在线用户仍带着旧角色权限，须在事务提交后刷新会话
-        TransactionUtils.afterCommit(() -> userService.refreshContext(userIds));
+        Long currentTenantId = TenantContextHolder.getTenantId();
+        Map<Long, List<Long>> taskIdsByUser = roleService.scheduleUserContextRefresh(userIds);
+        TransactionUtils.afterCommit(() -> roleService.refreshUserContexts(userIds,
+            currentTenantId, taskIdsByUser));
     }
 
     @Override

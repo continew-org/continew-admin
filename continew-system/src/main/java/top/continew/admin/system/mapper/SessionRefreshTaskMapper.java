@@ -22,6 +22,8 @@ import org.apache.ibatis.annotations.Update;
 import top.continew.admin.system.model.entity.SessionRefreshTaskDO;
 import top.continew.starter.data.mapper.BaseMapper;
 
+import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -35,45 +37,52 @@ public interface SessionRefreshTaskMapper extends BaseMapper<SessionRefreshTaskD
     /**
      * 查询待处理的会话刷新补偿任务
      *
+     * @param now   当前时间
      * @param limit 最大返回数量
      * @return 待处理任务列表
      */
     @Select("""
-        SELECT id, tenant_id, user_id, retry_count, create_user, create_time, update_user,
-               update_time, deleted
+        SELECT id, tenant_id, user_id, task_type, retry_count, next_retry_time, create_user, create_time,
+               update_user, update_time, deleted
         FROM sys_session_refresh_task
-        WHERE deleted = 0
-        ORDER BY id
+        WHERE deleted = 0 AND next_retry_time <= #{now}
+        ORDER BY next_retry_time, id
         LIMIT #{limit}
         """)
-    List<SessionRefreshTaskDO> selectPending(@Param("limit") int limit);
+    List<SessionRefreshTaskDO> selectPending(@Param("now") LocalDateTime now,
+        @Param("limit") int limit);
 
     /**
-     * 标记指定用户的任务已完成
+     * 标记指定任务已完成
      *
-     * @param tenantId 租户 ID
-     * @param userId   用户 ID
+     * @param taskIds 任务 ID 集合
      * @return 受影响行数
      */
     @Update("""
+        <script>
         UPDATE sys_session_refresh_task
         SET deleted = id,
             update_time = CURRENT_TIMESTAMP
-        WHERE tenant_id = #{tenantId} AND user_id = #{userId} AND deleted = 0
+        WHERE deleted = 0 AND id IN
+        <foreach collection="taskIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </script>
         """)
-    int completePending(@Param("tenantId") Long tenantId, @Param("userId") Long userId);
+    int completePending(@Param("taskIds") Collection<Long> taskIds);
 
     /**
-     * 记录任务重试失败
+     * 记录任务重试失败并延后下次重试时间
      *
-     * @param id 任务 ID
+     * @param id            任务 ID
+     * @param nextRetryTime 下次重试时间
      * @return 受影响行数
      */
     @Update("""
         UPDATE sys_session_refresh_task
         SET retry_count = retry_count + 1,
+            next_retry_time = #{nextRetryTime},
             update_time = CURRENT_TIMESTAMP
         WHERE id = #{id} AND deleted = 0
         """)
-    int recordFailure(@Param("id") Long id);
+    int recordFailure(@Param("id") Long id,
+        @Param("nextRetryTime") LocalDateTime nextRetryTime);
 }

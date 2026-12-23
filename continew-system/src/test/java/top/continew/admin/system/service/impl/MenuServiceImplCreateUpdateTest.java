@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doReturn;
@@ -67,6 +68,7 @@ import jakarta.validation.Validator;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -236,6 +238,8 @@ class MenuServiceImplCreateUpdateTest {
     void shouldCleanRoleAndPackageMenuAssociationsOnDelete() {
         stubChildQuery(List.of(), List.of());
         doReturn(Set.of(3L)).when(roleMenuService).listRoleIdByMenuIds(List.of(MENU_ID));
+        Map<Long, List<Long>> taskIdsByUser = Map.of(2L, List.of(21L));
+        doReturn(taskIdsByUser).when(roleService).scheduleRoleUserContextRefresh(3L);
 
         menuService.delete(List.of(MENU_ID));
 
@@ -245,8 +249,9 @@ class MenuServiceImplCreateUpdateTest {
         inOrder.verify(roleMenuService).deleteByMenuIds(List.of(MENU_ID));
         inOrder.verify(packageMenuApi).deleteByMenuIds(List.of(MENU_ID));
         inOrder.verify(menuMapper).deleteByIds(List.of(MENU_ID));
-        // 测试环境无活动事务，afterCommit 直接执行：受影响角色的在线会话被刷新
-        verify(roleService).updateUserContext(3L);
+        // 测试环境无活动事务，afterCommit 直接执行：受影响角色的在线会话按任务刷新
+        verify(roleService).scheduleRoleUserContextRefresh(3L);
+        verify(roleService).refreshUserContexts(List.of(2L), null, taskIdsByUser);
     }
 
     @Test
@@ -271,7 +276,8 @@ class MenuServiceImplCreateUpdateTest {
 
         menuService.delete(List.of(MENU_ID));
 
-        verify(roleService, never()).updateUserContext(any());
+        verify(roleService, never()).scheduleRoleUserContextRefresh(anyLong());
+        verify(roleService, never()).refreshUserContexts(any(), any(), any());
     }
 
     @Test

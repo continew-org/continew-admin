@@ -21,6 +21,10 @@ import org.springframework.stereotype.Service;
 import top.continew.admin.common.api.system.RoleApi;
 import top.continew.admin.system.service.RoleService;
 
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+
 /**
  * 角色业务 API 实现
  *
@@ -41,5 +45,17 @@ public class RoleApiImpl implements RoleApi {
     @Override
     public void updateUserContext(Long roleId) {
         baseService.updateUserContext(roleId);
+    }
+
+    @Override
+    public Map<Long, List<Long>> scheduleRoleUserContextRefresh(Long roleId) {
+        return baseService.scheduleRoleUserContextRefresh(roleId);
+    }
+
+    @Override
+    public void refreshUserContexts(Collection<Long> userIds,
+        Long tenantId,
+        Map<Long, List<Long>> taskIdsByUser) {
+        baseService.refreshUserContexts(userIds, tenantId, taskIdsByUser);
     }
 }

@@ -113,6 +113,36 @@ public interface UserMapper extends DataPermissionMapper<UserDO> {
         @Param("tenantId") Long tenantId);
 
     /**
+     * 查询指定租户用户的部门 ID
+     *
+     * <p>后台补偿在用户锁内读取最新部门，避免长任务重试时沿用已过期的部门快照。</p>
+     *
+     * @param id       用户 ID
+     * @param tenantId 租户 ID
+     * @return 用户部门信息
+     * @since 5.0.0
+     */
+    @Select("SELECT id, dept_id FROM sys_user WHERE tenant_id = #{tenantId} AND deleted = 0 AND id = #{id}")
+    UserDO selectDeptByIdAndTenantId(@Param("id") Long id, @Param("tenantId") Long tenantId);
+
+    /**
+     * 根据用户名批量查询用户 ID
+     *
+     * <p>导入写锁解析需要识别已存在用户，不按操作者业务数据范围过滤。</p>
+     *
+     * @param usernames 用户名集合
+     * @return 用户 ID 列表
+     * @since 5.0.0
+     */
+    @Select("""
+        <script>
+        SELECT id FROM sys_user WHERE deleted = 0 AND username IN
+        <foreach collection="usernames" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </script>
+        """)
+    List<Long> selectIdsByUsernames(@Param("usernames") Collection<String> usernames);
+
+    /**
      * 查询部门的直属用户 ID
      *
      * <p>部门删除、禁用与会话锁目标解析需要完整影响集，不能按操作者的业务数据范围过滤。</p>

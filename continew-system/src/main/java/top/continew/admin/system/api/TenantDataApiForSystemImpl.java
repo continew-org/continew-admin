@@ -56,6 +56,7 @@ import top.continew.admin.system.model.entity.RoleDO;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.RoleMenuService;
+import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.starter.auth.refresh.token.service.SessionInvalidationService;
 import top.continew.starter.core.util.CollUtils;
@@ -65,6 +66,7 @@ import top.continew.starter.extension.tenant.util.TenantUtils;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 租户数据 API 实现
@@ -99,6 +101,7 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
     private final UserRoleMapper userRoleMapper;
     private final UserSocialMapper userSocialMapper;
     private final SessionInvalidationService sessionInvalidationService;
+    private final SessionRefreshTaskManager sessionRefreshTaskManager;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -168,9 +171,15 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
         // 刷新会话撤销只阻断续期，已签发 Access Token 须按用户踢出才会立即拒绝；
         // 启动巡检无登录上下文，用户 ID 查询不能走数据权限拦截
         List<Long> userIds = userMapper.selectIdsByTenantId(tenantId);
+        Map<Long, List<Long>> taskIdsByUser = sessionRefreshTaskManager.scheduleInvalidate(userIds,
+            tenantId);
         List<Runnable> kickoutActions = new ArrayList<>(userIds.size());
         for (Long userId : userIds) {
-            kickoutActions.add(() -> StpUtil.kickout(userId));
+            List<Long> taskIds = taskIdsByUser.getOrDefault(userId, List.of());
+            kickoutActions.add(() -> {
+                StpUtil.kickout(userId);
+                sessionRefreshTaskManager.complete(taskIds);
+            });
         }
         TransactionUtils.afterCommitEach(kickoutActions);
     }

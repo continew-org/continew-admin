@@ -947,3 +947,12 @@ CREATE TABLE IF NOT EXISTS "sys_session_refresh_task" (
 CREATE INDEX IF NOT EXISTS "idx_session_refresh_task_tenant_user" ON "sys_session_refresh_task" ("tenant_id", "user_id");
 CREATE INDEX IF NOT EXISTS "idx_session_refresh_task_deleted" ON "sys_session_refresh_task" ("deleted");
 COMMENT ON TABLE "sys_session_refresh_task" IS '会话刷新补偿任务表';
+
+-- changeset charles7c:session-refresh-task-retry-postgresql
+-- comment 会话刷新补偿任务增加任务类型、公平调度时间与待处理索引
+ALTER TABLE "sys_session_refresh_task"
+    ADD COLUMN "task_type" varchar(16) NOT NULL DEFAULT 'REFRESH',
+    ADD COLUMN "next_retry_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP;
+COMMENT ON COLUMN "sys_session_refresh_task"."task_type" IS '任务类型';
+COMMENT ON COLUMN "sys_session_refresh_task"."next_retry_time" IS '下次可重试时间';
+CREATE INDEX IF NOT EXISTS "idx_session_refresh_task_pending" ON "sys_session_refresh_task" ("deleted", "next_retry_time", "id");

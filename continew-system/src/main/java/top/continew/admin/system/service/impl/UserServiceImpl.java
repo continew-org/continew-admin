@@ -55,6 +55,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import top.continew.admin.auth.adapter.UserImportPolicyLockTargetResolver;
+import top.continew.admin.auth.adapter.UserImportRolePolicyLockTargetResolver;
 import top.continew.admin.auth.adapter.UserRoleChangePolicyLockTargetResolver;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.auth.support.AuthPolicyWriteLockWithRecheck;
@@ -94,6 +96,7 @@ import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
 import top.continew.admin.system.service.RoleService;
+import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.admin.system.service.UserPasswordHistoryService;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.admin.system.service.UserService;
@@ -158,6 +161,8 @@ public class UserServiceImpl
 
     @Resource
     private UserContextLock userContextLock;
+    @Resource
+    private SessionRefreshTaskManager sessionRefreshTaskManager;
 
     @Resource
     private DeptService deptService;
@@ -389,7 +394,8 @@ public class UserServiceImpl
         }
         // 角色或部门有变更时同步在线用户上下文，旧令牌下一次请求即按新范围过滤
         if (isSaveUserRoleSuccess || deptChanged) {
-            TransactionUtils.afterCommit(() -> this.updateContext(id));
+            Map<Long, List<Long>> taskIdsByUser = this.scheduleContextRefresh(List.of(id));
+            TransactionUtils.afterCommit(() -> this.refreshScheduledContexts(taskIdsByUser));
         }
     }
 
@@ -511,6 +517,8 @@ public class UserServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @AuthPolicyWriteLockWithRecheck(value = UserImportPolicyLockTargetResolver.class,
+        role = UserImportRolePolicyLockTargetResolver.class)
     public UserImportResp importUser(UserImportReq req) {
         // 校验导入会话是否过期
         List<UserImportRowReq> importRows;
@@ -615,10 +623,16 @@ public class UserServiceImpl
         // 角色变更后刷新在线用户上下文，完成后恢复当前操作人的上下文；须等事务提交，
         // 否则导入后续步骤失败回滚时，会话里会残留未落库的角色权限
         if (CollUtil.isNotEmpty(usersToUpdate)) {
+            List<Long> updatedUserIds =
+                usersToUpdate.stream().map(UserDO::getId).distinct().toList();
+            Map<Long, List<Long>> taskIdsByUser = this.scheduleContextRefresh(updatedUserIds);
             TransactionUtils.afterCommit(() -> {
                 UserContext currentContext = UserContextHolder.getContext();
-                usersToUpdate.forEach(user -> this.updateContext(user.getId()));
-                UserContextHolder.setContext(currentContext, false);
+                try {
+                    this.refreshScheduledContexts(taskIdsByUser);
+                } finally {
+                    UserContextHolder.setContext(currentContext, false);
+                }
             });
         }
         RedisUtils.delete(CacheConstants.DATA_IMPORT_KEY + req.getImportKey());
@@ -651,7 +665,8 @@ public class UserServiceImpl
         // 保存用户和角色关联
         userRoleService.assignRolesToUser(roleIds, id);
         // 角色变更须在事务提交后写入会话，回滚时不能留下新角色权限
-        TransactionUtils.afterCommit(() -> this.updateContext(id));
+        Map<Long, List<Long>> taskIdsByUser = this.scheduleContextRefresh(List.of(id));
+        TransactionUtils.afterCommit(() -> this.refreshScheduledContexts(taskIdsByUser));
     }
 
     @Override
@@ -1279,7 +1294,66 @@ public class UserServiceImpl
         if (CollUtil.isEmpty(userIds)) {
             return;
         }
-        userIds.forEach(this::updateContext);
+        RuntimeException aggregateFailure = null;
+        for (Long userId : userIds) {
+            try {
+                this.updateContext(userId);
+            } catch (RuntimeException e) {
+                log.error("刷新用户在线会话上下文失败，用户 ID：{}", userId, e);
+                aggregateFailure = mergeFailure(aggregateFailure, e);
+            }
+        }
+        if (aggregateFailure != null) {
+            throw aggregateFailure;
+        }
+    }
+
+    private Map<Long, List<Long>> scheduleContextRefresh(Collection<Long> userIds) {
+        Map<Long, List<Long>> taskIdsByUser =
+            sessionRefreshTaskManager.schedule(userIds, TenantContextHolder.getTenantId());
+        return taskIdsByUser == null ? Map.of() : taskIdsByUser;
+    }
+
+    private void refreshScheduledContexts(Map<Long, List<Long>> taskIdsByUser) {
+        if (CollUtil.isEmpty(taskIdsByUser)) {
+            return;
+        }
+        RuntimeException aggregateFailure = null;
+        for (Map.Entry<Long, List<Long>> entry : taskIdsByUser.entrySet()) {
+            Long userId = entry.getKey();
+            try {
+                this.updateContext(userId);
+                this.completeContextRefreshTasks(entry.getValue());
+            } catch (RuntimeException e) {
+                log.error("刷新用户在线会话上下文失败，用户 ID：{}", userId, e);
+                aggregateFailure = mergeFailure(aggregateFailure, e);
+            }
+        }
+        if (aggregateFailure != null) {
+            throw aggregateFailure;
+        }
+    }
+
+    private void completeContextRefreshTasks(Collection<Long> taskIds) {
+        if (CollUtil.isEmpty(taskIds)) {
+            return;
+        }
+        try {
+            sessionRefreshTaskManager.complete(taskIds);
+        } catch (RuntimeException e) {
+            log.warn("标记会话刷新补偿任务完成失败，任务 ID：{}", taskIds, e);
+        }
+    }
+
+    private static RuntimeException mergeFailure(RuntimeException aggregateFailure,
+        RuntimeException failure) {
+        if (aggregateFailure == null) {
+            return failure;
+        }
+        if (aggregateFailure != failure) {
+            aggregateFailure.addSuppressed(failure);
+        }
+        return aggregateFailure;
     }
 
     /**
@@ -1294,15 +1368,19 @@ public class UserServiceImpl
             if (userContext == null) {
                 return;
             }
+            if (!ObjectUtil.equal(id, userContext.getId())) {
+                throw new IllegalStateException("用户会话上下文归属不一致");
+            }
             // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
             Long currentTenantId = TenantContextHolder.getTenantId();
-            if (currentTenantId != null && !ObjectUtil.equal(currentTenantId, userContext
-                .getTenantId())) {
+            Long sessionTenantId =
+                userContext.getTenantId() == null ? 0L : userContext.getTenantId();
+            if (currentTenantId != null && !ObjectUtil.equal(currentTenantId, sessionTenantId)) {
                 return;
             }
             // 提交线程缺失租户上下文时按会话所属租户恢复，避免按默认租户查询串到其他租户数据
             if (currentTenantId == null) {
-                TenantUtils.execute(userContext.getTenantId(),
+                TenantUtils.execute(sessionTenantId,
                     () -> this.refreshSessionSnapshot(id, userContext));
                 return;
             }

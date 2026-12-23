@@ -129,6 +129,8 @@ class RoleServiceImplUpdatePermissionTimingTest {
         when(userRoleService.listRoleIdsByUserIds(anyCollection())).thenReturn(Map.of());
         when(userMapper.selectIdsByIdsAndTenantId(anyCollection(), any()))
             .thenAnswer(invocation -> List.copyOf((Collection<Long>) invocation.getArgument(0)));
+        when(sessionRefreshTaskManager.schedule(anyCollection(), any()))
+            .thenReturn(Map.of(TARGET_USER_ID, List.of(101L)));
         RoleDO role = new RoleDO();
         role.setId(ROLE_ID);
         role.setName("测试角色");
@@ -181,7 +183,7 @@ class RoleServiceImplUpdatePermissionTimingTest {
 
             // 事务未提交时不写会话快照，也不提前失效角色菜单缓存；回滚则不执行提交后动作
             verify(sessionRefreshTaskManager).schedule(List.of(TARGET_USER_ID), null);
-            verify(sessionRefreshTaskManager, never()).complete(any(), any());
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection());
             stpUtil.verify(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false), never());
             cacheUtilsMock.verifyNoInteractions();
         }
@@ -239,7 +241,7 @@ class RoleServiceImplUpdatePermissionTimingTest {
             assertEquals(Set.of(ROLE_ID), targetContext.getRoles().stream().map(r -> r.getId())
                 .collect(Collectors.toSet()));
             assertEquals(Set.of("system:user:list"), targetContext.getPermissions());
-            verify(sessionRefreshTaskManager).complete(null, TARGET_USER_ID);
+            verify(sessionRefreshTaskManager).complete(List.of(101L));
         }
     }
 
@@ -263,7 +265,7 @@ class RoleServiceImplUpdatePermissionTimingTest {
             assertSame(refreshFailure, thrown.getSuppressed()[0]);
             stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID));
             verify(refreshTokenService).revokeByUser(TARGET_USER_ID);
-            verify(sessionRefreshTaskManager).complete(null, TARGET_USER_ID);
+            verify(sessionRefreshTaskManager).complete(List.of(101L));
         }
     }
 

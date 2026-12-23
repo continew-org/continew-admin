@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -90,6 +91,10 @@ class TenantServiceImplUpdateTenantMenuTest {
         springUtilsMock = mockStatic(SpringUtils.class);
         roleMenuApi = mock(RoleMenuApi.class);
         roleApi = mock(RoleApi.class);
+        when(roleApi.scheduleRoleUserContextRefresh(anyLong())).thenAnswer(invocation -> {
+            Long roleId = invocation.getArgument(0);
+            return Map.of(roleId, List.of(roleId + 100L));
+        });
         tenantDataApi = mock(TenantDataApi.class);
         tenantService = buildService();
         TenantMapper tenantMapper = mock(TenantMapper.class);
@@ -143,8 +148,10 @@ class TenantServiceImplUpdateTenantMenuTest {
         inOrder.verify(roleMenuApi).listRoleIdByNotInMenuIds(NEW_MENU_IDS);
         inOrder.verify(roleMenuApi).deleteByNotInMenuIds(NEW_MENU_IDS);
         // 删除前查出的受影响角色全部完成在线刷新
-        verify(roleApi).updateUserContext(1L);
-        verify(roleApi).updateUserContext(2L);
+        verify(roleApi).refreshUserContexts(List.of(1L), TENANT_ID,
+            Map.of(1L, List.of(101L)));
+        verify(roleApi).refreshUserContexts(List.of(2L), TENANT_ID,
+            Map.of(2L, List.of(102L)));
     }
 
     @Test
@@ -158,7 +165,9 @@ class TenantServiceImplUpdateTenantMenuTest {
 
         verify(roleMenuApi).add(NEW_MENU_IDS, TENANT_ADMIN_ROLE_ID);
         // 租户管理员角色持有新套餐菜单，在线上下文同步刷新
-        verify(roleApi).updateUserContext(TENANT_ADMIN_ROLE_ID);
+        verify(roleApi).scheduleRoleUserContextRefresh(TENANT_ADMIN_ROLE_ID);
+        verify(roleApi).refreshUserContexts(List.of(TENANT_ADMIN_ROLE_ID), TENANT_ID,
+            Map.of(TENANT_ADMIN_ROLE_ID, List.of(TENANT_ADMIN_ROLE_ID + 100L)));
     }
 
     @Test
@@ -172,13 +181,15 @@ class TenantServiceImplUpdateTenantMenuTest {
 
             assertFalse(TransactionSynchronizationManager.getSynchronizations().isEmpty());
             cacheUtils.verifyNoInteractions();
-            verify(roleApi, never()).updateUserContext(anyLong());
+            verify(roleApi, never()).refreshUserContexts(any(), any(), any());
 
             triggerAfterCommitCallbacks();
 
             cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
-            verify(roleApi).updateUserContext(1L);
-            verify(roleApi).updateUserContext(TENANT_ADMIN_ROLE_ID);
+            verify(roleApi).refreshUserContexts(List.of(1L), TENANT_ID,
+                Map.of(1L, List.of(101L)));
+            verify(roleApi).refreshUserContexts(List.of(TENANT_ADMIN_ROLE_ID), TENANT_ID,
+                Map.of(TENANT_ADMIN_ROLE_ID, List.of(TENANT_ADMIN_ROLE_ID + 100L)));
         }
     }
 
@@ -188,7 +199,8 @@ class TenantServiceImplUpdateTenantMenuTest {
         when(roleApi.getIdByCode(RoleCodeEnum.TENANT_ADMIN.getCode()))
             .thenReturn(TENANT_ADMIN_ROLE_ID);
         IllegalStateException refreshFailure = new IllegalStateException("refresh failed");
-        doThrow(refreshFailure).when(roleApi).updateUserContext(1L);
+        doThrow(refreshFailure).when(roleApi)
+            .refreshUserContexts(List.of(1L), TENANT_ID, Map.of(1L, List.of(101L)));
         TransactionSynchronizationManager.initSynchronization();
         try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class)) {
             tenantService.updateTenantMenu(NEW_MENU_IDS, PACKAGE_ID);
@@ -200,8 +212,10 @@ class TenantServiceImplUpdateTenantMenuTest {
 
             // 缓存失效与其余角色刷新不受前序刷新异常影响
             cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
-            verify(roleApi).updateUserContext(2L);
-            verify(roleApi).updateUserContext(TENANT_ADMIN_ROLE_ID);
+            verify(roleApi).refreshUserContexts(List.of(2L), TENANT_ID,
+                Map.of(2L, List.of(102L)));
+            verify(roleApi).refreshUserContexts(List.of(TENANT_ADMIN_ROLE_ID), TENANT_ID,
+                Map.of(TENANT_ADMIN_ROLE_ID, List.of(TENANT_ADMIN_ROLE_ID + 100L)));
         }
     }
 
@@ -212,7 +226,8 @@ class TenantServiceImplUpdateTenantMenuTest {
             .thenReturn(TENANT_ADMIN_ROLE_ID);
         IllegalStateException cacheFailure = new IllegalStateException("cache unavailable");
         IllegalStateException refreshFailure = new IllegalStateException("refresh failed");
-        doThrow(refreshFailure).when(roleApi).updateUserContext(1L);
+        doThrow(refreshFailure).when(roleApi)
+            .refreshUserContexts(List.of(1L), TENANT_ID, Map.of(1L, List.of(101L)));
         TransactionSynchronizationManager.initSynchronization();
         try (MockedStatic<CacheUtils> cacheUtils = mockStatic(CacheUtils.class)) {
             cacheUtils.when(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX))
@@ -225,8 +240,10 @@ class TenantServiceImplUpdateTenantMenuTest {
             assertSame(cacheFailure, thrown);
             assertEquals(1, thrown.getSuppressed().length);
             assertSame(refreshFailure, thrown.getSuppressed()[0]);
-            verify(roleApi).updateUserContext(1L);
-            verify(roleApi).updateUserContext(TENANT_ADMIN_ROLE_ID);
+            verify(roleApi).refreshUserContexts(List.of(1L), TENANT_ID,
+                Map.of(1L, List.of(101L)));
+            verify(roleApi).refreshUserContexts(List.of(TENANT_ADMIN_ROLE_ID), TENANT_ID,
+                Map.of(TENANT_ADMIN_ROLE_ID, List.of(TENANT_ADMIN_ROLE_ID + 100L)));
         }
     }
 
@@ -245,8 +262,12 @@ class TenantServiceImplUpdateTenantMenuTest {
             tenantService.updateTenantMenu(NEW_MENU_IDS, PACKAGE_ID);
         }
 
-        verify(roleApi, times(1)).updateUserContext(TENANT_ADMIN_ROLE_ID);
-        verify(roleApi).updateUserContext(1L);
+        verify(roleApi, times(1)).scheduleRoleUserContextRefresh(TENANT_ADMIN_ROLE_ID);
+        verify(roleApi).scheduleRoleUserContextRefresh(1L);
+        verify(roleApi, times(1)).refreshUserContexts(List.of(TENANT_ADMIN_ROLE_ID),
+            TENANT_ID, Map.of(TENANT_ADMIN_ROLE_ID, List.of(TENANT_ADMIN_ROLE_ID + 100L)));
+        verify(roleApi).refreshUserContexts(List.of(1L), TENANT_ID,
+            Map.of(1L, List.of(101L)));
     }
 
     @Test
@@ -285,7 +306,10 @@ class TenantServiceImplUpdateTenantMenuTest {
             assertSame(kickoutFailure, thrown);
             assertTrue(secondTenantKicked.get());
             cacheUtils.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
-            verify(roleApi, times(2)).updateUserContext(1L);
+            verify(roleApi, times(2)).refreshUserContexts(eq(List.of(1L)), anyLong(),
+                eq(Map.of(1L, List.of(101L))));
+            verify(roleApi).refreshUserContexts(List.of(1L), 10L, Map.of(1L, List.of(101L)));
+            verify(roleApi).refreshUserContexts(List.of(1L), 20L, Map.of(1L, List.of(101L)));
         }
     }
 
