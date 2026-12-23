@@ -18,10 +18,14 @@ package top.continew.admin.system.api;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -58,11 +62,13 @@ import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.admin.system.service.UserRoleService;
+import top.continew.starter.auth.refresh.token.service.RefreshTokenService;
 import top.continew.starter.auth.refresh.token.service.SessionInvalidationService;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 租户数据清理的删除目标回归测试。
@@ -102,11 +108,34 @@ class TenantDataApiClearTest {
             .thenReturn(new SessionRefreshTaskManager.ClaimLease("token-2", List.of(task2)));
         when(sessionRefreshTaskManager.isClaimed(11L, "token-1")).thenReturn(true);
         when(sessionRefreshTaskManager.isClaimed(12L, "token-2")).thenReturn(true);
+        when(sessionRefreshTaskManager.markCompensationRequired(anyCollection(), anyString()))
+            .thenReturn(true);
+        RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
+        AtomicBoolean lockHeld = new AtomicBoolean();
+        AtomicBoolean kickoutObservedLock = new AtomicBoolean();
+        AtomicBoolean isClaimedObservedLock = new AtomicBoolean();
         UserContextLock userContextLock = mock(UserContextLock.class);
         doAnswer(invocation -> {
-            invocation.<Runnable>getArgument(1).run();
+            lockHeld.set(true);
+            try {
+                invocation.<Runnable>getArgument(1).run();
+            } finally {
+                lockHeld.set(false);
+            }
             return null;
         }).when(userContextLock).execute(any(), any());
+        when(sessionRefreshTaskManager.isClaimed(11L, "token-1")).thenAnswer(invocation -> {
+            isClaimedObservedLock.set(lockHeld.get());
+            return true;
+        });
+        when(sessionRefreshTaskManager.isClaimed(12L, "token-2")).thenAnswer(invocation -> {
+            isClaimedObservedLock.set(lockHeld.get());
+            return true;
+        });
+        doAnswer(invocation -> {
+            assertTrue(lockHeld.get());
+            return null;
+        }).when(refreshTokenService).revokeByUser(any());
 
         TenantDataApiForSystemImpl api = new TenantDataApiForSystemImpl(
             mock(PackageMenuApi.class), mock(TenantApi.class), mock(UserRoleService.class),
@@ -116,7 +145,8 @@ class TenantDataApiClearTest {
             mock(LogMapper.class), messageMapper, messageLogMapper, mock(NoticeMapper.class),
             mock(RoleDeptMapper.class), userMapper, mock(UserPasswordHistoryMapper.class),
             mock(UserRoleMapper.class), mock(UserSocialMapper.class),
-            mock(SessionInvalidationService.class), sessionRefreshTaskManager, userContextLock);
+            mock(SessionInvalidationService.class), refreshTokenService,
+            sessionRefreshTaskManager, userContextLock);
 
         // TenantContextHolder 是静态租户上下文，L1 单测不启动 Spring，需替换其取值；
         // 模拟活动事务，锁定“提交后才切出会话”的语义
@@ -125,6 +155,10 @@ class TenantDataApiClearTest {
             mockStatic(TenantContextHolder.class);
             MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
             tenantContextHolder.when(TenantContextHolder::getTenantId).thenReturn(0L);
+            stpUtil.when(() -> StpUtil.kickout(any())).thenAnswer(invocation -> {
+                kickoutObservedLock.set(lockHeld.get());
+                return null;
+            });
 
             api.clear();
 
@@ -138,9 +172,13 @@ class TenantDataApiClearTest {
             stpUtil.verify(() -> StpUtil.kickout(2L));
             verify(sessionRefreshTaskManager).complete(List.of(11L), "token-1");
             verify(sessionRefreshTaskManager).complete(List.of(12L), "token-2");
+            verify(refreshTokenService).revokeByUser(1L);
+            verify(refreshTokenService).revokeByUser(2L);
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
+        assertTrue(kickoutObservedLock.get());
+        assertTrue(isClaimedObservedLock.get());
 
         verify(messageMapper, times(1)).delete(any());
         verify(messageLogMapper, times(1)).delete(any());
@@ -175,6 +213,9 @@ class TenantDataApiClearTest {
             invocation.<Runnable>getArgument(1).run();
             return null;
         }).when(userContextLock).execute(any(), any());
+        when(sessionRefreshTaskManager.markCompensationRequired(anyCollection(), anyString()))
+            .thenReturn(true);
+        RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
         TenantDataApiForSystemImpl api = new TenantDataApiForSystemImpl(
             mock(PackageMenuApi.class), mock(TenantApi.class), mock(UserRoleService.class),
             fileService, mock(RoleMenuService.class), mock(DeptMapper.class),
@@ -183,8 +224,8 @@ class TenantDataApiClearTest {
             mock(RoleDataFieldMapper.class), mock(LogMapper.class), mock(MessageMapper.class),
             mock(MessageLogMapper.class), mock(NoticeMapper.class), mock(RoleDeptMapper.class),
             userMapper, mock(UserPasswordHistoryMapper.class), mock(UserRoleMapper.class),
-            mock(UserSocialMapper.class), sessionInvalidationService, sessionRefreshTaskManager,
-            userContextLock);
+            mock(UserSocialMapper.class), sessionInvalidationService, refreshTokenService,
+            sessionRefreshTaskManager, userContextLock);
         IllegalStateException kickoutFailure = new IllegalStateException("kickout failed");
         TransactionSynchronizationManager.initSynchronization();
         try (MockedStatic<TenantContextHolder> tenantContextHolder =
@@ -204,6 +245,8 @@ class TenantDataApiClearTest {
             verify(sessionRefreshTaskManager, never()).complete(List.of(11L), "token-1");
             verify(sessionRefreshTaskManager).complete(List.of(12L), "token-2");
             verify(sessionRefreshTaskManager).recordFailure(task1, "token-1", false);
+            verify(refreshTokenService, never()).revokeByUser(1L);
+            verify(refreshTokenService).revokeByUser(2L);
             verify(sessionInvalidationService).invalidateTenant(0L);
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
@@ -229,6 +272,7 @@ class TenantDataApiClearTest {
             invocation.<Runnable>getArgument(1).run();
             return null;
         }).when(userContextLock).execute(any(), any());
+        RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
         TenantDataApiForSystemImpl api = new TenantDataApiForSystemImpl(
             mock(PackageMenuApi.class), mock(TenantApi.class), mock(UserRoleService.class),
             fileService, mock(RoleMenuService.class), mock(DeptMapper.class),
@@ -238,7 +282,7 @@ class TenantDataApiClearTest {
             mock(MessageLogMapper.class), mock(NoticeMapper.class), mock(RoleDeptMapper.class),
             userMapper, mock(UserPasswordHistoryMapper.class), mock(UserRoleMapper.class),
             mock(UserSocialMapper.class), mock(SessionInvalidationService.class),
-            sessionRefreshTaskManager, userContextLock);
+            refreshTokenService, sessionRefreshTaskManager, userContextLock);
         TransactionSynchronizationManager.initSynchronization();
         try (MockedStatic<TenantContextHolder> tenantContextHolder =
             mockStatic(TenantContextHolder.class);
@@ -250,13 +294,197 @@ class TenantDataApiClearTest {
                 .forEach(TransactionSynchronization::afterCommit);
 
             verify(userContextLock).execute(eq(1L), any());
+            verify(sessionRefreshTaskManager).claim(List.of(11L));
+            verify(sessionRefreshTaskManager).isClaimed(11L, "stale-token");
             stpUtil.verify(() -> StpUtil.kickout(1L), never());
             verify(sessionRefreshTaskManager, never()).complete(any(), any());
+            verify(sessionRefreshTaskManager, never()).markCompensationRequired(anyCollection(),
+                anyString());
+            verify(sessionRefreshTaskManager, never()).recordFailure(any(), any(),
+                anyBoolean());
+            verify(refreshTokenService, never()).revokeByUser(any());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void shouldOnlyRevokeWhenLeaseTaskIsAlreadyAtRevokeStage() {
+        UserMapper userMapper = mock(UserMapper.class);
+        when(userMapper.selectIdsByTenantId(any())).thenReturn(List.of(1L));
+        SessionRefreshTaskManager sessionRefreshTaskManager = mock(
+            SessionRefreshTaskManager.class);
+        when(sessionRefreshTaskManager.scheduleInvalidate(List.of(1L), 0L))
+            .thenReturn(Map.of(1L, List.of(11L)));
+        SessionRefreshTaskDO task = task(11L, 1L);
+        task.setRevokeRequired(1);
+        when(sessionRefreshTaskManager.claim(List.of(11L)))
+            .thenReturn(new SessionRefreshTaskManager.ClaimLease("token-1", List.of(task)));
+        when(sessionRefreshTaskManager.isClaimed(11L, "token-1")).thenReturn(true);
+        RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
+        UserContextLock userContextLock = runningLock();
+        TenantDataApiForSystemImpl api = newApi(userMapper, refreshTokenService,
+            sessionRefreshTaskManager, userContextLock);
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<TenantContextHolder> tenantContextHolder =
+            mockStatic(TenantContextHolder.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantContextHolder.when(TenantContextHolder::getTenantId).thenReturn(0L);
+
+            api.clear();
+            TransactionSynchronizationManager.getSynchronizations()
+                .forEach(TransactionSynchronization::afterCommit);
+
+            stpUtil.verify(() -> StpUtil.kickout(1L), never());
+            verify(sessionRefreshTaskManager, never()).markCompensationRequired(anyCollection(),
+                anyString());
+            verify(refreshTokenService).revokeByUser(1L);
+            verify(sessionRefreshTaskManager).complete(List.of(11L), "token-1");
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void shouldRecordRevokeRetryWhenKickoutSucceededAndRevokeFailed() {
+        UserMapper userMapper = mock(UserMapper.class);
+        when(userMapper.selectIdsByTenantId(any())).thenReturn(List.of(1L));
+        SessionRefreshTaskManager sessionRefreshTaskManager = mock(
+            SessionRefreshTaskManager.class);
+        when(sessionRefreshTaskManager.scheduleInvalidate(List.of(1L), 0L))
+            .thenReturn(Map.of(1L, List.of(11L)));
+        SessionRefreshTaskDO task = task(11L, 1L);
+        when(sessionRefreshTaskManager.claim(List.of(11L)))
+            .thenReturn(new SessionRefreshTaskManager.ClaimLease("token-1", List.of(task)));
+        when(sessionRefreshTaskManager.isClaimed(11L, "token-1")).thenReturn(true);
+        when(sessionRefreshTaskManager.markCompensationRequired(List.of(task), "token-1"))
+            .thenReturn(true);
+        RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
+        IllegalStateException revokeFailure = new IllegalStateException("revoke failed");
+        doThrow(revokeFailure).when(refreshTokenService).revokeByUser(1L);
+        TenantDataApiForSystemImpl api = newApi(userMapper, refreshTokenService,
+            sessionRefreshTaskManager, runningLock());
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<TenantContextHolder> tenantContextHolder =
+            mockStatic(TenantContextHolder.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantContextHolder.when(TenantContextHolder::getTenantId).thenReturn(0L);
+
+            api.clear();
+            List<TransactionSynchronization> synchronizations =
+                TransactionSynchronizationManager.getSynchronizations();
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> synchronizations.forEach(TransactionSynchronization::afterCommit));
+
+            assertSame(revokeFailure, thrown);
+            stpUtil.verify(() -> StpUtil.kickout(1L));
+            verify(sessionRefreshTaskManager).recordFailure(task, "token-1", true);
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void shouldSkipSideEffectsWhenCompensationStagePersistenceFails() {
+        UserMapper userMapper = mock(UserMapper.class);
+        when(userMapper.selectIdsByTenantId(any())).thenReturn(List.of(1L));
+        SessionRefreshTaskManager sessionRefreshTaskManager = mock(
+            SessionRefreshTaskManager.class);
+        when(sessionRefreshTaskManager.scheduleInvalidate(List.of(1L), 0L))
+            .thenReturn(Map.of(1L, List.of(11L)));
+        SessionRefreshTaskDO task = task(11L, 1L);
+        when(sessionRefreshTaskManager.claim(List.of(11L)))
+            .thenReturn(new SessionRefreshTaskManager.ClaimLease("token-1", List.of(task)));
+        when(sessionRefreshTaskManager.isClaimed(11L, "token-1")).thenReturn(true);
+        when(sessionRefreshTaskManager.markCompensationRequired(List.of(task), "token-1"))
+            .thenReturn(false);
+        RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
+        TenantDataApiForSystemImpl api = newApi(userMapper, refreshTokenService,
+            sessionRefreshTaskManager, runningLock());
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<TenantContextHolder> tenantContextHolder =
+            mockStatic(TenantContextHolder.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantContextHolder.when(TenantContextHolder::getTenantId).thenReturn(0L);
+
+            api.clear();
+            TransactionSynchronizationManager.getSynchronizations()
+                .forEach(TransactionSynchronization::afterCommit);
+
+            stpUtil.verify(() -> StpUtil.kickout(1L), never());
+            verify(refreshTokenService, never()).revokeByUser(any());
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
             verify(sessionRefreshTaskManager, never()).recordFailure(any(), any(),
                 anyBoolean());
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
+    }
+
+    @Test
+    void shouldRecordLeaseFailureWhenActiveLeaseCheckThrows() {
+        UserMapper userMapper = mock(UserMapper.class);
+        when(userMapper.selectIdsByTenantId(any())).thenReturn(List.of(1L));
+        SessionRefreshTaskManager sessionRefreshTaskManager = mock(
+            SessionRefreshTaskManager.class);
+        when(sessionRefreshTaskManager.scheduleInvalidate(List.of(1L), 0L))
+            .thenReturn(Map.of(1L, List.of(11L)));
+        SessionRefreshTaskDO task = task(11L, 1L);
+        when(sessionRefreshTaskManager.claim(List.of(11L)))
+            .thenReturn(new SessionRefreshTaskManager.ClaimLease("token-1", List.of(task)));
+        IllegalStateException leaseFailure = new IllegalStateException("lease check failed");
+        when(sessionRefreshTaskManager.isClaimed(11L, "token-1")).thenThrow(leaseFailure);
+        RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
+        TenantDataApiForSystemImpl api = newApi(userMapper, refreshTokenService,
+            sessionRefreshTaskManager, runningLock());
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<TenantContextHolder> tenantContextHolder =
+            mockStatic(TenantContextHolder.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantContextHolder.when(TenantContextHolder::getTenantId).thenReturn(0L);
+
+            api.clear();
+            List<TransactionSynchronization> synchronizations =
+                TransactionSynchronizationManager.getSynchronizations();
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> synchronizations.forEach(TransactionSynchronization::afterCommit));
+
+            assertSame(leaseFailure, thrown);
+            verify(sessionRefreshTaskManager).recordFailure(task, "token-1", false);
+            stpUtil.verify(() -> StpUtil.kickout(1L), never());
+            verify(refreshTokenService, never()).revokeByUser(any());
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    private static UserContextLock runningLock() {
+        UserContextLock userContextLock = mock(UserContextLock.class);
+        doAnswer(invocation -> {
+            invocation.<Runnable>getArgument(1).run();
+            return null;
+        }).when(userContextLock).execute(any(), any());
+        return userContextLock;
+    }
+
+    private static TenantDataApiForSystemImpl newApi(UserMapper userMapper,
+        RefreshTokenService refreshTokenService,
+        SessionRefreshTaskManager sessionRefreshTaskManager,
+        UserContextLock userContextLock) {
+        FileService fileService = mock(FileService.class);
+        when(fileService.list()).thenReturn(List.of());
+        return new TenantDataApiForSystemImpl(mock(PackageMenuApi.class),
+            mock(TenantApi.class), mock(UserRoleService.class), fileService,
+            mock(RoleMenuService.class), mock(DeptMapper.class), mock(RoleMapper.class),
+            mock(RoleMenuMapper.class), mock(DataRuleMapper.class),
+            mock(DataRuleConditionMapper.class), mock(RoleDataRuleMapper.class),
+            mock(RoleDataFieldMapper.class), mock(LogMapper.class), mock(MessageMapper.class),
+            mock(MessageLogMapper.class), mock(NoticeMapper.class), mock(RoleDeptMapper.class),
+            userMapper, mock(UserPasswordHistoryMapper.class), mock(UserRoleMapper.class),
+            mock(UserSocialMapper.class), mock(SessionInvalidationService.class),
+            refreshTokenService, sessionRefreshTaskManager, userContextLock);
     }
 
     private static SessionRefreshTaskDO task(Long id, Long userId) {

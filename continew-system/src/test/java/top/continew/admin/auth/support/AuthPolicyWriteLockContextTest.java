@@ -41,18 +41,30 @@ class AuthPolicyWriteLockContextTest {
 
     @Test
     void shouldAllowUnlockedCheckWhenContextAbsent() {
-        assertThatCode(() -> AuthPolicyWriteLockContext.requireUsersLocked(List.of(2L)))
-            .doesNotThrowAnyException();
+        assertThatCode(() -> {
+            AuthPolicyWriteLockContext.requireUsersLocked(List.of(2L));
+            AuthPolicyWriteLockContext.requireMenusLocked(List.of(7L));
+            AuthPolicyWriteLockContext.requireRolesLocked(List.of(3L));
+        }).doesNotThrowAnyException();
     }
 
     @Test
-    void shouldRequireNewlyDiscoveredUserToBeLocked() {
-        AuthPolicyWriteLockContext.set(List.of(AuthPolicyLockTarget.user(1L),
-            AuthPolicyLockTarget.tenant(3L)));
+    void shouldRequireNewlyDiscoveredTargetsToBeLocked() {
+        AuthPolicyWriteLockContext.set(List.of(7L), List.of(3L),
+            List.of(AuthPolicyLockTarget.user(1L), AuthPolicyLockTarget.tenant(3L)));
 
-        assertThatCode(() -> AuthPolicyWriteLockContext.requireUsersLocked(Arrays.asList(1L, null)))
-            .doesNotThrowAnyException();
+        assertThatCode(() -> {
+            AuthPolicyWriteLockContext.requireUsersLocked(Arrays.asList(1L, null));
+            AuthPolicyWriteLockContext.requireMenusLocked(Arrays.asList(7L, null));
+            AuthPolicyWriteLockContext.requireRolesLocked(Arrays.asList(3L, null));
+        }).doesNotThrowAnyException();
         assertThatThrownBy(() -> AuthPolicyWriteLockContext.requireUsersLocked(List.of(2L)))
+            .isInstanceOf(
+                AuthPolicyWriteLockContext.AuthPolicyWriteLockTargetChangedException.class);
+        assertThatThrownBy(() -> AuthPolicyWriteLockContext.requireMenusLocked(List.of(8L)))
+            .isInstanceOf(
+                AuthPolicyWriteLockContext.AuthPolicyWriteLockTargetChangedException.class);
+        assertThatThrownBy(() -> AuthPolicyWriteLockContext.requireRolesLocked(List.of(4L)))
             .isInstanceOf(
                 AuthPolicyWriteLockContext.AuthPolicyWriteLockTargetChangedException.class);
     }
@@ -61,8 +73,8 @@ class AuthPolicyWriteLockContextTest {
     void shouldRejectNonNumericUserKey() {
         List<AuthPolicyLockTarget> invalidTargets = Arrays
             .asList(new AuthPolicyLockTarget(AuthPolicyLockTarget.Type.USER, "bad"));
-        assertThatThrownBy(() -> AuthPolicyWriteLockContext.set(invalidTargets))
-            .isInstanceOf(IllegalStateException.class)
+        assertThatThrownBy(() -> AuthPolicyWriteLockContext.set(List.of(), List.of(),
+            invalidTargets)).isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("不是有效数字");
     }
 }

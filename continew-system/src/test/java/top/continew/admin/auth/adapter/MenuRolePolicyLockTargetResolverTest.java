@@ -71,7 +71,7 @@ class MenuRolePolicyLockTargetResolverTest {
         TenantExtensionProperties properties = new TenantExtensionProperties();
         LambdaQueryChainWrapper<MenuDO> chain = mock(LambdaQueryChainWrapper.class);
         when(menuMapper.lambdaQuery()).thenReturn(chain);
-        when(chain.select(any(SFunction.class))).thenReturn(chain);
+        when(chain.select(any(SFunction.class), any(SFunction.class))).thenReturn(chain);
         when(chain.in(any(SFunction.class), anyCollection())).thenReturn(chain);
         when(chain.list()).thenReturn(List.of(menu(2L)), List.of(menu(3L)), List.of());
         when(tenantApi.listAllIds()).thenReturn(List.of(1L, 2L));
@@ -113,7 +113,7 @@ class MenuRolePolicyLockTargetResolverTest {
         @SuppressWarnings("unchecked")
         LambdaQueryChainWrapper<MenuDO> chain = mock(LambdaQueryChainWrapper.class);
         when(menuMapper.lambdaQuery()).thenReturn(chain);
-        when(chain.select(any(SFunction.class))).thenReturn(chain);
+        when(chain.select(any(SFunction.class), any(SFunction.class))).thenReturn(chain);
         when(chain.in(any(SFunction.class), anyCollection())).thenReturn(chain);
         when(chain.list()).thenReturn(List.of());
         when(roleMenuMapper.selectList(any())).thenReturn(List.of(roleMenu(9L)));
@@ -133,6 +133,33 @@ class MenuRolePolicyLockTargetResolverTest {
 
             assertThat(resolver.resolve(new Object[] {List.of(10L)})).containsExactly(9L);
             verifyNoInteractions(tenantApi);
+        }
+    }
+
+    @Test
+    void shouldReuseResolvedMenuIdsWithoutCascadingMenuQueries() {
+        MenuMapper menuMapper = mock(MenuMapper.class);
+        RoleMenuMapper roleMenuMapper = mock(RoleMenuMapper.class);
+        TenantApi tenantApi = mock(TenantApi.class);
+        when(roleMenuMapper.selectList(any())).thenReturn(List.of(roleMenu(9L)));
+        MenuRolePolicyLockTargetResolver resolver =
+            new MenuRolePolicyLockTargetResolver(menuMapper, roleMenuMapper, tenantApi,
+                new TenantExtensionProperties());
+
+        try (MockedStatic<TenantContextHolder> tenantContext =
+            mockStatic(TenantContextHolder.class);
+            MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            tenantContext.when(TenantContextHolder::isTenantEnabled).thenReturn(false);
+            tenantUtils.when(() -> TenantUtils.execute(any(), any(Runnable.class)))
+                .thenAnswer(invocation -> {
+                    ((Runnable) invocation.getArgument(1)).run();
+                    return null;
+                });
+
+            assertThat(resolver.resolve(new Object[] {List.of(10L)},
+                List.of(10L, 2L, 3L))).containsExactly(9L);
+            assertThat(resolver.resolve(new Object[] {List.of(10L)}, List.of())).isEmpty();
+            verifyNoInteractions(menuMapper);
         }
     }
 

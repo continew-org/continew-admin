@@ -29,8 +29,10 @@ import static org.mockito.Mockito.when;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import top.continew.admin.system.mapper.MenuMapper;
 import top.continew.admin.system.model.entity.MenuDO;
+import top.continew.admin.system.model.req.MenuReq;
 import top.continew.admin.system.model.req.RolePermissionUpdateReq;
 
 import java.util.Arrays;
@@ -51,16 +53,62 @@ class MenuPolicyLockTargetResolversTest {
         MenuMapper menuMapper = mock(MenuMapper.class);
         LambdaQueryChainWrapper<MenuDO> chain = mock(LambdaQueryChainWrapper.class);
         when(menuMapper.lambdaQuery()).thenReturn(chain);
-        when(chain.select(any(SFunction.class))).thenReturn(chain);
+        when(chain.select(any(SFunction.class), any(SFunction.class))).thenReturn(chain);
         when(chain.in(any(SFunction.class), anyCollection())).thenReturn(chain);
-        when(chain.list()).thenReturn(List.of(menu(2L)), List.of(menu(3L)), List.of());
+        when(chain.list()).thenReturn(List.of(menu(2L, 1L)), List.of(menu(3L, 2L)),
+            List.of());
         MenuDeletePolicyLockTargetResolver resolver =
             new MenuDeletePolicyLockTargetResolver(menuMapper);
 
         Collection<Long> menuIds = resolver.resolve(new Object[] {Arrays.asList(1L, 1L, null)});
 
         assertThat(menuIds).containsExactly(1L, 2L, 3L);
-        verify(chain, times(3)).in(any(SFunction.class), anyCollection());
+        ArgumentCaptor<Collection<?>> parentCaptor =
+            ArgumentCaptor.forClass(Collection.class);
+        verify(chain, times(3)).in(any(SFunction.class), parentCaptor.capture());
+        assertThat(parentCaptor.getAllValues()).containsExactly(List.of(1L), List.of(2L),
+            List.of(3L));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldDeduplicateOverlappingCascadeRootsAndKeepFrontierOrder() {
+        MenuMapper menuMapper = mock(MenuMapper.class);
+        LambdaQueryChainWrapper<MenuDO> chain = mock(LambdaQueryChainWrapper.class);
+        when(menuMapper.lambdaQuery()).thenReturn(chain);
+        when(chain.select(any(SFunction.class), any(SFunction.class))).thenReturn(chain);
+        when(chain.in(any(SFunction.class), anyCollection())).thenReturn(chain);
+        when(chain.list()).thenReturn(List.of(menu(2L, 1L), menu(3L, 2L)),
+            List.of(menu(4L, 3L)), List.of());
+        MenuDeletePolicyLockTargetResolver resolver =
+            new MenuDeletePolicyLockTargetResolver(menuMapper);
+
+        Collection<Long> menuIds = resolver.resolve(new Object[] {List.of(1L, 2L)});
+
+        assertThat(menuIds).containsExactly(1L, 2L, 3L, 4L);
+        ArgumentCaptor<Collection<?>> parentCaptor =
+            ArgumentCaptor.forClass(Collection.class);
+        verify(chain, times(3)).in(any(SFunction.class), parentCaptor.capture());
+        assertThat(parentCaptor.getAllValues()).containsExactly(List.of(1L, 2L),
+            List.of(3L), List.of(4L));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldRejectCyclicMenuHierarchy() {
+        MenuMapper menuMapper = mock(MenuMapper.class);
+        LambdaQueryChainWrapper<MenuDO> chain = mock(LambdaQueryChainWrapper.class);
+        when(menuMapper.lambdaQuery()).thenReturn(chain);
+        when(chain.select(any(SFunction.class), any(SFunction.class))).thenReturn(chain);
+        when(chain.in(any(SFunction.class), anyCollection())).thenReturn(chain);
+        when(chain.list()).thenReturn(List.of(menu(2L, 1L)), List.of(menu(1L, 2L)),
+            List.of());
+        MenuDeletePolicyLockTargetResolver resolver =
+            new MenuDeletePolicyLockTargetResolver(menuMapper);
+
+        assertThatThrownBy(() -> resolver.resolve(new Object[] {List.of(1L)}))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("循环引用");
     }
 
     @Test
@@ -81,6 +129,32 @@ class MenuPolicyLockTargetResolversTest {
         assertThatThrownBy(() -> resolver.resolve(new Object[0]))
             .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> resolver.resolve(new Object[] {"bad"}))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void shouldResolveParentAndSelfMenuIdsForMenuWrite() {
+        MenuWritePolicyLockTargetResolver resolver = new MenuWritePolicyLockTargetResolver();
+        MenuReq req = new MenuReq();
+        req.setParentId(0L);
+
+        assertThat(resolver.resolve(new Object[] {req})).isEmpty();
+        req.setParentId(5L);
+        assertThat(resolver.resolve(new Object[] {req})).containsExactly(5L);
+        assertThat(resolver.resolve(new Object[] {req, 9L})).containsExactly(5L, 9L);
+        req.setParentId(null);
+        assertThat(resolver.resolve(new Object[] {req, 9L})).containsExactly(9L);
+    }
+
+    @Test
+    void shouldRejectInvalidMenuWriteArguments() {
+        MenuWritePolicyLockTargetResolver resolver = new MenuWritePolicyLockTargetResolver();
+
+        assertThatThrownBy(() -> resolver.resolve(new Object[0]))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> resolver.resolve(new Object[] {"bad"}))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> resolver.resolve(new Object[] {new MenuReq(), "bad"}))
             .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -118,8 +192,13 @@ class MenuPolicyLockTargetResolversTest {
     }
 
     private static MenuDO menu(Long id) {
+        return menu(id, null);
+    }
+
+    private static MenuDO menu(Long id, Long parentId) {
         MenuDO menu = new MenuDO();
         menu.setId(id);
+        menu.setParentId(parentId);
         return menu;
     }
 }

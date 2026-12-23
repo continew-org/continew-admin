@@ -60,6 +60,7 @@ import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.admin.system.service.UserRoleService;
+import top.continew.starter.auth.refresh.token.service.RefreshTokenService;
 import top.continew.starter.auth.refresh.token.service.SessionInvalidationService;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
@@ -103,6 +104,7 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
     private final UserRoleMapper userRoleMapper;
     private final UserSocialMapper userSocialMapper;
     private final SessionInvalidationService sessionInvalidationService;
+    private final RefreshTokenService refreshTokenService;
     private final SessionRefreshTaskManager sessionRefreshTaskManager;
     private final UserContextLock userContextLock;
 
@@ -192,14 +194,30 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
 
     private void kickoutClaimedUser(Long userId, List<Long> taskIds) {
         SessionRefreshTaskManager.ClaimLease lease = sessionRefreshTaskManager.claim(taskIds);
-        if (lease == null || lease.isEmpty() || !this.hasActiveLease(lease)) {
+        if (lease == null || lease.isEmpty()) {
             return;
         }
+        boolean kickoutSucceeded = false;
         try {
-            StpUtil.kickout(userId);
+            if (!this.hasActiveLease(lease)) {
+                return;
+            }
+            List<SessionRefreshTaskDO> fullInvalidationTasks = lease.tasks()
+                .stream()
+                .filter(task -> !isRevokeOnly(task))
+                .toList();
+            if (!fullInvalidationTasks.isEmpty()) {
+                if (!sessionRefreshTaskManager.markCompensationRequired(fullInvalidationTasks,
+                    lease.token())) {
+                    return;
+                }
+                StpUtil.kickout(userId);
+                kickoutSucceeded = true;
+            }
+            refreshTokenService.revokeByUser(userId);
             sessionRefreshTaskManager.complete(lease.taskIds(), lease.token());
         } catch (RuntimeException e) {
-            this.recordLeaseFailure(lease, e);
+            this.recordLeaseFailure(lease, e, kickoutSucceeded);
             throw e;
         }
     }
@@ -210,11 +228,16 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
             .anyMatch(taskId -> sessionRefreshTaskManager.isClaimed(taskId, lease.token()));
     }
 
+    private static boolean isRevokeOnly(SessionRefreshTaskDO task) {
+        return task != null && Integer.valueOf(1).equals(task.getRevokeRequired());
+    }
+
     private void recordLeaseFailure(SessionRefreshTaskManager.ClaimLease lease,
-        RuntimeException failure) {
+        RuntimeException failure,
+        boolean revokeRequired) {
         try {
             for (SessionRefreshTaskDO task : lease.tasks()) {
-                sessionRefreshTaskManager.recordFailure(task, lease.token(), false);
+                sessionRefreshTaskManager.recordFailure(task, lease.token(), revokeRequired);
             }
         } catch (RuntimeException recordFailure) {
             if (recordFailure != failure) {

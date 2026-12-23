@@ -33,6 +33,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -795,14 +796,23 @@ class RoleServiceImplUpdateContextTest {
                     ((Runnable) invocation.getArgument(1)).run();
                     return null;
                 });
+            AtomicBoolean kickoutDone = new AtomicBoolean();
+            AtomicBoolean revokeDone = new AtomicBoolean();
             stpUtil.when(() -> StpUtil.kickout(TARGET_USER_ID)).thenAnswer(invocation -> {
                 assertTrue(stagePersisted.get());
+                kickoutDone.set(true);
                 return null;
             });
             doAnswer(invocation -> {
                 assertTrue(stagePersisted.get());
+                assertTrue(kickoutDone.get());
+                revokeDone.set(true);
                 return null;
             }).when(refreshTokenService).revokeByUser(TARGET_USER_ID);
+            doAnswer(invocation -> {
+                assertTrue(revokeDone.get());
+                return null;
+            }).when(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
 
             stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
                 .thenReturn(targetSession);
@@ -812,8 +822,48 @@ class RoleServiceImplUpdateContextTest {
             verify(sessionRefreshTaskManager).markCompensationRequired(List.of(task),
                 "claim-token");
             verify(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
+            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID), times(1));
+            verify(refreshTokenService, times(1)).revokeByUser(TARGET_USER_ID);
             verify(sessionRefreshTaskManager, never())
                 .recordFailure(any(SessionRefreshTaskDO.class), anyString(), anyBoolean());
+        }
+    }
+
+    @Test
+    void shouldInvalidateSessionForRefreshTaskAtPersistedCompensationStage() {
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(11L);
+        task.setTenantId(3L);
+        task.setUserId(TARGET_USER_ID);
+        task.setTaskType(SessionRefreshTaskTypeEnum.REFRESH);
+        task.setRevokeRequired(2);
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", task));
+        when(sessionRefreshTaskManager.isClaimed(11L, "claim-token")).thenReturn(true);
+        AuthPolicyLock lock = mock(AuthPolicyLock.class);
+        when(refreshSessionStore.lockUserPolicy(TARGET_USER_ID)).thenReturn(lock);
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantUtils.when(() -> {
+                TenantUtils.execute(anyLong(), any(Runnable.class));
+            })
+                .thenAnswer(invocation -> {
+                    ((Runnable) invocation.getArgument(1)).run();
+                    return null;
+                });
+
+            roleService.retryPendingSessionRefreshTasks();
+
+            InOrder order = inOrder(refreshSessionStore, sessionRefreshTaskManager,
+                refreshTokenService, lock);
+            order.verify(refreshSessionStore).lockUserPolicy(TARGET_USER_ID);
+            order.verify(sessionRefreshTaskManager).isClaimed(11L, "claim-token");
+            order.verify(refreshTokenService).revokeByUser(TARGET_USER_ID);
+            order.verify(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
+            order.verify(lock).close();
+            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID));
+            verify(sessionRefreshTaskManager, never()).markCompensationRequired(anyCollection(),
+                anyString());
         }
     }
 

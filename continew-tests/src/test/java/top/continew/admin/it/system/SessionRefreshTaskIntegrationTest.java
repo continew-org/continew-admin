@@ -218,9 +218,10 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
             LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).minusMinutes(1), taskId);
         SessionRefreshTaskManager.ClaimLease secondLease =
             sessionRefreshTaskManager.claim(List.of(taskId));
-        SessionRefreshTaskDO claimed = sessionRefreshTaskMapper.selectById(taskId);
-        assertThat(claimed.getRevokeRequired()).isEqualTo(2);
-        sessionRefreshTaskManager.recordFailure(claimed, secondLease.token(), true);
+        assertThat(secondLease.tasks()).hasSize(1);
+        SessionRefreshTaskDO secondLeaseTask = secondLease.tasks().get(0);
+        assertThat(secondLeaseTask.getRevokeRequired()).isEqualTo(2);
+        sessionRefreshTaskManager.recordFailure(secondLeaseTask, secondLease.token(), true);
         Integer revokeStage = jdbcTemplate.queryForObject(
             "SELECT revoke_required FROM sys_session_refresh_task WHERE id = ?", Integer.class,
             taskId);
@@ -231,8 +232,50 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
             LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).minusMinutes(1), taskId);
         SessionRefreshTaskManager.ClaimLease revokeLease =
             sessionRefreshTaskManager.claim(List.of(taskId));
+        assertThat(revokeLease.tasks()).hasSize(1);
+        assertThat(revokeLease.tasks().get(0).getRevokeRequired()).isEqualTo(1);
         assertThat(sessionRefreshTaskManager.markCompensationRequired(revokeLease.tasks(),
             revokeLease.token())).isFalse();
+    }
+
+    @Test
+    void shouldRejectMixedStageCompensationMarkWithoutPartialUpdate() {
+        List<Long> firstIds = scheduleInDefaultTenant(List.of(probeUserId))
+            .get(probeUserId);
+        Long firstTaskId = firstIds.get(0);
+        SessionRefreshTaskManager.ClaimLease firstLease =
+            sessionRefreshTaskManager.claim(List.of(firstTaskId));
+        assertThat(sessionRefreshTaskManager.markCompensationRequired(firstLease.tasks(),
+            firstLease.token())).isTrue();
+        SessionRefreshTaskDO firstTask = sessionRefreshTaskMapper.selectById(firstTaskId);
+        sessionRefreshTaskManager.recordFailure(firstTask, firstLease.token(), true);
+        Integer firstStage = jdbcTemplate.queryForObject(
+            "SELECT revoke_required FROM sys_session_refresh_task WHERE id = ?", Integer.class,
+            firstTaskId);
+        assertThat(firstStage).isEqualTo(1);
+
+        Long secondTaskId = scheduleInDefaultTenant(List.of(probeUserId))
+            .get(probeUserId)
+            .get(0);
+        jdbcTemplate.update(
+            "UPDATE sys_session_refresh_task SET next_retry_time = ? WHERE id IN (?, ?)",
+            LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).minusMinutes(1), firstTaskId,
+            secondTaskId);
+        SessionRefreshTaskManager.ClaimLease lease =
+            sessionRefreshTaskManager.claim(List.of(firstTaskId, secondTaskId));
+        assertThat(lease.taskIds()).containsExactlyInAnyOrder(firstTaskId, secondTaskId);
+
+        assertThat(sessionRefreshTaskManager.markCompensationRequired(lease.tasks(),
+            lease.token())).isFalse();
+
+        Integer firstStageAfter = jdbcTemplate.queryForObject(
+            "SELECT revoke_required FROM sys_session_refresh_task WHERE id = ?", Integer.class,
+            firstTaskId);
+        Integer secondStageAfter = jdbcTemplate.queryForObject(
+            "SELECT revoke_required FROM sys_session_refresh_task WHERE id = ?", Integer.class,
+            secondTaskId);
+        assertThat(firstStageAfter).isEqualTo(1);
+        assertThat(secondStageAfter).isZero();
     }
 
     @Test

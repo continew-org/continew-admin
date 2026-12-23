@@ -19,12 +19,13 @@ package top.continew.admin.auth.adapter;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import top.continew.admin.auth.support.RolePolicyLockTargetResolver;
+import top.continew.admin.auth.support.MenuAwareRolePolicyLockTargetResolver;
 import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.system.mapper.MenuMapper;
 import top.continew.admin.system.mapper.RoleMenuMapper;
 import top.continew.admin.system.model.entity.RoleMenuDO;
+import top.continew.admin.system.util.MenuCascadeUtils;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
@@ -43,7 +44,7 @@ import java.util.Set;
  */
 @Component
 @RequiredArgsConstructor
-public class MenuRolePolicyLockTargetResolver implements RolePolicyLockTargetResolver {
+public class MenuRolePolicyLockTargetResolver implements MenuAwareRolePolicyLockTargetResolver {
 
     private final MenuMapper menuMapper;
     private final RoleMenuMapper roleMenuMapper;
@@ -52,20 +53,27 @@ public class MenuRolePolicyLockTargetResolver implements RolePolicyLockTargetRes
 
     @Override
     public Collection<Long> resolve(Object[] args) {
-        if (args.length == 0 || !(args[0] instanceof Collection<?> values)) {
-            throw new IllegalArgumentException("菜单角色策略锁参数无效");
-        }
-        List<Long> menuIds = values.stream()
-            .filter(Long.class::isInstance)
-            .map(Long.class::cast)
-            .filter(Objects::nonNull)
-            .distinct()
-            .toList();
+        List<Long> menuIds = this.resolveRootMenuIds(args);
         if (menuIds.isEmpty()) {
             return List.of();
         }
-        List<Long> cascadingMenuIds =
-            MenuPolicyLockSupport.resolveCascadingMenuIds(menuMapper, menuIds);
+        return this.resolve(args,
+            MenuCascadeUtils.resolveCascadingMenuIds(menuMapper, menuIds));
+    }
+
+    @Override
+    public Collection<Long> resolve(Object[] args, Collection<Long> resolvedMenuIds) {
+        this.resolveRootMenuIds(args);
+        if (resolvedMenuIds == null || resolvedMenuIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> cascadingMenuIds = resolvedMenuIds.stream()
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList();
+        if (cascadingMenuIds.isEmpty()) {
+            return List.of();
+        }
         Set<Long> roleIds = new LinkedHashSet<>();
         for (Long tenantId : this.listCleanupTenantIds()) {
             TenantUtils.execute(tenantId, () -> roleIds.addAll(roleMenuMapper.selectList(
@@ -78,6 +86,18 @@ public class MenuRolePolicyLockTargetResolver implements RolePolicyLockTargetRes
                 .toList()));
         }
         return roleIds;
+    }
+
+    private List<Long> resolveRootMenuIds(Object[] args) {
+        if (args == null || args.length == 0 || !(args[0] instanceof Collection<?> values)) {
+            throw new IllegalArgumentException("菜单角色策略锁参数无效");
+        }
+        return values.stream()
+            .filter(Long.class::isInstance)
+            .map(Long.class::cast)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList();
     }
 
     private List<Long> listCleanupTenantIds() {

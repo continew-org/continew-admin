@@ -23,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.common.constant.CacheConstants;
@@ -163,9 +164,10 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
             req.setSort(stale.getSort());
             req.setStatus(stale.getStatus());
             req.setTitleEn("  New title  ");
+            MenuService targetMenuService = AopTestUtils.getTargetObject(menuService);
             transactions.executeWithoutResult(status -> {
-                menuService.update(req, id);
-                assertThat(menuService.getById(id).getTitleEn()).isEqualTo("New title");
+                targetMenuService.update(req, id);
+                assertThat(targetMenuService.getById(id).getTitleEn()).isEqualTo("New title");
                 assertThat(CacheUtils.<String>get(CacheConstants.ROLE_MENU_KEY_PREFIX, key))
                     .isEqualTo("warm");
                 status.setRollbackOnly();

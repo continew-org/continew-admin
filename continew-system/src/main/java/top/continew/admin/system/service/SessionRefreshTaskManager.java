@@ -199,8 +199,25 @@ public class SessionRefreshTaskManager {
         if (taskIds.isEmpty()) {
             return false;
         }
-        return baseMapper.markCompensationRequired(taskIds, claimToken, now()) == taskIds
-            .size();
+        LocalDateTime currentTime = now();
+        List<SessionRefreshTaskDO> lockedTasks =
+            baseMapper.selectByIdsForUpdate(taskIds);
+        if (lockedTasks == null || lockedTasks.size() != taskIds.size()) {
+            return false;
+        }
+        for (SessionRefreshTaskDO task : lockedTasks) {
+            if (task == null || !claimToken.equals(task.getClaimToken())
+                || task.getClaimUntil() == null
+                || task.getClaimUntil().isBefore(currentTime)
+                || Integer.valueOf(1).equals(task.getRevokeRequired())) {
+                return false;
+            }
+        }
+        if (baseMapper.markCompensationRequired(taskIds, claimToken, currentTime) != taskIds
+            .size()) {
+            throw new IllegalStateException("会话刷新任务补偿阶段写入数量不一致");
+        }
+        return true;
     }
 
     /**

@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import top.continew.admin.auth.support.MenuPolicyLockTargetResolver;
 import top.continew.admin.system.mapper.MenuMapper;
+import top.continew.admin.system.util.MenuCascadeUtils;
 
 import java.util.Collection;
 import java.util.List;
@@ -48,6 +49,6 @@ public class MenuDeletePolicyLockTargetResolver implements MenuPolicyLockTargetR
         if (menuIds.isEmpty()) {
             return List.of();
         }
-        return MenuPolicyLockSupport.resolveCascadingMenuIds(menuMapper, menuIds);
+        return MenuCascadeUtils.resolveCascadingMenuIds(menuMapper, menuIds);
     }
 }

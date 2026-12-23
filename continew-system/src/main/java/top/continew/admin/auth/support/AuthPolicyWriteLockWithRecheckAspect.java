@@ -16,13 +16,13 @@
 
 package top.continew.admin.auth.support;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.aop.support.AopUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotationUtils;
@@ -33,7 +33,6 @@ import top.continew.starter.auth.refresh.token.api.AuthPolicyLockTarget;
 import top.continew.starter.auth.refresh.token.api.AuthPolicyLockTargetResolver;
 import top.continew.starter.auth.refresh.token.exception.RefreshTokenException;
 import top.continew.starter.auth.refresh.token.support.AuthPolicyLock;
-import top.continew.starter.auth.refresh.token.support.RefreshSessionStore;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
@@ -44,6 +43,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 /**
  * 认证策略写锁（锁后复核目标集合）切面
@@ -58,16 +58,37 @@ import java.util.concurrent.TimeUnit;
 @Aspect
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RequiredArgsConstructor
 public class AuthPolicyWriteLockWithRecheckAspect {
 
     private static final int MAX_ATTEMPTS = 8;
     private static final long LOCK_WAIT_TIMEOUT_MILLIS = 5000L;
 
-    private final RefreshSessionStore refreshSessionStore;
     private final ApplicationContext applicationContext;
     private final MenuPolicyLockManager menuPolicyLockManager;
     private final RolePolicyLockManager rolePolicyLockManager;
+    private final AuthPolicyLockManager authPolicyLockManager;
+    private final LongSupplier nanoClock;
+
+    @Autowired
+    public AuthPolicyWriteLockWithRecheckAspect(ApplicationContext applicationContext,
+        MenuPolicyLockManager menuPolicyLockManager,
+        RolePolicyLockManager rolePolicyLockManager,
+        AuthPolicyLockManager authPolicyLockManager) {
+        this(applicationContext, menuPolicyLockManager, rolePolicyLockManager,
+            authPolicyLockManager, System::nanoTime);
+    }
+
+    AuthPolicyWriteLockWithRecheckAspect(ApplicationContext applicationContext,
+        MenuPolicyLockManager menuPolicyLockManager,
+        RolePolicyLockManager rolePolicyLockManager,
+        AuthPolicyLockManager authPolicyLockManager,
+        LongSupplier nanoClock) {
+        this.applicationContext = applicationContext;
+        this.menuPolicyLockManager = menuPolicyLockManager;
+        this.rolePolicyLockManager = rolePolicyLockManager;
+        this.authPolicyLockManager = authPolicyLockManager;
+        this.nanoClock = nanoClock;
+    }
 
     /**
      * 在事务外锁定当前策略目标，持锁复核目标集合后执行原方法
@@ -96,7 +117,7 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         Object[] args = joinPoint.getArgs();
         LockTargets targets = this.resolveTargets(menuResolver, roleResolver, resolver, args);
         long deadlineNanos =
-            System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LOCK_WAIT_TIMEOUT_MILLIS);
+            nanoClock.getAsLong() + TimeUnit.MILLISECONDS.toNanos(LOCK_WAIT_TIMEOUT_MILLIS);
         List<AuthPolicyLock> menuLocks = List.of();
         List<AuthPolicyLock> roleLocks = List.of();
         List<AuthPolicyLock> policyLocks = List.of();
@@ -110,7 +131,7 @@ public class AuthPolicyWriteLockWithRecheckAspect {
                 boolean targetChangedDuringProceed = false;
                 if (targets.covers(current)) {
                     try {
-                        return this.proceed(joinPoint, targets.policyTargets());
+                        return this.proceed(joinPoint, targets);
                     } catch (AuthPolicyWriteLockContext.AuthPolicyWriteLockTargetChangedException e) {
                         targetChangedDuringProceed = true;
                     }
@@ -136,9 +157,9 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         }
     }
 
-    private Object proceed(ProceedingJoinPoint joinPoint,
-        List<AuthPolicyLockTarget> policyTargets) throws Throwable {
-        AuthPolicyWriteLockContext.set(policyTargets);
+    private Object proceed(ProceedingJoinPoint joinPoint, LockTargets targets) throws Throwable {
+        AuthPolicyWriteLockContext.set(targets.menuIds(), targets.roleIds(),
+            targets.policyTargets());
         try {
             return joinPoint.proceed();
         } finally {
@@ -151,7 +172,11 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         AuthPolicyLockTargetResolver resolver,
         Object[] args) {
         List<Long> menuIds = normalizeIds(menuResolver.resolve(args));
-        List<Long> roleIds = normalizeIds(roleResolver.resolve(args));
+        Collection<Long> resolvedRoleIds =
+            roleResolver instanceof MenuAwareRolePolicyLockTargetResolver menuAware
+                ? menuAware.resolve(args, menuIds)
+                : roleResolver.resolve(args);
+        List<Long> roleIds = normalizeIds(resolvedRoleIds);
         List<AuthPolicyLockTarget> policyTargets = normalize(resolver.resolve(args));
         return new LockTargets(menuIds, roleIds, policyTargets);
     }
@@ -192,7 +217,7 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         try {
             for (Long menuId : menuIds) {
                 locks.add(menuPolicyLockManager.lock(menuId,
-                    remainingWaitMillis(deadlineNanos)));
+                    this.remainingWaitMillis(deadlineNanos)));
             }
             return locks;
         } catch (RuntimeException e) {
@@ -206,7 +231,7 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         try {
             for (Long roleId : roleIds) {
                 locks.add(rolePolicyLockManager.lock(roleId,
-                    remainingWaitMillis(deadlineNanos)));
+                    this.remainingWaitMillis(deadlineNanos)));
             }
             return locks;
         } catch (RuntimeException e) {
@@ -220,10 +245,7 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         List<AuthPolicyLock> locks = new ArrayList<>(targets.size());
         try {
             for (AuthPolicyLockTarget target : targets) {
-                if (remainingWaitMillis(deadlineNanos) <= 0) {
-                    throw RefreshTokenException.tooManyRequests("获取认证策略写锁超时，请稍后重试");
-                }
-                locks.add(this.lock(target));
+                locks.add(this.lock(target, this.remainingWaitMillis(deadlineNanos)));
             }
             return locks;
         } catch (RuntimeException e) {
@@ -232,20 +254,21 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         }
     }
 
-    private static long remainingWaitMillis(long deadlineNanos) {
-        long remaining = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+    private long remainingWaitMillis(long deadlineNanos) {
+        long remaining = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - nanoClock.getAsLong());
         if (remaining <= 0) {
             throw RefreshTokenException.tooManyRequests("获取认证策略写锁超时，请稍后重试");
         }
         return remaining;
     }
 
-    private AuthPolicyLock lock(AuthPolicyLockTarget target) {
+    private AuthPolicyLock lock(AuthPolicyLockTarget target, long waitMillis) {
         return switch (target.type()) {
-            case USER -> refreshSessionStore.lockUserPolicy(this.parseNumericKey(target));
-            case TENANT -> refreshSessionStore
-                .lockTenantPolicyWrite(this.parseNumericKey(target));
-            case CLIENT -> refreshSessionStore.lockClientPolicyWrite(target.key());
+            case USER -> authPolicyLockManager.lockUser(this.parseNumericKey(target),
+                waitMillis);
+            case TENANT -> authPolicyLockManager.lockTenantWrite(this.parseNumericKey(target),
+                waitMillis);
+            case CLIENT -> authPolicyLockManager.lockClientWrite(target.key(), waitMillis);
         };
     }
 

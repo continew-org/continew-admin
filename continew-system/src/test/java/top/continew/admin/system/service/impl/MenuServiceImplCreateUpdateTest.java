@@ -183,6 +183,91 @@ class MenuServiceImplCreateUpdateTest {
     }
 
     @Test
+    void shouldRejectCreateWhenParentMenuMissing() {
+        MenuReq createReq = req(MenuTypeEnum.MENU, "ComponentA");
+        createReq.setParentId(5L);
+        when(menuMapper.selectById(5L)).thenReturn(null);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> menuService.create(createReq));
+
+        assertEquals("上级菜单不存在", exception.getMessage());
+        verify(menuMapper, never()).lambdaQuery();
+    }
+
+    @Test
+    void shouldRejectUpdateWhenParentIsSelfOrDescendant() {
+        MenuReq selfReq = req(MenuTypeEnum.MENU, "ComponentA");
+        selfReq.setParentId(MENU_ID);
+        MenuDO self = menu(MenuTypeEnum.DIR);
+        self.setId(MENU_ID);
+        when(menuMapper.selectById(MENU_ID)).thenReturn(self);
+
+        BusinessException selfException = assertThrows(BusinessException.class,
+            () -> menuService.update(selfReq, MENU_ID));
+        assertEquals("上级菜单不能选择自身或其子菜单", selfException.getMessage());
+
+        MenuReq descendantReq = req(MenuTypeEnum.MENU, "ComponentA");
+        descendantReq.setParentId(50L);
+        MenuDO descendant = menu(MenuTypeEnum.DIR);
+        descendant.setId(50L);
+        descendant.setParentId(MENU_ID);
+        when(menuMapper.selectById(50L)).thenReturn(descendant);
+        BusinessException descendantException = assertThrows(BusinessException.class,
+            () -> menuService.update(descendantReq, MENU_ID));
+        assertEquals("上级菜单不能选择自身或其子菜单", descendantException.getMessage());
+    }
+
+    @Test
+    void shouldRejectUpdateWhenAncestorChainContainsCycle() {
+        MenuReq updateReq = req(MenuTypeEnum.MENU, "ComponentA");
+        updateReq.setParentId(50L);
+        MenuDO parent = menu(MenuTypeEnum.DIR);
+        parent.setId(50L);
+        parent.setParentId(60L);
+        MenuDO ancestor = menu(MenuTypeEnum.DIR);
+        ancestor.setId(60L);
+        ancestor.setParentId(50L);
+        when(menuMapper.selectById(50L)).thenReturn(parent);
+        when(menuMapper.selectById(60L)).thenReturn(ancestor);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> menuService.update(updateReq, MENU_ID));
+
+        assertEquals("上级菜单不能选择自身或其子菜单", exception.getMessage());
+    }
+
+    @Test
+    void shouldDefaultNullParentToRootOnCreate() {
+        stubRepeatQueries(false);
+        ReflectionTestUtils.setField(menuService, "entityClass", MenuDO.class);
+        MenuReq createReq = req(MenuTypeEnum.BUTTON, null);
+        createReq.setParentId(null);
+
+        menuService.create(createReq);
+
+        assertEquals(0L, createReq.getParentId());
+        verify(menuMapper, never()).selectById(anyLong());
+    }
+
+    @Test
+    void shouldAllowCreateUnderExistingParent() {
+        stubRepeatQueries(false);
+        ReflectionTestUtils.setField(menuService, "entityClass", MenuDO.class);
+        MenuReq createReq = req(MenuTypeEnum.MENU, "ComponentA");
+        createReq.setParentId(5L);
+        MenuDO parent = menu(MenuTypeEnum.DIR);
+        parent.setId(5L);
+        parent.setParentId(0L);
+        when(menuMapper.selectById(5L)).thenReturn(parent);
+
+        menuService.create(createReq);
+
+        verify(menuMapper).selectById(5L);
+        cacheUtilsMock.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
+    }
+
+    @Test
     void shouldRejectTypeChangeOnUpdate() {
         stubRepeatQueries(false);
         MenuDO oldMenu = menu(MenuTypeEnum.DIR);
@@ -341,7 +426,7 @@ class MenuServiceImplCreateUpdateTest {
     private void stubChildQuery(List<MenuDO> firstRound, List<MenuDO> secondRound) {
         LambdaQueryChainWrapper<MenuDO> chain = mock(LambdaQueryChainWrapper.class);
         doReturn(chain).when(menuMapper).lambdaQuery();
-        doReturn(chain).when(chain).select(any(SFunction.class));
+        doReturn(chain).when(chain).select(any(SFunction.class), any(SFunction.class));
         doReturn(chain).when(chain).in(any(SFunction.class), any(Collection.class));
         when(chain.list()).thenReturn(firstRound, secondRound);
     }

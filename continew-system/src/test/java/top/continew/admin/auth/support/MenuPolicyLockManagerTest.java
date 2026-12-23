@@ -56,6 +56,22 @@ class MenuPolicyLockManagerTest {
     }
 
     @Test
+    void shouldAcquireMenuLockWithCustomWaitMillis() throws Exception {
+        RedissonClient redissonClient = mock(RedissonClient.class);
+        RLock rLock = mock(RLock.class);
+        when(redissonClient.getLock("AUTH:REFRESH:V1:LOCK:MENU:9")).thenReturn(rLock);
+        when(rLock.tryLock(123L, -1L, TimeUnit.MILLISECONDS)).thenReturn(true);
+        when(rLock.isHeldByCurrentThread()).thenReturn(true);
+        MenuPolicyLockManager manager = new MenuPolicyLockManager(redissonClient);
+
+        AuthPolicyLock lock = manager.lock(9L, 123L);
+        lock.close();
+
+        verify(rLock).tryLock(123L, -1L, TimeUnit.MILLISECONDS);
+        verify(rLock).unlock();
+    }
+
+    @Test
     void shouldRejectWhenMenuLockBusy() throws Exception {
         RedissonClient redissonClient = mock(RedissonClient.class);
         RLock rLock = mock(RLock.class);

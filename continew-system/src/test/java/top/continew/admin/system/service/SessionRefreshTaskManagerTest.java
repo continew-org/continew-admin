@@ -17,7 +17,9 @@
 package top.continew.admin.system.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -248,6 +250,10 @@ class SessionRefreshTaskManagerTest {
     void shouldMarkCompensationStageUnderActiveLease() {
         SessionRefreshTaskMapper mapper = mock(SessionRefreshTaskMapper.class);
         SessionRefreshTaskManager manager = new SessionRefreshTaskManager(mapper);
+        SessionRefreshTaskDO locked3 = lockedTask(3L, "token", 0);
+        SessionRefreshTaskDO locked4 = lockedTask(4L, "token", 0);
+        when(mapper.selectByIdsForUpdate(List.of(3L, 4L)))
+            .thenReturn(List.of(locked3, locked4));
         when(mapper.markCompensationRequired(eq(List.of(3L, 4L)), eq("token"),
             any(LocalDateTime.class))).thenReturn(2);
 
@@ -262,16 +268,62 @@ class SessionRefreshTaskManagerTest {
     }
 
     @Test
-    void shouldRejectPartialCompensationStageMark() {
+    void shouldRejectPartialCompensationStageWithoutUpdatingAnyTask() {
         SessionRefreshTaskMapper mapper = mock(SessionRefreshTaskMapper.class);
         SessionRefreshTaskManager manager = new SessionRefreshTaskManager(mapper);
-        when(mapper.markCompensationRequired(eq(List.of(3L, 4L)), eq("token"),
-            any(LocalDateTime.class))).thenReturn(1);
+        when(mapper.selectByIdsForUpdate(List.of(3L, 4L)))
+            .thenReturn(List.of(lockedTask(3L, "token", 0)));
 
         boolean marked = manager.markCompensationRequired(List.of(task(3L, 1L), task(4L, 1L)),
             "token");
 
         assertThat(marked).isFalse();
+        verify(mapper, never()).markCompensationRequired(anyCollection(), anyString(),
+            any(LocalDateTime.class));
+    }
+
+    @Test
+    void shouldRejectCompensationStageWhenTaskAlreadyRevokeOnlyOrLeaseInactive() {
+        SessionRefreshTaskMapper mapper = mock(SessionRefreshTaskMapper.class);
+        SessionRefreshTaskManager manager = new SessionRefreshTaskManager(mapper);
+        when(mapper.selectByIdsForUpdate(List.of(3L, 4L)))
+            .thenReturn(List.of(lockedTask(3L, "token", 0), lockedTask(4L, "token", 1)));
+
+        assertThat(manager.markCompensationRequired(List.of(task(3L, 1L), task(4L, 1L)),
+            "token")).isFalse();
+        SessionRefreshTaskDO expired = lockedTask(3L, "token", 0);
+        expired.setClaimUntil(LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).minusMinutes(1));
+        when(mapper.selectByIdsForUpdate(List.of(3L))).thenReturn(List.of(expired));
+        assertThat(manager.markCompensationRequired(List.of(task(3L, 1L)), "token")).isFalse();
+        SessionRefreshTaskDO staleToken = lockedTask(3L, "other-token", 0);
+        when(mapper.selectByIdsForUpdate(List.of(3L))).thenReturn(List.of(staleToken));
+        assertThat(manager.markCompensationRequired(List.of(task(3L, 1L)), "token")).isFalse();
+        verify(mapper, never()).markCompensationRequired(anyCollection(), anyString(),
+            any(LocalDateTime.class));
+    }
+
+    @Test
+    void shouldRollbackCompensationStageWhenUpdateCountMismatches() {
+        SessionRefreshTaskMapper mapper = mock(SessionRefreshTaskMapper.class);
+        SessionRefreshTaskManager manager = new SessionRefreshTaskManager(mapper);
+        when(mapper.selectByIdsForUpdate(List.of(3L)))
+            .thenReturn(List.of(lockedTask(3L, "token", 0)));
+        when(mapper.markCompensationRequired(eq(List.of(3L)), eq("token"),
+            any(LocalDateTime.class))).thenReturn(0);
+
+        assertThatThrownBy(
+            () -> manager.markCompensationRequired(List.of(task(3L, 1L)), "token"))
+            .isInstanceOf(IllegalStateException.class);
+    }
+
+    private static SessionRefreshTaskDO lockedTask(Long id,
+        String claimToken,
+        int revokeRequired) {
+        SessionRefreshTaskDO task = task(id, 1L);
+        task.setClaimToken(claimToken);
+        task.setClaimUntil(LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).plusMinutes(1));
+        task.setRevokeRequired(revokeRequired);
+        return task;
     }
 
     private static SessionRefreshTaskDO task(Long id, Long userId) {

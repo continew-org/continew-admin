@@ -39,7 +39,9 @@ public final class AuthPolicyWriteLockContext {
     private AuthPolicyWriteLockContext() {
     }
 
-    static void set(List<AuthPolicyLockTarget> targets) {
+    static void set(Collection<Long> menuIds,
+        Collection<Long> roleIds,
+        List<AuthPolicyLockTarget> targets) {
         Set<Long> userIds = new LinkedHashSet<>();
         for (AuthPolicyLockTarget target : targets) {
             if (target.type() == AuthPolicyLockTarget.Type.USER) {
@@ -51,11 +53,48 @@ public final class AuthPolicyWriteLockContext {
                 }
             }
         }
-        CURRENT.set(new LockedTargets(userIds));
+        CURRENT.set(new LockedTargets(new LinkedHashSet<>(menuIds),
+            new LinkedHashSet<>(roleIds), userIds));
     }
 
     static void clear() {
         CURRENT.remove();
+    }
+
+    /**
+     * 校验待操作菜单均已被当前写锁覆盖
+     *
+     * @param menuIds 待操作菜单 ID 集合
+     */
+    public static void requireMenusLocked(Collection<Long> menuIds) {
+        LockedTargets lockedTargets = CURRENT.get();
+        if (lockedTargets == null || menuIds == null) {
+            return;
+        }
+        for (Long menuId : menuIds) {
+            if (menuId != null && !lockedTargets.menuIds().contains(menuId)) {
+                throw new AuthPolicyWriteLockTargetChangedException(
+                    "认证策略锁目标发生变化，请稍后重试");
+            }
+        }
+    }
+
+    /**
+     * 校验待操作角色均已被当前写锁覆盖
+     *
+     * @param roleIds 待操作角色 ID 集合
+     */
+    public static void requireRolesLocked(Collection<Long> roleIds) {
+        LockedTargets lockedTargets = CURRENT.get();
+        if (lockedTargets == null || roleIds == null) {
+            return;
+        }
+        for (Long roleId : roleIds) {
+            if (roleId != null && !lockedTargets.roleIds().contains(roleId)) {
+                throw new AuthPolicyWriteLockTargetChangedException(
+                    "认证策略锁目标发生变化，请稍后重试");
+            }
+        }
     }
 
     /**
@@ -76,7 +115,9 @@ public final class AuthPolicyWriteLockContext {
         }
     }
 
-    private record LockedTargets(Set<Long> userIds) {
+    private record LockedTargets(Set<Long> menuIds,
+        Set<Long> roleIds,
+        Set<Long> userIds) {
     }
 
     /**

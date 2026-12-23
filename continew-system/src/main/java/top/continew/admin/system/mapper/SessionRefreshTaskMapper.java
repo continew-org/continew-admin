@@ -114,6 +114,23 @@ public interface SessionRefreshTaskMapper extends BaseMapper<SessionRefreshTaskD
         @Param("now") LocalDateTime now);
 
     /**
+     * 锁定指定任务行以原子校验补偿阶段
+     *
+     * @param taskIds 任务 ID 集合
+     * @return 已锁定任务列表
+     */
+    @Select("""
+        <script>
+        SELECT id, revoke_required, claim_token, claim_until
+        FROM sys_session_refresh_task
+        WHERE deleted = 0 AND id IN
+        <foreach collection="taskIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+        FOR UPDATE
+        </script>
+        """)
+    List<SessionRefreshTaskDO> selectByIdsForUpdate(@Param("taskIds") Collection<Long> taskIds);
+
+    /**
      * 在踢出等副作用前持久化失效补偿阶段
      *
      * <p>将任务标记为需要完整失效补偿（踢出并撤销刷新会话），后续恢复时即使在线会话已不存在也
