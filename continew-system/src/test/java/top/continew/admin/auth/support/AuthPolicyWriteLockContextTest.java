@@ -59,8 +59,9 @@ class AuthPolicyWriteLockContextTest {
 
     @Test
     void shouldRejectNonNumericUserKey() {
-        assertThatThrownBy(() -> AuthPolicyWriteLockContext.set(Arrays
-            .asList(new AuthPolicyLockTarget(AuthPolicyLockTarget.Type.USER, "bad"))))
+        List<AuthPolicyLockTarget> invalidTargets = Arrays
+            .asList(new AuthPolicyLockTarget(AuthPolicyLockTarget.Type.USER, "bad"));
+        assertThatThrownBy(() -> AuthPolicyWriteLockContext.set(invalidTargets))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("不是有效数字");
     }

@@ -261,6 +261,8 @@ class RoleServiceImplUpdatePermissionTimingTest {
         cacheUtilsMock.when(
             () -> CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, ROLE_ID))
             .thenThrow(cacheFailure);
+        when(sessionRefreshTaskManager.markCompensationRequired(anyCollection(), anyString()))
+            .thenReturn(true);
         TransactionSynchronizationManager.initSynchronization();
         try (MockedStatic<StpUtil> stpUtil = stubOnlineTargetUser()) {
             when(targetSession.getModel(SaSession.USER, UserContext.class))

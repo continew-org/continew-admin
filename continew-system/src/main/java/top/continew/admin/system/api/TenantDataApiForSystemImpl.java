@@ -23,6 +23,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.auth.support.UserContextLock;
 import top.continew.admin.common.api.tenant.PackageMenuApi;
 import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.api.tenant.TenantDataApi;
@@ -103,6 +104,7 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
     private final UserSocialMapper userSocialMapper;
     private final SessionInvalidationService sessionInvalidationService;
     private final SessionRefreshTaskManager sessionRefreshTaskManager;
+    private final UserContextLock userContextLock;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -174,33 +176,51 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
         List<Long> userIds = userMapper.selectIdsByTenantId(tenantId);
         Map<Long, List<Long>> taskIdsByUser = sessionRefreshTaskManager.scheduleInvalidate(userIds,
             tenantId);
+        TransactionUtils.afterCommitEach(this.buildKickoutActions(userIds, taskIdsByUser));
+    }
+
+    private List<Runnable> buildKickoutActions(List<Long> userIds,
+        Map<Long, List<Long>> taskIdsByUser) {
         List<Runnable> kickoutActions = new ArrayList<>(userIds.size());
         for (Long userId : userIds) {
             List<Long> taskIds = taskIdsByUser.getOrDefault(userId, List.of());
-            kickoutActions.add(() -> {
-                SessionRefreshTaskManager.ClaimLease lease =
-                    sessionRefreshTaskManager.claim(taskIds);
-                if (lease == null || lease.isEmpty()) {
-                    return;
-                }
-                try {
-                    StpUtil.kickout(userId);
-                    sessionRefreshTaskManager.complete(lease.taskIds(), lease.token());
-                } catch (RuntimeException e) {
-                    try {
-                        for (SessionRefreshTaskDO task : lease.tasks()) {
-                            sessionRefreshTaskManager.recordFailure(task, lease.token(), false);
-                        }
-                    } catch (RuntimeException recordFailure) {
-                        if (recordFailure != e) {
-                            e.addSuppressed(recordFailure);
-                        }
-                    }
-                    throw e;
-                }
-            });
+            kickoutActions.add(() -> userContextLock.execute(userId,
+                () -> this.kickoutClaimedUser(userId, taskIds)));
         }
-        TransactionUtils.afterCommitEach(kickoutActions);
+        return kickoutActions;
+    }
+
+    private void kickoutClaimedUser(Long userId, List<Long> taskIds) {
+        SessionRefreshTaskManager.ClaimLease lease = sessionRefreshTaskManager.claim(taskIds);
+        if (lease == null || lease.isEmpty() || !this.hasActiveLease(lease)) {
+            return;
+        }
+        try {
+            StpUtil.kickout(userId);
+            sessionRefreshTaskManager.complete(lease.taskIds(), lease.token());
+        } catch (RuntimeException e) {
+            this.recordLeaseFailure(lease, e);
+            throw e;
+        }
+    }
+
+    private boolean hasActiveLease(SessionRefreshTaskManager.ClaimLease lease) {
+        return lease.taskIds()
+            .stream()
+            .anyMatch(taskId -> sessionRefreshTaskManager.isClaimed(taskId, lease.token()));
+    }
+
+    private void recordLeaseFailure(SessionRefreshTaskManager.ClaimLease lease,
+        RuntimeException failure) {
+        try {
+            for (SessionRefreshTaskDO task : lease.tasks()) {
+                sessionRefreshTaskManager.recordFailure(task, lease.token(), false);
+            }
+        } catch (RuntimeException recordFailure) {
+            if (recordFailure != failure) {
+                failure.addSuppressed(recordFailure);
+            }
+        }
     }
 
     /**

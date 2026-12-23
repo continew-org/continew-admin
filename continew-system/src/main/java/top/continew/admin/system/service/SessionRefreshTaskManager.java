@@ -178,6 +178,32 @@ public class SessionRefreshTaskManager {
     }
 
     /**
+     * 在踢出等副作用前持久化失效补偿阶段
+     *
+     * @param tasks      任务列表
+     * @param claimToken 认领令牌
+     * @return 是否全部标记成功且仍持有租约
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public boolean markCompensationRequired(Collection<SessionRefreshTaskDO> tasks,
+        String claimToken) {
+        if (CollUtil.isEmpty(tasks) || StrUtil.isBlank(claimToken)) {
+            return false;
+        }
+        List<Long> taskIds = tasks.stream()
+            .filter(Objects::nonNull)
+            .map(SessionRefreshTaskDO::getId)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList();
+        if (taskIds.isEmpty()) {
+            return false;
+        }
+        return baseMapper.markCompensationRequired(taskIds, claimToken, now()) == taskIds
+            .size();
+    }
+
+    /**
      * 标记指定任务完成
      *
      * @param taskIds    任务 ID 集合

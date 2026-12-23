@@ -176,8 +176,9 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
         Map<String, Object> failureState = jdbcTemplate.queryForMap(
             "SELECT retry_count, revoke_required, claim_token FROM sys_session_refresh_task WHERE id = ?",
             taskId);
-        assertThat(failureState.get("retry_count")).isEqualTo(1);
-        assertThat(failureState.get("revoke_required")).isEqualTo(1);
+        assertThat(failureState).containsEntry("retry_count", 1)
+            .containsEntry("revoke_required", 1)
+            .containsKey("claim_token");
         assertThat(failureState.get("claim_token")).isNull();
 
         jdbcTemplate.update(
@@ -191,6 +192,47 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
         Long deleted = jdbcTemplate.queryForObject(
             "SELECT deleted FROM sys_session_refresh_task WHERE id = ?", Long.class, taskId);
         assertThat(deleted).isEqualTo(taskId);
+    }
+
+    @Test
+    void shouldPersistAndResumeCompensationStage() {
+        Long taskId = scheduleInDefaultTenant(List.of(probeUserId)).get(probeUserId).get(0);
+        SessionRefreshTaskManager.ClaimLease lease =
+            sessionRefreshTaskManager.claim(List.of(taskId));
+        assertThat(sessionRefreshTaskManager.markCompensationRequired(lease.tasks(),
+            lease.token())).isTrue();
+        Integer stage = jdbcTemplate.queryForObject(
+            "SELECT revoke_required FROM sys_session_refresh_task WHERE id = ?", Integer.class,
+            taskId);
+        assertThat(stage).isEqualTo(2);
+
+        SessionRefreshTaskDO task = sessionRefreshTaskMapper.selectById(taskId);
+        sessionRefreshTaskManager.recordFailure(task, lease.token(), false);
+        Integer preservedStage = jdbcTemplate.queryForObject(
+            "SELECT revoke_required FROM sys_session_refresh_task WHERE id = ?", Integer.class,
+            taskId);
+        assertThat(preservedStage).isEqualTo(2);
+
+        jdbcTemplate.update(
+            "UPDATE sys_session_refresh_task SET next_retry_time = ? WHERE id = ?",
+            LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).minusMinutes(1), taskId);
+        SessionRefreshTaskManager.ClaimLease secondLease =
+            sessionRefreshTaskManager.claim(List.of(taskId));
+        SessionRefreshTaskDO claimed = sessionRefreshTaskMapper.selectById(taskId);
+        assertThat(claimed.getRevokeRequired()).isEqualTo(2);
+        sessionRefreshTaskManager.recordFailure(claimed, secondLease.token(), true);
+        Integer revokeStage = jdbcTemplate.queryForObject(
+            "SELECT revoke_required FROM sys_session_refresh_task WHERE id = ?", Integer.class,
+            taskId);
+        assertThat(revokeStage).isEqualTo(1);
+
+        jdbcTemplate.update(
+            "UPDATE sys_session_refresh_task SET next_retry_time = ? WHERE id = ?",
+            LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).minusMinutes(1), taskId);
+        SessionRefreshTaskManager.ClaimLease revokeLease =
+            sessionRefreshTaskManager.claim(List.of(taskId));
+        assertThat(sessionRefreshTaskManager.markCompensationRequired(revokeLease.tasks(),
+            revokeLease.token())).isFalse();
     }
 
     @Test

@@ -328,9 +328,10 @@ class UserServiceImplUpdateContextTimingTest {
     @Test
     void shouldRejectMismatchedSessionContextIdBeforeWriting() {
         targetContext.setId(TARGET_USER_ID + 100);
+        Set<Long> targetUserIds = Set.of(TARGET_USER_ID);
         try (MockedStatic<StpUtil> ignored = stubOnlineTargetUser()) {
             assertThrows(IllegalStateException.class,
-                () -> userService.refreshContext(Set.of(TARGET_USER_ID)));
+                () -> userService.refreshContext(targetUserIds));
 
             verify(targetSession, never()).set(any(), any());
         }

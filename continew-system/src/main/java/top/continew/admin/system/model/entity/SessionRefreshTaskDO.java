@@ -73,7 +73,7 @@ public class SessionRefreshTaskDO extends BaseDO {
     private LocalDateTime claimUntil;
 
     /**
-     * 是否需要撤销刷新会话（0：否；1：是）
+     * 失效补偿阶段（0：无需补偿；1：踢出已完成仅需撤销；2：需完整踢出与撤销）
      */
     private Integer revokeRequired;
 }

@@ -28,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.auth.adapter.RoleArgumentPolicyLockTargetResolver;
 import top.continew.admin.auth.adapter.RoleAssignPolicyLockTargetResolver;
+import top.continew.admin.auth.adapter.RolePermissionMenuPolicyLockTargetResolver;
 import top.continew.admin.auth.adapter.RoleUserPolicyLockTargetResolver;
 import top.continew.admin.auth.support.AuthPolicyWriteLockWithRecheck;
 import top.continew.admin.auth.support.UserContextLock;
@@ -257,7 +258,8 @@ public class RoleServiceImpl
     @Override
     @Transactional(rollbackFor = Exception.class)
     @AuthPolicyWriteLockWithRecheck(value = RoleUserPolicyLockTargetResolver.class,
-        role = RoleArgumentPolicyLockTargetResolver.class)
+        role = RoleArgumentPolicyLockTargetResolver.class,
+        menu = RolePermissionMenuPolicyLockTargetResolver.class)
     public void updatePermission(Long id, RolePermissionUpdateReq req) {
         RoleDO role = this.getById(id);
         AdminMessages.check(role == null, ROLE_UNAVAILABLE);
@@ -398,6 +400,7 @@ public class RoleServiceImpl
         for (Long userId : tenantUserIds) {
             List<SessionRefreshTaskDO> claimedTasks = lease.tasksForUser(userId);
             if (hasTasks && tasks.containsKey(userId) && claimedTasks.isEmpty()) {
+                this.refreshUnclaimedUserContext(userId, tenantId);
                 continue;
             }
             aggregateFailure = this.refreshUserWithRetry(userId, tenantId, claimedTasks,
@@ -405,6 +408,15 @@ public class RoleServiceImpl
         }
         if (aggregateFailure != null) {
             throw aggregateFailure;
+        }
+    }
+
+    private void refreshUnclaimedUserContext(Long userId, Long tenantId) {
+        try {
+            this.refreshUserContextFresh(userId, tenantId);
+        } catch (RuntimeException e) {
+            log.warn("会话刷新任务已被其他实例认领，立即刷新最新会话快照失败，交由任务租约重试，用户 ID：{}",
+                userId, e);
         }
     }
 
@@ -539,13 +551,7 @@ public class RoleServiceImpl
             log.error("重试刷新用户在线会话上下文仍失败，执行会话失效补偿，用户 ID：{}", userId,
                 retryFailure);
             addSuppressed(firstFailure, retryFailure);
-            CompensationResult compensation = this.compensateFailedRefresh(userId, retryFailure);
-            if (compensation.completed()) {
-                this.completeSessionRefreshTasks(tasks, claimToken);
-            } else {
-                this.recordSessionRefreshTasksFailure(tasks, claimToken,
-                    compensation.requiresRevokeRetry());
-            }
+            this.compensateFailedRefresh(userId, tasks, claimToken, retryFailure);
             return mergeFailure(aggregateFailure, firstFailure);
         }
     }
@@ -626,8 +632,29 @@ public class RoleServiceImpl
         UserContextHolder.updateSessionContext(userContext);
     }
 
-    private CompensationResult compensateFailedRefresh(Long userId,
+    private void compensateFailedRefresh(Long userId,
+        List<SessionRefreshTaskDO> tasks,
+        String claimToken,
         RuntimeException retryFailure) {
+        List<SessionRefreshTaskDO> effectiveTasks = tasks == null ? List.of() : tasks;
+        try {
+            userContextLock.execute(userId, () -> this.compensateFailedRefreshInLock(userId,
+                effectiveTasks, claimToken, retryFailure));
+        } catch (RuntimeException e) {
+            this.recordCompensationFailure(retryFailure, userId, "获取用户策略锁或准备补偿阶段", e);
+            this.recordSessionRefreshTasksFailure(effectiveTasks, claimToken, false);
+        }
+    }
+
+    private void compensateFailedRefreshInLock(Long userId,
+        List<SessionRefreshTaskDO> tasks,
+        String claimToken,
+        RuntimeException retryFailure) {
+        if (!tasks.isEmpty()
+            && !sessionRefreshTaskManager.markCompensationRequired(tasks, claimToken)) {
+            log.warn("会话刷新任务租约已失效或失效补偿阶段写入失败，跳过会话失效补偿，用户 ID：{}", userId);
+            return;
+        }
         boolean kickoutSucceeded = true;
         try {
             StpUtil.kickout(userId);
@@ -642,7 +669,14 @@ public class RoleServiceImpl
             revokeSucceeded = false;
             this.recordCompensationFailure(retryFailure, userId, "撤销刷新会话", e);
         }
-        return new CompensationResult(kickoutSucceeded, revokeSucceeded);
+        CompensationResult compensation = new CompensationResult(kickoutSucceeded,
+            revokeSucceeded);
+        if (compensation.completed()) {
+            this.completeSessionRefreshTasks(tasks, claimToken);
+        } else {
+            this.recordSessionRefreshTasksFailure(tasks, claimToken,
+                compensation.requiresRevokeRetry());
+        }
     }
 
     private void completeSessionRefreshTasks(Collection<SessionRefreshTaskDO> tasks,
@@ -718,11 +752,12 @@ public class RoleServiceImpl
             this.completeSessionRefreshTasks(List.of(task), claimToken);
             return;
         }
-        if (this.isRevokeRequired(task)) {
+        if (isRevokeOnly(task)) {
             this.revokeSessionTask(task, claimToken, userId);
             return;
         }
-        if (task.getTaskType() == SessionRefreshTaskTypeEnum.INVALIDATE) {
+        if (requiresInvalidation(task)
+            || task.getTaskType() == SessionRefreshTaskTypeEnum.INVALIDATE) {
             this.invalidateSessionTask(task, claimToken, userId);
             return;
         }
@@ -741,11 +776,22 @@ public class RoleServiceImpl
 
     private void revokeSessionTask(SessionRefreshTaskDO task, String claimToken, Long userId) {
         try {
-            refreshTokenService.revokeByUser(userId);
-            this.completeSessionRefreshTasks(List.of(task), claimToken);
+            userContextLock.execute(userId, () -> {
+                if (!sessionRefreshTaskManager.isClaimed(task.getId(), claimToken)) {
+                    return;
+                }
+                try {
+                    refreshTokenService.revokeByUser(userId);
+                    this.completeSessionRefreshTasks(List.of(task), claimToken);
+                } catch (RuntimeException e) {
+                    log.error("补偿撤销用户刷新会话失败，任务 ID：{}，用户 ID：{}", task.getId(), userId,
+                        e);
+                    this.recordSessionRefreshTasksFailure(List.of(task), claimToken, true);
+                }
+            });
         } catch (RuntimeException e) {
             log.error("补偿撤销用户刷新会话失败，任务 ID：{}，用户 ID：{}", task.getId(), userId, e);
-            this.recordSessionRefreshTasksFailure(List.of(task), claimToken, true);
+            this.recordSessionRefreshTasksFailure(List.of(task), claimToken, false);
         }
     }
 
@@ -809,19 +855,16 @@ public class RoleServiceImpl
         } catch (RuntimeException retryFailure) {
             log.error("补偿会话刷新仍失败，执行会话失效补偿，用户 ID：{}", userId, retryFailure);
             addSuppressed(firstFailure, retryFailure);
-            CompensationResult compensation =
-                this.compensateFailedRefresh(userId, retryFailure);
-            if (compensation.completed()) {
-                this.completeSessionRefreshTasks(List.of(task), claimToken);
-            } else {
-                this.recordSessionRefreshTasksFailure(List.of(task), claimToken,
-                    compensation.requiresRevokeRetry());
-            }
+            this.compensateFailedRefresh(userId, List.of(task), claimToken, retryFailure);
         }
     }
 
-    private static boolean isRevokeRequired(SessionRefreshTaskDO task) {
+    private static boolean isRevokeOnly(SessionRefreshTaskDO task) {
         return task != null && Integer.valueOf(1).equals(task.getRevokeRequired());
+    }
+
+    private static boolean requiresInvalidation(SessionRefreshTaskDO task) {
+        return task != null && Integer.valueOf(2).equals(task.getRevokeRequired());
     }
 
     private Long resolveTenantId(SessionRefreshTaskDO task) {

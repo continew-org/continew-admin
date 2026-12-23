@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.context.ApplicationContext;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import top.continew.admin.auth.adapter.NoMenuPolicyLockTargetResolver;
 import top.continew.starter.auth.refresh.token.api.AuthPolicyLockTarget;
 import top.continew.starter.auth.refresh.token.api.AuthPolicyLockTargetResolver;
 import top.continew.starter.auth.refresh.token.exception.RefreshTokenException;
@@ -63,6 +64,8 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
     private ApplicationContext applicationContext;
     private TestResolver resolver;
     private TestRoleResolver roleResolver;
+    private TestMenuResolver menuResolver;
+    private MenuPolicyLockManager menuPolicyLockManager;
     private RolePolicyLockManager rolePolicyLockManager;
     private AuthPolicyWriteLockWithRecheckAspect aspect;
     private ProceedingJoinPoint joinPoint;
@@ -75,11 +78,19 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
         applicationContext = mock(ApplicationContext.class);
         resolver = mock(TestResolver.class);
         roleResolver = mock(TestRoleResolver.class);
+        menuResolver = mock(TestMenuResolver.class);
+        when(menuResolver.resolve(any())).thenReturn(List.of());
+        NoMenuPolicyLockTargetResolver noMenuResolver = mock(NoMenuPolicyLockTargetResolver.class);
+        when(noMenuResolver.resolve(any())).thenReturn(List.of());
+        when(applicationContext.getBean(NoMenuPolicyLockTargetResolver.class))
+            .thenReturn(noMenuResolver);
         when(applicationContext.getBean(TestResolver.class)).thenReturn(resolver);
         when(applicationContext.getBean(TestRoleResolver.class)).thenReturn(roleResolver);
+        when(applicationContext.getBean(TestMenuResolver.class)).thenReturn(menuResolver);
+        menuPolicyLockManager = mock(MenuPolicyLockManager.class);
         rolePolicyLockManager = mock(RolePolicyLockManager.class);
         aspect = new AuthPolicyWriteLockWithRecheckAspect(refreshSessionStore,
-            applicationContext, rolePolicyLockManager);
+            applicationContext, menuPolicyLockManager, rolePolicyLockManager);
         joinPoint = mock(ProceedingJoinPoint.class);
         useTargetMethod("update");
         args = new Object[] {9L, List.of(1L)};
@@ -258,6 +269,75 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
     }
 
     @Test
+    void shouldAcquireMenuLocksBeforeRoleAndPolicyLocksAndReleaseInReverseOrder()
+        throws Throwable {
+        useTargetMethod("updateWithMenu");
+        AuthPolicyLock menuLock7 = mock(AuthPolicyLock.class);
+        AuthPolicyLock menuLock8 = mock(AuthPolicyLock.class);
+        AuthPolicyLock roleLock = mock(AuthPolicyLock.class);
+        AuthPolicyLock userLock = mock(AuthPolicyLock.class);
+        when(menuPolicyLockManager.lock(eq(7L), anyLong())).thenReturn(menuLock7);
+        when(menuPolicyLockManager.lock(eq(8L), anyLong())).thenReturn(menuLock8);
+        when(rolePolicyLockManager.lock(eq(3L), anyLong())).thenReturn(roleLock);
+        when(refreshSessionStore.lockUserPolicy(1L)).thenReturn(userLock);
+        Object[] menuArgs = {9L, List.of(1L)};
+        when(joinPoint.getArgs()).thenReturn(menuArgs);
+        when(menuResolver.resolve(menuArgs)).thenReturn(Arrays.asList(8L, null, 7L, 8L));
+        when(roleResolver.resolve(menuArgs)).thenReturn(List.of(3L));
+        when(resolver.resolve(menuArgs)).thenReturn(List.of(AuthPolicyLockTarget.user(1L)));
+        when(joinPoint.proceed()).thenReturn("ok");
+
+        Object result = aspect.execute(joinPoint);
+
+        assertThat(result).isEqualTo("ok");
+        InOrder lockOrder = inOrder(menuPolicyLockManager, rolePolicyLockManager,
+            refreshSessionStore);
+        lockOrder.verify(menuPolicyLockManager).lock(eq(7L), anyLong());
+        lockOrder.verify(menuPolicyLockManager).lock(eq(8L), anyLong());
+        lockOrder.verify(rolePolicyLockManager).lock(eq(3L), anyLong());
+        lockOrder.verify(refreshSessionStore).lockUserPolicy(1L);
+        InOrder releaseOrder = inOrder(userLock, roleLock, menuLock8, menuLock7);
+        releaseOrder.verify(userLock).close();
+        releaseOrder.verify(roleLock).close();
+        releaseOrder.verify(menuLock8).close();
+        releaseOrder.verify(menuLock7).close();
+    }
+
+    @Test
+    void shouldRetryWithFullMenuTargetsWhenNewMenuAppearsAfterLock() throws Throwable {
+        useTargetMethod("updateWithMenu");
+        AuthPolicyLock menuLock7 = mock(AuthPolicyLock.class);
+        AuthPolicyLock menuLock7Retry = mock(AuthPolicyLock.class);
+        AuthPolicyLock menuLock8 = mock(AuthPolicyLock.class);
+        when(menuPolicyLockManager.lock(eq(7L), anyLong()))
+            .thenReturn(menuLock7, menuLock7Retry);
+        when(menuPolicyLockManager.lock(eq(8L), anyLong())).thenReturn(menuLock8);
+        Object[] menuArgs = {9L, List.of(1L)};
+        when(joinPoint.getArgs()).thenReturn(menuArgs);
+        when(menuResolver.resolve(menuArgs))
+            .thenReturn(List.of(7L), List.of(7L, 8L), List.of(7L, 8L));
+        when(joinPoint.proceed()).thenReturn("ok");
+
+        Object result = aspect.execute(joinPoint);
+
+        assertThat(result).isEqualTo("ok");
+        verify(menuPolicyLockManager, times(2)).lock(eq(7L), anyLong());
+        verify(menuPolicyLockManager).lock(eq(8L), anyLong());
+        InOrder order = inOrder(menuResolver, menuPolicyLockManager, menuLock7, menuLock7Retry,
+            menuLock8, joinPoint);
+        order.verify(menuResolver).resolve(menuArgs);
+        order.verify(menuPolicyLockManager).lock(eq(7L), anyLong());
+        order.verify(menuResolver).resolve(menuArgs);
+        order.verify(menuLock7).close();
+        order.verify(menuPolicyLockManager).lock(eq(7L), anyLong());
+        order.verify(menuPolicyLockManager).lock(eq(8L), anyLong());
+        order.verify(menuResolver).resolve(menuArgs);
+        order.verify(joinPoint).proceed();
+        order.verify(menuLock8).close();
+        order.verify(menuLock7Retry).close();
+    }
+
+    @Test
     void shouldRetryWhenNewRoleAppearsAfterRoleLock() throws Throwable {
         useTargetMethod("updateWithRole");
         AuthPolicyLock roleLock3 = mock(AuthPolicyLock.class);
@@ -397,6 +477,14 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
         }
     }
 
+    public static class TestMenuResolver implements MenuPolicyLockTargetResolver {
+
+        @Override
+        public Collection<Long> resolve(Object[] args) {
+            return List.of();
+        }
+    }
+
     public static class AnnotatedTarget {
 
         @AuthPolicyWriteLockWithRecheck(value = TestResolver.class, role = TestRoleResolver.class)
@@ -406,6 +494,12 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
 
         @AuthPolicyWriteLockWithRecheck(value = TestResolver.class, role = TestRoleResolver.class)
         public String updateWithRole(Long id, List<Long> userIds) {
+            return "ok";
+        }
+
+        @AuthPolicyWriteLockWithRecheck(value = TestResolver.class, role = TestRoleResolver.class,
+            menu = TestMenuResolver.class)
+        public String updateWithMenu(Long id, List<Long> userIds) {
             return "ok";
         }
     }

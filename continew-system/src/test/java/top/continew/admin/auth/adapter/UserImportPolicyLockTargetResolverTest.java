@@ -24,6 +24,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import cn.hutool.extra.spring.SpringUtil;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
@@ -77,7 +78,8 @@ class UserImportPolicyLockTargetResolverTest {
         req.setImportKey("key");
         String rows = JSONUtil.toJsonStr(List.of(row("alice", "运维"), row("bob", "运维")));
 
-        try (MockedStatic<RedisUtils> redisUtils = mockStatic(RedisUtils.class)) {
+        try (MockedStatic<SpringUtil> springUtil = mockStatic(SpringUtil.class);
+            MockedStatic<RedisUtils> redisUtils = mockStatic(RedisUtils.class)) {
             redisUtils.when(() -> RedisUtils.get(CacheConstants.DATA_IMPORT_KEY + "key"))
                 .thenReturn(rows);
 
@@ -103,7 +105,8 @@ class UserImportPolicyLockTargetResolverTest {
         UserImportReq req = new UserImportReq();
         req.setImportKey("missing");
 
-        try (MockedStatic<RedisUtils> redisUtils = mockStatic(RedisUtils.class)) {
+        try (MockedStatic<SpringUtil> springUtil = mockStatic(SpringUtil.class);
+            MockedStatic<RedisUtils> redisUtils = mockStatic(RedisUtils.class)) {
             redisUtils.when(() -> RedisUtils.get(CacheConstants.DATA_IMPORT_KEY + "missing"))
                 .thenReturn(null);
 
@@ -123,16 +126,19 @@ class UserImportPolicyLockTargetResolverTest {
         UserImportReq req = new UserImportReq();
         req.setImportKey("broken");
 
-        try (MockedStatic<RedisUtils> redisUtils = mockStatic(RedisUtils.class)) {
+        UserImportPolicyLockTargetResolver userResolver =
+            new UserImportPolicyLockTargetResolver(userMapper);
+        UserImportRolePolicyLockTargetResolver roleResolver =
+            new UserImportRolePolicyLockTargetResolver(roleMapper, userRoleMapper, userMapper);
+        try (MockedStatic<SpringUtil> springUtil = mockStatic(SpringUtil.class);
+            MockedStatic<RedisUtils> redisUtils = mockStatic(RedisUtils.class)) {
             redisUtils.when(() -> RedisUtils.get(CacheConstants.DATA_IMPORT_KEY + "broken"))
                 .thenThrow(new IllegalStateException("redis unavailable"));
 
-            assertThatThrownBy(() -> new UserImportPolicyLockTargetResolver(userMapper)
-                .resolve(new Object[] {req}))
+            assertThatThrownBy(() -> userResolver.resolve(new Object[] {req}))
                 .isInstanceOf(IllegalStateException.class)
                 .hasCauseInstanceOf(IllegalStateException.class);
-            assertThatThrownBy(() -> new UserImportRolePolicyLockTargetResolver(roleMapper,
-                userRoleMapper, userMapper).resolve(new Object[] {req}))
+            assertThatThrownBy(() -> roleResolver.resolve(new Object[] {req}))
                 .isInstanceOf(IllegalStateException.class)
                 .hasCauseInstanceOf(IllegalStateException.class);
         }
@@ -145,10 +151,14 @@ class UserImportPolicyLockTargetResolverTest {
         RoleMapper roleMapper = mock(RoleMapper.class);
         UserRoleMapper userRoleMapper = mock(UserRoleMapper.class);
 
-        assertThatThrownBy(() -> new UserImportPolicyLockTargetResolver(userMapper)
-            .resolve(new Object[0])).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new UserImportRolePolicyLockTargetResolver(roleMapper,
-            userRoleMapper, userMapper).resolve(new Object[] {"bad"}))
+        UserImportPolicyLockTargetResolver userResolver =
+            new UserImportPolicyLockTargetResolver(userMapper);
+        UserImportRolePolicyLockTargetResolver roleResolver =
+            new UserImportRolePolicyLockTargetResolver(roleMapper, userRoleMapper, userMapper);
+
+        assertThatThrownBy(() -> userResolver.resolve(new Object[0]))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> roleResolver.resolve(new Object[] {"bad"}))
             .isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(userMapper, userRoleMapper, roleMapper);
     }

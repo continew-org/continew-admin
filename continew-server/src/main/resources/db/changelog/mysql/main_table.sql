@@ -673,3 +673,8 @@ ALTER TABLE `sys_session_refresh_task`
     ADD COLUMN `claim_token` varchar(64) DEFAULT NULL COMMENT '认领令牌' AFTER `next_retry_time`,
     ADD COLUMN `claim_until` datetime DEFAULT NULL COMMENT '认领租约截止时间' AFTER `claim_token`,
     ADD COLUMN `revoke_required` int NOT NULL DEFAULT 0 COMMENT '是否需要撤销刷新会话（0：否；1：是）' AFTER `claim_until`;
+
+-- changeset charles7c:session-refresh-task-compensation-stage-mysql
+-- comment 会话刷新补偿任务扩展失效补偿阶段（0：无需补偿；1：仅需撤销；2：需完整踢出与撤销）
+ALTER TABLE `sys_session_refresh_task`
+    MODIFY COLUMN `revoke_required` int NOT NULL DEFAULT 0 COMMENT '失效补偿阶段（0：无需补偿；1：踢出已完成仅需撤销；2：需完整踢出与撤销）';

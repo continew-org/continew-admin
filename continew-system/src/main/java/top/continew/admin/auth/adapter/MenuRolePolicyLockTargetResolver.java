@@ -24,7 +24,6 @@ import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.system.mapper.MenuMapper;
 import top.continew.admin.system.mapper.RoleMenuMapper;
-import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.entity.RoleMenuDO;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.extension.tenant.util.TenantUtils;
@@ -65,19 +64,8 @@ public class MenuRolePolicyLockTargetResolver implements RolePolicyLockTargetRes
         if (menuIds.isEmpty()) {
             return List.of();
         }
-        List<Long> cascadingMenuIds = new ArrayList<>(menuIds);
-        List<Long> childMenuIds = menuMapper.lambdaQuery()
-            .select(MenuDO::getId)
-            .in(MenuDO::getParentId, menuIds)
-            .list()
-            .stream()
-            .map(MenuDO::getId)
-            .filter(Objects::nonNull)
-            .toList();
-        if (!childMenuIds.isEmpty()) {
-            cascadingMenuIds.addAll(childMenuIds);
-            cascadingMenuIds.addAll(this.resolveChildMenuIds(childMenuIds));
-        }
+        List<Long> cascadingMenuIds =
+            MenuPolicyLockSupport.resolveCascadingMenuIds(menuMapper, menuIds);
         Set<Long> roleIds = new LinkedHashSet<>();
         for (Long tenantId : this.listCleanupTenantIds()) {
             TenantUtils.execute(tenantId, () -> roleIds.addAll(roleMenuMapper.selectList(
@@ -90,23 +78,6 @@ public class MenuRolePolicyLockTargetResolver implements RolePolicyLockTargetRes
                 .toList()));
         }
         return roleIds;
-    }
-
-    private List<Long> resolveChildMenuIds(List<Long> menuIds) {
-        List<Long> childMenuIds = menuMapper.lambdaQuery()
-            .select(MenuDO::getId)
-            .in(MenuDO::getParentId, menuIds)
-            .list()
-            .stream()
-            .map(MenuDO::getId)
-            .filter(Objects::nonNull)
-            .toList();
-        if (childMenuIds.isEmpty()) {
-            return List.of();
-        }
-        List<Long> allChildMenuIds = new ArrayList<>(childMenuIds);
-        allChildMenuIds.addAll(this.resolveChildMenuIds(childMenuIds));
-        return allChildMenuIds;
     }
 
     private List<Long> listCleanupTenantIds() {

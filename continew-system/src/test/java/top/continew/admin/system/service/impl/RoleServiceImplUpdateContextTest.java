@@ -481,6 +481,8 @@ class RoleServiceImplUpdateContextTest {
         second.setUserId(4L);
         when(sessionRefreshTaskManager.claimPending(100))
             .thenReturn(lease("claim-token", first, second));
+        when(sessionRefreshTaskManager.markCompensationRequired(List.of(first), "claim-token"))
+            .thenReturn(true);
         UserContext context2 = context(2L);
         context2.setTenantId(3L);
         UserContext context4 = context(4L);
@@ -659,8 +661,9 @@ class RoleServiceImplUpdateContextTest {
     }
 
     @Test
-    void shouldSkipRefreshWhenTaskLeaseWasLost() {
-        SaSession targetSession = mock(SaSession.class);
+    void shouldRefreshImmediatelyWhenTaskLeaseWasLost() {
+        UserContext targetContext = context(TARGET_USER_ID);
+        SaSession targetSession = sessionOf(targetContext);
         when(sessionRefreshTaskManager.claim(List.of(11L)))
             .thenReturn(SessionRefreshTaskManager.ClaimLease.empty());
         try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
@@ -671,13 +674,13 @@ class RoleServiceImplUpdateContextTest {
                 Map.of(TARGET_USER_ID, List.of(11L)));
 
             verify(sessionRefreshTaskManager).claim(List.of(11L));
-            verifyNoInteractions(targetSession);
+            verify(targetSession).set(SaSession.USER, targetContext);
             verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
         }
     }
 
     @Test
-    void shouldRetryOnlyRevokeWhenRevokeRequired() {
+    void shouldRetryOnlyRevokeUnderUserLockWhenRevokeRequired() {
         SessionRefreshTaskDO task = new SessionRefreshTaskDO();
         task.setId(11L);
         task.setTenantId(3L);
@@ -685,6 +688,9 @@ class RoleServiceImplUpdateContextTest {
         task.setRevokeRequired(1);
         when(sessionRefreshTaskManager.claimPending(100))
             .thenReturn(lease("claim-token", task));
+        when(sessionRefreshTaskManager.isClaimed(11L, "claim-token")).thenReturn(true);
+        AuthPolicyLock lock = mock(AuthPolicyLock.class);
+        when(refreshSessionStore.lockUserPolicy(TARGET_USER_ID)).thenReturn(lock);
         try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
             MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
             tenantUtils.when(() -> {
@@ -697,9 +703,14 @@ class RoleServiceImplUpdateContextTest {
 
             roleService.retryPendingSessionRefreshTasks();
 
-            verify(refreshTokenService).revokeByUser(TARGET_USER_ID);
+            InOrder order = inOrder(refreshSessionStore, sessionRefreshTaskManager,
+                refreshTokenService, lock);
+            order.verify(refreshSessionStore).lockUserPolicy(TARGET_USER_ID);
+            order.verify(sessionRefreshTaskManager).isClaimed(11L, "claim-token");
+            order.verify(refreshTokenService).revokeByUser(TARGET_USER_ID);
+            order.verify(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
+            order.verify(lock).close();
             stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID), never());
-            verify(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
         }
     }
 
@@ -722,6 +733,167 @@ class RoleServiceImplUpdateContextTest {
             verify(session2).set(SaSession.USER, context2);
             verify(sessionRefreshTaskManager).complete(List.of(12L), "claim-token");
             verify(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
+        }
+    }
+
+    @Test
+    void shouldSkipRevokeCompensationWhenTaskLeaseWasStolen() {
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(11L);
+        task.setTenantId(3L);
+        task.setUserId(TARGET_USER_ID);
+        task.setRevokeRequired(1);
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", task));
+        when(sessionRefreshTaskManager.isClaimed(11L, "claim-token")).thenReturn(false);
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantUtils.when(() -> {
+                TenantUtils.execute(anyLong(), any(Runnable.class));
+            })
+                .thenAnswer(invocation -> {
+                    ((Runnable) invocation.getArgument(1)).run();
+                    return null;
+                });
+
+            roleService.retryPendingSessionRefreshTasks();
+
+            verify(refreshTokenService, never()).revokeByUser(TARGET_USER_ID);
+            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID), never());
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
+            verify(sessionRefreshTaskManager, never())
+                .recordFailure(any(SessionRefreshTaskDO.class), anyString(), anyBoolean());
+        }
+    }
+
+    @Test
+    void shouldPersistCompensationStageBeforeKickoutAndRevoke() {
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(11L);
+        task.setTenantId(3L);
+        task.setUserId(TARGET_USER_ID);
+        task.setTaskType(SessionRefreshTaskTypeEnum.REFRESH);
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", task));
+        AtomicBoolean stagePersisted = new AtomicBoolean();
+        when(sessionRefreshTaskManager.markCompensationRequired(List.of(task), "claim-token"))
+            .thenAnswer(invocation -> {
+                stagePersisted.set(true);
+                return true;
+            });
+        UserContext targetContext = context(TARGET_USER_ID);
+        targetContext.setTenantId(3L);
+        SaSession targetSession = sessionOf(targetContext);
+        when(targetSession.getModel(SaSession.USER, UserContext.class))
+            .thenThrow(new IllegalStateException("refresh failed"));
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantUtils.when(() -> {
+                TenantUtils.execute(anyLong(), any(Runnable.class));
+            })
+                .thenAnswer(invocation -> {
+                    ((Runnable) invocation.getArgument(1)).run();
+                    return null;
+                });
+            stpUtil.when(() -> StpUtil.kickout(TARGET_USER_ID)).thenAnswer(invocation -> {
+                assertTrue(stagePersisted.get());
+                return null;
+            });
+            doAnswer(invocation -> {
+                assertTrue(stagePersisted.get());
+                return null;
+            }).when(refreshTokenService).revokeByUser(TARGET_USER_ID);
+
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
+                .thenReturn(targetSession);
+
+            roleService.retryPendingSessionRefreshTasks();
+
+            verify(sessionRefreshTaskManager).markCompensationRequired(List.of(task),
+                "claim-token");
+            verify(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
+            verify(sessionRefreshTaskManager, never())
+                .recordFailure(any(SessionRefreshTaskDO.class), anyString(), anyBoolean());
+        }
+    }
+
+    @Test
+    void shouldSkipCompensationSideEffectsWhenStagePersistenceFails() {
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(11L);
+        task.setTenantId(3L);
+        task.setUserId(TARGET_USER_ID);
+        task.setTaskType(SessionRefreshTaskTypeEnum.REFRESH);
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", task));
+        when(sessionRefreshTaskManager.markCompensationRequired(List.of(task), "claim-token"))
+            .thenReturn(false);
+        UserContext targetContext = context(TARGET_USER_ID);
+        targetContext.setTenantId(3L);
+        SaSession targetSession = sessionOf(targetContext);
+        when(targetSession.getModel(SaSession.USER, UserContext.class))
+            .thenThrow(new IllegalStateException("refresh failed"));
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantUtils.when(() -> {
+                TenantUtils.execute(anyLong(), any(Runnable.class));
+            })
+                .thenAnswer(invocation -> {
+                    ((Runnable) invocation.getArgument(1)).run();
+                    return null;
+                });
+
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
+                .thenReturn(targetSession);
+
+            roleService.retryPendingSessionRefreshTasks();
+
+            verify(sessionRefreshTaskManager).markCompensationRequired(List.of(task),
+                "claim-token");
+            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID), never());
+            verify(refreshTokenService, never()).revokeByUser(TARGET_USER_ID);
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
+            verify(sessionRefreshTaskManager, never())
+                .recordFailure(any(SessionRefreshTaskDO.class), anyString(), anyBoolean());
+        }
+    }
+
+    @Test
+    void shouldRecordRevokeRetryWhenCompensationKickoutSucceedsAndRevokeFails() {
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(11L);
+        task.setTenantId(3L);
+        task.setUserId(TARGET_USER_ID);
+        task.setTaskType(SessionRefreshTaskTypeEnum.REFRESH);
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", task));
+        when(sessionRefreshTaskManager.markCompensationRequired(List.of(task), "claim-token"))
+            .thenReturn(true);
+        UserContext targetContext = context(TARGET_USER_ID);
+        targetContext.setTenantId(3L);
+        SaSession targetSession = sessionOf(targetContext);
+        when(targetSession.getModel(SaSession.USER, UserContext.class))
+            .thenThrow(new IllegalStateException("refresh failed"));
+        doThrow(new IllegalStateException("revoke failed")).when(refreshTokenService)
+            .revokeByUser(TARGET_USER_ID);
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantUtils.when(() -> {
+                TenantUtils.execute(anyLong(), any(Runnable.class));
+            })
+                .thenAnswer(invocation -> {
+                    ((Runnable) invocation.getArgument(1)).run();
+                    return null;
+                });
+
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
+                .thenReturn(targetSession);
+
+            roleService.retryPendingSessionRefreshTasks();
+
+            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID));
+            verify(sessionRefreshTaskManager).recordFailure(task, "claim-token", true);
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
         }
     }
 

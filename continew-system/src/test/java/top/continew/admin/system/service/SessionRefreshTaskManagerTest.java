@@ -148,7 +148,7 @@ class SessionRefreshTaskManagerTest {
         assertThat(claimUntilCaptor.getValue())
             .isBetween(before.plusSeconds(299), LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID)
                 .plusSeconds(301));
-        verify(mapper).selectClaimed(eq(lease.token()), eq(nowCaptor.getValue()));
+        verify(mapper).selectClaimed(lease.token(), nowCaptor.getValue());
     }
 
     @Test
@@ -242,6 +242,36 @@ class SessionRefreshTaskManagerTest {
         verify(mapper).recordFailure(eq(12L), eq("token"), retryTimeCaptor.capture(), eq(1));
         assertThat(retryTimeCaptor.getValue()).isBetween(beforeFailure.plusSeconds(299),
             LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).plusSeconds(301));
+    }
+
+    @Test
+    void shouldMarkCompensationStageUnderActiveLease() {
+        SessionRefreshTaskMapper mapper = mock(SessionRefreshTaskMapper.class);
+        SessionRefreshTaskManager manager = new SessionRefreshTaskManager(mapper);
+        when(mapper.markCompensationRequired(eq(List.of(3L, 4L)), eq("token"),
+            any(LocalDateTime.class))).thenReturn(2);
+
+        boolean marked = manager.markCompensationRequired(
+            List.of(task(3L, 1L), task(4L, 1L), task(3L, 1L)), "token");
+
+        assertThat(marked).isTrue();
+        verify(mapper).markCompensationRequired(eq(List.of(3L, 4L)), eq("token"),
+            any(LocalDateTime.class));
+        assertThat(manager.markCompensationRequired(List.of(), "token")).isFalse();
+        assertThat(manager.markCompensationRequired(List.of(task(3L, 1L)), " ")).isFalse();
+    }
+
+    @Test
+    void shouldRejectPartialCompensationStageMark() {
+        SessionRefreshTaskMapper mapper = mock(SessionRefreshTaskMapper.class);
+        SessionRefreshTaskManager manager = new SessionRefreshTaskManager(mapper);
+        when(mapper.markCompensationRequired(eq(List.of(3L, 4L)), eq("token"),
+            any(LocalDateTime.class))).thenReturn(1);
+
+        boolean marked = manager.markCompensationRequired(List.of(task(3L, 1L), task(4L, 1L)),
+            "token");
+
+        assertThat(marked).isFalse();
     }
 
     private static SessionRefreshTaskDO task(Long id, Long userId) {

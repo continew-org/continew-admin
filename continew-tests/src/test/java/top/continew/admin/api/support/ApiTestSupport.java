@@ -92,7 +92,7 @@ public abstract class ApiTestSupport {
      * 服务同源 Origin（BASE_URL 去除尾斜杠）：用于登出等携带 Refresh Token Cookie 的请求。
      * 服务端对带 Cookie 的请求强制 Origin 校验，same-origin 在自比对分支放行，不依赖白名单配置。
      */
-    protected static final String BASE_ORIGIN = BASE_URL.replaceAll("/$", "");
+    protected static final String BASE_ORIGIN = stripTrailingSlashes(BASE_URL);
 
     /**
      * 第二应用实例地址，用于跨实例撤权与会话上下文隔离验收（无默认值，须显式配置）。
@@ -176,6 +176,14 @@ public abstract class ApiTestSupport {
             System.getenv(envVar), defaultValue);
     }
 
+    private static String stripTrailingSlashes(String value) {
+        int end = value.length();
+        while (end > 0 && value.charAt(end - 1) == '/') {
+            end--;
+        }
+        return value.substring(0, end);
+    }
+
     static String resolveUrl(String sysPropKey,
         String envVar,
         String sysValue,
@@ -184,7 +192,7 @@ public abstract class ApiTestSupport {
         String normalizedSys = sysValue == null ? "" : sysValue.trim();
         String normalizedEnv = envValue == null ? "" : envValue.trim();
         if (!normalizedSys.isEmpty() && !normalizedEnv.isEmpty()
-            && !normalizedSys.replaceAll("/+$", "").equals(normalizedEnv.replaceAll("/+$", ""))) {
+            && !stripTrailingSlashes(normalizedSys).equals(stripTrailingSlashes(normalizedEnv))) {
             throw new IllegalStateException("测试地址配置冲突：" + sysPropKey + " 与 " + envVar
                 + " 不一致，请清理残留系统属性或环境变量");
         }

@@ -114,6 +114,34 @@ public interface SessionRefreshTaskMapper extends BaseMapper<SessionRefreshTaskD
         @Param("now") LocalDateTime now);
 
     /**
+     * 在踢出等副作用前持久化失效补偿阶段
+     *
+     * <p>将任务标记为需要完整失效补偿（踢出并撤销刷新会话），后续恢复时即使在线会话已不存在也
+     * 会继续完成撤销。</p>
+     *
+     * @param taskIds    任务 ID 集合
+     * @param claimToken 认领令牌
+     * @param now        当前时间
+     * @return 受影响行数
+     */
+    @Update("""
+        <script>
+        UPDATE sys_session_refresh_task
+        SET revoke_required = CASE WHEN revoke_required = 0 THEN 2 ELSE revoke_required END,
+            update_time = CURRENT_TIMESTAMP
+        WHERE deleted = 0
+          AND claim_token = #{claimToken}
+          AND claim_until &gt;= #{now}
+          AND revoke_required &lt;&gt; 1
+          AND id IN
+        <foreach collection="taskIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+        </script>
+        """)
+    int markCompensationRequired(@Param("taskIds") Collection<Long> taskIds,
+        @Param("claimToken") String claimToken,
+        @Param("now") LocalDateTime now);
+
+    /**
      * 标记指定任务已完成
      *
      * @param taskIds    任务 ID 集合
