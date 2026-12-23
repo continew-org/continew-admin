@@ -18,10 +18,16 @@ package top.continew.admin.it.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.spy;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -39,6 +45,11 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -63,6 +74,9 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private SqlSessionTemplate sqlSessionTemplate;
 
     private final Long probeUserId = 900_000_000_000L + System.nanoTime() % 1_000_000_000L;
 
@@ -279,6 +293,87 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void shouldWaitForTaskRowLockBeforeValidatingClaimToken() throws Exception {
+        Long taskId = scheduleInDefaultTenant(List.of(probeUserId)).get(probeUserId).get(0);
+        SessionRefreshTaskManager.ClaimLease lease =
+            sessionRefreshTaskManager.claim(List.of(taskId));
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        CountDownLatch rowLocked = new CountDownLatch(1);
+        CountDownLatch updateCommitted = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> holder = executor.submit(() -> transactionTemplate.executeWithoutResult(
+                status -> {
+                    jdbcTemplate.queryForObject(
+                        "SELECT revoke_required FROM sys_session_refresh_task "
+                            + "WHERE id = ? FOR UPDATE",
+                        Integer.class, taskId);
+                    rowLocked.countDown();
+                    awaitLatch(updateCommitted, "等待释放任务行锁超时");
+                    jdbcTemplate.update(
+                        "UPDATE sys_session_refresh_task SET claim_token = ? WHERE id = ?",
+                        "other-token", taskId);
+                }));
+            assertThat(rowLocked.await(5, TimeUnit.SECONDS)).isTrue();
+
+            Future<Boolean> markFuture = executor.submit(
+                () -> sessionRefreshTaskManager.markCompensationRequired(lease.tasks(),
+                    lease.token()));
+            Thread.sleep(300);
+            assertThat(markFuture.isDone()).isFalse();
+
+            updateCommitted.countDown();
+            holder.get(5, TimeUnit.SECONDS);
+            assertThat(markFuture.get(5, TimeUnit.SECONDS)).isFalse();
+        } finally {
+            updateCommitted.countDown();
+            executor.shutdownNow();
+        }
+        Map<String, Object> state = jdbcTemplate.queryForMap(
+            "SELECT revoke_required, claim_token FROM sys_session_refresh_task WHERE id = ?",
+            taskId);
+        assertThat(state).containsEntry("revoke_required", 0)
+            .containsEntry("claim_token", "other-token");
+    }
+
+    @Test
+    void shouldRollbackBatchCompensationStageWhenUpdateCountMismatches() {
+        List<Long> taskIds = scheduleInDefaultTenant(List.of(probeUserId)).get(probeUserId);
+        Long firstTaskId = taskIds.get(0);
+        Long secondTaskId = scheduleInDefaultTenant(List.of(probeUserId))
+            .get(probeUserId)
+            .get(0);
+        SessionRefreshTaskManager.ClaimLease lease =
+            sessionRefreshTaskManager.claim(List.of(firstTaskId, secondTaskId));
+        SessionRefreshTaskMapper interceptingMapper = spy(sessionRefreshTaskMapper);
+        doAnswer(invocation -> {
+            List<Long> ids = invocation.getArgument(0);
+            String claimToken = invocation.getArgument(1);
+            LocalDateTime now = invocation.getArgument(2);
+            int realCount = sqlSessionTemplate.update(
+                "top.continew.admin.system.mapper.SessionRefreshTaskMapper"
+                    + ".markCompensationRequired",
+                Map.of("taskIds", ids, "claimToken", claimToken, "now", now));
+            assertThat(realCount).isEqualTo(2);
+            return realCount - 1;
+        }).when(interceptingMapper).markCompensationRequired(anyCollection(),
+            eq(lease.token()), any(LocalDateTime.class));
+
+        SessionRefreshTaskManager interceptingManager =
+            new SessionRefreshTaskManager(interceptingMapper);
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(
+            status -> interceptingManager.markCompensationRequired(lease.tasks(),
+                lease.token())))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("会话刷新任务补偿阶段写入数量不一致");
+        List<Integer> stages = jdbcTemplate.queryForList(
+            "SELECT revoke_required FROM sys_session_refresh_task WHERE id IN (?, ?) ORDER BY id",
+            Integer.class, firstTaskId, secondTaskId);
+        assertThat(stages).containsExactly(0, 0);
+    }
+
+    @Test
     void shouldRollbackScheduledTaskWhenTransactionFails() {
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
 
@@ -291,5 +386,16 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
             "SELECT COUNT(*) FROM sys_session_refresh_task WHERE user_id = ?", Integer.class,
             probeUserId);
         assertThat(rowCount).isZero();
+    }
+
+    private static void awaitLatch(CountDownLatch latch, String timeoutMessage) {
+        try {
+            if (!latch.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException(timeoutMessage);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(timeoutMessage, e);
+        }
     }
 }

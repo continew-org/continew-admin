@@ -206,15 +206,31 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
                 .stream()
                 .filter(task -> !isRevokeOnly(task))
                 .toList();
+            RuntimeException failure = null;
             if (!fullInvalidationTasks.isEmpty()) {
                 if (!sessionRefreshTaskManager.markCompensationRequired(fullInvalidationTasks,
                     lease.token())) {
                     return;
                 }
-                StpUtil.kickout(userId);
-                kickoutSucceeded = true;
+                try {
+                    StpUtil.kickout(userId);
+                    kickoutSucceeded = true;
+                } catch (RuntimeException e) {
+                    failure = e;
+                }
             }
-            refreshTokenService.revokeByUser(userId);
+            try {
+                refreshTokenService.revokeByUser(userId);
+            } catch (RuntimeException e) {
+                if (failure == null) {
+                    failure = e;
+                } else if (failure != e) {
+                    failure.addSuppressed(e);
+                }
+            }
+            if (failure != null) {
+                throw failure;
+            }
             sessionRefreshTaskManager.complete(lease.taskIds(), lease.token());
         } catch (RuntimeException e) {
             this.recordLeaseFailure(lease, e, kickoutSucceeded);

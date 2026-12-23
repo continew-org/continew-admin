@@ -16,10 +16,14 @@
 
 package top.continew.admin.auth.adapter;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import top.continew.admin.auth.support.MenuPolicyLockTargetResolver;
 import top.continew.admin.common.constant.GlobalConstants;
+import top.continew.admin.system.mapper.MenuMapper;
+import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.req.MenuReq;
+import top.continew.admin.system.util.MenuCascadeUtils;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -32,21 +36,36 @@ import java.util.List;
  * @since 5.0.0
  */
 @Component
+@RequiredArgsConstructor
 public class MenuWritePolicyLockTargetResolver implements MenuPolicyLockTargetResolver {
+
+    private final MenuMapper menuMapper;
 
     @Override
     public Collection<Long> resolve(Object[] args) {
         if (args == null || args.length == 0 || !(args[0] instanceof MenuReq req)) {
             throw new IllegalArgumentException("菜单策略锁参数无效");
         }
-        List<Long> menuIds = new ArrayList<>(2);
-        addMenuId(menuIds, req.getParentId());
+        Long selfId = null;
         if (args.length > 1) {
             if (!(args[1] instanceof Long menuId)) {
                 throw new IllegalArgumentException("菜单策略锁参数无效");
             }
-            addMenuId(menuIds, menuId);
+            selfId = menuId;
         }
+        Long parentId = req.getParentId();
+        if (parentId == null && selfId != null) {
+            MenuDO existingMenu = menuMapper.selectById(selfId);
+            if (existingMenu != null) {
+                parentId = existingMenu.getParentId();
+            }
+        }
+        List<Long> menuIds = new ArrayList<>();
+        addMenuId(menuIds, parentId);
+        if (parentId != null && !GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
+            menuIds.addAll(MenuCascadeUtils.resolveAncestorMenuIds(menuMapper, parentId));
+        }
+        addMenuId(menuIds, selfId);
         return menuIds.stream().distinct().toList();
     }
 

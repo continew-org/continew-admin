@@ -112,8 +112,6 @@ class TenantDataApiClearTest {
             .thenReturn(true);
         RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
         AtomicBoolean lockHeld = new AtomicBoolean();
-        AtomicBoolean kickoutObservedLock = new AtomicBoolean();
-        AtomicBoolean isClaimedObservedLock = new AtomicBoolean();
         UserContextLock userContextLock = mock(UserContextLock.class);
         doAnswer(invocation -> {
             lockHeld.set(true);
@@ -125,11 +123,11 @@ class TenantDataApiClearTest {
             return null;
         }).when(userContextLock).execute(any(), any());
         when(sessionRefreshTaskManager.isClaimed(11L, "token-1")).thenAnswer(invocation -> {
-            isClaimedObservedLock.set(lockHeld.get());
+            assertTrue(lockHeld.get());
             return true;
         });
         when(sessionRefreshTaskManager.isClaimed(12L, "token-2")).thenAnswer(invocation -> {
-            isClaimedObservedLock.set(lockHeld.get());
+            assertTrue(lockHeld.get());
             return true;
         });
         doAnswer(invocation -> {
@@ -156,7 +154,7 @@ class TenantDataApiClearTest {
             MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
             tenantContextHolder.when(TenantContextHolder::getTenantId).thenReturn(0L);
             stpUtil.when(() -> StpUtil.kickout(any())).thenAnswer(invocation -> {
-                kickoutObservedLock.set(lockHeld.get());
+                assertTrue(lockHeld.get());
                 return null;
             });
 
@@ -177,8 +175,8 @@ class TenantDataApiClearTest {
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
-        assertTrue(kickoutObservedLock.get());
-        assertTrue(isClaimedObservedLock.get());
+        verify(sessionRefreshTaskManager).isClaimed(11L, "token-1");
+        verify(sessionRefreshTaskManager).isClaimed(12L, "token-2");
 
         verify(messageMapper, times(1)).delete(any());
         verify(messageLogMapper, times(1)).delete(any());
@@ -245,9 +243,52 @@ class TenantDataApiClearTest {
             verify(sessionRefreshTaskManager, never()).complete(List.of(11L), "token-1");
             verify(sessionRefreshTaskManager).complete(List.of(12L), "token-2");
             verify(sessionRefreshTaskManager).recordFailure(task1, "token-1", false);
-            verify(refreshTokenService, never()).revokeByUser(1L);
+            verify(refreshTokenService).revokeByUser(1L);
             verify(refreshTokenService).revokeByUser(2L);
             verify(sessionInvalidationService).invalidateTenant(0L);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void shouldAttemptRevokeWhenKickoutFailsAndSuppressSecondFailure() {
+        UserMapper userMapper = mock(UserMapper.class);
+        when(userMapper.selectIdsByTenantId(any())).thenReturn(List.of(1L));
+        SessionRefreshTaskManager sessionRefreshTaskManager = mock(
+            SessionRefreshTaskManager.class);
+        when(sessionRefreshTaskManager.scheduleInvalidate(List.of(1L), 0L))
+            .thenReturn(Map.of(1L, List.of(11L)));
+        SessionRefreshTaskDO task = task(11L, 1L);
+        when(sessionRefreshTaskManager.claim(List.of(11L)))
+            .thenReturn(new SessionRefreshTaskManager.ClaimLease("token-1", List.of(task)));
+        when(sessionRefreshTaskManager.isClaimed(11L, "token-1")).thenReturn(true);
+        when(sessionRefreshTaskManager.markCompensationRequired(List.of(task), "token-1"))
+            .thenReturn(true);
+        RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
+        IllegalStateException revokeFailure = new IllegalStateException("revoke failed");
+        doThrow(revokeFailure).when(refreshTokenService).revokeByUser(1L);
+        TenantDataApiForSystemImpl api = newApi(userMapper, refreshTokenService,
+            sessionRefreshTaskManager, runningLock());
+        IllegalStateException kickoutFailure = new IllegalStateException("kickout failed");
+        TransactionSynchronizationManager.initSynchronization();
+        try (MockedStatic<TenantContextHolder> tenantContextHolder =
+            mockStatic(TenantContextHolder.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantContextHolder.when(TenantContextHolder::getTenantId).thenReturn(0L);
+            stpUtil.when(() -> StpUtil.kickout(1L)).thenThrow(kickoutFailure);
+
+            api.clear();
+            List<TransactionSynchronization> synchronizations =
+                TransactionSynchronizationManager.getSynchronizations();
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> synchronizations.forEach(TransactionSynchronization::afterCommit));
+
+            assertSame(kickoutFailure, thrown);
+            assertSame(revokeFailure, thrown.getSuppressed()[0]);
+            verify(refreshTokenService).revokeByUser(1L);
+            verify(sessionRefreshTaskManager).recordFailure(task, "token-1", false);
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }

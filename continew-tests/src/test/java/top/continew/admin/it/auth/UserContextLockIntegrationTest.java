@@ -25,9 +25,12 @@ import org.junit.jupiter.api.Test;
 import org.redisson.api.RTopic;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import top.continew.admin.auth.support.AuthPolicyLockManager;
 import top.continew.admin.auth.support.UserContextLock;
 import top.continew.admin.it.BaseIntegrationTest;
+import top.continew.starter.auth.refresh.token.exception.RefreshTokenException;
 import top.continew.starter.auth.refresh.token.support.AuthPolicyLock;
 import top.continew.starter.auth.refresh.token.support.RefreshSessionStore;
 
@@ -37,6 +40,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
  * 用户上下文写入锁集成测试（L2）
@@ -65,6 +69,9 @@ class UserContextLockIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private RedissonClient redissonClient;
+
+    @Autowired
+    private ApplicationContext applicationContext;
 
     @Test
     void shouldSerializeSameUserAndNotBlockDifferentUsers() throws Exception {
@@ -109,6 +116,51 @@ class UserContextLockIntegrationTest extends BaseIntegrationTest {
         } finally {
             releaseFirst.countDown();
             executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void shouldSharePolicyLockKeysWithStarterForUserTenantAndClient() throws Exception {
+        AuthPolicyLockManager authPolicyLockManager = applicationContext.getBean(
+            AuthPolicyLockManager.class);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            assertContendsWithStarterLock(executor,
+                () -> refreshSessionStore.lockUserPolicy(USER_A),
+                () -> authPolicyLockManager.lockUser(USER_A, 200L));
+            assertContendsWithStarterLock(executor,
+                () -> refreshSessionStore.lockTenantPolicyWrite(42L),
+                () -> authPolicyLockManager.lockTenantWrite(42L, 200L));
+            assertContendsWithStarterLock(executor,
+                () -> refreshSessionStore.lockClientPolicyWrite("it-client"),
+                () -> authPolicyLockManager.lockClientWrite("it-client", 200L));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private static void assertContendsWithStarterLock(ExecutorService executor,
+        Supplier<AuthPolicyLock> starterLockSupplier,
+        Supplier<AuthPolicyLock> managedLockSupplier) throws Exception {
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> holder = executor.submit(() -> {
+            try (AuthPolicyLock ignored = starterLockSupplier.get()) {
+                held.countDown();
+                await(release);
+            }
+        });
+        try {
+            assertTrue(held.await(5, TimeUnit.SECONDS));
+            assertThatThrownBy(managedLockSupplier::get)
+                .isInstanceOf(RefreshTokenException.class)
+                .hasMessage("认证请求正在处理中，请稍后重试");
+        } finally {
+            release.countDown();
+        }
+        holder.get(5, TimeUnit.SECONDS);
+        try (AuthPolicyLock ignored = managedLockSupplier.get()) {
+            assertThat(ignored).isNotNull();
         }
     }
 

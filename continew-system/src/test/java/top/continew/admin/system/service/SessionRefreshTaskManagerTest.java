@@ -311,8 +311,8 @@ class SessionRefreshTaskManagerTest {
         when(mapper.markCompensationRequired(eq(List.of(3L)), eq("token"),
             any(LocalDateTime.class))).thenReturn(0);
 
-        assertThatThrownBy(
-            () -> manager.markCompensationRequired(List.of(task(3L, 1L)), "token"))
+        List<SessionRefreshTaskDO> tasks = List.of(task(3L, 1L));
+        assertThatThrownBy(() -> manager.markCompensationRequired(tasks, "token"))
             .isInstanceOf(IllegalStateException.class);
     }
 

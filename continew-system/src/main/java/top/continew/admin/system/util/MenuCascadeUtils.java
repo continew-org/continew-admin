@@ -61,6 +61,9 @@ public final class MenuCascadeUtils {
         if (roots.isEmpty()) {
             return List.of();
         }
+        if (roots.contains(GlobalConstants.ROOT_PARENT_ID)) {
+            throw new IllegalArgumentException("菜单级联根 ID 不能包含根节点");
+        }
         LinkedHashSet<Long> visited = new LinkedHashSet<>(roots);
         Map<Long, Long> parentById = new HashMap<>();
         List<Long> frontier = roots;
@@ -85,6 +88,37 @@ public final class MenuCascadeUtils {
         }
         checkNoCycle(visited, parentById);
         return List.copyOf(visited);
+    }
+
+    /**
+     * 解析菜单的全部上级菜单 ID（不含自身与虚拟根节点）
+     *
+     * @param menuMapper 菜单 Mapper
+     * @param menuId     菜单 ID
+     * @return 上级菜单 ID 列表
+     * @throws IllegalStateException 菜单层级存在循环引用时抛出
+     */
+    public static List<Long> resolveAncestorMenuIds(MenuMapper menuMapper, Long menuId) {
+        if (menuId == null || GlobalConstants.ROOT_PARENT_ID.equals(menuId)) {
+            return List.of();
+        }
+        MenuDO menu = menuMapper.selectById(menuId);
+        if (menu == null) {
+            return List.of();
+        }
+        LinkedHashSet<Long> ancestors = new LinkedHashSet<>();
+        Long parentId = menu.getParentId();
+        while (parentId != null && !GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
+            if (!ancestors.add(parentId)) {
+                throw new IllegalStateException("菜单层级存在循环引用，无法解析上级菜单");
+            }
+            MenuDO parent = menuMapper.selectById(parentId);
+            if (parent == null) {
+                break;
+            }
+            parentId = parent.getParentId();
+        }
+        return List.copyOf(ancestors);
     }
 
     private static void checkNoCycle(Set<Long> menuIds, Map<Long, Long> parentById) {

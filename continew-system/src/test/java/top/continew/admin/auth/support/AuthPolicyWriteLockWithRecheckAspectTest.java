@@ -497,6 +497,35 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
     }
 
     @Test
+    void shouldShareDeadlineAcrossRetriesAndStopBeforeNextLock() throws Throwable {
+        AuthPolicyLock firstLock = mock(AuthPolicyLock.class);
+        AuthPolicyLock retryLock = mock(AuthPolicyLock.class);
+        AuthPolicyLockTarget user1 = AuthPolicyLockTarget.user(1L);
+        AuthPolicyLockTarget user2 = AuthPolicyLockTarget.user(2L);
+        when(authPolicyLockManager.lockUser(eq(1L), anyLong()))
+            .thenAnswer(invocation -> {
+                nanoClock.addAndGet(TimeUnit.MILLISECONDS.toNanos(3000L));
+                return firstLock;
+            })
+            .thenAnswer(invocation -> {
+                nanoClock.addAndGet(TimeUnit.MILLISECONDS.toNanos(3000L));
+                return retryLock;
+            });
+        when(resolver.resolve(args))
+            .thenReturn(List.of(user1), List.of(user1, user2));
+
+        assertThatThrownBy(() -> aspect.execute(joinPoint))
+            .isInstanceOf(RefreshTokenException.class)
+            .hasMessage("获取认证策略写锁超时，请稍后重试");
+        verify(authPolicyLockManager).lockUser(1L, 5000L);
+        verify(authPolicyLockManager).lockUser(1L, 2000L);
+        verify(authPolicyLockManager, never()).lockUser(eq(2L), anyLong());
+        verify(firstLock).close();
+        verify(retryLock).close();
+        verify(joinPoint, never()).proceed();
+    }
+
+    @Test
     void shouldReleaseAcquiredMenusWhenLaterMenuLockFails() throws Throwable {
         useTargetMethod("updateWithMenu");
         AuthPolicyLock menuLock7 = mock(AuthPolicyLock.class);

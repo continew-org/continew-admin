@@ -199,9 +199,9 @@ public class SessionRefreshTaskManager {
         if (taskIds.isEmpty()) {
             return false;
         }
-        LocalDateTime currentTime = now();
         List<SessionRefreshTaskDO> lockedTasks =
             baseMapper.selectByIdsForUpdate(taskIds);
+        LocalDateTime currentTime = now();
         if (lockedTasks == null || lockedTasks.size() != taskIds.size()) {
             return false;
         }

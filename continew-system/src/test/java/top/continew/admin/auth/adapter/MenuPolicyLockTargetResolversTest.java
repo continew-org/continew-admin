@@ -106,7 +106,8 @@ class MenuPolicyLockTargetResolversTest {
         MenuDeletePolicyLockTargetResolver resolver =
             new MenuDeletePolicyLockTargetResolver(menuMapper);
 
-        assertThatThrownBy(() -> resolver.resolve(new Object[] {List.of(1L)}))
+        Object[] args = new Object[] {List.of(1L)};
+        assertThatThrownBy(() -> resolver.resolve(args))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("循环引用");
     }
@@ -134,7 +135,9 @@ class MenuPolicyLockTargetResolversTest {
 
     @Test
     void shouldResolveParentAndSelfMenuIdsForMenuWrite() {
-        MenuWritePolicyLockTargetResolver resolver = new MenuWritePolicyLockTargetResolver();
+        MenuMapper menuMapper = mock(MenuMapper.class);
+        MenuWritePolicyLockTargetResolver resolver =
+            new MenuWritePolicyLockTargetResolver(menuMapper);
         MenuReq req = new MenuReq();
         req.setParentId(0L);
 
@@ -147,15 +150,74 @@ class MenuPolicyLockTargetResolversTest {
     }
 
     @Test
-    void shouldRejectInvalidMenuWriteArguments() {
-        MenuWritePolicyLockTargetResolver resolver = new MenuWritePolicyLockTargetResolver();
+    void shouldLockParentAncestorChainWhenMenuMoves() {
+        MenuMapper menuMapper = mock(MenuMapper.class);
+        when(menuMapper.selectById(5L)).thenReturn(menu(5L, 7L));
+        when(menuMapper.selectById(7L)).thenReturn(menu(7L, 0L));
+        MenuWritePolicyLockTargetResolver resolver =
+            new MenuWritePolicyLockTargetResolver(menuMapper);
+        MenuReq req = new MenuReq();
+        req.setParentId(5L);
 
-        assertThatThrownBy(() -> resolver.resolve(new Object[0]))
+        assertThat(resolver.resolve(new Object[] {req, 9L}))
+            .containsExactly(5L, 7L, 9L);
+    }
+
+    @Test
+    void shouldLockAncestorChainForMenuCreate() {
+        MenuMapper menuMapper = mock(MenuMapper.class);
+        when(menuMapper.selectById(5L)).thenReturn(menu(5L, 7L));
+        when(menuMapper.selectById(7L)).thenReturn(menu(7L, 0L));
+        MenuWritePolicyLockTargetResolver resolver =
+            new MenuWritePolicyLockTargetResolver(menuMapper);
+        MenuReq req = new MenuReq();
+        req.setParentId(5L);
+
+        assertThat(resolver.resolve(new Object[] {req})).containsExactly(5L, 7L);
+    }
+
+    @Test
+    void shouldUseExistingParentChainWhenMenuUpdateOmitsParent() {
+        MenuMapper menuMapper = mock(MenuMapper.class);
+        when(menuMapper.selectById(9L)).thenReturn(menu(9L, 5L));
+        when(menuMapper.selectById(5L)).thenReturn(menu(5L, 7L));
+        when(menuMapper.selectById(7L)).thenReturn(menu(7L, 0L));
+        MenuWritePolicyLockTargetResolver resolver =
+            new MenuWritePolicyLockTargetResolver(menuMapper);
+        MenuReq req = new MenuReq();
+
+        assertThat(resolver.resolve(new Object[] {req, 9L})).containsExactly(5L, 7L, 9L);
+    }
+
+    @Test
+    void shouldRejectInvalidMenuWriteArguments() {
+        MenuWritePolicyLockTargetResolver resolver =
+            new MenuWritePolicyLockTargetResolver(mock(MenuMapper.class));
+        Object[] emptyArgs = new Object[0];
+        Object[] invalidReqArgs = new Object[] {"bad"};
+        Object[] invalidIdArgs = new Object[] {new MenuReq(), "bad"};
+
+        assertThatThrownBy(() -> resolver.resolve(emptyArgs))
             .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> resolver.resolve(new Object[] {"bad"}))
+        assertThatThrownBy(() -> resolver.resolve(invalidReqArgs))
             .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> resolver.resolve(new Object[] {new MenuReq(), "bad"}))
+        assertThatThrownBy(() -> resolver.resolve(invalidIdArgs))
             .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void shouldRejectVirtualRootMenuCascadeIds() {
+        MenuMapper menuMapper = mock(MenuMapper.class);
+        MenuDeletePolicyLockTargetResolver resolver =
+            new MenuDeletePolicyLockTargetResolver(menuMapper);
+
+        Object[] rootOnlyArgs = new Object[] {List.of(0L)};
+        Object[] mixedArgs = new Object[] {Arrays.asList(1L, 0L)};
+        assertThatThrownBy(() -> resolver.resolve(rootOnlyArgs))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> resolver.resolve(mixedArgs))
+            .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(menuMapper);
     }
 
     @Test
@@ -189,10 +251,6 @@ class MenuPolicyLockTargetResolversTest {
             .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> resolver.resolve(new Object[] {9L, "bad"}))
             .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    private static MenuDO menu(Long id) {
-        return menu(id, null);
     }
 
     private static MenuDO menu(Long id, Long parentId) {

@@ -17,6 +17,7 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -50,6 +51,7 @@ import top.continew.admin.common.api.tenant.PackageMenuApi;
 import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.enums.MenuTypeEnum;
@@ -196,7 +198,68 @@ class MenuServiceImplCreateUpdateTest {
     }
 
     @Test
+    void shouldRejectCreateWhenParentAncestorMissing() {
+        MenuReq createReq = req(MenuTypeEnum.MENU, "ComponentA");
+        createReq.setParentId(5L);
+        MenuDO parent = menu(MenuTypeEnum.DIR);
+        parent.setId(5L);
+        parent.setParentId(6L);
+        when(menuMapper.selectById(5L)).thenReturn(parent);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> menuService.create(createReq));
+
+        assertEquals("上级菜单不存在", exception.getMessage());
+        verify(menuMapper).selectById(6L);
+        verify(menuMapper, never()).lambdaQuery();
+    }
+
+    @Test
+    void shouldRejectCreateWhenParentAncestorChainCycles() {
+        MenuReq createReq = req(MenuTypeEnum.MENU, "ComponentA");
+        createReq.setParentId(5L);
+        MenuDO parent = menu(MenuTypeEnum.DIR);
+        parent.setId(5L);
+        parent.setParentId(6L);
+        MenuDO ancestor = menu(MenuTypeEnum.DIR);
+        ancestor.setId(6L);
+        ancestor.setParentId(5L);
+        when(menuMapper.selectById(5L)).thenReturn(parent);
+        when(menuMapper.selectById(6L)).thenReturn(ancestor);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+            () -> menuService.create(createReq));
+
+        assertEquals("上级菜单不能选择自身或其子菜单", exception.getMessage());
+        verify(menuMapper, never()).lambdaQuery();
+    }
+
+    @Test
+    void shouldPreserveParentWhenUpdateOmitsParentId() {
+        stubRepeatQueries(false);
+        MenuDO oldMenu = menu(MenuTypeEnum.MENU);
+        oldMenu.setParentId(5L);
+        oldMenu.setPermission("system:list");
+        oldMenu.setStatus(DisEnableStatusEnum.ENABLE);
+        doReturn(oldMenu).when(menuService).getById(MENU_ID);
+        MenuDO parent = menu(MenuTypeEnum.DIR);
+        parent.setId(5L);
+        parent.setParentId(0L);
+        when(menuMapper.selectById(5L)).thenReturn(parent);
+        MenuReq updateReq = req(MenuTypeEnum.MENU, "ComponentA");
+        updateReq.setParentId(null);
+        updateReq.setPermission("system:list");
+        updateReq.setStatus(DisEnableStatusEnum.ENABLE);
+
+        menuService.update(updateReq, MENU_ID);
+
+        verify(menuMapper).selectById(5L);
+        assertNull(updateReq.getParentId());
+    }
+
+    @Test
     void shouldRejectUpdateWhenParentIsSelfOrDescendant() {
+        doReturn(null).when(menuService).getById(MENU_ID);
         MenuReq selfReq = req(MenuTypeEnum.MENU, "ComponentA");
         selfReq.setParentId(MENU_ID);
         MenuDO self = menu(MenuTypeEnum.DIR);
@@ -220,6 +283,7 @@ class MenuServiceImplCreateUpdateTest {
 
     @Test
     void shouldRejectUpdateWhenAncestorChainContainsCycle() {
+        doReturn(null).when(menuService).getById(MENU_ID);
         MenuReq updateReq = req(MenuTypeEnum.MENU, "ComponentA");
         updateReq.setParentId(50L);
         MenuDO parent = menu(MenuTypeEnum.DIR);
@@ -265,6 +329,65 @@ class MenuServiceImplCreateUpdateTest {
 
         verify(menuMapper).selectById(5L);
         cacheUtilsMock.verify(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
+    }
+
+    @Test
+    void shouldRefreshAffectedRolesWhenMenuPermissionChanges() {
+        stubRepeatQueries(false);
+        ReflectionTestUtils.setField(menuService, "entityClass", MenuDO.class);
+        MenuDO oldMenu = menu(MenuTypeEnum.BUTTON);
+        oldMenu.setPermission("system:old");
+        oldMenu.setStatus(DisEnableStatusEnum.ENABLE);
+        doReturn(oldMenu).when(menuService).getById(MENU_ID);
+        MenuReq updateReq = req(MenuTypeEnum.BUTTON, null);
+        updateReq.setPermission("system:new");
+        updateReq.setStatus(DisEnableStatusEnum.ENABLE);
+        doReturn(Set.of(3L)).when(roleMenuService).listRoleIdByMenuIds(List.of(MENU_ID));
+        Map<Long, List<Long>> taskIdsByUser = Map.of(2L, List.of(21L));
+        doReturn(taskIdsByUser).when(roleService).scheduleRoleUserContextRefresh(3L);
+
+        menuService.update(updateReq, MENU_ID);
+
+        verify(roleMenuService).listRoleIdByMenuIds(List.of(MENU_ID));
+        verify(roleService).scheduleRoleUserContextRefresh(3L);
+        verify(roleService).refreshUserContexts(List.of(2L), null, taskIdsByUser);
+    }
+
+    @Test
+    void shouldRefreshAffectedRolesWhenMenuStatusChanges() {
+        stubRepeatQueries(false);
+        ReflectionTestUtils.setField(menuService, "entityClass", MenuDO.class);
+        MenuDO oldMenu = menu(MenuTypeEnum.MENU);
+        oldMenu.setStatus(DisEnableStatusEnum.ENABLE);
+        doReturn(oldMenu).when(menuService).getById(MENU_ID);
+        MenuReq updateReq = req(MenuTypeEnum.MENU, "ComponentA");
+        updateReq.setStatus(DisEnableStatusEnum.DISABLE);
+        doReturn(Set.of(3L)).when(roleMenuService).listRoleIdByMenuIds(List.of(MENU_ID));
+        Map<Long, List<Long>> taskIdsByUser = Map.of(2L, List.of(21L));
+        doReturn(taskIdsByUser).when(roleService).scheduleRoleUserContextRefresh(3L);
+
+        menuService.update(updateReq, MENU_ID);
+
+        verify(roleService).scheduleRoleUserContextRefresh(3L);
+        verify(roleService).refreshUserContexts(List.of(2L), null, taskIdsByUser);
+    }
+
+    @Test
+    void shouldSkipSessionRefreshWhenMenuPermissionUnchanged() {
+        stubRepeatQueries(false);
+        ReflectionTestUtils.setField(menuService, "entityClass", MenuDO.class);
+        MenuDO oldMenu = menu(MenuTypeEnum.MENU);
+        oldMenu.setPermission("system:list");
+        oldMenu.setStatus(DisEnableStatusEnum.ENABLE);
+        doReturn(oldMenu).when(menuService).getById(MENU_ID);
+        MenuReq updateReq = req(MenuTypeEnum.MENU, "ComponentA");
+        updateReq.setPermission("system:list");
+        updateReq.setStatus(DisEnableStatusEnum.ENABLE);
+
+        menuService.update(updateReq, MENU_ID);
+
+        verify(roleMenuService, never()).listRoleIdByMenuIds(any());
+        verify(roleService, never()).scheduleRoleUserContextRefresh(anyLong());
     }
 
     @Test

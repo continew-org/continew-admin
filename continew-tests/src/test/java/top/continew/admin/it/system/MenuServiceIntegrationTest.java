@@ -17,13 +17,13 @@
 package top.continew.admin.it.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.common.constant.CacheConstants;
@@ -157,24 +157,21 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
             MenuDO stale = menuService.getById(id);
             assertThat(stale.getTitleEn()).isEqualTo("Original");
             MenuReq req = new MenuReq();
-            req.setTitle(stale.getTitle());
+            req.setTitle("更新后双语菜单");
             req.setType(stale.getType());
             req.setParentId(stale.getParentId());
             req.setName(name);
             req.setSort(stale.getSort());
             req.setStatus(stale.getStatus());
-            req.setTitleEn("  New title  ");
-            MenuService targetMenuService = AopTestUtils.getTargetObject(menuService);
-            transactions.executeWithoutResult(status -> {
-                targetMenuService.update(req, id);
-                assertThat(targetMenuService.getById(id).getTitleEn()).isEqualTo("New title");
-                assertThat(CacheUtils.<String>get(CacheConstants.ROLE_MENU_KEY_PREFIX, key))
-                    .isEqualTo("warm");
-                status.setRollbackOnly();
-            });
-            assertThat(menuService.getById(id).getTitleEn()).isEqualTo("Original");
+            req.setTitleEn("x".repeat(101));
+            assertThatThrownBy(() -> menuService.update(req, id))
+                .isInstanceOf(RuntimeException.class);
+            MenuDO rolledBack = menuService.getById(id);
+            assertThat(rolledBack.getTitle()).isEqualTo(PROBE_MENU_TITLE_PREFIX + "双语菜单");
+            assertThat(rolledBack.getTitleEn()).isEqualTo("Original");
             assertThat(CacheUtils.<String>get(CacheConstants.ROLE_MENU_KEY_PREFIX, key))
                 .isEqualTo("warm");
+            req.setTitleEn("  New title  ");
             menuService.update(req, id);
             stale.setSort(8);
             menuService.updateById(stale);
@@ -183,6 +180,25 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
             menuService.update(req, id);
             assertThat(menuService.getById(id).getTitleEn()).isNull();
         });
+    }
+
+    @Test
+    void shouldRejectMenuUpdateInsideActiveTransaction() {
+        Long id =
+            insertProbeMenu("事务内更新", "ItActiveTx" + System.nanoTime(), 0L, MenuTypeEnum.MENU);
+        MenuReq req = new MenuReq();
+        req.setTitle("事务内更新");
+        req.setType(MenuTypeEnum.MENU);
+        req.setParentId(0L);
+        req.setSort(1);
+        req.setStatus(DisEnableStatusEnum.ENABLE);
+
+        assertThatThrownBy(() -> transactions.executeWithoutResult(
+            status -> menuService.update(req, id)))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("认证策略变更必须在数据库事务外发起");
+        assertThat(jdbcTemplate.queryForObject("SELECT title FROM sys_menu WHERE id = ?",
+            String.class, id)).isEqualTo(PROBE_MENU_TITLE_PREFIX + "事务内更新");
     }
 
     /**

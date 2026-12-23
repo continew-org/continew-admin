@@ -839,7 +839,11 @@ class RoleServiceImplUpdateContextTest {
         task.setRevokeRequired(2);
         when(sessionRefreshTaskManager.claimPending(100))
             .thenReturn(lease("claim-token", task));
-        when(sessionRefreshTaskManager.isClaimed(11L, "claim-token")).thenReturn(true);
+        AtomicBoolean claimChecked = new AtomicBoolean();
+        when(sessionRefreshTaskManager.isClaimed(11L, "claim-token")).thenAnswer(invocation -> {
+            claimChecked.set(true);
+            return true;
+        });
         AuthPolicyLock lock = mock(AuthPolicyLock.class);
         when(refreshSessionStore.lockUserPolicy(TARGET_USER_ID)).thenReturn(lock);
         try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
@@ -851,6 +855,22 @@ class RoleServiceImplUpdateContextTest {
                     ((Runnable) invocation.getArgument(1)).run();
                     return null;
                 });
+            AtomicBoolean kickoutDone = new AtomicBoolean();
+            AtomicBoolean revokeDone = new AtomicBoolean();
+            stpUtil.when(() -> StpUtil.kickout(TARGET_USER_ID)).thenAnswer(invocation -> {
+                assertTrue(claimChecked.get());
+                kickoutDone.set(true);
+                return null;
+            });
+            doAnswer(invocation -> {
+                assertTrue(kickoutDone.get());
+                revokeDone.set(true);
+                return null;
+            }).when(refreshTokenService).revokeByUser(TARGET_USER_ID);
+            doAnswer(invocation -> {
+                assertTrue(revokeDone.get());
+                return null;
+            }).when(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
 
             roleService.retryPendingSessionRefreshTasks();
 
@@ -861,7 +881,9 @@ class RoleServiceImplUpdateContextTest {
             order.verify(refreshTokenService).revokeByUser(TARGET_USER_ID);
             order.verify(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
             order.verify(lock).close();
-            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID));
+            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID), times(1));
+            assertTrue(kickoutDone.get());
+            assertTrue(revokeDone.get());
             verify(sessionRefreshTaskManager, never()).markCompensationRequired(anyCollection(),
                 anyString());
         }

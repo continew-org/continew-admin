@@ -28,6 +28,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.AbstractWrapper;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
@@ -159,6 +161,14 @@ class MenuRolePolicyLockTargetResolverTest {
             assertThat(resolver.resolve(new Object[] {List.of(10L)},
                 List.of(10L, 2L, 3L))).containsExactly(9L);
             assertThat(resolver.resolve(new Object[] {List.of(10L)}, List.of())).isEmpty();
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<Wrapper<RoleMenuDO>> wrapperCaptor =
+                ArgumentCaptor.forClass(Wrapper.class);
+            verify(roleMenuMapper, times(1)).selectList(wrapperCaptor.capture());
+            Wrapper<RoleMenuDO> wrapper = wrapperCaptor.getValue();
+            assertThat(wrapper.getSqlSegment()).contains("menu_id");
+            assertThat(((AbstractWrapper<?, ?, ?>) wrapper).getParamNameValuePairs().values())
+                .containsExactlyInAnyOrder(10L, 2L, 3L);
             verifyNoInteractions(menuMapper);
         }
     }
