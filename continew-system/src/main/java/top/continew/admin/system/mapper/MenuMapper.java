@@ -16,6 +16,7 @@
 
 package top.continew.admin.system.mapper;
 
+import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import org.apache.ibatis.annotations.Param;
 import top.continew.admin.system.model.dto.UserPermissionDTO;
 import top.continew.admin.system.model.entity.MenuDO;
@@ -65,5 +66,7 @@ public interface MenuMapper extends BaseMapper<MenuDO> {
      * @return 按自身到根节点顺序排列的菜单链（仅包含 id 与 parentId）
      * @since 5.0.0
      */
+    @InterceptorIgnore(tenantLine = "true", dataPermission = "true", blockAttack = "true",
+        illegalSql = "true")
     List<MenuDO> selectAncestorsById(@Param("menuId") Long menuId);
 }

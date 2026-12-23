@@ -19,9 +19,14 @@ package top.continew.admin.system.util;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.req.MenuReq;
+
+import java.util.stream.Stream;
 
 /**
  * 菜单权限变更判断工具测试
@@ -31,49 +36,31 @@ import top.continew.admin.system.model.req.MenuReq;
  */
 class MenuPermissionChangeUtilsTest {
 
-    @Test
-    void shouldTreatOmittedPermissionAndStatusAsUnchanged() {
-        MenuDO oldMenu = oldMenu("system:list", DisEnableStatusEnum.ENABLE);
+    @ParameterizedTest
+    @MethodSource("permissionAffectingCases")
+    void shouldDetectEffectivePermissionChange(String oldPermission,
+        DisEnableStatusEnum oldStatus,
+        String newPermission,
+        DisEnableStatusEnum newStatus,
+        boolean expected) {
+        MenuDO oldMenu = oldMenu(oldPermission, oldStatus);
         MenuReq req = new MenuReq();
+        req.setPermission(newPermission);
+        req.setStatus(newStatus);
 
-        assertThat(MenuPermissionChangeUtils.isPermissionAffecting(req, oldMenu)).isFalse();
+        assertThat(MenuPermissionChangeUtils.isPermissionAffecting(req, oldMenu))
+            .isEqualTo(expected);
     }
 
-    @Test
-    void shouldDetectPermissionChange() {
-        MenuDO oldMenu = oldMenu("system:list", DisEnableStatusEnum.ENABLE);
-        MenuReq req = new MenuReq();
-        req.setPermission("system:update");
-
-        assertThat(MenuPermissionChangeUtils.isPermissionAffecting(req, oldMenu)).isTrue();
-    }
-
-    @Test
-    void shouldDetectPermissionClear() {
-        MenuDO oldMenu = oldMenu("system:list", DisEnableStatusEnum.ENABLE);
-        MenuReq req = new MenuReq();
-        req.setPermission("");
-
-        assertThat(MenuPermissionChangeUtils.isPermissionAffecting(req, oldMenu)).isTrue();
-    }
-
-    @Test
-    void shouldDetectPermissionClearWhenOldPermissionIsNull() {
-        MenuDO oldMenu = oldMenu(null, DisEnableStatusEnum.ENABLE);
-        MenuReq req = new MenuReq();
-        req.setPermission("");
-
-        assertThat(MenuPermissionChangeUtils.isPermissionAffecting(req, oldMenu)).isTrue();
-    }
-
-    @Test
-    void shouldDetectStatusChange() {
-        MenuDO oldMenu = oldMenu("system:list", DisEnableStatusEnum.ENABLE);
-        MenuReq req = new MenuReq();
-        req.setPermission("system:list");
-        req.setStatus(DisEnableStatusEnum.DISABLE);
-
-        assertThat(MenuPermissionChangeUtils.isPermissionAffecting(req, oldMenu)).isTrue();
+    static Stream<Arguments> permissionAffectingCases() {
+        return Stream.of(
+            Arguments.of("system:list", DisEnableStatusEnum.ENABLE, null, null, false),
+            Arguments.of("system:list", DisEnableStatusEnum.DISABLE, "system:list", null, false),
+            Arguments.of("system:list", DisEnableStatusEnum.ENABLE, "system:update", null, true),
+            Arguments.of("system:list", DisEnableStatusEnum.ENABLE, "", null, true),
+            Arguments.of(null, DisEnableStatusEnum.ENABLE, "", null, true),
+            Arguments.of("system:list", DisEnableStatusEnum.ENABLE, "system:list",
+                DisEnableStatusEnum.DISABLE, true));
     }
 
     @Test

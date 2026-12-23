@@ -69,6 +69,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -87,6 +88,7 @@ public class MenuServiceImpl
     implements MenuService {
 
     private static final String MENU_PARENT_INVALID_MESSAGE = "system.menu.parentInvalid";
+    private static final int USER_CONTEXT_REFRESH_BATCH_SIZE = 500;
 
     private final TenantExtensionProperties tenantExtensionProperties;
     @Lazy
@@ -286,9 +288,19 @@ public class MenuServiceImpl
         if (CollUtil.isEmpty(taskIdsByUser)) {
             return;
         }
-        List<Long> userIds = List.copyOf(taskIdsByUser.keySet());
-        refreshActions.add(() -> TenantUtils.execute(tenantId,
-            () -> roleService.refreshUserContexts(userIds, tenantId, taskIdsByUser)));
+        List<Map.Entry<Long, List<Long>>> entries =
+            new ArrayList<>(taskIdsByUser.entrySet());
+        for (int start = 0; start < entries.size(); start += USER_CONTEXT_REFRESH_BATCH_SIZE) {
+            int end = Math.min(start + USER_CONTEXT_REFRESH_BATCH_SIZE, entries.size());
+            Map<Long, List<Long>> batchTasks = new LinkedHashMap<>();
+            for (int i = start; i < end; i++) {
+                Map.Entry<Long, List<Long>> entry = entries.get(i);
+                batchTasks.put(entry.getKey(), entry.getValue());
+            }
+            List<Long> batchUserIds = List.copyOf(batchTasks.keySet());
+            refreshActions.add(() -> TenantUtils.execute(tenantId,
+                () -> roleService.refreshUserContexts(batchUserIds, tenantId, batchTasks)));
+        }
     }
 
     private void evictRoleMenusAfterCommit() {
@@ -307,43 +319,64 @@ public class MenuServiceImpl
         if (GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
             return List.of();
         }
+        List<MenuDO> chain = this.loadAncestorChain(parentId);
+        List<Long> ancestorIds = new ArrayList<>();
+        ancestorIds.add(parentId);
+        checkNotSelf(id, parentId);
+        Set<Long> visited = new HashSet<>();
+        visited.add(parentId);
+        MenuDO last = collectAncestorChain(chain, id, visited, ancestorIds);
+        validateTerminalParent(last, id, visited);
+        return ancestorIds;
+    }
+
+    private List<MenuDO> loadAncestorChain(Long parentId) {
         List<MenuDO> chain = baseMapper.selectAncestorsById(parentId);
         AdminMessages.check(chain == null || chain.isEmpty(), "system.menu.parentUnavailable",
             parentId);
-        List<Long> ancestorIds = new ArrayList<>();
-        ancestorIds.add(parentId);
-        if (id != null) {
-            AdminMessages.check(ObjectUtil.equal(id, parentId), MENU_PARENT_INVALID_MESSAGE, id);
-        }
-        Set<Long> visited = new HashSet<>();
-        visited.add(parentId);
+        return chain;
+    }
+
+    private static MenuDO collectAncestorChain(List<MenuDO> chain,
+        Long id,
+        Set<Long> visited,
+        List<Long> ancestorIds) {
         MenuDO last = chain.get(0);
         for (int i = 1; i < chain.size(); i++) {
             MenuDO ancestor = chain.get(i);
-            if (ancestor == null || ancestor.getId() == null) {
+            if (!hasId(ancestor)) {
                 continue;
             }
             Long currentId = ancestor.getId();
-            if (id != null) {
-                AdminMessages.check(ObjectUtil.equal(id, currentId), MENU_PARENT_INVALID_MESSAGE,
-                    id);
-            }
+            checkNotSelf(id, currentId);
             AdminMessages.check(!visited.add(currentId), MENU_PARENT_INVALID_MESSAGE, id);
             ancestorIds.add(currentId);
             last = ancestor;
         }
-        if (last != null) {
-            Long currentId = last.getParentId();
-            if (currentId != null && !GlobalConstants.ROOT_PARENT_ID.equals(currentId)) {
-                if (id != null) {
-                    AdminMessages.check(ObjectUtil.equal(id, currentId),
-                        MENU_PARENT_INVALID_MESSAGE, id);
-                }
-                AdminMessages.check(visited.contains(currentId), MENU_PARENT_INVALID_MESSAGE, id);
-                throw AdminMessages.business("system.menu.parentUnavailable", currentId);
-            }
+        return last;
+    }
+
+    private static boolean hasId(MenuDO menu) {
+        return menu != null && menu.getId() != null;
+    }
+
+    private static void checkNotSelf(Long id, Long menuId) {
+        if (id != null) {
+            AdminMessages.check(ObjectUtil.equal(id, menuId), MENU_PARENT_INVALID_MESSAGE, id);
         }
-        return ancestorIds;
+    }
+
+    private static void validateTerminalParent(MenuDO last, Long id, Set<Long> visited) {
+        if (last == null) {
+            return;
+        }
+        Long currentId = last.getParentId();
+        if (currentId == null || GlobalConstants.ROOT_PARENT_ID.equals(currentId)) {
+            return;
+        }
+        checkNotSelf(id, currentId);
+        AdminMessages.check(visited.contains(currentId), MENU_PARENT_INVALID_MESSAGE, id);
+        throw AdminMessages.business("system.menu.parentUnavailable", currentId);
     }
 
     /**

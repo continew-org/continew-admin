@@ -113,31 +113,50 @@ public final class MenuCascadeUtils {
         if (chain == null || chain.isEmpty()) {
             return List.of();
         }
+        return collectAncestorIds(chain, menuId);
+    }
+
+    private static List<Long> collectAncestorIds(List<MenuDO> chain, Long menuId) {
         LinkedHashSet<Long> ancestors = new LinkedHashSet<>();
         Set<Long> visited = new HashSet<>();
         visited.add(menuId);
         MenuDO last = chain.get(0);
         for (int i = 1; i < chain.size(); i++) {
             MenuDO node = chain.get(i);
-            if (node == null || node.getId() == null) {
+            if (!hasId(node)) {
                 continue;
             }
-            if (!visited.add(node.getId())) {
-                throw new IllegalStateException("菜单层级存在循环引用，无法解析上级菜单");
-            }
-            ancestors.add(node.getId());
+            recordAncestor(node.getId(), visited, ancestors);
             last = node;
         }
-        if (last != null) {
-            Long parentId = last.getParentId();
-            if (parentId != null && !GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
-                if (!visited.add(parentId)) {
-                    throw new IllegalStateException("菜单层级存在循环引用，无法解析上级菜单");
-                }
-                ancestors.add(parentId);
-            }
-        }
+        appendTerminalAncestor(last, visited, ancestors);
         return List.copyOf(ancestors);
+    }
+
+    private static boolean hasId(MenuDO menu) {
+        return menu != null && menu.getId() != null;
+    }
+
+    private static void recordAncestor(Long menuId,
+        Set<Long> visited,
+        LinkedHashSet<Long> ancestors) {
+        if (!visited.add(menuId)) {
+            throw new IllegalStateException("菜单层级存在循环引用，无法解析上级菜单");
+        }
+        ancestors.add(menuId);
+    }
+
+    private static void appendTerminalAncestor(MenuDO last,
+        Set<Long> visited,
+        LinkedHashSet<Long> ancestors) {
+        if (last == null) {
+            return;
+        }
+        Long parentId = last.getParentId();
+        if (parentId == null || GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
+            return;
+        }
+        recordAncestor(parentId, visited, ancestors);
     }
 
     private static void checkNoCycle(Set<Long> menuIds, Map<Long, Long> parentById) {

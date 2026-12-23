@@ -393,8 +393,10 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
         Object originalMapper = ReflectionTestUtils.getField(targetManager, "baseMapper");
         try {
             ReflectionTestUtils.setField(targetManager, "baseMapper", interceptingMapper);
+            List<SessionRefreshTaskDO> leaseTasks = lease.tasks();
+            String leaseToken = lease.token();
             assertThatThrownBy(() -> sessionRefreshTaskManager.markCompensationRequired(
-                lease.tasks(), lease.token())).isInstanceOf(IllegalStateException.class)
+                leaseTasks, leaseToken)).isInstanceOf(IllegalStateException.class)
                 .hasMessage("会话刷新任务补偿阶段写入数量不一致");
         } finally {
             ReflectionTestUtils.setField(targetManager, "baseMapper", originalMapper);

@@ -47,32 +47,44 @@ public class MenuWritePolicyLockTargetResolver implements MenuPolicyLockTargetRe
         if (args == null || args.length == 0 || !(args[0] instanceof MenuReq req)) {
             throw new IllegalArgumentException("菜单策略锁参数无效");
         }
-        Long selfId = null;
-        if (args.length > 1) {
-            if (!(args[1] instanceof Long menuId)) {
-                throw new IllegalArgumentException("菜单策略锁参数无效");
-            }
-            selfId = menuId;
-        }
-        Long parentId = req.getParentId();
-        if (parentId == null && selfId != null) {
-            MenuDO existingMenu = menuMapper.selectById(selfId);
-            if (existingMenu != null) {
-                parentId = existingMenu.getParentId();
-            }
-        }
+        Long selfId = resolveSelfId(args);
+        Long parentId = resolveParentId(req, selfId);
         List<Long> menuIds = new ArrayList<>();
         addMenuId(menuIds, parentId);
-        if (parentId != null && !GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
-            try {
-                menuIds.addAll(MenuCascadeUtils.resolveAncestorMenuIds(menuMapper, parentId));
-            } catch (IllegalStateException e) {
-                throw AdminMessages.business("system.menu.parentInvalid",
-                    selfId != null ? selfId : parentId);
-            }
-        }
+        addAncestorMenuIds(menuIds, parentId, selfId);
         addMenuId(menuIds, selfId);
         return menuIds.stream().distinct().toList();
+    }
+
+    private static Long resolveSelfId(Object[] args) {
+        if (args.length <= 1) {
+            return null;
+        }
+        if (!(args[1] instanceof Long menuId)) {
+            throw new IllegalArgumentException("菜单策略锁参数无效");
+        }
+        return menuId;
+    }
+
+    private Long resolveParentId(MenuReq req, Long selfId) {
+        Long parentId = req.getParentId();
+        if (parentId != null || selfId == null) {
+            return parentId;
+        }
+        MenuDO existingMenu = menuMapper.selectById(selfId);
+        return existingMenu == null ? null : existingMenu.getParentId();
+    }
+
+    private void addAncestorMenuIds(List<Long> menuIds, Long parentId, Long selfId) {
+        if (parentId == null || GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
+            return;
+        }
+        try {
+            menuIds.addAll(MenuCascadeUtils.resolveAncestorMenuIds(menuMapper, parentId));
+        } catch (IllegalStateException e) {
+            throw AdminMessages.business("system.menu.parentInvalid",
+                selfId != null ? selfId : parentId);
+        }
     }
 
     private static void addMenuId(List<Long> menuIds, Long menuId) {

@@ -23,9 +23,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -72,6 +74,7 @@ import top.continew.starter.extension.tenant.util.TenantUtils;
 import jakarta.validation.Validator;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -428,6 +431,36 @@ class MenuServiceImplCreateUpdateTest {
         verify(roleService).scheduleRolesUserContextRefresh(Set.of(3L, 4L));
         verify(roleService, never()).scheduleRoleUserContextRefresh(anyLong());
         verify(roleService, times(1)).refreshUserContexts(List.of(2L), null, taskIdsByUser);
+    }
+
+    @Test
+    void shouldRefreshAffectedUsersInBoundedBatchesIsolatingFailures() {
+        stubRepeatQueries(false);
+        ReflectionTestUtils.setField(menuService, "entityClass", MenuDO.class);
+        MenuDO oldMenu = menu(MenuTypeEnum.BUTTON);
+        oldMenu.setPermission("system:old");
+        oldMenu.setStatus(DisEnableStatusEnum.ENABLE);
+        doReturn(oldMenu).when(menuService).getById(MENU_ID);
+        MenuReq updateReq = req(MenuTypeEnum.BUTTON, null);
+        updateReq.setPermission("system:new");
+        updateReq.setStatus(DisEnableStatusEnum.ENABLE);
+        doReturn(Set.of(3L)).when(roleMenuService).listRoleIdByMenuIds(List.of(MENU_ID));
+        Map<Long, List<Long>> taskIdsByUser = new LinkedHashMap<>();
+        for (long userId = 1; userId <= 501; userId++) {
+            taskIdsByUser.put(userId, List.of(1000L + userId));
+        }
+        doReturn(taskIdsByUser).when(roleService).scheduleRolesUserContextRefresh(Set.of(3L));
+        doThrow(new IllegalStateException("batch failed")).doNothing().when(roleService)
+            .refreshUserContexts(any(), any(), any());
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+            () -> menuService.update(updateReq, MENU_ID));
+
+        assertEquals("batch failed", exception.getMessage());
+        verify(roleService).refreshUserContexts(argThat(ids -> ids.size() == 500),
+            isNull(), argThat(tasks -> tasks.size() == 500 && tasks.containsKey(500L)));
+        verify(roleService).refreshUserContexts(List.of(501L), null,
+            Map.of(501L, List.of(1501L)));
     }
 
     @Test

@@ -35,6 +35,7 @@ import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.it.BaseIntegrationTest;
 import top.continew.admin.system.enums.MenuTypeEnum;
+import top.continew.admin.system.mapper.MenuMapper;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.req.MenuReq;
 import top.continew.admin.system.service.MenuService;
@@ -76,6 +77,9 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
+    private MenuMapper menuMapper;
+
+    @Autowired
     private TransactionTemplate transactions;
 
     @AfterEach
@@ -90,6 +94,21 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
     /**
      * 删除父菜单应级联逻辑删除全部子菜单，并失效 ROLE_MENU 缓存
      */
+    @Test
+    void shouldReadAncestorChainWithoutTenantInterceptorRewrite() {
+        Long parentId =
+            insertProbeMenu("祖先目录", "ItAncestorParent" + System.nanoTime(), 0L,
+                MenuTypeEnum.DIR);
+        Long childId =
+            insertProbeMenu("后代菜单", "ItAncestorChild" + System.nanoTime(), parentId,
+                MenuTypeEnum.MENU);
+
+        List<MenuDO> chain = menuMapper.selectAncestorsById(childId);
+
+        assertThat(chain).extracting(MenuDO::getId).containsExactly(childId, parentId);
+        assertThat(chain).extracting(MenuDO::getParentId).containsExactly(parentId, 0L);
+    }
+
     @Test
     void deleteShouldCascadeChildrenAndEvictCache() {
         Long parentId =
