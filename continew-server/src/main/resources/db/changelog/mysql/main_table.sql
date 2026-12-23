@@ -666,3 +666,10 @@ ALTER TABLE `sys_session_refresh_task`
     ADD COLUMN `task_type` varchar(16) NOT NULL DEFAULT 'REFRESH' COMMENT '任务类型' AFTER `user_id`,
     ADD COLUMN `next_retry_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '下次可重试时间' AFTER `retry_count`,
     ADD INDEX `idx_pending` (`deleted`, `next_retry_time`, `id`);
+
+-- changeset charles7c:session-refresh-task-claim-mysql
+-- comment 会话刷新补偿任务增加认领租约与撤销标记
+ALTER TABLE `sys_session_refresh_task`
+    ADD COLUMN `claim_token` varchar(64) DEFAULT NULL COMMENT '认领令牌' AFTER `next_retry_time`,
+    ADD COLUMN `claim_until` datetime DEFAULT NULL COMMENT '认领租约截止时间' AFTER `claim_token`,
+    ADD COLUMN `revoke_required` int NOT NULL DEFAULT 0 COMMENT '是否需要撤销刷新会话（0：否；1：是）' AFTER `claim_until`;

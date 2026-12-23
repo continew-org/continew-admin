@@ -956,3 +956,13 @@ ALTER TABLE "sys_session_refresh_task"
 COMMENT ON COLUMN "sys_session_refresh_task"."task_type" IS '任务类型';
 COMMENT ON COLUMN "sys_session_refresh_task"."next_retry_time" IS '下次可重试时间';
 CREATE INDEX IF NOT EXISTS "idx_session_refresh_task_pending" ON "sys_session_refresh_task" ("deleted", "next_retry_time", "id");
+
+-- changeset charles7c:session-refresh-task-claim-postgresql
+-- comment 会话刷新补偿任务增加认领租约与撤销标记
+ALTER TABLE "sys_session_refresh_task"
+    ADD COLUMN "claim_token" varchar(64) DEFAULT NULL,
+    ADD COLUMN "claim_until" timestamp DEFAULT NULL,
+    ADD COLUMN "revoke_required" int4 NOT NULL DEFAULT 0;
+COMMENT ON COLUMN "sys_session_refresh_task"."claim_token" IS '认领令牌';
+COMMENT ON COLUMN "sys_session_refresh_task"."claim_until" IS '认领租约截止时间';
+COMMENT ON COLUMN "sys_session_refresh_task"."revoke_required" IS '是否需要撤销刷新会话（0：否；1：是）';

@@ -26,6 +26,9 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.auth.adapter.MenuRolePolicyLockTargetResolver;
+import top.continew.admin.auth.adapter.NoAuthPolicyLockTargetResolver;
+import top.continew.admin.auth.support.AuthPolicyWriteLockWithRecheck;
 import top.continew.admin.common.api.tenant.PackageMenuApi;
 import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.base.service.BaseServiceImpl;
@@ -141,6 +144,8 @@ public class MenuServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @AuthPolicyWriteLockWithRecheck(value = NoAuthPolicyLockTargetResolver.class,
+        role = MenuRolePolicyLockTargetResolver.class)
     public void delete(List<Long> ids) {
         // 级联删除菜单（包含子菜单），并同步清理角色、套餐与这些菜单的授权关联；
         // 关联表无外键级联约束，不清理会残留指向已删除菜单的孤儿行

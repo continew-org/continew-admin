@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -227,7 +229,8 @@ class UserServiceImplUpdateContextTimingTest {
 
             userService.update(req, TARGET_USER_ID);
 
-            // 事务未提交时不写会话快照
+            // 事务未提交时不刷新会话上下文
+            verify(roleService, never()).refreshUserContexts(any(), any(), any());
             stpUtil.verify(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false), never());
         }
     }
@@ -276,47 +279,30 @@ class UserServiceImplUpdateContextTimingTest {
     }
 
     @Test
-    void shouldWriteSessionSnapshotAfterCommit() {
+    void shouldDelegateSessionRefreshAfterCommit() {
         UserDO oldUser = oldUser();
         LambdaQueryChainWrapper<UserDO> chain = mockChain(oldUser);
         when(userMapper.lambdaQuery()).thenReturn(chain);
         when(userMapper.selectList(any())).thenReturn(List.of(oldUser));
         when(userMapper.update(any(UserDO.class), any())).thenReturn(1);
         when(userRoleService.assignRolesToUser(any(), anyLong())).thenReturn(true);
-        UserDO refreshedUser = new UserDO();
-        refreshedUser.setId(TARGET_USER_ID);
-        refreshedUser.setDeptId(20L);
-        when(userMapper.selectById(TARGET_USER_ID)).thenReturn(refreshedUser);
-        RoleContext roleContext = new RoleContext(1L, "role_test", DataScopeEnum.SELF);
-        when(roleService.listByUserId(TARGET_USER_ID)).thenReturn(Set.of(roleContext));
-        when(roleService.listPermissionByUserId(TARGET_USER_ID))
-            .thenReturn(Set.of("system:user:list"));
         UserReq req = new UserReq();
         req.setUsername("user2");
         req.setStatus(DisEnableStatusEnum.ENABLE);
         req.setRoleIds(List.of(1L));
         TransactionSynchronizationManager.initSynchronization();
-        try (MockedStatic<StpUtil> stpUtil = stubOnlineTargetUser()) {
+        try (MockedStatic<StpUtil> ignored = stubOnlineTargetUser()) {
             UserContextHolder.setContext(context(CURRENT_USER_ID), false);
-            doAnswer(invocation -> {
-                UserContext written = invocation.getArgument(1);
-                assertEquals(Set.of(roleContext), written.getRoles());
-                assertEquals(Set.of("system:user:list"), written.getPermissions());
-                assertEquals(20L, written.getDeptId());
-                return null;
-            }).when(targetSession).set(SaSession.USER, targetContext);
 
             userService.update(req, TARGET_USER_ID);
 
+            verify(roleService, never()).refreshUserContexts(any(), any(), any());
             TransactionSynchronizationManager.getSynchronizations()
                 .forEach(TransactionSynchronization::afterCommit);
 
-            // 提交后写入快照，目标在线用户的角色、权限与部门随会话刷新
-            verify(targetSession).set(SaSession.USER, targetContext);
-            verify(sessionRefreshTaskManager).complete(List.of(101L));
-            assertEquals(Set.of(roleContext), targetContext.getRoles());
-            assertEquals(Set.of("system:user:list"), targetContext.getPermissions());
-            assertEquals(20L, targetContext.getDeptId());
+            // 提交后委托统一刷新流程，复用租约、重试与补偿逻辑
+            verify(roleService).refreshUserContexts(eq(List.of(TARGET_USER_ID)), isNull(),
+                eq(Map.of(TARGET_USER_ID, List.of(101L))));
         }
     }
 

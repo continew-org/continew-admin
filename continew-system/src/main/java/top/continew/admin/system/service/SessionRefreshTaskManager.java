@@ -17,8 +17,12 @@
 package top.continew.admin.system.service;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.lang.UUID;
+import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.system.enums.SessionRefreshTaskTypeEnum;
 import top.continew.admin.system.mapper.SessionRefreshTaskMapper;
@@ -44,6 +48,7 @@ public class SessionRefreshTaskManager {
 
     private static final long BASE_RETRY_DELAY_SECONDS = 30L;
     private static final long MAX_RETRY_DELAY_SECONDS = 300L;
+    private static final long CLAIM_LEASE_SECONDS = 300L;
 
     private final SessionRefreshTaskMapper baseMapper;
 
@@ -77,6 +82,7 @@ public class SessionRefreshTaskManager {
                 task.setTaskType(taskType);
                 task.setRetryCount(0);
                 task.setNextRetryTime(now);
+                task.setRevokeRequired(0);
                 baseMapper.insert(task);
                 taskIdsByUser.computeIfAbsent(userId, key -> new ArrayList<>())
                     .add(task.getId());
@@ -106,37 +112,168 @@ public class SessionRefreshTaskManager {
     }
 
     /**
-     * 标记指定任务完成
+     * 原子认领一批到期的待处理任务
+     *
+     * @param limit 最大认领数量
+     * @return 本次认领租约
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public ClaimLease claimPending(int limit) {
+        LocalDateTime currentTime = now();
+        List<SessionRefreshTaskDO> candidates = baseMapper.selectPending(currentTime, limit);
+        if (CollUtil.isEmpty(candidates)) {
+            return ClaimLease.empty();
+        }
+        return this.claimInternal(candidates.stream()
+            .map(SessionRefreshTaskDO::getId)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList(), currentTime);
+    }
+
+    /**
+     * 原子认领指定任务
      *
      * @param taskIds 任务 ID 集合
+     * @return 本次认领租约
      */
-    public void complete(Collection<Long> taskIds) {
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public ClaimLease claim(Collection<Long> taskIds) {
         if (CollUtil.isEmpty(taskIds)) {
+            return ClaimLease.empty();
+        }
+        List<Long> distinctIds =
+            taskIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinctIds.isEmpty()) {
+            return ClaimLease.empty();
+        }
+        return this.claimInternal(distinctIds, now());
+    }
+
+    private ClaimLease claimInternal(List<Long> taskIds, LocalDateTime currentTime) {
+        String claimToken = UUID.fastUUID().toString(true);
+        LocalDateTime claimUntil = currentTime.plusSeconds(CLAIM_LEASE_SECONDS);
+        baseMapper.claimTasks(taskIds, claimToken, claimUntil, currentTime);
+        List<SessionRefreshTaskDO> tasks =
+            baseMapper.selectClaimed(claimToken, currentTime);
+        if (CollUtil.isEmpty(tasks)) {
+            return ClaimLease.empty();
+        }
+        return new ClaimLease(claimToken, List.copyOf(tasks));
+    }
+
+    /**
+     * 校验任务是否仍由指定令牌持有
+     *
+     * @param taskId     任务 ID
+     * @param claimToken 认领令牌
+     * @return 是否仍持有
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public boolean isClaimed(Long taskId, String claimToken) {
+        if (taskId == null || StrUtil.isBlank(claimToken)) {
+            return false;
+        }
+        return baseMapper.countClaimed(taskId, claimToken, now()) > 0;
+    }
+
+    /**
+     * 标记指定任务完成
+     *
+     * @param taskIds    任务 ID 集合
+     * @param claimToken 认领令牌
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public void complete(Collection<Long> taskIds, String claimToken) {
+        if (CollUtil.isEmpty(taskIds) || StrUtil.isBlank(claimToken)) {
             return;
         }
         List<Long> distinctIds =
             taskIds.stream().filter(Objects::nonNull).distinct().toList();
         if (!distinctIds.isEmpty()) {
-            baseMapper.completePending(distinctIds);
+            baseMapper.completePending(distinctIds, claimToken);
         }
     }
 
     /**
      * 记录任务失败并计算下次重试时间
      *
-     * @param task 任务
+     * @param task           任务
+     * @param claimToken     认领令牌
+     * @param revokeRequired 是否需要撤销刷新会话
      */
-    public void recordFailure(SessionRefreshTaskDO task) {
-        if (task == null || task.getId() == null) {
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public void recordFailure(SessionRefreshTaskDO task,
+        String claimToken,
+        boolean revokeRequired) {
+        if (task == null || task.getId() == null || StrUtil.isBlank(claimToken)) {
             return;
         }
         int retryCount = task.getRetryCount() == null ? 0 : task.getRetryCount();
         long delaySeconds = Math.min(MAX_RETRY_DELAY_SECONDS,
             BASE_RETRY_DELAY_SECONDS << Math.min(retryCount, 4));
-        baseMapper.recordFailure(task.getId(), now().plusSeconds(delaySeconds));
+        baseMapper.recordFailure(task.getId(), claimToken, now().plusSeconds(delaySeconds),
+            revokeRequired ? 1 : 0);
     }
 
     private static LocalDateTime now() {
         return LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).withNano(0);
+    }
+
+    /**
+     * 任务认领租约
+     *
+     * @param token 认领令牌
+     * @param tasks 本次认领到的任务
+     */
+    public record ClaimLease(String token, List<SessionRefreshTaskDO> tasks) {
+
+        public static ClaimLease empty() {
+            return new ClaimLease(null, List.of());
+        }
+
+        public boolean isEmpty() {
+            return tasks == null || tasks.isEmpty();
+        }
+
+        /**
+         * 获取本次认领的全部任务 ID
+         *
+         * @return 任务 ID 列表
+         */
+        public List<Long> taskIds() {
+            return isEmpty()
+                ? List.of()
+                : tasks.stream()
+                    .map(SessionRefreshTaskDO::getId)
+                    .filter(Objects::nonNull)
+                    .toList();
+        }
+
+        /**
+         * 获取指定用户本次认领的任务 ID
+         *
+         * @param userId 用户 ID
+         * @return 任务 ID 列表
+         */
+        public List<Long> taskIdsForUser(Long userId) {
+            return tasksForUser(userId).stream()
+                .map(SessionRefreshTaskDO::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        }
+
+        /**
+         * 获取指定用户本次认领的任务
+         *
+         * @param userId 用户 ID
+         * @return 任务列表
+         */
+        public List<SessionRefreshTaskDO> tasksForUser(Long userId) {
+            if (isEmpty() || userId == null) {
+                return List.of();
+            }
+            return tasks.stream().filter(task -> userId.equals(task.getUserId())).toList();
+        }
     }
 }

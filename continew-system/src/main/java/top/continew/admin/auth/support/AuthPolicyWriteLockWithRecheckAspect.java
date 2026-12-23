@@ -108,7 +108,24 @@ public class AuthPolicyWriteLockWithRecheckAspect {
                 Set<AuthPolicyLockTarget> lockedTargets = new HashSet<>(targets);
                 if (lockedRoleIds.containsAll(currentRoleIds) && lockedTargets
                     .containsAll(current)) {
-                    return joinPoint.proceed();
+                    AuthPolicyWriteLockContext.set(targets);
+                    try {
+                        return joinPoint.proceed();
+                    } catch (AuthPolicyWriteLockContext.AuthPolicyWriteLockTargetChangedException e) {
+                        this.release(policyLocks);
+                        policyLocks = List.of();
+                        this.release(roleLocks);
+                        roleLocks = List.of();
+                        if (attempt == MAX_ATTEMPTS - 1) {
+                            throw RefreshTokenException
+                                .tooManyRequests("认证策略目标持续变化，请稍后重试");
+                        }
+                        roleIds = normalizeRoleIds(roleResolver.resolve(args));
+                        targets = normalize(resolver.resolve(args));
+                        continue;
+                    } finally {
+                        AuthPolicyWriteLockContext.clear();
+                    }
                 }
                 this.release(policyLocks);
                 policyLocks = List.of();

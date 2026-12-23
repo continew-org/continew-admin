@@ -53,6 +53,7 @@ import top.continew.admin.system.mapper.user.UserSocialMapper;
 import top.continew.admin.system.model.entity.DeptDO;
 import top.continew.admin.system.model.entity.FileDO;
 import top.continew.admin.system.model.entity.RoleDO;
+import top.continew.admin.system.model.entity.SessionRefreshTaskDO;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.RoleMenuService;
@@ -177,8 +178,26 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
         for (Long userId : userIds) {
             List<Long> taskIds = taskIdsByUser.getOrDefault(userId, List.of());
             kickoutActions.add(() -> {
-                StpUtil.kickout(userId);
-                sessionRefreshTaskManager.complete(taskIds);
+                SessionRefreshTaskManager.ClaimLease lease =
+                    sessionRefreshTaskManager.claim(taskIds);
+                if (lease == null || lease.isEmpty()) {
+                    return;
+                }
+                try {
+                    StpUtil.kickout(userId);
+                    sessionRefreshTaskManager.complete(lease.taskIds(), lease.token());
+                } catch (RuntimeException e) {
+                    try {
+                        for (SessionRefreshTaskDO task : lease.tasks()) {
+                            sessionRefreshTaskManager.recordFailure(task, lease.token(), false);
+                        }
+                    } catch (RuntimeException recordFailure) {
+                        if (recordFailure != e) {
+                            e.addSuppressed(recordFailure);
+                        }
+                    }
+                    throw e;
+                }
             });
         }
         TransactionUtils.afterCommitEach(kickoutActions);

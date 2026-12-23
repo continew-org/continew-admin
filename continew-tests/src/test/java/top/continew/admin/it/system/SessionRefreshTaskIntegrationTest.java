@@ -25,7 +25,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.common.constant.GlobalConstants;
@@ -74,7 +73,6 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    @Transactional
     void shouldPersistRetryAndCompletePendingTask() {
         Map<Long, List<Long>> taskIdsByUser = scheduleInDefaultTenant(
             Arrays.asList(probeUserId, probeUserId, null));
@@ -93,13 +91,17 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
         assertThat(task.getNextRetryTime()).isNotNull();
         assertThat(task.getCreateTime()).isNotNull();
 
-        sessionRefreshTaskManager.recordFailure(task);
+        SessionRefreshTaskManager.ClaimLease firstLease =
+            sessionRefreshTaskManager.claim(List.of(task.getId()));
+        assertThat(firstLease.taskIds()).containsExactly(task.getId());
+        sessionRefreshTaskManager.recordFailure(task, firstLease.token(), false);
         Integer retryCount = jdbcTemplate.queryForObject(
             "SELECT retry_count FROM sys_session_refresh_task WHERE id = ?", Integer.class,
             task.getId());
         assertThat(retryCount).isEqualTo(1);
         assertThat(sessionRefreshTaskManager.listPending(1000))
             .noneMatch(item -> task.getId().equals(item.getId()));
+        assertThat(sessionRefreshTaskManager.claim(List.of(task.getId())).isEmpty()).isTrue();
 
         sessionRefreshTaskMapper.update(null, Wrappers.<SessionRefreshTaskDO>lambdaUpdate()
             .set(SessionRefreshTaskDO::getNextRetryTime,
@@ -108,7 +110,10 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
         assertThat(sessionRefreshTaskManager.listPending(1000))
             .extracting(SessionRefreshTaskDO::getId).contains(task.getId());
 
-        sessionRefreshTaskManager.complete(List.of(task.getId()));
+        SessionRefreshTaskManager.ClaimLease secondLease =
+            sessionRefreshTaskManager.claim(List.of(task.getId()));
+        assertThat(secondLease.taskIds()).containsExactly(task.getId());
+        sessionRefreshTaskManager.complete(List.of(task.getId()), secondLease.token());
         Long deleted = jdbcTemplate.queryForObject(
             "SELECT deleted FROM sys_session_refresh_task WHERE id = ?", Long.class, task.getId());
         assertThat(deleted).isEqualTo(task.getId());
@@ -117,7 +122,6 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    @Transactional
     void shouldCompleteOnlyGivenTaskIdsWithoutClearingNewerTasksForSameUser() {
         List<Long> firstTaskIds = scheduleInDefaultTenant(List.of(probeUserId))
             .get(probeUserId);
@@ -127,7 +131,10 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
         assertThat(secondTaskIds).hasSize(1);
         assertThat(firstTaskIds).doesNotContainAnyElementsOf(secondTaskIds);
 
-        sessionRefreshTaskManager.complete(firstTaskIds);
+        SessionRefreshTaskManager.ClaimLease lease =
+            sessionRefreshTaskManager.claim(firstTaskIds);
+        assertThat(lease.taskIds()).containsExactlyElementsOf(firstTaskIds);
+        sessionRefreshTaskManager.complete(firstTaskIds, lease.token());
 
         List<Long> pendingIds = sessionRefreshTaskManager.listPending(1000).stream()
             .filter(task -> probeUserId.equals(task.getUserId()))
@@ -141,6 +148,49 @@ class SessionRefreshTaskIntegrationTest extends BaseIntegrationTest {
         TenantUtils.execute(DEFAULT_TENANT_ID,
             () -> result.set(sessionRefreshTaskManager.schedule(userIds, DEFAULT_TENANT_ID)));
         return result.get();
+    }
+
+    @Test
+    void shouldReclaimExpiredLeaseAndRejectStaleToken() {
+        Long taskId = scheduleInDefaultTenant(List.of(probeUserId)).get(probeUserId).get(0);
+        SessionRefreshTaskManager.ClaimLease firstLease =
+            sessionRefreshTaskManager.claim(List.of(taskId));
+        assertThat(firstLease.taskIds()).containsExactly(taskId);
+        assertThat(sessionRefreshTaskManager.claim(List.of(taskId)).isEmpty()).isTrue();
+
+        jdbcTemplate.update(
+            "UPDATE sys_session_refresh_task SET claim_until = ? WHERE id = ?",
+            LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).minusMinutes(1), taskId);
+        SessionRefreshTaskManager.ClaimLease secondLease =
+            sessionRefreshTaskManager.claim(List.of(taskId));
+        assertThat(secondLease.taskIds()).containsExactly(taskId);
+        assertThat(secondLease.token()).isNotEqualTo(firstLease.token());
+
+        SessionRefreshTaskDO task = sessionRefreshTaskMapper.selectById(taskId);
+        sessionRefreshTaskManager.complete(List.of(taskId), firstLease.token());
+        Long staleDeleted = jdbcTemplate.queryForObject(
+            "SELECT deleted FROM sys_session_refresh_task WHERE id = ?", Long.class, taskId);
+        assertThat(staleDeleted).isZero();
+
+        sessionRefreshTaskManager.recordFailure(task, secondLease.token(), true);
+        Map<String, Object> failureState = jdbcTemplate.queryForMap(
+            "SELECT retry_count, revoke_required, claim_token FROM sys_session_refresh_task WHERE id = ?",
+            taskId);
+        assertThat(failureState.get("retry_count")).isEqualTo(1);
+        assertThat(failureState.get("revoke_required")).isEqualTo(1);
+        assertThat(failureState.get("claim_token")).isNull();
+
+        jdbcTemplate.update(
+            "UPDATE sys_session_refresh_task SET next_retry_time = ? WHERE id = ?",
+            LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).minusMinutes(1), taskId);
+        SessionRefreshTaskManager.ClaimLease revokeLease =
+            sessionRefreshTaskManager.claim(List.of(taskId));
+        SessionRefreshTaskDO claimed = sessionRefreshTaskMapper.selectById(taskId);
+        assertThat(claimed.getRevokeRequired()).isEqualTo(1);
+        sessionRefreshTaskManager.complete(List.of(taskId), revokeLease.token());
+        Long deleted = jdbcTemplate.queryForObject(
+            "SELECT deleted FROM sys_session_refresh_task WHERE id = ?", Long.class, taskId);
+        assertThat(deleted).isEqualTo(taskId);
     }
 
     @Test

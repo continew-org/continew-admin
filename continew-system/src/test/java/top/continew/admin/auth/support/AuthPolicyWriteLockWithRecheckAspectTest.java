@@ -201,6 +201,35 @@ class AuthPolicyWriteLockWithRecheckAspectTest {
     }
 
     @Test
+    void shouldReleaseAndRetryWhenLockedContextRejectsNewTarget() throws Throwable {
+        AuthPolicyLock lock1 = mock(AuthPolicyLock.class);
+        AuthPolicyLock lock1Retry = mock(AuthPolicyLock.class);
+        AuthPolicyLock lock2 = mock(AuthPolicyLock.class);
+        when(refreshSessionStore.lockUserPolicy(1L)).thenReturn(lock1, lock1Retry);
+        when(refreshSessionStore.lockUserPolicy(2L)).thenReturn(lock2);
+        AuthPolicyLockTarget user1 = AuthPolicyLockTarget.user(1L);
+        AuthPolicyLockTarget user2 = AuthPolicyLockTarget.user(2L);
+        when(resolver.resolve(args)).thenReturn(List.of(user1), List.of(user1),
+            List.of(user1, user2), List.of(user1, user2));
+        when(joinPoint.proceed()).thenAnswer(invocation -> {
+            AuthPolicyWriteLockContext.requireUsersLocked(List.of(2L));
+            return "retry";
+        }).thenReturn("ok");
+
+        Object result = aspect.execute(joinPoint);
+
+        assertThat(result).isEqualTo("ok");
+        InOrder order = inOrder(lock1, refreshSessionStore, lock1Retry, lock2, joinPoint);
+        order.verify(lock1).close();
+        order.verify(refreshSessionStore).lockUserPolicy(1L);
+        order.verify(refreshSessionStore).lockUserPolicy(2L);
+        order.verify(joinPoint).proceed();
+        order.verify(lock2).close();
+        order.verify(lock1Retry).close();
+        AuthPolicyWriteLockContext.requireUsersLocked(List.of(999L));
+    }
+
+    @Test
     void shouldAcquireRoleLocksBeforePolicyLocksAndReleaseInReverseOrder() throws Throwable {
         useTargetMethod("updateWithRole");
         AuthPolicyLock roleLock3 = mock(AuthPolicyLock.class);

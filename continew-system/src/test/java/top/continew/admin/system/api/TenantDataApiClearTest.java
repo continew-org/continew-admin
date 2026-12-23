@@ -49,6 +49,7 @@ import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.mapper.user.UserPasswordHistoryMapper;
 import top.continew.admin.system.mapper.user.UserSocialMapper;
+import top.continew.admin.system.model.entity.SessionRefreshTaskDO;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.SessionRefreshTaskManager;
@@ -89,6 +90,12 @@ class TenantDataApiClearTest {
             SessionRefreshTaskManager.class);
         when(sessionRefreshTaskManager.scheduleInvalidate(List.of(1L, 2L), 0L))
             .thenReturn(Map.of(1L, List.of(11L), 2L, List.of(12L)));
+        SessionRefreshTaskDO task1 = task(11L, 1L);
+        SessionRefreshTaskDO task2 = task(12L, 2L);
+        when(sessionRefreshTaskManager.claim(List.of(11L)))
+            .thenReturn(new SessionRefreshTaskManager.ClaimLease("token-1", List.of(task1)));
+        when(sessionRefreshTaskManager.claim(List.of(12L)))
+            .thenReturn(new SessionRefreshTaskManager.ClaimLease("token-2", List.of(task2)));
 
         TenantDataApiForSystemImpl api = new TenantDataApiForSystemImpl(
             mock(PackageMenuApi.class), mock(TenantApi.class), mock(UserRoleService.class),
@@ -118,8 +125,8 @@ class TenantDataApiClearTest {
 
             stpUtil.verify(() -> StpUtil.kickout(1L));
             stpUtil.verify(() -> StpUtil.kickout(2L));
-            verify(sessionRefreshTaskManager).complete(List.of(11L));
-            verify(sessionRefreshTaskManager).complete(List.of(12L));
+            verify(sessionRefreshTaskManager).complete(List.of(11L), "token-1");
+            verify(sessionRefreshTaskManager).complete(List.of(12L), "token-2");
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
@@ -144,6 +151,12 @@ class TenantDataApiClearTest {
             SessionRefreshTaskManager.class);
         when(sessionRefreshTaskManager.scheduleInvalidate(List.of(1L, 2L), 0L))
             .thenReturn(Map.of(1L, List.of(11L), 2L, List.of(12L)));
+        SessionRefreshTaskDO task1 = task(11L, 1L);
+        SessionRefreshTaskDO task2 = task(12L, 2L);
+        when(sessionRefreshTaskManager.claim(List.of(11L)))
+            .thenReturn(new SessionRefreshTaskManager.ClaimLease("token-1", List.of(task1)));
+        when(sessionRefreshTaskManager.claim(List.of(12L)))
+            .thenReturn(new SessionRefreshTaskManager.ClaimLease("token-2", List.of(task2)));
         TenantDataApiForSystemImpl api = new TenantDataApiForSystemImpl(
             mock(PackageMenuApi.class), mock(TenantApi.class), mock(UserRoleService.class),
             fileService, mock(RoleMenuService.class), mock(DeptMapper.class),
@@ -169,11 +182,19 @@ class TenantDataApiClearTest {
 
             assertSame(kickoutFailure, thrown);
             stpUtil.verify(() -> StpUtil.kickout(2L));
-            verify(sessionRefreshTaskManager, never()).complete(List.of(11L));
-            verify(sessionRefreshTaskManager).complete(List.of(12L));
+            verify(sessionRefreshTaskManager, never()).complete(List.of(11L), "token-1");
+            verify(sessionRefreshTaskManager).complete(List.of(12L), "token-2");
+            verify(sessionRefreshTaskManager).recordFailure(task1, "token-1", false);
             verify(sessionInvalidationService).invalidateTenant(0L);
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
+    }
+
+    private static SessionRefreshTaskDO task(Long id, Long userId) {
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(id);
+        task.setUserId(userId);
+        return task;
     }
 }

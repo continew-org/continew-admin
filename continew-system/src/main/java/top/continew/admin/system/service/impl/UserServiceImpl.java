@@ -59,6 +59,7 @@ import top.continew.admin.auth.adapter.UserImportPolicyLockTargetResolver;
 import top.continew.admin.auth.adapter.UserImportRolePolicyLockTargetResolver;
 import top.continew.admin.auth.adapter.UserRoleChangePolicyLockTargetResolver;
 import top.continew.admin.auth.service.OnlineUserService;
+import top.continew.admin.auth.support.AuthPolicyWriteLockContext;
 import top.continew.admin.auth.support.AuthPolicyWriteLockWithRecheck;
 import top.continew.admin.auth.support.UserContextLock;
 import top.continew.admin.common.base.service.BaseServiceImpl;
@@ -394,8 +395,10 @@ public class UserServiceImpl
         }
         // 角色或部门有变更时同步在线用户上下文，旧令牌下一次请求即按新范围过滤
         if (isSaveUserRoleSuccess || deptChanged) {
+            Long currentTenantId = TenantContextHolder.getTenantId();
             Map<Long, List<Long>> taskIdsByUser = this.scheduleContextRefresh(List.of(id));
-            TransactionUtils.afterCommit(() -> this.refreshScheduledContexts(taskIdsByUser));
+            TransactionUtils.afterCommit(() -> roleService.refreshUserContexts(List.of(id),
+                currentTenantId, taskIdsByUser));
         }
     }
 
@@ -619,17 +622,22 @@ public class UserServiceImpl
         }
         deptService.checkManageableDepts(targetDeptIds, DataResourceConstants.USER);
         this.checkAssignRolePermission(insertRoleIds, Collections.emptyList());
+        AuthPolicyWriteLockContext.requireUsersLocked(usersToUpdate.stream()
+            .map(UserDO::getId)
+            .toList());
         doImportUser(usersToInsert, usersToUpdate, userRoles);
         // 角色变更后刷新在线用户上下文，完成后恢复当前操作人的上下文；须等事务提交，
         // 否则导入后续步骤失败回滚时，会话里会残留未落库的角色权限
         if (CollUtil.isNotEmpty(usersToUpdate)) {
             List<Long> updatedUserIds =
                 usersToUpdate.stream().map(UserDO::getId).distinct().toList();
+            Long currentTenantId = TenantContextHolder.getTenantId();
             Map<Long, List<Long>> taskIdsByUser = this.scheduleContextRefresh(updatedUserIds);
             TransactionUtils.afterCommit(() -> {
                 UserContext currentContext = UserContextHolder.getContext();
                 try {
-                    this.refreshScheduledContexts(taskIdsByUser);
+                    roleService.refreshUserContexts(updatedUserIds, currentTenantId,
+                        taskIdsByUser);
                 } finally {
                     UserContextHolder.setContext(currentContext, false);
                 }
@@ -665,8 +673,10 @@ public class UserServiceImpl
         // 保存用户和角色关联
         userRoleService.assignRolesToUser(roleIds, id);
         // 角色变更须在事务提交后写入会话，回滚时不能留下新角色权限
+        Long currentTenantId = TenantContextHolder.getTenantId();
         Map<Long, List<Long>> taskIdsByUser = this.scheduleContextRefresh(List.of(id));
-        TransactionUtils.afterCommit(() -> this.refreshScheduledContexts(taskIdsByUser));
+        TransactionUtils.afterCommit(() -> roleService.refreshUserContexts(List.of(id),
+            currentTenantId, taskIdsByUser));
     }
 
     @Override
@@ -1312,37 +1322,6 @@ public class UserServiceImpl
         Map<Long, List<Long>> taskIdsByUser =
             sessionRefreshTaskManager.schedule(userIds, TenantContextHolder.getTenantId());
         return taskIdsByUser == null ? Map.of() : taskIdsByUser;
-    }
-
-    private void refreshScheduledContexts(Map<Long, List<Long>> taskIdsByUser) {
-        if (CollUtil.isEmpty(taskIdsByUser)) {
-            return;
-        }
-        RuntimeException aggregateFailure = null;
-        for (Map.Entry<Long, List<Long>> entry : taskIdsByUser.entrySet()) {
-            Long userId = entry.getKey();
-            try {
-                this.updateContext(userId);
-                this.completeContextRefreshTasks(entry.getValue());
-            } catch (RuntimeException e) {
-                log.error("刷新用户在线会话上下文失败，用户 ID：{}", userId, e);
-                aggregateFailure = mergeFailure(aggregateFailure, e);
-            }
-        }
-        if (aggregateFailure != null) {
-            throw aggregateFailure;
-        }
-    }
-
-    private void completeContextRefreshTasks(Collection<Long> taskIds) {
-        if (CollUtil.isEmpty(taskIds)) {
-            return;
-        }
-        try {
-            sessionRefreshTaskManager.complete(taskIds);
-        } catch (RuntimeException e) {
-            log.warn("标记会话刷新补偿任务完成失败，任务 ID：{}", taskIds, e);
-        }
     }
 
     private static RuntimeException mergeFailure(RuntimeException aggregateFailure,

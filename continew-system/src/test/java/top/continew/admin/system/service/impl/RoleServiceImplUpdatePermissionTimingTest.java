@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -52,6 +53,7 @@ import top.continew.admin.system.mapper.data.RoleDataRuleMapper;
 import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.entity.RoleDO;
+import top.continew.admin.system.model.entity.SessionRefreshTaskDO;
 import top.continew.admin.system.model.req.RolePermissionUpdateReq;
 import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleDeptService;
@@ -131,6 +133,11 @@ class RoleServiceImplUpdatePermissionTimingTest {
             .thenAnswer(invocation -> List.copyOf((Collection<Long>) invocation.getArgument(0)));
         when(sessionRefreshTaskManager.schedule(anyCollection(), any()))
             .thenReturn(Map.of(TARGET_USER_ID, List.of(101L)));
+        SessionRefreshTaskDO refreshTask = new SessionRefreshTaskDO();
+        refreshTask.setId(101L);
+        refreshTask.setUserId(TARGET_USER_ID);
+        when(sessionRefreshTaskManager.claim(List.of(101L))).thenReturn(
+            new SessionRefreshTaskManager.ClaimLease("claim-token", List.of(refreshTask)));
         RoleDO role = new RoleDO();
         role.setId(ROLE_ID);
         role.setName("测试角色");
@@ -183,7 +190,7 @@ class RoleServiceImplUpdatePermissionTimingTest {
 
             // 事务未提交时不写会话快照，也不提前失效角色菜单缓存；回滚则不执行提交后动作
             verify(sessionRefreshTaskManager).schedule(List.of(TARGET_USER_ID), null);
-            verify(sessionRefreshTaskManager, never()).complete(anyCollection());
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
             stpUtil.verify(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false), never());
             cacheUtilsMock.verifyNoInteractions();
         }
@@ -204,6 +211,7 @@ class RoleServiceImplUpdatePermissionTimingTest {
                 .verify(() -> CacheUtils.evict(CacheConstants.ROLE_MENU_KEY_PREFIX, ROLE_ID));
             assertEquals(Set.of(), targetContext.getRoles());
             assertEquals(Set.of(), targetContext.getPermissions());
+            verify(sessionRefreshTaskManager).complete(List.of(101L), "claim-token");
         }
     }
 
@@ -241,7 +249,7 @@ class RoleServiceImplUpdatePermissionTimingTest {
             assertEquals(Set.of(ROLE_ID), targetContext.getRoles().stream().map(r -> r.getId())
                 .collect(Collectors.toSet()));
             assertEquals(Set.of("system:user:list"), targetContext.getPermissions());
-            verify(sessionRefreshTaskManager).complete(List.of(101L));
+            verify(sessionRefreshTaskManager).complete(List.of(101L), "claim-token");
         }
     }
 
@@ -265,7 +273,7 @@ class RoleServiceImplUpdatePermissionTimingTest {
             assertSame(refreshFailure, thrown.getSuppressed()[0]);
             stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID));
             verify(refreshTokenService).revokeByUser(TARGET_USER_ID);
-            verify(sessionRefreshTaskManager).complete(List.of(101L));
+            verify(sessionRefreshTaskManager).complete(List.of(101L), "claim-token");
         }
     }
 

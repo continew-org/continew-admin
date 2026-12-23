@@ -61,4 +61,19 @@ public class SessionRefreshTaskDO extends BaseDO {
      * 下次可重试时间
      */
     private LocalDateTime nextRetryTime;
+
+    /**
+     * 认领令牌
+     */
+    private String claimToken;
+
+    /**
+     * 认领租约截止时间
+     */
+    private LocalDateTime claimUntil;
+
+    /**
+     * 是否需要撤销刷新会话（0：否；1：是）
+     */
+    private Integer revokeRequired;
 }

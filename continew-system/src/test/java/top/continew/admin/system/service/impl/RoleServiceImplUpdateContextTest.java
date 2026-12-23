@@ -22,8 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -340,7 +342,7 @@ class RoleServiceImplUpdateContextTest {
             verify(session2, never()).set(any(), any());
             stpUtil.verify(() -> StpUtil.kickout(2L));
             verify(refreshTokenService).revokeByUser(2L);
-            verify(sessionRefreshTaskManager, never()).complete(anyCollection());
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
         }
     }
 
@@ -419,7 +421,7 @@ class RoleServiceImplUpdateContextTest {
                 () -> roleService.updateUserContext(ROLE_ID));
 
             assertSame(refreshFailure, thrown);
-            verify(sessionRefreshTaskManager, never()).complete(anyCollection());
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
         }
     }
 
@@ -429,7 +431,8 @@ class RoleServiceImplUpdateContextTest {
         task.setId(11L);
         task.setTenantId(3L);
         task.setUserId(TARGET_USER_ID);
-        when(sessionRefreshTaskManager.listPending(100)).thenReturn(List.of(task));
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", task));
         UserContext targetContext = context(TARGET_USER_ID);
         targetContext.setTenantId(3L);
         SaSession targetSession = sessionOf(targetContext);
@@ -460,9 +463,9 @@ class RoleServiceImplUpdateContextTest {
             assertThat(observedTenantId.get()).isEqualTo(3L);
             verify(targetSession).set(SaSession.USER, targetContext);
             assertThat(targetContext.getDeptId()).isEqualTo(30L);
-            verify(sessionRefreshTaskManager).complete(List.of(11L));
+            verify(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
             verify(sessionRefreshTaskManager, never())
-                .recordFailure(any(SessionRefreshTaskDO.class));
+                .recordFailure(any(SessionRefreshTaskDO.class), anyString(), anyBoolean());
         }
     }
 
@@ -476,7 +479,8 @@ class RoleServiceImplUpdateContextTest {
         second.setId(12L);
         second.setTenantId(3L);
         second.setUserId(4L);
-        when(sessionRefreshTaskManager.listPending(100)).thenReturn(List.of(first, second));
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", first, second));
         UserContext context2 = context(2L);
         context2.setTenantId(3L);
         UserContext context4 = context(4L);
@@ -502,9 +506,9 @@ class RoleServiceImplUpdateContextTest {
 
             roleService.retryPendingSessionRefreshTasks();
 
-            verify(sessionRefreshTaskManager).recordFailure(first);
+            verify(sessionRefreshTaskManager).recordFailure(first, "claim-token", true);
             verify(session4).set(SaSession.USER, context4);
-            verify(sessionRefreshTaskManager).complete(List.of(12L));
+            verify(sessionRefreshTaskManager).complete(List.of(12L), "claim-token");
         }
     }
 
@@ -515,9 +519,9 @@ class RoleServiceImplUpdateContextTest {
         task.setTenantId(3L);
         task.setUserId(TARGET_USER_ID);
         task.setTaskType(SessionRefreshTaskTypeEnum.INVALIDATE);
-        when(sessionRefreshTaskManager.listPending(100)).thenReturn(List.of(task));
-        when(userMapper.selectIdsByIdsAndTenantId(List.of(TARGET_USER_ID), 3L))
-            .thenReturn(List.of());
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", task));
+        when(sessionRefreshTaskManager.isClaimed(11L, "claim-token")).thenReturn(true);
         try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
             MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
             tenantUtils.when(() -> {
@@ -532,9 +536,37 @@ class RoleServiceImplUpdateContextTest {
 
             stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID));
             verify(refreshTokenService).revokeByUser(TARGET_USER_ID);
-            verify(sessionRefreshTaskManager).complete(List.of(11L));
+            verify(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
             verify(sessionRefreshTaskManager, never())
-                .recordFailure(any(SessionRefreshTaskDO.class));
+                .recordFailure(any(SessionRefreshTaskDO.class), anyString(), anyBoolean());
+        }
+    }
+
+    @Test
+    void shouldSkipInvalidateWhenTaskLeaseWasStolen() {
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(11L);
+        task.setTenantId(3L);
+        task.setUserId(TARGET_USER_ID);
+        task.setTaskType(SessionRefreshTaskTypeEnum.INVALIDATE);
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", task));
+        when(sessionRefreshTaskManager.isClaimed(11L, "claim-token")).thenReturn(false);
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantUtils.when(() -> {
+                TenantUtils.execute(anyLong(), any(Runnable.class));
+            })
+                .thenAnswer(invocation -> {
+                    ((Runnable) invocation.getArgument(1)).run();
+                    return null;
+                });
+
+            roleService.retryPendingSessionRefreshTasks();
+
+            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID), never());
+            verify(refreshTokenService, never()).revokeByUser(TARGET_USER_ID);
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
         }
     }
 
@@ -545,7 +577,8 @@ class RoleServiceImplUpdateContextTest {
         task.setTenantId(3L);
         task.setUserId(TARGET_USER_ID);
         task.setTaskType(SessionRefreshTaskTypeEnum.REFRESH);
-        when(sessionRefreshTaskManager.listPending(100)).thenReturn(List.of(task));
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", task));
         when(userMapper.selectIdsByIdsAndTenantId(List.of(TARGET_USER_ID), 3L))
             .thenReturn(List.of());
         try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
@@ -562,20 +595,20 @@ class RoleServiceImplUpdateContextTest {
 
             stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID), never());
             verify(refreshTokenService, never()).revokeByUser(TARGET_USER_ID);
-            verify(sessionRefreshTaskManager).complete(List.of(11L));
+            verify(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
         }
     }
 
     @Test
-    void shouldKeepMissingUserTaskPendingWhenCompensationFails() {
+    void shouldKeepInvalidateTaskPendingWhenRevokeFails() {
         SessionRefreshTaskDO task = new SessionRefreshTaskDO();
         task.setId(11L);
         task.setTenantId(3L);
         task.setUserId(TARGET_USER_ID);
         task.setTaskType(SessionRefreshTaskTypeEnum.INVALIDATE);
-        when(sessionRefreshTaskManager.listPending(100)).thenReturn(List.of(task));
-        when(userMapper.selectIdsByIdsAndTenantId(List.of(TARGET_USER_ID), 3L))
-            .thenReturn(List.of());
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", task));
+        when(sessionRefreshTaskManager.isClaimed(11L, "claim-token")).thenReturn(true);
         doThrow(new IllegalStateException("revoke failed")).when(refreshTokenService)
             .revokeByUser(TARGET_USER_ID);
         try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
@@ -590,9 +623,118 @@ class RoleServiceImplUpdateContextTest {
 
             roleService.retryPendingSessionRefreshTasks();
 
-            verify(sessionRefreshTaskManager).recordFailure(task);
-            verify(sessionRefreshTaskManager, never()).complete(anyCollection());
+            verify(sessionRefreshTaskManager).recordFailure(task, "claim-token", true);
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
         }
+    }
+
+    @Test
+    void shouldStillRevokeWhenInvalidateKickoutFails() {
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(11L);
+        task.setTenantId(3L);
+        task.setUserId(TARGET_USER_ID);
+        task.setTaskType(SessionRefreshTaskTypeEnum.INVALIDATE);
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", task));
+        when(sessionRefreshTaskManager.isClaimed(11L, "claim-token")).thenReturn(true);
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantUtils.when(() -> {
+                TenantUtils.execute(anyLong(), any(Runnable.class));
+            })
+                .thenAnswer(invocation -> {
+                    ((Runnable) invocation.getArgument(1)).run();
+                    return null;
+                });
+            stpUtil.when(() -> StpUtil.kickout(TARGET_USER_ID))
+                .thenThrow(new IllegalStateException("kickout failed"));
+
+            roleService.retryPendingSessionRefreshTasks();
+
+            verify(refreshTokenService).revokeByUser(TARGET_USER_ID);
+            verify(sessionRefreshTaskManager).recordFailure(task, "claim-token", false);
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
+        }
+    }
+
+    @Test
+    void shouldSkipRefreshWhenTaskLeaseWasLost() {
+        SaSession targetSession = mock(SaSession.class);
+        when(sessionRefreshTaskManager.claim(List.of(11L)))
+            .thenReturn(SessionRefreshTaskManager.ClaimLease.empty());
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false))
+                .thenReturn(targetSession);
+
+            roleService.refreshUserContexts(List.of(TARGET_USER_ID), 0L,
+                Map.of(TARGET_USER_ID, List.of(11L)));
+
+            verify(sessionRefreshTaskManager).claim(List.of(11L));
+            verifyNoInteractions(targetSession);
+            verify(sessionRefreshTaskManager, never()).complete(anyCollection(), anyString());
+        }
+    }
+
+    @Test
+    void shouldRetryOnlyRevokeWhenRevokeRequired() {
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(11L);
+        task.setTenantId(3L);
+        task.setUserId(TARGET_USER_ID);
+        task.setRevokeRequired(1);
+        when(sessionRefreshTaskManager.claimPending(100))
+            .thenReturn(lease("claim-token", task));
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            tenantUtils.when(() -> {
+                TenantUtils.execute(anyLong(), any(Runnable.class));
+            })
+                .thenAnswer(invocation -> {
+                    ((Runnable) invocation.getArgument(1)).run();
+                    return null;
+                });
+
+            roleService.retryPendingSessionRefreshTasks();
+
+            verify(refreshTokenService).revokeByUser(TARGET_USER_ID);
+            stpUtil.verify(() -> StpUtil.kickout(TARGET_USER_ID), never());
+            verify(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
+        }
+    }
+
+    @Test
+    void shouldCompleteUnconfirmedTenantTasksWhenTenantCheckDropsUser() {
+        SessionRefreshTaskDO task = task(11L, 2L);
+        SessionRefreshTaskDO otherTenantTask = task(12L, 99L);
+        when(sessionRefreshTaskManager.claim(List.of(11L, 12L)))
+            .thenReturn(lease("claim-token", task, otherTenantTask));
+        when(userMapper.selectIdsByIdsAndTenantId(List.of(2L, 99L), 0L))
+            .thenReturn(List.of(2L));
+        UserContext context2 = context(2L);
+        SaSession session2 = sessionOf(context2);
+        try (MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class)) {
+            stpUtil.when(() -> StpUtil.getSessionByLoginId(2L, false)).thenReturn(session2);
+
+            roleService.refreshUserContexts(List.of(2L, 99L), 0L,
+                Map.of(2L, List.of(11L), 99L, List.of(12L)));
+
+            verify(session2).set(SaSession.USER, context2);
+            verify(sessionRefreshTaskManager).complete(List.of(12L), "claim-token");
+            verify(sessionRefreshTaskManager).complete(List.of(11L), "claim-token");
+        }
+    }
+
+    private static SessionRefreshTaskDO task(Long id, Long userId) {
+        SessionRefreshTaskDO task = new SessionRefreshTaskDO();
+        task.setId(id);
+        task.setUserId(userId);
+        return task;
+    }
+
+    private static SessionRefreshTaskManager.ClaimLease lease(String token,
+        SessionRefreshTaskDO... tasks) {
+        return new SessionRefreshTaskManager.ClaimLease(token, List.of(tasks));
     }
 
 }
