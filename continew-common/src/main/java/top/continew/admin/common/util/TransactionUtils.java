@@ -89,6 +89,12 @@ public class TransactionUtils {
         collector.addAll(actions);
     }
 
+    /**
+     * 顺序执行全部动作并聚合异常，单个动作失败不阻断后续动作
+     *
+     * @param actions 待执行动作集合
+     * @return 首个执行失败的异常，全部成功时为 {@code null}
+     */
     private static RuntimeException runAll(Collection<Runnable> actions) {
         RuntimeException aggregateFailure = null;
         for (Runnable action : actions) {
@@ -111,14 +117,29 @@ public class TransactionUtils {
         private final List<Runnable> actions = new ArrayList<>();
         private boolean completed;
 
+        /**
+         * 追加待执行动作
+         *
+         * @param newActions 新增动作集合
+         */
         private void addAll(Collection<Runnable> newActions) {
             actions.addAll(newActions);
         }
 
+        /**
+         * 是否仍可接收新动作
+         *
+         * @return 未完成排空时返回 {@code true}
+         */
         private boolean isAccepting() {
             return !completed;
         }
 
+        /**
+         * 循环排空动作并聚合批次异常，执行期间新登记的动作也会一并处理
+         *
+         * @return 首个批次失败异常，全部成功时为 {@code null}
+         */
         private RuntimeException drain() {
             RuntimeException aggregateFailure = null;
             while (!actions.isEmpty()) {
@@ -136,6 +157,9 @@ public class TransactionUtils {
             return aggregateFailure;
         }
 
+        /**
+         * 提交后执行全部收集动作并抛出聚合异常
+         */
         @Override
         public void afterCommit() {
             RuntimeException failure = drain();
@@ -144,6 +168,11 @@ public class TransactionUtils {
             }
         }
 
+        /**
+         * 事务完成后兜底排空动作并释放收集器
+         *
+         * @param status 事务完成状态
+         */
         @Override
         public void afterCompletion(int status) {
             try {
