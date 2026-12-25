@@ -23,6 +23,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.auth.support.UserContextLock;
 import top.continew.admin.common.api.tenant.PackageMenuApi;
 import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.api.tenant.TenantDataApi;
@@ -53,17 +54,22 @@ import top.continew.admin.system.mapper.user.UserSocialMapper;
 import top.continew.admin.system.model.entity.DeptDO;
 import top.continew.admin.system.model.entity.FileDO;
 import top.continew.admin.system.model.entity.RoleDO;
+import top.continew.admin.system.model.entity.SessionRefreshTaskDO;
 import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.RoleMenuService;
+import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.admin.system.service.UserRoleService;
+import top.continew.starter.auth.refresh.token.service.RefreshTokenService;
 import top.continew.starter.auth.refresh.token.service.SessionInvalidationService;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 租户数据 API 实现
@@ -98,6 +104,9 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
     private final UserRoleMapper userRoleMapper;
     private final UserSocialMapper userSocialMapper;
     private final SessionInvalidationService sessionInvalidationService;
+    private final RefreshTokenService refreshTokenService;
+    private final SessionRefreshTaskManager sessionRefreshTaskManager;
+    private final UserContextLock userContextLock;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -167,7 +176,101 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
         // 刷新会话撤销只阻断续期，已签发 Access Token 须按用户踢出才会立即拒绝；
         // 启动巡检无登录上下文，用户 ID 查询不能走数据权限拦截
         List<Long> userIds = userMapper.selectIdsByTenantId(tenantId);
-        TransactionUtils.afterCommit(() -> userIds.forEach(StpUtil::kickout));
+        Map<Long, List<Long>> taskIdsByUser = sessionRefreshTaskManager.scheduleInvalidate(userIds,
+            tenantId);
+        TransactionUtils.afterCommitEach(this.buildKickoutActions(userIds, taskIdsByUser));
+    }
+
+    private List<Runnable> buildKickoutActions(List<Long> userIds,
+        Map<Long, List<Long>> taskIdsByUser) {
+        List<Runnable> kickoutActions = new ArrayList<>(userIds.size());
+        for (Long userId : userIds) {
+            List<Long> taskIds = taskIdsByUser.getOrDefault(userId, List.of());
+            kickoutActions.add(() -> userContextLock.execute(userId,
+                () -> this.kickoutClaimedUser(userId, taskIds)));
+        }
+        return kickoutActions;
+    }
+
+    private void kickoutClaimedUser(Long userId, List<Long> taskIds) {
+        SessionRefreshTaskManager.ClaimLease lease = sessionRefreshTaskManager.claim(taskIds);
+        if (lease == null || lease.isEmpty()) {
+            return;
+        }
+        boolean kickoutSucceeded = false;
+        try {
+            if (!this.hasActiveLease(lease)) {
+                return;
+            }
+            List<SessionRefreshTaskDO> fullInvalidationTasks = lease.tasks()
+                .stream()
+                .filter(task -> !isRevokeOnly(task))
+                .toList();
+            boolean kickoutRequired = !fullInvalidationTasks.isEmpty();
+            if (kickoutRequired && !sessionRefreshTaskManager.markCompensationRequired(
+                fullInvalidationTasks, lease.token())) {
+                return;
+            }
+            InvalidationResult result = this.invalidateSession(userId, kickoutRequired);
+            kickoutSucceeded = result.kickoutSucceeded();
+            if (result.failure() != null) {
+                throw result.failure();
+            }
+            sessionRefreshTaskManager.complete(lease.taskIds(), lease.token());
+        } catch (RuntimeException e) {
+            this.recordLeaseFailure(lease, e, kickoutSucceeded);
+            throw e;
+        }
+    }
+
+    private InvalidationResult invalidateSession(Long userId, boolean kickoutRequired) {
+        boolean kickoutSucceeded = false;
+        RuntimeException failure = null;
+        if (kickoutRequired) {
+            try {
+                StpUtil.kickout(userId);
+                kickoutSucceeded = true;
+            } catch (RuntimeException e) {
+                failure = e;
+            }
+        }
+        try {
+            refreshTokenService.revokeByUser(userId);
+        } catch (RuntimeException e) {
+            if (failure == null) {
+                failure = e;
+            } else if (failure != e) {
+                failure.addSuppressed(e);
+            }
+        }
+        return new InvalidationResult(kickoutSucceeded, failure);
+    }
+
+    private record InvalidationResult(boolean kickoutSucceeded, RuntimeException failure) {
+    }
+
+    private boolean hasActiveLease(SessionRefreshTaskManager.ClaimLease lease) {
+        return lease.taskIds()
+            .stream()
+            .anyMatch(taskId -> sessionRefreshTaskManager.isClaimed(taskId, lease.token()));
+    }
+
+    private static boolean isRevokeOnly(SessionRefreshTaskDO task) {
+        return task != null && Integer.valueOf(1).equals(task.getRevokeRequired());
+    }
+
+    private void recordLeaseFailure(SessionRefreshTaskManager.ClaimLease lease,
+        RuntimeException failure,
+        boolean revokeRequired) {
+        try {
+            for (SessionRefreshTaskDO task : lease.tasks()) {
+                sessionRefreshTaskManager.recordFailure(task, lease.token(), revokeRequired);
+            }
+        } catch (RuntimeException recordFailure) {
+            if (recordFailure != failure) {
+                failure.addSuppressed(recordFailure);
+            }
+        }
     }
 
     /**

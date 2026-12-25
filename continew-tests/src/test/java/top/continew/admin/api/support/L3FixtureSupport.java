@@ -205,6 +205,19 @@ public abstract class L3FixtureSupport extends ApiTestSupport {
     }
 
     /**
+     * 以显式令牌向指定实例地址构造请求，用于跨实例撤权与边界验收。
+     *
+     * @param baseUrl  目标实例基础地址
+     * @param token    Access Token
+     * @param tenantId X-Tenant-Id 头取值
+     * @return 请求规格
+     */
+    protected RequestSpecification asTokenOn(String baseUrl, String token, Object tenantId) {
+        return givenAt(baseUrl).header("Authorization", "Bearer " + token)
+            .header("X-Tenant-Id", String.valueOf(tenantId));
+    }
+
+    /**
      * 以显式令牌读取当前用户信息（默认租户头）。
      *
      * @param token Access Token

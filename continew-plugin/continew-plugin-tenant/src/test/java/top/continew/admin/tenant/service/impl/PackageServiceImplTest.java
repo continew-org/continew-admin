@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -38,6 +39,7 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
@@ -119,8 +121,9 @@ class PackageServiceImplTest {
 
         packageService.update(reqOf(List.of(1L, 2L)), PACKAGE_ID);
 
-        verify(tenantService).updateTenantMenu(List.of(1L, 2L), PACKAGE_ID);
-        verify(tenantService).invalidateSessionsByPackageId(PACKAGE_ID);
+        InOrder inOrder = inOrder(tenantService);
+        inOrder.verify(tenantService).invalidateSessionsByPackageId(PACKAGE_ID);
+        inOrder.verify(tenantService).updateTenantMenu(List.of(1L, 2L), PACKAGE_ID);
     }
 
     private void stubExistingPackage() {

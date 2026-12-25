@@ -71,6 +71,11 @@ public class ContiNewAdminApplication implements ApplicationRunner {
         application.run(args);
     }
 
+    /**
+     * 应用信息
+     *
+     * @return 应用信息
+     */
     @Hidden
     @SaIgnore
     @GetMapping("/")

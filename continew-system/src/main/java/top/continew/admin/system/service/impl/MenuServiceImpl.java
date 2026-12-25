@@ -26,11 +26,20 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.auth.adapter.MenuDeletePolicyLockTargetResolver;
+import top.continew.admin.auth.adapter.MenuRolePolicyLockTargetResolver;
+import top.continew.admin.auth.adapter.MenuUpdateRolePolicyLockTargetResolver;
+import top.continew.admin.auth.adapter.MenuWritePolicyLockTargetResolver;
+import top.continew.admin.auth.adapter.NoAuthPolicyLockTargetResolver;
+import top.continew.admin.auth.adapter.NoRolePolicyLockTargetResolver;
+import top.continew.admin.auth.support.AuthPolicyWriteLockContext;
+import top.continew.admin.auth.support.AuthPolicyWriteLockWithRecheck;
 import top.continew.admin.common.api.tenant.PackageMenuApi;
 import top.continew.admin.common.api.tenant.TenantApi;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.common.constant.CacheConstants;
+import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.common.i18n.AdminMessages;
@@ -38,6 +47,7 @@ import top.continew.admin.common.util.TransactionUtils;
 import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.enums.MenuTypeEnum;
 import top.continew.admin.system.mapper.MenuMapper;
+import top.continew.admin.system.model.dto.UserPermissionDTO;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.query.MenuQuery;
 import top.continew.admin.system.model.req.MenuReq;
@@ -45,6 +55,8 @@ import top.continew.admin.system.model.resp.MenuResp;
 import top.continew.admin.system.service.MenuService;
 import top.continew.admin.system.service.RoleMenuService;
 import top.continew.admin.system.service.RoleService;
+import top.continew.admin.system.util.MenuCascadeUtils;
+import top.continew.admin.system.util.MenuPermissionChangeUtils;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.extension.crud.model.query.SortQuery;
@@ -53,7 +65,11 @@ import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -70,6 +86,9 @@ import java.util.Set;
 public class MenuServiceImpl
     extends BaseServiceImpl<MenuMapper, MenuDO, MenuResp, MenuResp, MenuQuery, MenuReq>
     implements MenuService {
+
+    private static final String MENU_PARENT_INVALID_MESSAGE = "system.menu.parentInvalid";
+    private static final int USER_CONTEXT_REFRESH_BATCH_SIZE = 500;
 
     private final TenantExtensionProperties tenantExtensionProperties;
     @Lazy
@@ -96,10 +115,18 @@ public class MenuServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @AuthPolicyWriteLockWithRecheck(value = NoAuthPolicyLockTargetResolver.class,
+        role = NoRolePolicyLockTargetResolver.class,
+        menu = MenuWritePolicyLockTargetResolver.class)
     public Long create(MenuReq req) {
         SharedTranslationGuard.check(req.getTitleEn(), "system:menu:create",
             tenantExtensionProperties);
-        this.checkTitleRepeat(req.getTitle(), req.getParentId(), null);
+        Long parentId = req.getParentId() == null
+            ? GlobalConstants.ROOT_PARENT_ID
+            : req.getParentId();
+        req.setParentId(parentId);
+        AuthPolicyWriteLockContext.requireMenusLocked(this.checkParent(parentId, null));
+        this.checkTitleRepeat(req.getTitle(), parentId, null);
         // 目录和菜单的组件名称不能重复
         if (!MenuTypeEnum.BUTTON.equals(req.getType())) {
             this.checkNameRepeat(req.getName(), null);
@@ -115,17 +142,30 @@ public class MenuServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @AuthPolicyWriteLockWithRecheck(value = NoAuthPolicyLockTargetResolver.class,
+        role = MenuUpdateRolePolicyLockTargetResolver.class,
+        menu = MenuWritePolicyLockTargetResolver.class)
     public void update(MenuReq req, Long id) {
         SharedTranslationGuard.check(req.getTitleEn(), "system:menu:update",
             tenantExtensionProperties);
-        this.checkTitleRepeat(req.getTitle(), req.getParentId(), id);
+        MenuDO oldMenu = super.getById(id);
+        Long parentId = req.getParentId();
+        if (parentId == null) {
+            parentId = oldMenu.getParentId() == null
+                ? GlobalConstants.ROOT_PARENT_ID
+                : oldMenu.getParentId();
+        }
+        List<Long> menuLockTargets = new ArrayList<>(this.checkParent(parentId, id));
+        menuLockTargets.add(id);
+        AuthPolicyWriteLockContext.requireMenusLocked(menuLockTargets);
+        this.checkTitleRepeat(req.getTitle(), parentId, id);
         // 目录和菜单的组件名称不能重复
         if (!MenuTypeEnum.BUTTON.equals(req.getType())) {
             this.checkNameRepeat(req.getName(), id);
         }
-        MenuDO oldMenu = super.getById(id);
         AdminMessages.check(ObjectUtil.notEqual(req.getType(), oldMenu.getType()),
             "system.menu.typeImmutable");
+        boolean permissionAffecting = MenuPermissionChangeUtils.isPermissionAffecting(req, oldMenu);
         super.update(req, id);
         String titleEn = req.getTitleEn();
         if (titleEn != null) {
@@ -133,40 +173,57 @@ public class MenuServiceImpl
                 .set(MenuDO::getTitleEn, titleEn.isEmpty() ? null : titleEn).update();
         }
         evictRoleMenusAfterCommit();
+        if (permissionAffecting) {
+            this.scheduleMenuPermissionRefresh(id);
+        }
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @AuthPolicyWriteLockWithRecheck(value = NoAuthPolicyLockTargetResolver.class,
+        role = MenuRolePolicyLockTargetResolver.class,
+        menu = MenuDeletePolicyLockTargetResolver.class)
     public void delete(List<Long> ids) {
         // 级联删除菜单（包含子菜单），并同步清理角色、套餐与这些菜单的授权关联；
         // 关联表无外键级联约束，不清理会残留指向已删除菜单的孤儿行
-        List<Long> menuIdsToDelete = this.listCascadingDeleteMenuIds(ids);
+        List<Long> menuIdsToDelete = MenuCascadeUtils.resolveCascadingMenuIds(baseMapper, ids);
+        AuthPolicyWriteLockContext.requireMenusLocked(menuIdsToDelete);
         // sys_role_menu 按租户隔离，各租户内的受影响角色须在删除前收集，删除后无法反查
         List<Long> cleanupTenantIds = this.listCleanupTenantIds();
-        Map<Long, Set<Long>> affectedRoleIdsByTenant = new HashMap<>();
+        List<Runnable> refreshActions = new ArrayList<>();
         for (Long cleanupTenantId : cleanupTenantIds) {
             TenantUtils.execute(cleanupTenantId, () -> {
-                affectedRoleIdsByTenant.put(cleanupTenantId,
-                    roleMenuService.listRoleIdByMenuIds(menuIdsToDelete));
+                Set<Long> affectedRoleIds =
+                    roleMenuService.listRoleIdByMenuIds(menuIdsToDelete);
+                AuthPolicyWriteLockContext.requireRolesLocked(affectedRoleIds);
                 roleMenuService.deleteByMenuIds(menuIdsToDelete);
+                this.scheduleRoleRefreshAction(cleanupTenantId, affectedRoleIds,
+                    refreshActions);
             });
         }
         packageMenuApi.deleteByMenuIds(menuIdsToDelete);
         baseMapper.deleteByIds(menuIdsToDelete);
         evictRoleMenusAfterCommit();
         // 在线用户的会话持有权限快照，须在删除生效后重算，否则会话内的已删权限继续生效
-        TransactionUtils.afterCommit(() -> {
-            for (Long cleanupTenantId : cleanupTenantIds) {
-                TenantUtils.execute(cleanupTenantId,
-                    () -> affectedRoleIdsByTenant.getOrDefault(cleanupTenantId, Set.of())
-                        .forEach(roleService::updateUserContext));
-            }
-        });
+        TransactionUtils.afterCommitEach(refreshActions);
     }
 
     @Override
     public Set<String> listPermissionByUserId(Long userId) {
         return baseMapper.selectPermissionByUserId(userId);
+    }
+
+    @Override
+    public Map<Long, Set<String>> listPermissionsByUserIds(Collection<Long> userIds) {
+        if (CollUtil.isEmpty(userIds)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Set<String>> permissions = new HashMap<>();
+        for (UserPermissionDTO dto : baseMapper.selectPermissionsByUserIds(userIds)) {
+            permissions.computeIfAbsent(dto.getUserId(), key -> new HashSet<>())
+                .add(dto.getPermission());
+        }
+        return permissions;
     }
 
     @Override
@@ -206,9 +263,120 @@ public class MenuServiceImpl
         return CollUtils.mapToList(baseMapper.selectListByRoleId(roleId), MenuDO::getId);
     }
 
+    private void scheduleMenuPermissionRefresh(Long menuId) {
+        List<Runnable> refreshActions = new ArrayList<>();
+        for (Long cleanupTenantId : this.listCleanupTenantIds()) {
+            TenantUtils.execute(cleanupTenantId, () -> {
+                Set<Long> affectedRoleIds =
+                    roleMenuService.listRoleIdByMenuIds(List.of(menuId));
+                AuthPolicyWriteLockContext.requireRolesLocked(affectedRoleIds);
+                this.scheduleRoleRefreshAction(cleanupTenantId, affectedRoleIds,
+                    refreshActions);
+            });
+        }
+        TransactionUtils.afterCommitEach(refreshActions);
+    }
+
+    private void scheduleRoleRefreshAction(Long tenantId,
+        Collection<Long> roleIds,
+        List<Runnable> refreshActions) {
+        if (CollUtil.isEmpty(roleIds)) {
+            return;
+        }
+        Map<Long, List<Long>> taskIdsByUser =
+            roleService.scheduleRolesUserContextRefresh(roleIds);
+        if (CollUtil.isEmpty(taskIdsByUser)) {
+            return;
+        }
+        List<Map.Entry<Long, List<Long>>> entries =
+            new ArrayList<>(taskIdsByUser.entrySet());
+        for (int start = 0; start < entries.size(); start += USER_CONTEXT_REFRESH_BATCH_SIZE) {
+            int end = Math.min(start + USER_CONTEXT_REFRESH_BATCH_SIZE, entries.size());
+            Map<Long, List<Long>> batchTasks = new LinkedHashMap<>();
+            for (int i = start; i < end; i++) {
+                Map.Entry<Long, List<Long>> entry = entries.get(i);
+                batchTasks.put(entry.getKey(), entry.getValue());
+            }
+            List<Long> batchUserIds = List.copyOf(batchTasks.keySet());
+            refreshActions.add(() -> TenantUtils.execute(tenantId,
+                () -> roleService.refreshUserContexts(batchUserIds, tenantId, batchTasks)));
+        }
+    }
+
     private void evictRoleMenusAfterCommit() {
         TransactionUtils
             .afterCommit(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
+    }
+
+    /**
+     * 校验上级菜单存在且不会形成循环引用
+     *
+     * @param parentId 上级菜单 ID
+     * @param id       菜单 ID，新增时为 null
+     * @return 上级菜单及更上层祖先菜单 ID 列表
+     */
+    private List<Long> checkParent(Long parentId, Long id) {
+        if (GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
+            return List.of();
+        }
+        List<MenuDO> chain = this.loadAncestorChain(parentId);
+        List<Long> ancestorIds = new ArrayList<>();
+        ancestorIds.add(parentId);
+        checkNotSelf(id, parentId);
+        Set<Long> visited = new HashSet<>();
+        visited.add(parentId);
+        MenuDO last = collectAncestorChain(chain, id, visited, ancestorIds);
+        validateTerminalParent(last, id, visited);
+        return ancestorIds;
+    }
+
+    private List<MenuDO> loadAncestorChain(Long parentId) {
+        List<MenuDO> chain = baseMapper.selectAncestorsById(parentId);
+        AdminMessages.check(chain == null || chain.isEmpty(), "system.menu.parentUnavailable",
+            parentId);
+        return chain;
+    }
+
+    private static MenuDO collectAncestorChain(List<MenuDO> chain,
+        Long id,
+        Set<Long> visited,
+        List<Long> ancestorIds) {
+        MenuDO last = chain.get(0);
+        for (int i = 1; i < chain.size(); i++) {
+            MenuDO ancestor = chain.get(i);
+            if (!hasId(ancestor)) {
+                continue;
+            }
+            Long currentId = ancestor.getId();
+            checkNotSelf(id, currentId);
+            AdminMessages.check(!visited.add(currentId), MENU_PARENT_INVALID_MESSAGE, id);
+            ancestorIds.add(currentId);
+            last = ancestor;
+        }
+        return last;
+    }
+
+    private static boolean hasId(MenuDO menu) {
+        return menu != null && menu.getId() != null;
+    }
+
+    private static void checkNotSelf(Long id, Long menuId) {
+        if (id != null) {
+            AdminMessages.check(ObjectUtil.equal(id, menuId), MENU_PARENT_INVALID_MESSAGE, id);
+        }
+    }
+
+    private static void validateTerminalParent(MenuDO last, Long id, Set<Long> visited) {
+        if (last == null) {
+            return;
+        }
+        Long currentId = last.getParentId();
+        if (currentId == null || GlobalConstants.ROOT_PARENT_ID.equals(currentId)) {
+            return;
+        }
+        checkNotSelf(id, currentId);
+        AdminMessages.check(visited.contains(currentId), MENU_PARENT_INVALID_MESSAGE, id);
+        throw AdminMessages.business("system.menu.parentUnavailable", currentId);
     }
 
     /**
@@ -238,28 +406,6 @@ public class MenuServiceImpl
             .ne(MenuDO::getType, MenuTypeEnum.BUTTON)
             .ne(id != null, MenuDO::getId, id)
             .exists(), "system.menu.componentDuplicate", name);
-    }
-
-    /**
-     * 级联获取所有待删除菜单 ID 列表（包含自身及所有子菜单）
-     *
-     * @param ids ID 列表
-     * @return 待删除菜单 ID 列表（包含自身及所有子菜单）
-     */
-    private List<Long> listCascadingDeleteMenuIds(List<Long> ids) {
-        List<Long> menuIds = new ArrayList<>(ids);
-        List<Long> childMenuIds = baseMapper.lambdaQuery()
-            .select(MenuDO::getId)
-            .in(MenuDO::getParentId, menuIds)
-            .list()
-            .stream()
-            .map(MenuDO::getId)
-            .toList();
-        if (childMenuIds.isEmpty()) {
-            return menuIds;
-        }
-        menuIds.addAll(this.listCascadingDeleteMenuIds(childMenuIds));
-        return menuIds;
     }
 
     /**

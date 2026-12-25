@@ -19,6 +19,10 @@ application:
     name: Apache-2.0
     url: https://github.com/continew-org/continew-admin/blob/dev/LICENSE
 
+--- ### 实例标识响应头配置（默认关闭，仅测试或排查多实例路由时开启）
+instance-header:
+  enabled: false
+
 --- ### 服务器配置
 server:
   servlet:
@@ -220,6 +224,7 @@ continew-starter.tenant:
     - sys_app # 应用表
     - sys_data_resource # 数据资源表（平台全局）
     - sys_data_resource_field # 数据资源字段表（平台全局）
+    - sys_session_refresh_task # 会话刷新补偿任务表（自带租户字段，供后台跨租户补偿查询）
   # 忽略菜单 ID（租户不能使用的菜单）
   ignore-menus:
     - 1050 # 菜单管理

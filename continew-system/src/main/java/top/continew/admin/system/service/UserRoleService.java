@@ -22,7 +22,9 @@ import top.continew.admin.system.model.resp.role.RoleUserResp;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 用户和角色业务接口
@@ -107,6 +109,24 @@ public interface UserRoleService {
      * @return 用户 ID 列表
      */
     List<Long> listUserIdByRoleId(Long roleId);
+
+    /**
+     * 批量查询角色关联的去重用户 ID
+     *
+     * @param roleIds 角色 ID 集合
+     * @return 用户 ID 列表
+     * @since 5.0.0
+     */
+    List<Long> listUserIdByRoleIds(Collection<Long> roleIds);
+
+    /**
+     * 批量查询用户关联的角色 ID
+     *
+     * @param userIds 用户 ID 列表
+     * @return 以用户 ID 为键的角色 ID 列表（无角色的用户不包含在结果中）
+     * @since 5.0.0
+     */
+    Map<Long, List<Long>> listRoleIdsByUserIds(Collection<Long> userIds);
 
     /**
      * 根据角色 ID 查询当前用户数据范围内的关联用户 ID

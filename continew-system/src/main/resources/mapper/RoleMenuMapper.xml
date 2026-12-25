@@ -9,4 +9,19 @@
             #{roleId}
         </foreach>
     </select>
+
+    <select id="selectRoleIdsByMenuIdsAndTenantIds" resultType="java.lang.Long">
+        SELECT DISTINCT role_id
+        FROM sys_role_menu
+        WHERE menu_id IN
+        <foreach collection="menuIds" item="menuId" open="(" close=")" separator=",">
+            #{menuId}
+        </foreach>
+        <if test="tenantIds != null and tenantIds.size() > 0">
+            AND tenant_id IN
+            <foreach collection="tenantIds" item="tenantId" open="(" close=")" separator=",">
+                #{tenantId}
+            </foreach>
+        </if>
+    </select>
 </mapper>

@@ -76,22 +76,24 @@ port_in_use() {
     (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
 }
 
-# 从起点逐个 +1 探测空闲端口；被占端口跳过继续探测下一个，连续 10 个候选全被占才报错
-# （评审 R2：16380 已被演示 Redis 占用，遇占即停会误判；报错时打印已占用端口段）
+# 从起点逐个 +1 探测空闲端口；被占端口与 exclude 已分配端口跳过，连续 10 个候选都不可用才报错
+# （评审 R2：16380 已被演示 Redis 占用，遇占即停会误判；报错时打印不可用端口段）
 # Redis 自评审 F1 起不再映射宿主端口，只有应用端口需要探测
 detect_free_port() {
-    local base="$1" label="$2"
+    local base="$1" label="$2" exclude="${3:-}"
     local occupied="" candidate i
     for i in $(seq 0 9); do
         candidate=$((base + i))
-        if port_in_use "$candidate"; then
+        if [[ -n "$exclude" && "$candidate" -eq "$exclude" ]]; then
+            occupied="${occupied:+$occupied, }$candidate（已分配给其他实例）"
+        elif port_in_use "$candidate"; then
             occupied="${occupied:+$occupied, }$candidate"
         else
             printf '%s\n' "$candidate"
             return 0
         fi
     done
-    echo "错误：$label 从 $base 起连续 10 个候选端口（$occupied）均被占用，无法启动测试环境" >&2
+    echo "错误：$label 从 $base 起连续 10 个候选端口（$occupied）均不可用，无法启动测试环境" >&2
     return 1
 }
 
@@ -139,7 +141,8 @@ compose_service_status() {
 print_ready_hint() {
     echo ""
     echo "测试环境已就绪（project：$PROJECT）"
-    echo "  应用  ：http://127.0.0.1:${APP_PORT}（仅本机可达）"
+    echo "  应用 1：http://127.0.0.1:${APP_PORT}（仅本机可达）"
+    echo "  应用 2：http://127.0.0.1:${APP_PORT_2}（仅本机可达）"
     echo "  验证码：已关闭（sys_option.LOGIN_CAPTCHA_ENABLED=0）"
     echo "运行 L3 测试：bash scripts/test/api-smoke.sh"
     echo "停止环境    ：bash scripts/test/down.sh"
@@ -157,22 +160,26 @@ fi
 
 # 用户可配置项经白名单读取（评审 F4）：调用者已导出的环境变量优先于文件值
 APP_PORT="${APP_PORT:-$(dotenv_get APP_PORT)}"
+APP_PORT_2="${APP_PORT_2:-$(dotenv_get APP_PORT_2)}"
 
 # --keep：容器全部健康且端口文件存在才复用；存在但不健康直接报错，不自动修复（计划 4.6）
 if [[ "$MODE" == "keep" ]]; then
     STATUS="$(compose_service_status)"
+    APP_COUNT="$(printf '%s\n' "$STATUS" | awk '$1 ~ /^app-test(-built)?(-2)?$/ && $2 == "running" {count++} END {print count+0}')"
     if [[ -n "$STATUS" && -f "$PORTS_FILE" ]] \
         && grep -q '^mysql-test running healthy' <<<"$STATUS" \
         && grep -q '^redis-test running healthy' <<<"$STATUS" \
-        && grep -Eq '^app-test(-built)? running' <<<"$STATUS"; then
+        && [[ "$APP_COUNT" -eq 2 ]]; then
         # 实际发布端口以 .ports.env 探测记录为准（.env 只是探测起点，可能已被 +1 偏移）
         APP_PORT="$(dotenv_get APP_PORT "$PORTS_FILE")"
-        if [[ -z "$APP_PORT" ]]; then
-            echo "错误：$PORTS_FILE 缺少 APP_PORT 记录，无法确定复用端口，请先执行 bash scripts/test/down.sh 清理后重新启动" >&2
+        APP_PORT_2="$(dotenv_get APP_PORT_2 "$PORTS_FILE")"
+        if [[ -z "$APP_PORT" || -z "$APP_PORT_2" ]]; then
+            echo "错误：$PORTS_FILE 缺少 APP_PORT/APP_PORT_2 记录，无法确定复用端口，请先执行 bash scripts/test/down.sh 清理后重新启动" >&2
             exit 1
         fi
         echo "--keep：现有容器全部健康，复用（沿用 .ports.env 端口）"
         wait_app_healthy "$APP_PORT"
+        wait_app_healthy "$APP_PORT_2"
         disable_login_captcha
         print_ready_hint
         exit 0
@@ -189,11 +196,13 @@ fi
 
 echo "[1/4] 探测空闲应用端口（从 ${APP_PORT:-18020} 起）..."
 APP_PORT="$(detect_free_port "${APP_PORT:-18020}" "应用端口")"
+APP_PORT_2="$(detect_free_port "${APP_PORT_2:-$((APP_PORT + 1))}" "第二应用端口" "$APP_PORT")"
 cat > "$PORTS_FILE" <<EOF
 # 由 scripts/test/up.sh 探测生成（不入库），docker compose 与 scripts/test/api-smoke.sh 共同消费
 APP_PORT=$APP_PORT
+APP_PORT_2=$APP_PORT_2
 EOF
-echo "  应用端口：$APP_PORT（已写入 docker/test/.ports.env）"
+echo "  应用端口：$APP_PORT / $APP_PORT_2（已写入 docker/test/.ports.env）"
 
 if [[ "$MODE" == "mount" ]]; then
     echo "[2/4] 宿主构建瘦包（-DskipTests，产物挂载进容器）..."
@@ -206,13 +215,18 @@ echo "[3/4] 清理既有测试环境（仅限 project：$PROJECT），当前容�
 compose --profile mount --profile build ps || true
 compose --profile mount --profile build down -v --remove-orphans
 
-echo "[4/4] 启动测试环境..."
+echo "[4/4] 启动测试环境（先起第一实例完成 Liquibase 迁移，再起第二实例）..."
 if [[ "$MODE" == "mount" ]]; then
-    compose --profile mount up -d
+    compose --profile mount up -d mysql-test redis-test app-test
 else
-    compose --profile build up -d --build
+    compose --profile build up -d --build mysql-test redis-test app-test-built
 fi
-
 wait_app_healthy "$APP_PORT"
+if [[ "$MODE" == "mount" ]]; then
+    compose --profile mount up -d app-test-2
+else
+    compose --profile build up -d app-test-built-2
+fi
+wait_app_healthy "$APP_PORT_2"
 disable_login_captcha
 print_ready_hint

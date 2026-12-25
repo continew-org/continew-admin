@@ -28,6 +28,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.auth.adapter.UserRolePolicyLockTargetResolver;
+import top.continew.admin.auth.adapter.UserRoleRowPolicyLockTargetResolver;
+import top.continew.admin.auth.support.AuthPolicyWriteLockWithRecheck;
 import top.continew.admin.common.enums.RoleCodeEnum;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.util.TransactionUtils;
@@ -44,11 +47,16 @@ import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.data.util.QueryWrapperHelper;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import jakarta.annotation.Resource;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -153,13 +161,18 @@ public class UserRoleServiceImpl implements UserRoleService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @AuthPolicyWriteLockWithRecheck(value = UserRolePolicyLockTargetResolver.class,
+        role = UserRoleRowPolicyLockTargetResolver.class)
     public void deleteByIds(List<Long> ids) {
         List<UserRoleDO> userRoles = baseMapper.selectByIds(ids);
         Set<Long> userIds = CollUtils.mapToSet(userRoles, UserRoleDO::getUserId);
         this.checkAssignableUsers(userIds);
         baseMapper.deleteByIds(ids);
         // 取消关联后在线用户仍带着旧角色权限，须在事务提交后刷新会话
-        TransactionUtils.afterCommit(() -> userService.refreshContext(userIds));
+        Long currentTenantId = TenantContextHolder.getTenantId();
+        Map<Long, List<Long>> taskIdsByUser = roleService.scheduleUserContextRefresh(userIds);
+        TransactionUtils.afterCommit(() -> roleService.refreshUserContexts(userIds,
+            currentTenantId, taskIdsByUser));
     }
 
     @Override
@@ -198,6 +211,39 @@ public class UserRoleServiceImpl implements UserRoleService {
             .stream()
             .map(UserRoleDO::getUserId)
             .toList();
+    }
+
+    @Override
+    public List<Long> listUserIdByRoleIds(Collection<Long> roleIds) {
+        if (CollUtil.isEmpty(roleIds)) {
+            return List.of();
+        }
+        return baseMapper.lambdaQuery()
+            .select(UserRoleDO::getUserId)
+            .in(UserRoleDO::getRoleId, roleIds)
+            .list()
+            .stream()
+            .map(UserRoleDO::getUserId)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList();
+    }
+
+    @Override
+    public Map<Long, List<Long>> listRoleIdsByUserIds(Collection<Long> userIds) {
+        if (CollUtil.isEmpty(userIds)) {
+            return Map.of();
+        }
+        Map<Long, List<Long>> roleIdsByUser = new HashMap<>();
+        List<UserRoleDO> userRoles = baseMapper.lambdaQuery()
+            .select(UserRoleDO::getUserId, UserRoleDO::getRoleId)
+            .in(UserRoleDO::getUserId, userIds)
+            .list();
+        for (UserRoleDO userRole : userRoles) {
+            roleIdsByUser.computeIfAbsent(userRole.getUserId(), key -> new ArrayList<>())
+                .add(userRole.getRoleId());
+        }
+        return roleIdsByUser;
     }
 
     @Override

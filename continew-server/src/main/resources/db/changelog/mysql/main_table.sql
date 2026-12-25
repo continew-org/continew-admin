@@ -641,3 +641,40 @@ WHERE (`resource_id` = 1 AND `field_key` IN ('createUser', 'createTime', 'update
 -- comment 消息日志增加个人删除状态（不删除共享消息本体）
 ALTER TABLE `sys_message_log`
     ADD COLUMN `is_deleted` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否已删除（0：否；1：是）' AFTER `read_time`;
+
+
+-- changeset charles7c:session-refresh-task-mysql
+-- comment 新增会话刷新补偿任务表
+CREATE TABLE IF NOT EXISTS `sys_session_refresh_task` (
+    `id`           bigint   AUTO_INCREMENT COMMENT 'ID',
+    `tenant_id`    bigint   NOT NULL DEFAULT 0 COMMENT '租户ID',
+    `user_id`      bigint   NOT NULL       COMMENT '用户ID',
+    `retry_count`  int      NOT NULL DEFAULT 0 COMMENT '重试次数',
+    `create_user`  bigint   DEFAULT NULL   COMMENT '创建人',
+    `create_time`  datetime NOT NULL       COMMENT '创建时间',
+    `update_user`  bigint   DEFAULT NULL   COMMENT '修改人',
+    `update_time`  datetime DEFAULT NULL   COMMENT '修改时间',
+    `deleted`      bigint   NOT NULL DEFAULT 0 COMMENT '是否已删除（0：否；id：是）',
+    PRIMARY KEY (`id`),
+    INDEX `idx_tenant_user` (`tenant_id`, `user_id`),
+    INDEX `idx_deleted` (`deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会话刷新补偿任务表';
+
+-- changeset charles7c:session-refresh-task-retry-mysql
+-- comment 会话刷新补偿任务增加任务类型、公平调度时间与待处理索引
+ALTER TABLE `sys_session_refresh_task`
+    ADD COLUMN `task_type` varchar(16) NOT NULL DEFAULT 'REFRESH' COMMENT '任务类型' AFTER `user_id`,
+    ADD COLUMN `next_retry_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '下次可重试时间' AFTER `retry_count`,
+    ADD INDEX `idx_pending` (`deleted`, `next_retry_time`, `id`);
+
+-- changeset charles7c:session-refresh-task-claim-mysql
+-- comment 会话刷新补偿任务增加认领租约与撤销标记
+ALTER TABLE `sys_session_refresh_task`
+    ADD COLUMN `claim_token` varchar(64) DEFAULT NULL COMMENT '认领令牌' AFTER `next_retry_time`,
+    ADD COLUMN `claim_until` datetime DEFAULT NULL COMMENT '认领租约截止时间' AFTER `claim_token`,
+    ADD COLUMN `revoke_required` int NOT NULL DEFAULT 0 COMMENT '是否需要撤销刷新会话（0：否；1：是）' AFTER `claim_until`;
+
+-- changeset charles7c:session-refresh-task-compensation-stage-mysql
+-- comment 会话刷新补偿任务扩展失效补偿阶段（0：无需补偿；1：仅需撤销；2：需完整踢出与撤销）
+ALTER TABLE `sys_session_refresh_task`
+    MODIFY COLUMN `revoke_required` int NOT NULL DEFAULT 0 COMMENT '失效补偿阶段（0：无需补偿；1：踢出已完成仅需撤销；2：需完整踢出与撤销）';

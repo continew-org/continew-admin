@@ -928,3 +928,45 @@ WHERE ("resource_id" = 1 AND "field_key" IN ('createUser', 'createTime', 'update
 ALTER TABLE "sys_message_log"
     ADD COLUMN "is_deleted" boolean NOT NULL DEFAULT FALSE;
 COMMENT ON COLUMN "sys_message_log"."is_deleted" IS '是否已删除（false：否；true：是）';
+
+
+-- changeset charles7c:session-refresh-task-postgresql
+-- comment 新增会话刷新补偿任务表
+CREATE TABLE IF NOT EXISTS "sys_session_refresh_task" (
+    "id"          int8      NOT NULL,
+    "tenant_id"   int8      NOT NULL DEFAULT 0,
+    "user_id"     int8      NOT NULL,
+    "retry_count" int4      NOT NULL DEFAULT 0,
+    "create_user" int8      DEFAULT NULL,
+    "create_time" timestamp NOT NULL,
+    "update_user" int8      DEFAULT NULL,
+    "update_time" timestamp DEFAULT NULL,
+    "deleted"     int8      NOT NULL DEFAULT 0,
+    PRIMARY KEY ("id")
+);
+CREATE INDEX IF NOT EXISTS "idx_session_refresh_task_tenant_user" ON "sys_session_refresh_task" ("tenant_id", "user_id");
+CREATE INDEX IF NOT EXISTS "idx_session_refresh_task_deleted" ON "sys_session_refresh_task" ("deleted");
+COMMENT ON TABLE "sys_session_refresh_task" IS '会话刷新补偿任务表';
+
+-- changeset charles7c:session-refresh-task-retry-postgresql
+-- comment 会话刷新补偿任务增加任务类型、公平调度时间与待处理索引
+ALTER TABLE "sys_session_refresh_task"
+    ADD COLUMN "task_type" varchar(16) NOT NULL DEFAULT 'REFRESH',
+    ADD COLUMN "next_retry_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP;
+COMMENT ON COLUMN "sys_session_refresh_task"."task_type" IS '任务类型';
+COMMENT ON COLUMN "sys_session_refresh_task"."next_retry_time" IS '下次可重试时间';
+CREATE INDEX IF NOT EXISTS "idx_session_refresh_task_pending" ON "sys_session_refresh_task" ("deleted", "next_retry_time", "id");
+
+-- changeset charles7c:session-refresh-task-claim-postgresql
+-- comment 会话刷新补偿任务增加认领租约与撤销标记
+ALTER TABLE "sys_session_refresh_task"
+    ADD COLUMN "claim_token" varchar(64) DEFAULT NULL,
+    ADD COLUMN "claim_until" timestamp DEFAULT NULL,
+    ADD COLUMN "revoke_required" int4 NOT NULL DEFAULT 0;
+COMMENT ON COLUMN "sys_session_refresh_task"."claim_token" IS '认领令牌';
+COMMENT ON COLUMN "sys_session_refresh_task"."claim_until" IS '认领租约截止时间';
+COMMENT ON COLUMN "sys_session_refresh_task"."revoke_required" IS '是否需要撤销刷新会话（0：否；1：是）';
+
+-- changeset charles7c:session-refresh-task-compensation-stage-postgresql
+-- comment 会话刷新补偿任务扩展失效补偿阶段（0：无需补偿；1：仅需撤销；2：需完整踢出与撤销）
+COMMENT ON COLUMN "sys_session_refresh_task"."revoke_required" IS '失效补偿阶段（0：无需补偿；1：踢出已完成仅需撤销；2：需完整踢出与撤销）';

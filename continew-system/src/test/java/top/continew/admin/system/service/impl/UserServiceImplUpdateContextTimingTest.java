@@ -17,13 +17,21 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cn.dev33.satoken.session.SaSession;
@@ -37,14 +45,18 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import top.continew.admin.auth.service.OnlineUserService;
+import top.continew.admin.auth.support.UserContextLock;
+import top.continew.admin.common.context.RoleContext;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.enums.DataScopeEnum;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.enums.GenderEnum;
 import top.continew.admin.system.enums.DataFieldAccessEnum;
@@ -56,9 +68,12 @@ import top.continew.admin.system.service.DataFieldPermissionService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
 import top.continew.admin.system.service.RoleService;
+import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.admin.system.service.UserPasswordHistoryService;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.admin.system.service.UserSocialService;
+import top.continew.starter.auth.refresh.token.support.AuthPolicyLock;
+import top.continew.starter.auth.refresh.token.support.RefreshSessionStore;
 import top.continew.starter.extension.tenant.autoconfigure.TenantProperties;
 import top.continew.starter.extension.tenant.config.TenantProvider;
 import top.continew.starter.extension.tenant.context.TenantContext;
@@ -66,7 +81,9 @@ import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import jakarta.validation.Validator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
@@ -86,6 +103,9 @@ class UserServiceImplUpdateContextTimingTest {
     private UserMapper userMapper;
     private UserServiceImpl userService;
     private UserContext targetContext;
+    private RefreshSessionStore refreshSessionStore;
+    private SessionRefreshTaskManager sessionRefreshTaskManager;
+    private SaSession targetSession;
     private MockedStatic<SpringUtil> springUtilMock;
 
     @BeforeEach
@@ -102,6 +122,7 @@ class UserServiceImplUpdateContextTimingTest {
             mock(DataFieldPermissionService.class);
         when(dataFieldPermissionService.listFieldPermissions(any()))
             .thenReturn(allReadWritePermissions());
+        refreshSessionStore = mock(RefreshSessionStore.class);
         userService = new UserServiceImpl(mock(PasswordEncoder.class),
             mock(UserPasswordHistoryService.class),
             mock(UserSocialService.class),
@@ -111,6 +132,13 @@ class UserServiceImplUpdateContextTimingTest {
             mock(OnlineUserService.class),
             mock(FileService.class),
             dataFieldPermissionService);
+        ReflectionTestUtils.setField(userService, "userContextLock",
+            new UserContextLock(refreshSessionStore));
+        sessionRefreshTaskManager = mock(SessionRefreshTaskManager.class);
+        when(sessionRefreshTaskManager.schedule(any(), any()))
+            .thenReturn(Map.of(TARGET_USER_ID, List.of(101L)));
+        ReflectionTestUtils.setField(userService, "sessionRefreshTaskManager",
+            sessionRefreshTaskManager);
         userMapper = mock(UserMapper.class);
         ReflectionTestUtils.setField(userService, "baseMapper", userMapper);
         when(roleService.listByUserId(anyLong())).thenReturn(Set.of());
@@ -174,7 +202,7 @@ class UserServiceImplUpdateContextTimingTest {
         SaSession currentSession = mock(SaSession.class);
         when(currentSession.getModel(SaSession.USER, UserContext.class))
             .thenReturn(context(CURRENT_USER_ID));
-        SaSession targetSession = mock(SaSession.class);
+        targetSession = mock(SaSession.class);
         when(targetSession.getModel(SaSession.USER, UserContext.class)).thenReturn(targetContext);
         stpUtil.when(StpUtil::getLoginIdDefaultNull).thenReturn(CURRENT_USER_ID);
         stpUtil.when(StpUtil::getSession).thenReturn(currentSession);
@@ -201,7 +229,8 @@ class UserServiceImplUpdateContextTimingTest {
 
             userService.update(req, TARGET_USER_ID);
 
-            // 事务未提交时不写会话快照
+            // 事务未提交时不刷新会话上下文
+            verify(roleService, never()).refreshUserContexts(any(), any(), any());
             stpUtil.verify(() -> StpUtil.getSessionByLoginId(TARGET_USER_ID, false), never());
         }
     }
@@ -250,34 +279,120 @@ class UserServiceImplUpdateContextTimingTest {
     }
 
     @Test
-    void shouldWriteSessionSnapshotAfterCommit() {
+    void shouldDelegateSessionRefreshAfterCommit() {
         UserDO oldUser = oldUser();
         LambdaQueryChainWrapper<UserDO> chain = mockChain(oldUser);
         when(userMapper.lambdaQuery()).thenReturn(chain);
         when(userMapper.selectList(any())).thenReturn(List.of(oldUser));
         when(userMapper.update(any(UserDO.class), any())).thenReturn(1);
         when(userRoleService.assignRolesToUser(any(), anyLong())).thenReturn(true);
-        UserDO refreshedUser = new UserDO();
-        refreshedUser.setId(TARGET_USER_ID);
-        refreshedUser.setDeptId(20L);
-        when(userMapper.selectById(TARGET_USER_ID)).thenReturn(refreshedUser);
         UserReq req = new UserReq();
         req.setUsername("user2");
         req.setStatus(DisEnableStatusEnum.ENABLE);
         req.setRoleIds(List.of(1L));
         TransactionSynchronizationManager.initSynchronization();
-        try (MockedStatic<StpUtil> stpUtil = stubOnlineTargetUser()) {
+        try (MockedStatic<StpUtil> ignored = stubOnlineTargetUser()) {
             UserContextHolder.setContext(context(CURRENT_USER_ID), false);
 
             userService.update(req, TARGET_USER_ID);
 
+            verify(roleService, never()).refreshUserContexts(any(), any(), any());
             TransactionSynchronizationManager.getSynchronizations()
                 .forEach(TransactionSynchronization::afterCommit);
 
-            // 提交后写入快照，目标在线用户的角色、权限与部门随会话刷新
-            assertEquals(Set.of(), targetContext.getRoles());
-            assertEquals(Set.of(), targetContext.getPermissions());
-            assertEquals(20L, targetContext.getDeptId());
+            // 提交后委托统一刷新流程，复用租约、重试与补偿逻辑
+            verify(roleService).refreshUserContexts(eq(List.of(TARGET_USER_ID)), isNull(),
+                eq(Map.of(TARGET_USER_ID, List.of(101L))));
         }
     }
+
+    @Test
+    void shouldRefreshWhenSessionTenantNullAndCurrentTenantIsDefault() {
+        targetContext.setTenantId(null);
+        UserDO refreshedUser = new UserDO();
+        refreshedUser.setId(TARGET_USER_ID);
+        refreshedUser.setDeptId(22L);
+        when(userMapper.selectById(TARGET_USER_ID)).thenReturn(refreshedUser);
+        try (MockedStatic<StpUtil> ignored = stubOnlineTargetUser();
+            MockedStatic<TenantContextHolder> tenantContextHolder =
+                mockStatic(TenantContextHolder.class)) {
+            tenantContextHolder.when(TenantContextHolder::getTenantId).thenReturn(0L);
+
+            userService.refreshContext(Set.of(TARGET_USER_ID));
+
+            verify(targetSession).set(SaSession.USER, targetContext);
+            assertEquals(22L, targetContext.getDeptId());
+        }
+    }
+
+    @Test
+    void shouldRejectMismatchedSessionContextIdBeforeWriting() {
+        targetContext.setId(TARGET_USER_ID + 100);
+        Set<Long> targetUserIds = Set.of(TARGET_USER_ID);
+        try (MockedStatic<StpUtil> ignored = stubOnlineTargetUser()) {
+            assertThrows(IllegalStateException.class,
+                () -> userService.refreshContext(targetUserIds));
+
+            verify(targetSession, never()).set(any(), any());
+        }
+    }
+
+    @Test
+    void shouldReadLatestSessionSnapshotInsideUserLock() {
+        AtomicBoolean locked = new AtomicBoolean(false);
+        AuthPolicyLock lock = mock(AuthPolicyLock.class);
+        when(refreshSessionStore.lockUserPolicy(TARGET_USER_ID)).thenAnswer(invocation -> {
+            locked.set(true);
+            return lock;
+        });
+        doAnswer(invocation -> {
+            locked.set(false);
+            return null;
+        }).when(lock).close();
+        RoleContext roleContext = new RoleContext(2L, "role_locked", DataScopeEnum.DEPT);
+        when(roleService.listByUserId(TARGET_USER_ID)).thenAnswer(invocation -> {
+            assertTrue(locked.get());
+            return Set.of(roleContext);
+        });
+        when(roleService.listPermissionByUserId(TARGET_USER_ID)).thenAnswer(invocation -> {
+            assertTrue(locked.get());
+            return Set.of("system:role:update");
+        });
+        when(userMapper.selectById(TARGET_USER_ID)).thenAnswer(invocation -> {
+            assertTrue(locked.get());
+            UserDO refreshedUser = new UserDO();
+            refreshedUser.setId(TARGET_USER_ID);
+            refreshedUser.setDeptId(21L);
+            return refreshedUser;
+        });
+        try (MockedStatic<StpUtil> ignored = stubOnlineTargetUser()) {
+            when(targetSession.getModel(SaSession.USER, UserContext.class))
+                .thenAnswer(invocation -> {
+                    assertTrue(locked.get());
+                    return targetContext;
+                });
+            doAnswer(invocation -> {
+                assertTrue(locked.get());
+                UserContext written = invocation.getArgument(1);
+                assertEquals(Set.of(roleContext), written.getRoles());
+                assertEquals(Set.of("system:role:update"), written.getPermissions());
+                assertEquals(21L, written.getDeptId());
+                return null;
+            }).when(targetSession).set(SaSession.USER, targetContext);
+
+            userService.refreshContext(Set.of(TARGET_USER_ID));
+
+            InOrder inOrder =
+                inOrder(refreshSessionStore, targetSession, roleService, userMapper, lock);
+            inOrder.verify(refreshSessionStore).lockUserPolicy(TARGET_USER_ID);
+            inOrder.verify(targetSession).getModel(SaSession.USER, UserContext.class);
+            inOrder.verify(roleService).listByUserId(TARGET_USER_ID);
+            inOrder.verify(roleService).listPermissionByUserId(TARGET_USER_ID);
+            inOrder.verify(userMapper).selectById(TARGET_USER_ID);
+            inOrder.verify(targetSession).set(SaSession.USER, targetContext);
+            inOrder.verify(lock).close();
+            assertFalse(locked.get());
+        }
+    }
+
 }

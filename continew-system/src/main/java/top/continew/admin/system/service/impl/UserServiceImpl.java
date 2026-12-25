@@ -55,7 +55,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import top.continew.admin.auth.adapter.UserImportPolicyLockTargetResolver;
+import top.continew.admin.auth.adapter.UserImportRolePolicyLockTargetResolver;
+import top.continew.admin.auth.adapter.UserRoleChangePolicyLockTargetResolver;
 import top.continew.admin.auth.service.OnlineUserService;
+import top.continew.admin.auth.support.AuthPolicyWriteLockContext;
+import top.continew.admin.auth.support.AuthPolicyWriteLockWithRecheck;
+import top.continew.admin.auth.support.UserContextLock;
 import top.continew.admin.common.base.service.BaseServiceImpl;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.constant.DataResourceConstants;
@@ -91,6 +97,7 @@ import top.continew.admin.system.service.DeptService;
 import top.continew.admin.system.service.FileService;
 import top.continew.admin.system.service.OptionService;
 import top.continew.admin.system.service.RoleService;
+import top.continew.admin.system.service.SessionRefreshTaskManager;
 import top.continew.admin.system.service.UserPasswordHistoryService;
 import top.continew.admin.system.service.UserRoleService;
 import top.continew.admin.system.service.UserService;
@@ -152,6 +159,11 @@ public class UserServiceImpl
     private final OnlineUserService onlineUserService;
     private final FileService fileService;
     private final DataFieldPermissionService dataFieldPermissionService;
+
+    @Resource
+    private UserContextLock userContextLock;
+    @Resource
+    private SessionRefreshTaskManager sessionRefreshTaskManager;
 
     @Resource
     private DeptService deptService;
@@ -324,7 +336,8 @@ public class UserServiceImpl
     @Override
     @Transactional(rollbackFor = Exception.class)
     @CacheEvict(cacheNames = CacheConstants.USER_KEY_PREFIX, key = "#id")
-    @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
+    @AuthPolicyWriteLockWithRecheck(value = UserArgumentPolicyLockTargetResolver.class,
+        role = UserRoleChangePolicyLockTargetResolver.class)
     public void update(UserReq req, Long id) {
         UserDO oldUser = this.getByIdForUpdate(id);
         List<Long> oldRoleIds = userRoleService.listRoleIdByUserId(id);
@@ -382,13 +395,17 @@ public class UserServiceImpl
         }
         // 角色或部门有变更时同步在线用户上下文，旧令牌下一次请求即按新范围过滤
         if (isSaveUserRoleSuccess || deptChanged) {
-            TransactionUtils.afterCommit(() -> this.updateContext(id));
+            Long currentTenantId = TenantContextHolder.getTenantId();
+            Map<Long, List<Long>> taskIdsByUser = this.scheduleContextRefresh(List.of(id));
+            TransactionUtils.afterCommit(() -> roleService.refreshUserContexts(List.of(id),
+                currentTenantId, taskIdsByUser));
         }
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
+    @AuthPolicyWriteLockWithRecheck(value = UserArgumentPolicyLockTargetResolver.class,
+        role = UserRoleChangePolicyLockTargetResolver.class)
     public void delete(List<Long> userIds) {
         AdminMessages.check(CollUtil.contains(userIds, UserContextHolder.getUserId()),
             "system.user.selfDelete");
@@ -503,6 +520,8 @@ public class UserServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @AuthPolicyWriteLockWithRecheck(value = UserImportPolicyLockTargetResolver.class,
+        role = UserImportRolePolicyLockTargetResolver.class)
     public UserImportResp importUser(UserImportReq req) {
         // 校验导入会话是否过期
         List<UserImportRowReq> importRows;
@@ -603,14 +622,25 @@ public class UserServiceImpl
         }
         deptService.checkManageableDepts(targetDeptIds, DataResourceConstants.USER);
         this.checkAssignRolePermission(insertRoleIds, Collections.emptyList());
+        AuthPolicyWriteLockContext.requireUsersLocked(usersToUpdate.stream()
+            .map(UserDO::getId)
+            .toList());
         doImportUser(usersToInsert, usersToUpdate, userRoles);
         // 角色变更后刷新在线用户上下文，完成后恢复当前操作人的上下文；须等事务提交，
         // 否则导入后续步骤失败回滚时，会话里会残留未落库的角色权限
         if (CollUtil.isNotEmpty(usersToUpdate)) {
+            List<Long> updatedUserIds =
+                usersToUpdate.stream().map(UserDO::getId).distinct().toList();
+            Long currentTenantId = TenantContextHolder.getTenantId();
+            Map<Long, List<Long>> taskIdsByUser = this.scheduleContextRefresh(updatedUserIds);
             TransactionUtils.afterCommit(() -> {
                 UserContext currentContext = UserContextHolder.getContext();
-                usersToUpdate.forEach(user -> this.updateContext(user.getId()));
-                UserContextHolder.setContext(currentContext, false);
+                try {
+                    roleService.refreshUserContexts(updatedUserIds, currentTenantId,
+                        taskIdsByUser);
+                } finally {
+                    UserContextHolder.setContext(currentContext, false);
+                }
             });
         }
         RedisUtils.delete(CacheConstants.DATA_IMPORT_KEY + req.getImportKey());
@@ -634,7 +664,8 @@ public class UserServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @AuthPolicyWriteLocked(UserArgumentPolicyLockTargetResolver.class)
+    @AuthPolicyWriteLockWithRecheck(value = UserArgumentPolicyLockTargetResolver.class,
+        role = UserRoleChangePolicyLockTargetResolver.class)
     public void updateRole(UserRoleUpdateReq req, Long id) {
         this.getByIdForUpdate(id);
         List<Long> roleIds = req.getRoleIds();
@@ -642,7 +673,10 @@ public class UserServiceImpl
         // 保存用户和角色关联
         userRoleService.assignRolesToUser(roleIds, id);
         // 角色变更须在事务提交后写入会话，回滚时不能留下新角色权限
-        TransactionUtils.afterCommit(() -> this.updateContext(id));
+        Long currentTenantId = TenantContextHolder.getTenantId();
+        Map<Long, List<Long>> taskIdsByUser = this.scheduleContextRefresh(List.of(id));
+        TransactionUtils.afterCommit(() -> roleService.refreshUserContexts(List.of(id),
+            currentTenantId, taskIdsByUser));
     }
 
     @Override
@@ -1270,7 +1304,35 @@ public class UserServiceImpl
         if (CollUtil.isEmpty(userIds)) {
             return;
         }
-        userIds.forEach(this::updateContext);
+        RuntimeException aggregateFailure = null;
+        for (Long userId : userIds) {
+            try {
+                this.updateContext(userId);
+            } catch (RuntimeException e) {
+                log.error("刷新用户在线会话上下文失败，用户 ID：{}", userId, e);
+                aggregateFailure = mergeFailure(aggregateFailure, e);
+            }
+        }
+        if (aggregateFailure != null) {
+            throw aggregateFailure;
+        }
+    }
+
+    private Map<Long, List<Long>> scheduleContextRefresh(Collection<Long> userIds) {
+        Map<Long, List<Long>> taskIdsByUser =
+            sessionRefreshTaskManager.schedule(userIds, TenantContextHolder.getTenantId());
+        return taskIdsByUser == null ? Map.of() : taskIdsByUser;
+    }
+
+    private static RuntimeException mergeFailure(RuntimeException aggregateFailure,
+        RuntimeException failure) {
+        if (aggregateFailure == null) {
+            return failure;
+        }
+        if (aggregateFailure != failure) {
+            aggregateFailure.addSuppressed(failure);
+        }
+        return aggregateFailure;
     }
 
     /**
@@ -1279,23 +1341,30 @@ public class UserServiceImpl
      * @param id ID
      */
     private void updateContext(Long id) {
-        UserContext userContext = UserContextHolder.getContext(id);
-        if (userContext == null) {
-            return;
-        }
-        // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
-        Long currentTenantId = TenantContextHolder.getTenantId();
-        if (currentTenantId != null && !ObjectUtil.equal(currentTenantId, userContext
-            .getTenantId())) {
-            return;
-        }
-        // 提交线程缺失租户上下文时按会话所属租户恢复，避免按默认租户查询串到其他租户数据
-        if (currentTenantId == null) {
-            TenantUtils.execute(userContext.getTenantId(),
-                () -> this.refreshSessionSnapshot(id, userContext));
-            return;
-        }
-        this.refreshSessionSnapshot(id, userContext);
+        // 刷新令牌、登录与撤销共用该用户策略锁；读当前会话与重算快照都须在锁内，避免旧快照覆盖新状态
+        userContextLock.execute(id, () -> {
+            UserContext userContext = UserContextHolder.getContext(id);
+            if (userContext == null) {
+                return;
+            }
+            if (!ObjectUtil.equal(id, userContext.getId())) {
+                throw new IllegalStateException("用户会话上下文归属不一致");
+            }
+            // 历史越权关联可能残留外租户用户，刷新会话前按租户归属过滤
+            Long currentTenantId = TenantContextHolder.getTenantId();
+            Long sessionTenantId =
+                userContext.getTenantId() == null ? 0L : userContext.getTenantId();
+            if (currentTenantId != null && !ObjectUtil.equal(currentTenantId, sessionTenantId)) {
+                return;
+            }
+            // 提交线程缺失租户上下文时按会话所属租户恢复，避免按默认租户查询串到其他租户数据
+            if (currentTenantId == null) {
+                TenantUtils.execute(sessionTenantId,
+                    () -> this.refreshSessionSnapshot(id, userContext));
+                return;
+            }
+            this.refreshSessionSnapshot(id, userContext);
+        });
     }
 
     private void refreshSessionSnapshot(Long id, UserContext userContext) {

@@ -56,6 +56,7 @@ import top.continew.starter.core.exception.BusinessException;
 
 import jakarta.validation.Validator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -126,7 +127,8 @@ class UserRoleServiceImplSystemGuardTest {
         userRoleService.deleteByIds(List.of(10L));
 
         verify(baseMapper).deleteByIds(List.of(10L));
-        verify(userService).refreshContext(Set.of(NORMAL_USER_ID));
+        verify(roleService).scheduleUserContextRefresh(Set.of(NORMAL_USER_ID));
+        verify(roleService).refreshUserContexts(Set.of(NORMAL_USER_ID), null, Map.of());
     }
 
     @Test

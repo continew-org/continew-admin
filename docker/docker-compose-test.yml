@@ -1,7 +1,7 @@
 # L3 API 黑盒测试环境（脚本起的独立实例，与演示/生产环境完全隔离）
 # 消费方式：up.sh 统一以 `docker compose -f <本文件绝对路径> -p continew-admin-test` 调用，禁止裸命令
 # 变量来源：--env-file docker/test/.env（凭据等）与 --env-file docker/test/.ports.env（up.sh 探测的端口）
-# 应用端口默认 18020（仅绑定 127.0.0.1），Redis 不映射宿主端口，以 .ports.env 实际值为准
+# 应用端口默认 18020 / 18021（仅绑定 127.0.0.1，两个独立进程共享 MySQL/Redis），Redis 不映射宿主端口，以 .ports.env 实际值为准
 name: continew-admin-test
 
 # 两个应用服务仅启动方式不同（挂载宿主构建产物 / compose 多阶段构建），
@@ -26,6 +26,7 @@ x-app-common: &app-common
     REDIS_PORT: 6379
     REDIS_PWD: ${REDIS_PASSWORD}
     REDIS_DB: 0
+    INSTANCE_HEADER_ENABLED: "true"
     JAVA_OPTS: ${JAVA_OPTS:-}
   depends_on:
     mysql-test:
@@ -89,6 +90,16 @@ services:
       - ../continew-server/target/app:/app
     command: ["sh", "-c", "exec java $$JAVA_OPTS -jar /app/bin/*.jar"]
 
+  # 第二应用实例（独立 JVM 与本机 L1 缓存，共享 MySQL/Redis），用于跨实例撤权与上下文隔离验收
+  app-test-2:
+    <<: *app-common
+    profiles: ["mount"]
+    ports:
+      - "127.0.0.1:${APP_PORT_2:-18021}:18020"
+    volumes:
+      - ../continew-server/target/app:/app
+    command: ["sh", "-c", "exec java $$JAVA_OPTS -jar /app/bin/*.jar"]
+
   # 自包含模式（--build）：docker compose up --build 经多阶段构建，无需宿主 Maven 环境，首次较慢
   # image 必须覆盖锚点值：构建产物若 tag 成公共运行时镜像名会污染宿主上的官方镜像标签
   app-test-built:
@@ -99,6 +110,14 @@ services:
       context: ..
       # dockerfile 相对 context（仓库根）解析，必须带 docker/ 目录段
       dockerfile: docker/test/Dockerfile
+
+  # 第二应用实例复用同一构建镜像，仅覆盖本地端口
+  app-test-built-2:
+    <<: *app-common
+    image: continew-admin-test/app-test-built:local
+    profiles: ["build"]
+    ports:
+      - "127.0.0.1:${APP_PORT_2:-18021}:18020"
 
 volumes:
   mysql-data:

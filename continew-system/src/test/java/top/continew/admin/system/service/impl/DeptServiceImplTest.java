@@ -49,7 +49,6 @@ import org.mockito.MockedStatic;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import top.continew.admin.auth.service.OnlineUserService;
 import top.continew.admin.common.config.TenantExtensionProperties;
@@ -713,7 +712,7 @@ class DeptServiceImplTest {
     }
 
     @Test
-    void shouldKickOutOnlyAfterCommit() {
+    void shouldDelegateKickOutToSessionInvalidationInsideTransaction() {
         ReflectionTestUtils.setField(deptService, "userService", userService);
         ReflectionTestUtils.setField(deptService, "onlineUserService", onlineUserService);
         DeptDO entity = dept(3L, "市场部", false, DisEnableStatusEnum.ENABLE, 0L);
@@ -724,12 +723,9 @@ class DeptServiceImplTest {
         try {
             deptService.afterUpdate(req, entity);
 
-            // 回滚不会触发 afterCommit，会话不能提前失效
-            verifyNoInteractions(onlineUserService);
-
-            TransactionSynchronizationManager.getSynchronizations()
-                .forEach(TransactionSynchronization::afterCommit);
+            // 会话失效的提交后调度由会话组件自行注册，部门侧不能再嵌套一层 afterCommit
             verify(onlineUserService).kickOut(11L);
+            assertEquals(0, TransactionSynchronizationManager.getSynchronizations().size());
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }

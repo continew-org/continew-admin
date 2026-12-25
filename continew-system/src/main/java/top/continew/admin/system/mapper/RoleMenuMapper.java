@@ -16,9 +16,12 @@
 
 package top.continew.admin.system.mapper;
 
+import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
+import org.apache.ibatis.annotations.Param;
 import top.continew.admin.system.model.entity.RoleMenuDO;
 import top.continew.starter.data.mapper.BaseMapper;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -36,4 +39,17 @@ public interface RoleMenuMapper extends BaseMapper<RoleMenuDO> {
      * @return 菜单 ID 列表
      */
     List<Long> selectMenuIdByRoleIds(List<Long> roleIds);
+
+    /**
+     * 批量查询菜单在各租户下的关联角色 ID
+     *
+     * @param menuIds   菜单 ID 列表
+     * @param tenantIds 租户 ID 列表，为空时不限定租户
+     * @return 去重后的角色 ID 列表
+     * @since 5.0.0
+     */
+    @InterceptorIgnore(tenantLine = "true", dataPermission = "true", blockAttack = "true",
+        illegalSql = "true")
+    List<Long> selectRoleIdsByMenuIdsAndTenantIds(@Param("menuIds") Collection<Long> menuIds,
+        @Param("tenantIds") Collection<Long> tenantIds);
 }

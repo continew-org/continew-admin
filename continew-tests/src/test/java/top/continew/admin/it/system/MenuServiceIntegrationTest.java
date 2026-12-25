@@ -17,21 +17,29 @@
 package top.continew.admin.it.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.it.BaseIntegrationTest;
 import top.continew.admin.system.enums.MenuTypeEnum;
+import top.continew.admin.system.mapper.MenuMapper;
 import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.req.MenuReq;
 import top.continew.admin.system.service.MenuService;
+import top.continew.admin.system.service.RoleMenuService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
@@ -69,6 +77,9 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
+    private MenuMapper menuMapper;
+
+    @Autowired
     private TransactionTemplate transactions;
 
     @AfterEach
@@ -83,6 +94,21 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
     /**
      * 删除父菜单应级联逻辑删除全部子菜单，并失效 ROLE_MENU 缓存
      */
+    @Test
+    void shouldReadAncestorChainWithoutTenantInterceptorRewrite() {
+        Long parentId =
+            insertProbeMenu("祖先目录", "ItAncestorParent" + System.nanoTime(), 0L,
+                MenuTypeEnum.DIR);
+        Long childId =
+            insertProbeMenu("后代菜单", "ItAncestorChild" + System.nanoTime(), parentId,
+                MenuTypeEnum.MENU);
+
+        List<MenuDO> chain = menuMapper.selectAncestorsById(childId);
+
+        assertThat(chain).extracting(MenuDO::getId).containsExactly(childId, parentId);
+        assertThat(chain).extracting(MenuDO::getParentId).containsExactly(parentId, 0L);
+    }
+
     @Test
     void deleteShouldCascadeChildrenAndEvictCache() {
         Long parentId =
@@ -156,23 +182,21 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
             MenuDO stale = menuService.getById(id);
             assertThat(stale.getTitleEn()).isEqualTo("Original");
             MenuReq req = new MenuReq();
-            req.setTitle(stale.getTitle());
+            req.setTitle("更新后双语菜单");
             req.setType(stale.getType());
             req.setParentId(stale.getParentId());
             req.setName(name);
             req.setSort(stale.getSort());
             req.setStatus(stale.getStatus());
-            req.setTitleEn("  New title  ");
-            transactions.executeWithoutResult(status -> {
-                menuService.update(req, id);
-                assertThat(menuService.getById(id).getTitleEn()).isEqualTo("New title");
-                assertThat(CacheUtils.<String>get(CacheConstants.ROLE_MENU_KEY_PREFIX, key))
-                    .isEqualTo("warm");
-                status.setRollbackOnly();
-            });
-            assertThat(menuService.getById(id).getTitleEn()).isEqualTo("Original");
+            req.setTitleEn("New title");
+            req.setPermission("system:probe_rollback");
+            this.updateWithRollbackFailure(req, id);
+            MenuDO rolledBack = menuService.getById(id);
+            assertThat(rolledBack.getTitle()).isEqualTo(PROBE_MENU_TITLE_PREFIX + "双语菜单");
+            assertThat(rolledBack.getTitleEn()).isEqualTo("Original");
             assertThat(CacheUtils.<String>get(CacheConstants.ROLE_MENU_KEY_PREFIX, key))
                 .isEqualTo("warm");
+            req.setTitleEn("  New title  ");
             menuService.update(req, id);
             stale.setSort(8);
             menuService.updateById(stale);
@@ -181,6 +205,42 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
             menuService.update(req, id);
             assertThat(menuService.getById(id).getTitleEn()).isNull();
         });
+    }
+
+    @Test
+    void shouldRejectMenuUpdateInsideActiveTransaction() {
+        Long id =
+            insertProbeMenu("事务内更新", "ItActiveTx" + System.nanoTime(), 0L, MenuTypeEnum.MENU);
+        MenuReq req = new MenuReq();
+        req.setTitle("事务内更新");
+        req.setType(MenuTypeEnum.MENU);
+        req.setParentId(0L);
+        req.setSort(1);
+        req.setStatus(DisEnableStatusEnum.ENABLE);
+
+        assertThatThrownBy(() -> transactions.executeWithoutResult(
+            status -> menuService.update(req, id)))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("认证策略变更必须在数据库事务外发起");
+        assertThat(jdbcTemplate.queryForObject("SELECT title FROM sys_menu WHERE id = ?",
+            String.class, id)).isEqualTo(PROBE_MENU_TITLE_PREFIX + "事务内更新");
+    }
+
+    private void updateWithRollbackFailure(MenuReq req, Long id) {
+        Object target = AopTestUtils.getTargetObject(menuService);
+        RoleMenuService previous =
+            (RoleMenuService) ReflectionTestUtils.getField(target, "roleMenuService");
+        RoleMenuService failing = mock(RoleMenuService.class);
+        when(failing.listRoleIdByMenuIds(anyList()))
+            .thenThrow(new IllegalStateException("rollback probe"));
+        ReflectionTestUtils.setField(target, "roleMenuService", failing);
+        try {
+            assertThatThrownBy(() -> menuService.update(req, id))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("rollback probe");
+        } finally {
+            ReflectionTestUtils.setField(target, "roleMenuService", previous);
+        }
     }
 
     /**

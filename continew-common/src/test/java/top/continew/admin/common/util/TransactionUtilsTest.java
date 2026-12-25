@@ -17,6 +17,8 @@
 package top.continew.admin.common.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.AfterEach;
@@ -26,6 +28,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -77,5 +80,104 @@ class TransactionUtilsTest {
         // 清除事务同步后动作不执行
         TransactionSynchronizationManager.clearSynchronization();
         assertTrue(executed.isEmpty());
+    }
+
+    @Test
+    void shouldShareOneSynchronizationForMultipleAfterCommitEachCalls() {
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionUtils.afterCommitEach(List.of(() -> executed.add("first")));
+        TransactionUtils.afterCommitEach(List.of(() -> executed.add("second")));
+
+        List<TransactionSynchronization> synchronizations = TransactionSynchronizationManager
+            .getSynchronizations();
+        assertEquals(1, synchronizations.size());
+        synchronizations.get(0).afterCommit();
+        assertEquals(List.of("first", "second"), executed);
+    }
+
+    @Test
+    void shouldContinueRemainingActionsAndAggregateFailure() {
+        TransactionSynchronizationManager.initSynchronization();
+        IllegalStateException firstFailure = new IllegalStateException("first");
+        IllegalStateException secondFailure = new IllegalStateException("second");
+        List<Runnable> actions = List.of(() -> {
+            throw firstFailure;
+        }, () -> {
+            throw secondFailure;
+        }, () -> executed.add("after"));
+        TransactionUtils.afterCommitEach(actions);
+
+        TransactionSynchronization synchronization = TransactionSynchronizationManager
+            .getSynchronizations()
+            .get(0);
+        IllegalStateException thrown =
+            assertThrows(IllegalStateException.class, synchronization::afterCommit);
+
+        assertSame(firstFailure, thrown);
+        assertEquals(1, thrown.getSuppressed().length);
+        assertSame(secondFailure, thrown.getSuppressed()[0]);
+        assertEquals(List.of("after"), executed);
+    }
+
+    @Test
+    void shouldRunAfterCommitEachRegisteredDuringDrain() {
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionUtils.afterCommitEach(List.of(() -> {
+            executed.add("outer");
+            TransactionUtils.afterCommitEach(List.of(() -> executed.add("nested")));
+        }));
+
+        TransactionSynchronizationManager.getSynchronizations()
+            .get(0)
+            .afterCommit();
+
+        assertEquals(List.of("outer", "nested"), executed);
+    }
+
+    @Test
+    void shouldRunActionsRegisteredAfterAfterCommitDuringAfterCompletion() {
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionUtils.afterCommitEach(List.of(() -> executed.add("first")));
+        TransactionSynchronization synchronization = TransactionSynchronizationManager
+            .getSynchronizations()
+            .get(0);
+        synchronization.afterCommit();
+        TransactionUtils.afterCommitEach(List.of(() -> executed.add("late")));
+        synchronization.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+
+        assertEquals(List.of("first", "late"), executed);
+    }
+
+    @Test
+    void shouldDiscardAfterCommitEachActionsWhenTransactionRollsBack() {
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionUtils.afterCommitEach(List.of(() -> executed.add("rolled-back")));
+        TransactionSynchronization synchronization = TransactionSynchronizationManager
+            .getSynchronizations()
+            .get(0);
+
+        synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+
+        assertTrue(executed.isEmpty());
+    }
+
+    @Test
+    void shouldRunEachImmediatelyWithoutTransactionAndAggregateFailures() {
+        IllegalStateException firstFailure = new IllegalStateException("first");
+        IllegalStateException secondFailure = new IllegalStateException("second");
+        List<Runnable> actions = Arrays.asList(() -> {
+            executed.add("first");
+            throw firstFailure;
+        }, () -> executed.add("second"), () -> {
+            throw secondFailure;
+        });
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+            () -> TransactionUtils.afterCommitEach(actions));
+
+        assertSame(firstFailure, thrown);
+        assertEquals(1, thrown.getSuppressed().length);
+        assertSame(secondFailure, thrown.getSuppressed()[0]);
+        assertEquals(List.of("first", "second"), executed);
     }
 }

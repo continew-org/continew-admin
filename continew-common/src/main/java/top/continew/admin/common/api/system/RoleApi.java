@@ -16,6 +16,10 @@
 
 package top.continew.admin.common.api.system;
 
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+
 /**
  * 角色业务 API
  *
@@ -38,4 +42,25 @@ public interface RoleApi {
      * @param roleId 角色 ID
      */
     void updateUserContext(Long roleId);
+
+    /**
+     * 在当前事务中登记角色下用户的会话刷新任务
+     *
+     * @param roleId 角色 ID
+     * @return 用户 ID 到任务 ID 集合的映射
+     * @since 5.0.0
+     */
+    Map<Long, List<Long>> scheduleRoleUserContextRefresh(Long roleId);
+
+    /**
+     * 在事务提交后刷新指定用户的会话上下文
+     *
+     * @param userIds       用户 ID 集合
+     * @param tenantId      租户 ID
+     * @param taskIdsByUser 用户对应的待完成任务 ID 集合
+     * @since 5.0.0
+     */
+    void refreshUserContexts(Collection<Long> userIds,
+        Long tenantId,
+        Map<Long, List<Long>> taskIdsByUser);
 }
