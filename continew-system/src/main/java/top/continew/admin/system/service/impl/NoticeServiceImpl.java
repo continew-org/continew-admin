@@ -71,6 +71,8 @@ public class NoticeServiceImpl extends
     BaseServiceImpl<NoticeMapper, NoticeDO, NoticeResp, NoticeDetailResp, NoticeQuery, NoticeReq>
     implements NoticeService {
 
+    private static final ThreadLocal<Boolean> REPUBLISHING = new ThreadLocal<>();
+
     private final NoticeLogService noticeLogService;
     private final MessageService messageService;
     private final UserMapper userMapper;
@@ -83,6 +85,20 @@ public class NoticeServiceImpl extends
         PageResp<NoticeResp> pageResp = PageResp.build(page);
         pageResp.getList().forEach(this::fill);
         return pageResp;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void update(NoticeReq req, Long id) {
+        NoticeDO oldNotice = id == null ? null : super.getById(id, false);
+        if (oldNotice != null && NoticeStatusEnum.PUBLISHED.equals(oldNotice.getStatus())) {
+            REPUBLISHING.set(Boolean.TRUE);
+        }
+        try {
+            super.update(req, id);
+        } finally {
+            REPUBLISHING.remove();
+        }
     }
 
     @Override
@@ -126,6 +142,16 @@ public class NoticeServiceImpl extends
                         !areRecipientsEquivalent(req.getNoticeUsers(), oldNotice
                             .getNoticeUsers()),
                         "system.notice.publishedUsers");
+                    req.setNoticeUsers(canonicalizeRecipients(oldNotice.getNoticeUsers()));
+                } else if (NoticeScopeEnum.ALL.equals(oldNotice.getNoticeScope())) {
+                    AdminMessages.reject(CollUtil.isNotEmpty(req.getNoticeUsers())
+                        && !areRecipientsEquivalent(req.getNoticeUsers(), oldNotice
+                            .getNoticeUsers()),
+                        "system.notice.usersNotAllowed");
+                    req.setNoticeUsers(List.of());
+                } else {
+                    req.setNoticeUsers(validateNoticeRecipients(oldNotice.getNoticeScope(),
+                        req.getNoticeUsers()));
                 }
                 AdminMessages.check(!CollUtil.isEqualList(req.getNoticeMethods(), oldNotice
                     .getNoticeMethods()), "system.notice.publishedMethods");
@@ -149,10 +175,11 @@ public class NoticeServiceImpl extends
                         req.setPublishTime(LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID));
                     }
                 }
+                req.setNoticeUsers(validateNoticeRecipients(req.getNoticeScope(),
+                    req.getNoticeUsers()));
             }
             default -> throw new IllegalArgumentException("状态无效");
         }
-        req.setNoticeUsers(validateNoticeRecipients(req.getNoticeScope(), req.getNoticeUsers()));
     }
 
     @Override
@@ -166,7 +193,11 @@ public class NoticeServiceImpl extends
         // 发送消息
         if (Boolean.FALSE.equals(entity.getIsTiming())
             && NoticeStatusEnum.PUBLISHED.equals(entity.getStatus())) {
-            this.publish(entity);
+            if (Boolean.TRUE.equals(REPUBLISHING.get())) {
+                this.republishExisting(entity);
+            } else {
+                this.publish(entity);
+            }
         }
     }
 
@@ -193,6 +224,21 @@ public class NoticeServiceImpl extends
         AdminMessages.reject(
             notice.getId() == null || baseMapper.selectById(notice.getId()) == null,
             "system.notice.unavailable");
+        this.persistCanonicalRecipients(notice, noticeUsers);
+        this.sendMessage(notice, noticeUsers);
+    }
+
+    private void republishExisting(NoticeDO notice) {
+        AdminMessages.reject(
+            notice.getId() == null || baseMapper.selectById(notice.getId()) == null,
+            "system.notice.unavailable");
+        List<String> noticeUsers =
+            normalizeExistingRecipients(notice.getNoticeScope(), notice.getNoticeUsers());
+        this.persistCanonicalRecipients(notice, noticeUsers);
+        this.sendMessage(notice, noticeUsers);
+    }
+
+    private void persistCanonicalRecipients(NoticeDO notice, List<String> noticeUsers) {
         if (!Objects.equals(noticeUsers, notice.getNoticeUsers())) {
             NoticeDO canonicalUsers = new NoticeDO();
             canonicalUsers.setId(notice.getId());
@@ -200,6 +246,9 @@ public class NoticeServiceImpl extends
             baseMapper.updateById(canonicalUsers);
             notice.setNoticeUsers(noticeUsers);
         }
+    }
+
+    private void sendMessage(NoticeDO notice, List<String> noticeUsers) {
         List<Integer> noticeMethods = notice.getNoticeMethods();
         if (CollUtil.isNotEmpty(noticeMethods)
             && noticeMethods.contains(NoticeMethodEnum.SYSTEM_MESSAGE.getValue())) {
@@ -217,11 +266,37 @@ public class NoticeServiceImpl extends
         List<String> noticeUsers) {
         if (NoticeScopeEnum.ALL.equals(scope)) {
             AdminMessages.reject(CollUtil.isNotEmpty(noticeUsers), "system.notice.usersNotAllowed");
-            return noticeUsers;
+            return List.of();
         }
         if (!NoticeScopeEnum.USER.equals(scope)) {
             return noticeUsers;
         }
+        List<String> normalizedUsers = canonicalizeRecipients(noticeUsers);
+        Set<Long> userIds = new LinkedHashSet<>();
+        for (String normalizedUser : normalizedUsers) {
+            userIds.add(Long.parseLong(normalizedUser));
+        }
+        Long tenantId = currentTenantId();
+        List<Long> existingIds = ObjectUtil.defaultIfNull(userMapper
+            .selectIdsByIdsAndTenantId(userIds, tenantId), List.of());
+        AdminMessages.reject(existingIds.size() != userIds.size()
+            || !existingIds.containsAll(userIds), "system.notice.recipientsInvalid");
+        return normalizedUsers;
+    }
+
+    private List<String> normalizeExistingRecipients(NoticeScopeEnum scope,
+        List<String> noticeUsers) {
+        if (NoticeScopeEnum.ALL.equals(scope)) {
+            AdminMessages.reject(CollUtil.isNotEmpty(noticeUsers), "system.notice.usersNotAllowed");
+            return List.of();
+        }
+        if (!NoticeScopeEnum.USER.equals(scope)) {
+            return noticeUsers;
+        }
+        return canonicalizeRecipients(noticeUsers);
+    }
+
+    private List<String> canonicalizeRecipients(List<String> noticeUsers) {
         AdminMessages.reject(CollUtil.isEmpty(noticeUsers), "system.notice.recipientsInvalid");
         Set<Long> userIds = new LinkedHashSet<>();
         for (String noticeUser : noticeUsers) {
@@ -229,11 +304,6 @@ public class NoticeServiceImpl extends
             AdminMessages.reject(userId == null, "system.notice.recipientsInvalid");
             userIds.add(userId);
         }
-        Long tenantId = currentTenantId();
-        List<Long> existingIds = ObjectUtil.defaultIfNull(userMapper
-            .selectIdsByIdsAndTenantId(userIds, tenantId), List.of());
-        AdminMessages.reject(existingIds.size() != userIds.size()
-            || !existingIds.containsAll(userIds), "system.notice.recipientsInvalid");
         List<String> normalizedUsers = new ArrayList<>(userIds.size());
         for (Long userId : userIds) {
             normalizedUsers.add(userId.toString());

@@ -56,12 +56,14 @@ import top.continew.admin.system.model.resp.notice.NoticeDetailResp;
 import top.continew.admin.system.model.resp.notice.NoticeResp;
 import top.continew.admin.system.service.NoticeService;
 import top.continew.starter.core.exception.BadRequestException;
+import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.BasePageResp;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -334,6 +336,221 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void updateShouldNormalizeAllScopeRecipientsAndPublishOnce() {
+        String omittedTitle = probePrefix + "_draft_user_to_all_omitted";
+        String emptyTitle = probePrefix + "_draft_user_to_all_empty";
+        Long omittedNotice = createNotice(TENANT_A, omittedTitle + "_old", NoticeScopeEnum.USER,
+            List.of(String.valueOf(userA)), NoticeStatusEnum.DRAFT);
+        Long emptyNotice = createNotice(TENANT_A, emptyTitle + "_old", NoticeScopeEnum.USER,
+            List.of(String.valueOf(userA)), NoticeStatusEnum.DRAFT);
+
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            runAsVoid(TENANT_A, "system:notice:update",
+                () -> noticeService.update(buildReq(omittedTitle, NoticeScopeEnum.ALL, null,
+                    NoticeStatusEnum.PUBLISHED), omittedNotice));
+            assertThat(noticeUsersJson(omittedNotice)).isEqualTo("[]");
+            assertThat(noticeStatus(omittedNotice))
+                .isEqualTo(NoticeStatusEnum.PUBLISHED.getValue());
+            assertThat(countProbeNecessaryMessages(omittedTitle)).isEqualTo(1L);
+            assertThat(messageScope(omittedTitle)).isEqualTo(NoticeScopeEnum.ALL.getValue());
+            assertThat(messageUsers(omittedTitle)).isEmpty();
+            webSocketMock.verify(() -> WebSocketUtils.sendMessage("1"), times(1));
+            webSocketMock.verify(() -> WebSocketUtils.sendMessageToAll(anyString(), eq("1")),
+                never());
+
+            runAsVoid(TENANT_A, "system:notice:update",
+                () -> noticeService.update(buildReq(emptyTitle, NoticeScopeEnum.ALL, List.of(),
+                    NoticeStatusEnum.PUBLISHED), emptyNotice));
+            assertThat(noticeUsersJson(emptyNotice)).isEqualTo("[]");
+            assertThat(noticeStatus(emptyNotice)).isEqualTo(NoticeStatusEnum.PUBLISHED.getValue());
+            assertThat(countProbeNecessaryMessages(emptyTitle)).isEqualTo(1L);
+            assertThat(messageScope(emptyTitle)).isEqualTo(NoticeScopeEnum.ALL.getValue());
+            assertThat(messageUsers(emptyTitle)).isEmpty();
+            webSocketMock.verify(() -> WebSocketUtils.sendMessage("1"), times(2));
+        }
+    }
+
+    @Test
+    void updateShouldNormalizeResidualRecipientsWhenEditingPublishedAllNotice() {
+        String omittedOldTitle = probePrefix + "_published_all_residual_omitted_old";
+        String omittedTitle = probePrefix + "_published_all_residual_omitted";
+        String echoedOldTitle = probePrefix + "_published_all_residual_echoed_old";
+        String echoedTitle = probePrefix + "_published_all_residual_echoed";
+        Long omittedNotice = createPublishedAllWithResidual(omittedOldTitle, userA);
+        Long echoedNotice = createPublishedAllWithResidual(echoedOldTitle, userA);
+
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            runAsVoid(TENANT_A, "system:notice:update",
+                () -> noticeService.update(buildReq(omittedTitle, NoticeScopeEnum.ALL, null,
+                    NoticeStatusEnum.PUBLISHED), omittedNotice));
+            assertThat(noticeUsersJson(omittedNotice)).isEqualTo("[]");
+            assertThat(noticeTitle(omittedNotice)).isEqualTo(omittedTitle);
+            assertThat(countProbeNecessaryMessages(omittedTitle)).isEqualTo(1L);
+            assertThat(messageUsers(omittedTitle)).isEmpty();
+            webSocketMock.verify(() -> WebSocketUtils.sendMessage("1"), times(1));
+
+            NoticeReq echoedReq = buildReq(echoedTitle, NoticeScopeEnum.ALL,
+                List.of(String.valueOf(userA)), NoticeStatusEnum.PUBLISHED);
+            runAsVoid(TENANT_A, "system:notice:update",
+                () -> noticeService.update(echoedReq, echoedNotice));
+            assertThat(noticeUsersJson(echoedNotice)).isEqualTo("[]");
+            assertThat(noticeTitle(echoedNotice)).isEqualTo(echoedTitle);
+            assertThat(countProbeNecessaryMessages(echoedTitle)).isEqualTo(1L);
+            assertThat(messageUsers(echoedTitle)).isEmpty();
+            webSocketMock.verify(() -> WebSocketUtils.sendMessage("1"), times(2));
+        }
+    }
+
+    @Test
+    void updateShouldRejectArbitraryRecipientsWhenEditingPublishedAllNotice() {
+        String oldTitle = probePrefix + "_published_all_residual_reject_old";
+        String newTitle = probePrefix + "_published_all_residual_reject_new";
+        Long noticeId = createPublishedAllWithResidual(oldTitle, userA);
+        long messagesBefore = countProbeMessages();
+
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            NoticeReq req = buildReq(newTitle, NoticeScopeEnum.ALL,
+                List.of(String.valueOf(userB)), NoticeStatusEnum.PUBLISHED);
+            BadRequestException exception = assertThrows(BadRequestException.class,
+                () -> runAsVoid(TENANT_A, "system:notice:update",
+                    () -> noticeService.update(req, noticeId)));
+            assertThat(exception.getMessage()).contains("选择全部用户时不允许指定通知用户");
+            assertThat(noticeTitle(noticeId)).isEqualTo(oldTitle);
+            assertThat(noticeUsersJson(noticeId)).contains(String.valueOf(userA));
+            assertThat(countProbeMessages()).isEqualTo(messagesBefore);
+            webSocketMock.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void updateShouldAllowEditingPublishedUserNoticeAfterRecipientSoftDeleted() {
+        Long recipient = insertUser(TENANT_A, "recipient");
+        String oldTitle = probePrefix + "_published_user_deleted_old";
+        String newTitle = probePrefix + "_published_user_deleted_new";
+        Long noticeId = createNotice(TENANT_A, oldTitle, NoticeScopeEnum.USER,
+            List.of(String.valueOf(userA), String.valueOf(recipient)),
+            NoticeStatusEnum.PUBLISHED);
+        assertThat(countProbeNecessaryMessages(oldTitle)).isEqualTo(1L);
+        jdbcTemplate.update("UPDATE sys_user SET deleted = id WHERE id = ?", recipient);
+
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            runAsRecipient(TENANT_A, userA, () -> {
+                NoticeReq req = buildReq(newTitle, NoticeScopeEnum.USER,
+                    List.of(String.valueOf(userA), String.valueOf(recipient)),
+                    NoticeStatusEnum.PUBLISHED);
+                noticeService.update(req, noticeId);
+            });
+            webSocketMock.verify(() -> WebSocketUtils.sendMessageToAll(anyString(), eq("1")),
+                times(1));
+        }
+
+        assertThat(noticeTitle(noticeId)).isEqualTo(newTitle);
+        assertThat(noticeUserIds(noticeId)).containsExactly(String.valueOf(userA),
+            String.valueOf(recipient));
+        assertThat(countProbeNecessaryMessages(newTitle)).isEqualTo(1L);
+        assertThat(messageUsers(newTitle)).containsExactly(String.valueOf(userA),
+            String.valueOf(recipient));
+    }
+
+    @Test
+    void updateShouldRejectRecipientChangeForPublishedUserNotice() {
+        String oldTitle = probePrefix + "_published_user_tamper_old";
+        String newTitle = probePrefix + "_published_user_tamper_new";
+        Long noticeId = createNotice(TENANT_A, oldTitle, NoticeScopeEnum.USER,
+            List.of(String.valueOf(userA)), NoticeStatusEnum.PUBLISHED);
+        long messagesBefore = countProbeMessages();
+
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            NoticeReq req = buildReq(newTitle, NoticeScopeEnum.USER,
+                List.of(String.valueOf(deletedUserA)), NoticeStatusEnum.PUBLISHED);
+            assertThatThrownBy(() -> runAsVoid(TENANT_A, "system:notice:update",
+                () -> noticeService.update(req, noticeId)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("公告已发布，不允许修改通知用户");
+            assertThat(noticeTitle(noticeId)).isEqualTo(oldTitle);
+            assertThat(noticeUserIds(noticeId)).containsExactly(String.valueOf(userA));
+            assertThat(countProbeMessages()).isEqualTo(messagesBefore);
+            webSocketMock.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void updateShouldRejectInvalidRecipientsForDraftAndPendingUserNotices() {
+        String title = probePrefix + "_strict_recipients";
+        Long noticeId = createNotice(TENANT_A, title, NoticeScopeEnum.USER,
+            List.of(String.valueOf(userA)), NoticeStatusEnum.DRAFT);
+        List<List<String>> invalidRecipients = List.of(List.of(String.valueOf(deletedUserA)),
+            List.of(String.valueOf(userB)), List.of("999999999"));
+
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            for (List<String> recipients : invalidRecipients) {
+                NoticeReq draftReq = buildReq(title, NoticeScopeEnum.USER, recipients,
+                    NoticeStatusEnum.DRAFT);
+                assertThatThrownBy(() -> runAsVoid(TENANT_A, "system:notice:update",
+                    () -> noticeService.update(draftReq, noticeId)))
+                    .isInstanceOf(BadRequestException.class)
+                    .hasMessageContaining("公告通知用户包含无效");
+            }
+            runAsVoid(TENANT_A, "system:notice:update",
+                () -> noticeService.update(buildReq(title, NoticeScopeEnum.USER,
+                    List.of(String.valueOf(userA)), NoticeStatusEnum.DRAFT), noticeId));
+            assertThat(noticeStatus(noticeId)).isEqualTo(NoticeStatusEnum.DRAFT.getValue());
+
+            NoticeReq pendingReq = buildReq(title, NoticeScopeEnum.USER,
+                List.of(String.valueOf(userA)), NoticeStatusEnum.PUBLISHED);
+            pendingReq.setIsTiming(true);
+            pendingReq.setPublishTime(LocalDateTime.now().plusDays(1));
+            runAsVoid(TENANT_A, "system:notice:update",
+                () -> noticeService.update(pendingReq, noticeId));
+            assertThat(noticeStatus(noticeId)).isEqualTo(NoticeStatusEnum.PENDING.getValue());
+
+            for (List<String> recipients : invalidRecipients) {
+                NoticeReq pendingInvalidReq = buildReq(title, NoticeScopeEnum.USER, recipients,
+                    NoticeStatusEnum.PUBLISHED);
+                pendingInvalidReq.setIsTiming(true);
+                pendingInvalidReq.setPublishTime(LocalDateTime.now().plusDays(1));
+                assertThatThrownBy(() -> runAsVoid(TENANT_A, "system:notice:update",
+                    () -> noticeService.update(pendingInvalidReq, noticeId)))
+                    .isInstanceOf(BadRequestException.class)
+                    .hasMessageContaining("公告通知用户包含无效");
+            }
+            assertThat(noticeTitle(noticeId)).isEqualTo(title);
+            assertThat(countProbeNecessaryMessages(title)).isZero();
+            webSocketMock.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void publishShouldRejectDeletedRecipientAndAllowExistingRecipient() {
+        String title = probePrefix + "_publish_deleted_recipient";
+        Long noticeId = createNotice(TENANT_A, title, NoticeScopeEnum.USER,
+            List.of(String.valueOf(userA)), NoticeStatusEnum.DRAFT);
+        jdbcTemplate.update("UPDATE sys_notice SET notice_users = ?, status = ? WHERE id = ?",
+            JSONUtil.toJsonStr(List.of(String.valueOf(deletedUserA))),
+            NoticeStatusEnum.PENDING.getValue(), noticeId);
+        NoticeDO notice = runAs(TENANT_A, "system:notice:create",
+            () -> noticeMapper.selectById(noticeId));
+        long messagesBefore = countProbeMessages();
+
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            assertThatThrownBy(() -> runAsVoid(TENANT_A, "system:notice:create",
+                () -> noticeService.publish(notice)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("公告通知用户包含无效");
+            assertThat(countProbeMessages()).isEqualTo(messagesBefore);
+            webSocketMock.verifyNoInteractions();
+
+            jdbcTemplate.update("UPDATE sys_notice SET notice_users = ? WHERE id = ?",
+                JSONUtil.toJsonStr(List.of(String.valueOf(userA))), noticeId);
+            NoticeDO validNotice = runAs(TENANT_A, "system:notice:create",
+                () -> noticeMapper.selectById(noticeId));
+            runAsVoid(TENANT_A, "system:notice:create",
+                () -> noticeService.publish(validNotice));
+            assertThat(countProbeNecessaryMessages(title)).isEqualTo(1L);
+        }
+    }
+
+    @Test
     void updateShouldCanonicalizeRecipientsAndPushOnce() {
         String draftTitle = probePrefix + "_canonical_update_draft";
         String publishedTitle = probePrefix + "_canonical_update_published";
@@ -464,9 +681,23 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
     }
 
     private List<String> noticeUserIds(Long noticeId) {
-        String noticeUsers = jdbcTemplate.queryForObject(
-            "SELECT notice_users FROM sys_notice WHERE id = ?", String.class, noticeId);
+        String noticeUsers = noticeUsersJson(noticeId);
         return noticeUsers == null ? List.of() : JSONUtil.toList(noticeUsers, String.class);
+    }
+
+    private String noticeUsersJson(Long noticeId) {
+        return jdbcTemplate.queryForObject("SELECT notice_users FROM sys_notice WHERE id = ?",
+            String.class, noticeId);
+    }
+
+    private Long createPublishedAllWithResidual(String title, Long residualUserId) {
+        Long noticeId = createNotice(TENANT_A, title, NoticeScopeEnum.ALL, null,
+            NoticeStatusEnum.DRAFT);
+        jdbcTemplate.update("UPDATE sys_notice SET notice_users = ?, status = ?, "
+            + "publish_time = NOW() WHERE id = ?",
+            JSONUtil.toJsonStr(List.of(String.valueOf(residualUserId))),
+            NoticeStatusEnum.PUBLISHED.getValue(), noticeId);
+        return noticeId;
     }
 
     private List<String> messageUsers(String noticeTitle) {
@@ -474,6 +705,12 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
             "SELECT users FROM sys_message WHERE content LIKE CONCAT('%', ?, '%') LIMIT 1",
             String.class, noticeTitle);
         return users == null ? List.of() : JSONUtil.toList(users, String.class);
+    }
+
+    private Integer messageScope(String noticeTitle) {
+        return jdbcTemplate.queryForObject(
+            "SELECT scope FROM sys_message WHERE content LIKE CONCAT('%', ?, '%') LIMIT 1",
+            Integer.class, noticeTitle);
     }
 
     private NoticeReq buildReq(String title, NoticeScopeEnum scope, List<String> users,

@@ -31,14 +31,18 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.it.BaseIntegrationTest;
 import top.continew.admin.job.NoticePublishJob;
 import top.continew.admin.system.enums.NoticeMethodEnum;
 import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.enums.NoticeStatusEnum;
+import top.continew.admin.system.model.req.NoticeReq;
+import top.continew.admin.system.service.NoticeService;
 import top.continew.starter.core.exception.BadRequestException;
 import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -60,6 +64,9 @@ class NoticePublishJobIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private NoticePublishJob.Scheduler scheduler;
+
+    @Autowired
+    private NoticeService noticeService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -158,6 +165,39 @@ class NoticePublishJobIntegrationTest extends BaseIntegrationTest {
         assertThat(messageCount(title)).isZero();
     }
 
+    @Test
+    void shouldPublishPendingNoticeNormalizedToAllScopeByServiceUpdate() {
+        String oldTitle = probePrefix + "_update_pending_all_old";
+        String title = probePrefix + "_update_pending_all";
+        long noticeId = insertNotice(oldTitle, NoticeStatusEnum.DRAFT, NoticeScopeEnum.USER,
+            List.of("1"), List.of(NoticeMethodEnum.SYSTEM_MESSAGE), TENANT_A);
+        NoticeReq req = new NoticeReq();
+        req.setTitle(title);
+        req.setContent("probe notice");
+        req.setType("1");
+        req.setNoticeScope(NoticeScopeEnum.ALL);
+        req.setNoticeUsers(null);
+        req.setNoticeMethods(List.of(NoticeMethodEnum.SYSTEM_MESSAGE.getValue()));
+        req.setIsTiming(true);
+        req.setPublishTime(LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).minusMinutes(1));
+        req.setStatus(NoticeStatusEnum.PUBLISHED);
+        PlatformTranslationFixture.run(TENANT_A, "system:notice:update",
+            () -> noticeService.update(req, noticeId));
+
+        assertThat(noticeStatus(noticeId)).isEqualTo(NoticeStatusEnum.PENDING.getValue());
+        assertThat(noticeUsersJson(noticeId)).isEqualTo("[]");
+        assertThat(messageCount(oldTitle)).isZero();
+
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            scheduler.publishNoticeWithSchedule();
+            webSocketMock.verify(() -> WebSocketUtils.sendMessage("1"), times(1));
+        }
+
+        assertThat(noticeStatus(noticeId)).isEqualTo(NoticeStatusEnum.PUBLISHED.getValue());
+        assertThat(noticeUsersJson(noticeId)).isEqualTo("[]");
+        assertThat(messageCount(title)).isEqualTo(1L);
+    }
+
     private long insertNotice(String title, NoticeStatusEnum status, NoticeScopeEnum scope,
         List<String> users, List<NoticeMethodEnum> methods, Long tenantId) {
         jdbcTemplate.update("INSERT INTO sys_notice (title, content, type, notice_scope, "
@@ -175,6 +215,11 @@ class NoticePublishJobIntegrationTest extends BaseIntegrationTest {
         Integer status = jdbcTemplate.queryForObject(
             "SELECT status FROM sys_notice WHERE id = ?", Integer.class, noticeId);
         return status == null ? -1 : status;
+    }
+
+    private String noticeUsersJson(long noticeId) {
+        return jdbcTemplate.queryForObject("SELECT notice_users FROM sys_notice WHERE id = ?",
+            String.class, noticeId);
     }
 
     private long messageCount(String noticeTitle) {

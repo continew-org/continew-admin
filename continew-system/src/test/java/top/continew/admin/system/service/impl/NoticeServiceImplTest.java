@@ -486,12 +486,105 @@ class NoticeServiceImplTest {
         req.setNoticeUsers(List.of(" 01 ", "2", "+1"));
         req.setNoticeMethods(List.of(NoticeMethodEnum.SYSTEM_MESSAGE.getValue()));
         req.setPublishTime(oldNotice.getPublishTime());
-        when(userMapper.selectIdsByIdsAndTenantId(anyCollection(), eq(0L)))
-            .thenReturn(List.of(1L, 2L));
 
         noticeService.beforeUpdate(req, 1L);
 
         assertEquals(List.of("1", "2"), req.getNoticeUsers());
+        verifyNoInteractions(userMapper);
+    }
+
+    @Test
+    void shouldCanonicalizePublishedUserRecipientsWithoutExistenceCheck() {
+        NoticeDO oldNotice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);
+        oldNotice.setNoticeUsers(List.of(" 02 ", "1", "+2"));
+        stubOldNotice(oldNotice);
+        NoticeReq req = newNoticeReq();
+        req.setStatus(NoticeStatusEnum.PUBLISHED);
+        req.setIsTiming(false);
+        req.setNoticeScope(NoticeScopeEnum.USER);
+        req.setNoticeUsers(List.of("2", "01"));
+        req.setNoticeMethods(List.of(NoticeMethodEnum.SYSTEM_MESSAGE.getValue()));
+        req.setPublishTime(oldNotice.getPublishTime());
+
+        noticeService.beforeUpdate(req, 1L);
+
+        assertEquals(List.of("2", "1"), req.getNoticeUsers());
+        verifyNoInteractions(userMapper);
+    }
+
+    @Test
+    void shouldNormalizeAllScopeRecipientsToEmptyBeforeCreate() {
+        NoticeReq req = newNoticeReq();
+        req.setNoticeScope(NoticeScopeEnum.ALL);
+        req.setNoticeUsers(null);
+        req.setStatus(NoticeStatusEnum.DRAFT);
+
+        noticeService.beforeCreate(req);
+
+        assertEquals(List.of(), req.getNoticeUsers());
+        verifyNoInteractions(userMapper);
+    }
+
+    @Test
+    void shouldNormalizeAllScopeRecipientsToEmptyBeforeUpdate() {
+        stubOldNotice(oldNotice(NoticeStatusEnum.DRAFT, false, NoticeScopeEnum.USER));
+        NoticeReq req = newNoticeReq();
+        req.setStatus(NoticeStatusEnum.DRAFT);
+        req.setIsTiming(false);
+        req.setNoticeScope(NoticeScopeEnum.ALL);
+        req.setNoticeUsers(null);
+
+        noticeService.beforeUpdate(req, 1L);
+
+        assertEquals(List.of(), req.getNoticeUsers());
+        verifyNoInteractions(userMapper);
+    }
+
+    @Test
+    void shouldClearResidualRecipientsWhenUpdatingPublishedAllScope() {
+        NoticeDO oldNotice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.ALL);
+        oldNotice.setNoticeUsers(List.of("1", "2"));
+        stubOldNotice(oldNotice);
+        NoticeReq omittedReq = publishedAllReq(oldNotice);
+        NoticeReq echoedReq = publishedAllReq(oldNotice);
+        echoedReq.setNoticeUsers(List.of(" 01 ", "2"));
+
+        noticeService.beforeUpdate(omittedReq, 1L);
+        noticeService.beforeUpdate(echoedReq, 1L);
+
+        assertEquals(List.of(), omittedReq.getNoticeUsers());
+        assertEquals(List.of(), echoedReq.getNoticeUsers());
+        verifyNoInteractions(userMapper);
+    }
+
+    @Test
+    void shouldRejectUnexpectedRecipientsWhenUpdatingPublishedAllScope() {
+        NoticeDO oldNotice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.ALL);
+        oldNotice.setNoticeUsers(List.of("1", "2"));
+        stubOldNotice(oldNotice);
+        NoticeReq req = publishedAllReq(oldNotice);
+        req.setNoticeUsers(List.of("1", "3"));
+
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> noticeService.beforeUpdate(req, 1L));
+
+        assertEquals("选择全部用户时不允许指定通知用户", exception.getMessage());
+    }
+
+    @Test
+    void shouldNormalizeAllScopeRecipientsToEmptyBeforePublish() {
+        NoticeDO notice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.ALL);
+        notice.setId(9L);
+        notice.setNoticeUsers(null);
+        when(noticeMapper.selectById(9L)).thenReturn(notice);
+
+        noticeService.publish(notice);
+
+        ArgumentCaptor<NoticeDO> updateCaptor = ArgumentCaptor.forClass(NoticeDO.class);
+        verify(noticeMapper).updateById(updateCaptor.capture());
+        assertEquals(List.of(), updateCaptor.getValue().getNoticeUsers());
+        assertEquals(List.of(), notice.getNoticeUsers());
+        verify(messageService).add(any(MessageReq.class), eq(List.<String>of()));
     }
 
     @Test
@@ -597,6 +690,16 @@ class NoticeServiceImplTest {
 
     private NoticeReq newNoticeReq() {
         return new NoticeReq();
+    }
+
+    private NoticeReq publishedAllReq(NoticeDO oldNotice) {
+        NoticeReq req = newNoticeReq();
+        req.setStatus(NoticeStatusEnum.PUBLISHED);
+        req.setIsTiming(false);
+        req.setNoticeScope(NoticeScopeEnum.ALL);
+        req.setNoticeMethods(oldNotice.getNoticeMethods());
+        req.setPublishTime(oldNotice.getPublishTime());
+        return req;
     }
 
     private NoticeDO oldNotice(NoticeStatusEnum status, boolean isTiming, NoticeScopeEnum scope) {
