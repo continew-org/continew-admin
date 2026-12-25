@@ -51,7 +51,7 @@ public class PackageMenuServiceImpl implements PackageMenuService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean add(List<Long> menuIds, Long packageId) {
-        this.validateMenus(menuIds);
+        List<Long> validatedMenuIds = this.validateMenus(menuIds);
         // 检查是否有变更
         List<Long> existingMenuIds = baseMapper.lambdaQuery()
             .select(PackageMenuDO::getMenuId)
@@ -60,7 +60,7 @@ public class PackageMenuServiceImpl implements PackageMenuService {
             .stream()
             .map(PackageMenuDO::getMenuId)
             .toList();
-        if (CollUtil.isEmpty(CollUtil.disjunction(menuIds, existingMenuIds))) {
+        if (CollUtil.isEmpty(CollUtil.disjunction(validatedMenuIds, existingMenuIds))) {
             return false;
         }
         // 删除原有关联，此后关联关系即视为已变更：置空撤销时没有新关联可插入，
@@ -68,18 +68,22 @@ public class PackageMenuServiceImpl implements PackageMenuService {
         baseMapper.lambdaUpdate().eq(PackageMenuDO::getPackageId, packageId).remove();
         // 保存最新关联
         List<PackageMenuDO> packageMenus =
-            CollUtils.mapToList(menuIds, menuId -> new PackageMenuDO(packageId, menuId));
+            CollUtils.mapToList(validatedMenuIds, menuId -> new PackageMenuDO(packageId, menuId));
         if (CollUtil.isEmpty(packageMenus)) {
             return true;
         }
         return baseMapper.insertBatch(packageMenus);
     }
 
-    private void validateMenus(List<Long> menuIds) {
+    private List<Long> validateMenus(List<Long> menuIds) {
         if (CollUtil.isEmpty(menuIds)) {
-            return;
+            return List.of();
         }
-        Set<Long> requestedIds = new LinkedHashSet<>(menuIds);
+        AdminMessages.reject(menuIds.stream().anyMatch(ObjectUtil::isNull),
+            "tenant.package.menuNull");
+        Set<Long> requestedIds = new LinkedHashSet<>();
+        AdminMessages.reject(menuIds.stream().anyMatch(menuId -> !requestedIds.add(menuId)),
+            "tenant.package.menuDuplicate");
         List<Long> ignoreMenus =
             ObjectUtil.defaultIfNull(tenantExtensionProperties.getIgnoreMenus(),
                 List.of());
@@ -89,6 +93,7 @@ public class PackageMenuServiceImpl implements PackageMenuService {
             List.of());
         AdminMessages.reject(!new HashSet<>(existingIds).containsAll(requestedIds),
             "tenant.package.menuInvalid");
+        return List.copyOf(requestedIds);
     }
 
     @Override

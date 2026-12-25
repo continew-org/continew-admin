@@ -41,6 +41,7 @@ import top.continew.admin.tenant.mapper.PackageMenuMapper;
 import top.continew.admin.tenant.model.entity.PackageMenuDO;
 import top.continew.starter.core.exception.BadRequestException;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -122,6 +123,24 @@ class PackageMenuServiceImplAddResultTest {
             () -> packageMenuService.add(List.of(MENU_ID_A, MENU_ID_B), PACKAGE_ID));
 
         assertEquals("套餐菜单包含不存在或不允许分配的菜单", exception.getMessage());
+        verifyNoInteractions(baseMapper, menuApi);
+    }
+
+    @Test
+    void shouldRejectWholeBatchWithoutMutationWhenMenuIsNull() {
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> packageMenuService.add(Arrays.asList(MENU_ID_A, null), PACKAGE_ID));
+
+        assertEquals("套餐菜单不能包含空菜单", exception.getMessage());
+        verifyNoInteractions(baseMapper, menuApi);
+    }
+
+    @Test
+    void shouldRejectWholeBatchWithoutMutationWhenMenuIsDuplicate() {
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> packageMenuService.add(List.of(MENU_ID_A, MENU_ID_B, MENU_ID_A), PACKAGE_ID));
+
+        assertEquals("套餐菜单不能包含重复菜单", exception.getMessage());
         verifyNoInteractions(baseMapper, menuApi);
     }
 

@@ -38,6 +38,7 @@ public final class TenantCacheUtils {
      * 获取当前租户缓存标识
      *
      * @return 当前租户 ID，无租户上下文时为 -1
+     * @since 5.0.0
      */
     public static Long currentTenantId() {
         Long tenantId = TenantContextHolder.getTenantId();

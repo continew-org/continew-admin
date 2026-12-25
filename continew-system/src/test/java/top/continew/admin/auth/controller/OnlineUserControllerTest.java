@@ -43,6 +43,8 @@ import top.continew.starter.extension.crud.model.resp.PageResp;
 import top.continew.starter.extension.tenant.context.TenantContext;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
+import java.util.List;
+
 /**
  * 在线用户控制器强退边界测试。
  *
@@ -96,7 +98,7 @@ class OnlineUserControllerTest {
     void pageShouldDelegateToService() {
         OnlineUserQuery query = new OnlineUserQuery();
         PageQuery pageQuery = new PageQuery();
-        PageResp<?> expected = PageResp.build(1, 10, java.util.List.of());
+        PageResp<?> expected = PageResp.build(1, 10, List.of());
         when(onlineUserService.page(query, pageQuery)).thenReturn((PageResp) expected);
 
         controller.page(query, pageQuery);

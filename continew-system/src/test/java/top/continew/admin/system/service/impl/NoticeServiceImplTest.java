@@ -39,6 +39,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -64,6 +65,7 @@ import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -315,13 +317,45 @@ class NoticeServiceImplTest {
 
         noticeService.publish(notice);
 
-        org.mockito.ArgumentCaptor<MessageReq> captor = org.mockito.ArgumentCaptor
-            .forClass(MessageReq.class);
+        ArgumentCaptor<MessageReq> captor = ArgumentCaptor.forClass(MessageReq.class);
         verify(messageService).add(captor.capture(), eq(List.of("1")));
         MessageReq message = captor.getValue();
         assertEquals("您有一条新的公告", message.getTitle());
         assertEquals("公告《系统维护》已发布，请及时查看。", message.getContent());
         assertEquals("/user/notice?id=9", message.getPath());
+    }
+
+    @Test
+    void shouldCanonicalizeRecipientsAndPersistBeforePublish() {
+        NoticeDO notice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);
+        notice.setId(9L);
+        notice.setTitle("定时公告");
+        notice.setNoticeUsers(List.of(" 02 ", "1", "+2"));
+        when(userMapper.selectIdsByIdsAndTenantId(anyCollection(), eq(0L)))
+            .thenReturn(List.of(2L, 1L));
+        when(noticeMapper.selectById(9L)).thenReturn(notice);
+
+        noticeService.publish(notice);
+
+        ArgumentCaptor<NoticeDO> updateCaptor = ArgumentCaptor.forClass(NoticeDO.class);
+        verify(noticeMapper).updateById(updateCaptor.capture());
+        assertEquals(9L, updateCaptor.getValue().getId());
+        assertEquals(List.of("2", "1"), updateCaptor.getValue().getNoticeUsers());
+        assertEquals(List.of("2", "1"), notice.getNoticeUsers());
+        verify(messageService).add(any(MessageReq.class), eq(List.of("2", "1")));
+    }
+
+    @Test
+    void shouldRejectMalformedRecipientDuringPublishBeforeUserQuery() {
+        NoticeDO notice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);
+        notice.setId(9L);
+        notice.setNoticeUsers(List.of(" 1 ", "not-a-number"));
+
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> noticeService.publish(notice));
+
+        assertEquals("公告通知用户包含无效、已删除或不属于当前租户的用户", exception.getMessage());
+        verifyNoInteractions(userMapper, messageService);
     }
 
     @Test
@@ -386,6 +420,78 @@ class NoticeServiceImplTest {
 
         assertEquals("公告通知用户包含无效、已删除或不属于当前租户的用户", exception.getMessage());
         verifyNoInteractions(noticeMapper);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldCanonicalizeAndDeduplicateRecipientsBeforeCreate() {
+        NoticeReq req = newNoticeReq();
+        req.setNoticeScope(NoticeScopeEnum.USER);
+        req.setNoticeUsers(List.of(" 2 ", "01", "2", "+1", " 1 "));
+        when(userMapper.selectIdsByIdsAndTenantId(anyCollection(), eq(0L)))
+            .thenReturn(List.of(2L, 1L));
+
+        noticeService.beforeCreate(req);
+
+        assertEquals(List.of("2", "1"), req.getNoticeUsers());
+        ArgumentCaptor<Collection<Long>> idsCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(userMapper).selectIdsByIdsAndTenantId(idsCaptor.capture(), eq(0L));
+        assertEquals(List.of(2L, 1L), List.copyOf(idsCaptor.getValue()));
+    }
+
+    @Test
+    void shouldRejectNonPositiveRecipientsBeforeCreate() {
+        NoticeReq req = newNoticeReq();
+        req.setNoticeScope(NoticeScopeEnum.USER);
+        req.setNoticeUsers(List.of("0"));
+
+        BadRequestException zeroException = assertThrows(BadRequestException.class,
+            () -> noticeService.beforeCreate(req));
+        req.setNoticeUsers(List.of("-1"));
+        BadRequestException negativeException = assertThrows(BadRequestException.class,
+            () -> noticeService.beforeCreate(req));
+
+        assertEquals("公告通知用户包含无效、已删除或不属于当前租户的用户",
+            zeroException.getMessage());
+        assertEquals("公告通知用户包含无效、已删除或不属于当前租户的用户",
+            negativeException.getMessage());
+        verifyNoInteractions(userMapper);
+    }
+
+    @Test
+    void shouldCanonicalizeAndDeduplicateRecipientsBeforeUpdate() {
+        stubOldNotice(oldNotice(NoticeStatusEnum.DRAFT, false, NoticeScopeEnum.USER));
+        NoticeReq req = newNoticeReq();
+        req.setStatus(NoticeStatusEnum.DRAFT);
+        req.setIsTiming(false);
+        req.setNoticeScope(NoticeScopeEnum.USER);
+        req.setNoticeUsers(List.of(" 01 ", "1", "+2", "02"));
+        when(userMapper.selectIdsByIdsAndTenantId(anyCollection(), eq(0L)))
+            .thenReturn(List.of(1L, 2L));
+
+        noticeService.beforeUpdate(req, 1L);
+
+        assertEquals(List.of("1", "2"), req.getNoticeUsers());
+    }
+
+    @Test
+    void shouldAllowPublishedRecipientCanonicalEquivalentAndWriteBack() {
+        NoticeDO oldNotice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);
+        oldNotice.setNoticeUsers(List.of("1", "2"));
+        stubOldNotice(oldNotice);
+        NoticeReq req = newNoticeReq();
+        req.setStatus(NoticeStatusEnum.PUBLISHED);
+        req.setIsTiming(false);
+        req.setNoticeScope(NoticeScopeEnum.USER);
+        req.setNoticeUsers(List.of(" 01 ", "2", "+1"));
+        req.setNoticeMethods(List.of(NoticeMethodEnum.SYSTEM_MESSAGE.getValue()));
+        req.setPublishTime(oldNotice.getPublishTime());
+        when(userMapper.selectIdsByIdsAndTenantId(anyCollection(), eq(0L)))
+            .thenReturn(List.of(1L, 2L));
+
+        noticeService.beforeUpdate(req, 1L);
+
+        assertEquals(List.of("1", "2"), req.getNoticeUsers());
     }
 
     @Test

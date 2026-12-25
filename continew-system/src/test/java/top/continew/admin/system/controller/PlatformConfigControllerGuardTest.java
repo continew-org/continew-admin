@@ -62,9 +62,11 @@ import java.util.List;
 /**
  * 平台共享配置控制器身份守卫与自定义接口测试。
  *
- * <p>普通租户即使拥有同名权限码也在进入权限码校验与业务写入前被平台账号守卫拒绝；默认租户
- * 账号通过守卫后继续执行原有权限码校验与业务逻辑。短信日志导出入口单独覆盖，短信配置导出
- * 仅有菜单权限未声明接口路由的差异在文档中记录。</p>
+ * <p>直接调用控制器方法与 CRUD 钩子验证守卫语义，不替代真实 Spring MVC 请求链路。继承 CRUD
+ * 的接口在 {@code preHandle} 中先执行平台账号守卫，再生成并校验权限码；声明了
+ * {@code @SaCheckPermission} 的自定义接口（如参数配置入口）在真实请求中先由认证拦截器执行
+ * 功能权限校验，再在方法体内执行平台账号守卫，两者共同构成边界。直接调用自定义接口方法会绕过
+ * 认证拦截器，因此本类仅验证不通过守卫时的业务副作用拦截，真实链路顺序由集成测试覆盖。</p>
  *
  * @author Charles7c
  * @since 5.0.0
@@ -110,7 +112,7 @@ class PlatformConfigControllerGuardTest {
     }
 
     @Test
-    void ordinaryTenantWithSamePermissionShouldBeRejectedBeforePermissionAndSideEffects()
+    void ordinaryTenantWithSamePermissionShouldBeRejectedByGuardInDirectCalls()
         throws Exception {
         request.setAttribute(VerifiedAccount.ATTRIBUTE, new VerifiedAccount(8L, 9L));
         MenuController menu = new MenuController();

@@ -27,17 +27,16 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.schedule.annotation.ConditionalOnEnabledScheduleJob;
-import top.continew.admin.system.enums.NoticeMethodEnum;
 import top.continew.admin.system.enums.NoticeStatusEnum;
 import top.continew.admin.system.mapper.NoticeMapper;
 import top.continew.admin.system.model.entity.NoticeDO;
 import top.continew.admin.system.service.NoticeService;
 import top.continew.starter.core.constant.PropertiesConstants;
-import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.extension.tenant.annotation.TenantIgnore;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -106,25 +105,27 @@ public class NoticePublishJob {
         if (CollUtil.isEmpty(pendingNotices)) {
             return;
         }
-        // 筛选需要发送消息的公告并发送
-        List<NoticeDO> noticesWithSystemMessage = pendingNotices.stream()
-            .filter(notice -> CollUtil.isNotEmpty(notice.getNoticeMethods()))
-            .filter(notice -> notice.getNoticeMethods()
-                .contains(NoticeMethodEnum.SYSTEM_MESSAGE.getValue()))
-            .toList();
-        if (CollUtil.isNotEmpty(noticesWithSystemMessage)) {
-            // 发送消息
-            // 注意：此处必须顺序执行。本方法运行在 @Transactional + @TenantIgnore 之下，
-            // 而事务连接与租户上下文都绑定在 ThreadLocal 上，ForkJoinPool 线程不会继承，
-            // 一旦并发执行，消息会脱离事务自动提交，回滚后公告仍为待发布状态并被下一次调度重复推送
-            NoticeService noticeService = SpringUtil.getBean(NoticeService.class);
-            noticesWithSystemMessage.forEach(notice -> TenantUtils.execute(noticeMapper
-                .selectTenantIdById(notice.getId()), () -> noticeService.publish(notice)));
+        NoticeService noticeService = SpringUtil.getBean(NoticeService.class);
+        List<Long> publishedIds = new ArrayList<>();
+        // 注意：此处必须顺序执行。本方法运行在 @Transactional + @TenantIgnore 之下，
+        // 而事务连接与租户上下文都绑定在 ThreadLocal 上，ForkJoinPool 线程不会继承，
+        // 一旦并发执行，消息会脱离事务自动提交，回滚后公告仍为待发布状态并被下一次调度重复推送
+        for (NoticeDO notice : pendingNotices) {
+            Long tenantId = noticeMapper.selectTenantIdById(notice.getId());
+            if (tenantId == null) {
+                log.warn("待发布公告所属租户缺失，跳过发布，公告 ID：{}", notice.getId());
+                continue;
+            }
+            TenantUtils.execute(tenantId, () -> noticeService.publish(notice));
+            publishedIds.add(notice.getId());
+        }
+        if (CollUtil.isEmpty(publishedIds)) {
+            return;
         }
         // 更新状态
         noticeMapper.lambdaUpdate()
             .set(NoticeDO::getStatus, NoticeStatusEnum.PUBLISHED)
-            .in(NoticeDO::getId, CollUtils.mapToList(pendingNotices, NoticeDO::getId))
+            .in(NoticeDO::getId, publishedIds)
             .update();
     }
 }

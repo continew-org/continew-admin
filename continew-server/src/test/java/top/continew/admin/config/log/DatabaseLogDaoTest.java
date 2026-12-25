@@ -23,7 +23,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import cn.dev33.satoken.SaManager;
@@ -57,6 +59,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -78,6 +81,7 @@ class DatabaseLogDaoTest {
     private LogMapper logMapper;
     private DatabaseLogDao logDao;
     private TraceProperties traceProperties;
+    private TenantProperties tenantProperties;
     private MockedStatic<SpringUtil> springUtilMock;
     private MockedStatic<TenantContextHolder> tenantContextHolderMock;
 
@@ -90,7 +94,7 @@ class DatabaseLogDaoTest {
         traceProperties.setTraceIdName("X-Trace-Id");
         logDao = new DatabaseLogDao(userService, logMapper, traceProperties);
         // add() 入口即经 SpringUtil 判定租户开关，两个静态桩为全部用例的公共前置
-        TenantProperties tenantProperties = new TenantProperties();
+        tenantProperties = new TenantProperties();
         tenantProperties.setEnabled(false);
         tenantProperties.setTenantIdHeader("X-Tenant-Id");
         springUtilMock = mockStatic(SpringUtil.class);
@@ -288,33 +292,26 @@ class DatabaseLogDaoTest {
     }
 
     @Test
-    void shouldInsertWithinTenantContextWhenTenantHeaderPresent() {
-        TenantProperties tenantProperties = new TenantProperties();
-        tenantProperties.setEnabled(true);
-        tenantProperties.setTenantIdHeader("X-Tenant-Id");
-        springUtilMock.when(() -> SpringUtil.getBean(TenantProperties.class))
-            .thenReturn(tenantProperties);
-        tenantContextHolderMock.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
-
+    void shouldInsertWithinAnonymousTenantContextFromCaseInsensitiveHeader() {
+        enableTenant();
         try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
             // TenantUtils.execute 的语义是在指定租户上下文内同步执行，桩中直接透传被代理动作
             tenantUtils.when(() -> TenantUtils.execute(eq(999L), any(Runnable.class)))
                 .thenAnswer(passThroughRunnable());
             logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
-                .of("X-Tenant-Id", "999")));
+                .of("x-tenant-id", "999")));
+
+            tenantUtils.verify(() -> TenantUtils.execute(eq(999L), any(Runnable.class)));
+            tenantUtils.verify(() -> TenantUtils.execute(eq(888L), any(Runnable.class)),
+                never());
         }
 
-        verify(logMapper).insert(any(LogDO.class));
+        assertNotNull(capturedEntity());
     }
 
     @Test
     void shouldPreferTokenTenantOverMismatchedTenantHeader() {
-        TenantProperties tenantProperties = new TenantProperties();
-        tenantProperties.setEnabled(true);
-        tenantProperties.setTenantIdHeader("X-Tenant-Id");
-        springUtilMock.when(() -> SpringUtil.getBean(TenantProperties.class))
-            .thenReturn(tenantProperties);
-        tenantContextHolderMock.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
+        enableTenant();
         SaTokenConfig config = new SaTokenConfig();
         config.setTokenPrefix("Bearer");
 
@@ -328,31 +325,194 @@ class DatabaseLogDaoTest {
                 .thenAnswer(passThroughRunnable());
             logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
                 .of("Authorization", "Bearer tenant-token", "X-Tenant-Id", "888")));
+
+            tenantUtils.verify(() -> TenantUtils.execute(eq(999L), any(Runnable.class)));
+            tenantUtils.verify(() -> TenantUtils.execute(eq(888L), any(Runnable.class)),
+                never());
         }
 
-        verify(logMapper).insert(any(LogDO.class));
-        assertEquals(66L, capturedEntity().getCreateUser());
+        LogDO entity = capturedEntity();
+        assertEquals(66L, entity.getCreateUser());
+    }
+
+    @Test
+    void shouldResolveTokenTenantWhenAuthorizationHeaderNameAndSchemeCaseDiffer() {
+        enableTenant();
+        SaTokenConfig config = new SaTokenConfig();
+        config.setTokenPrefix("Bearer");
+
+        try (MockedStatic<SaManager> saManager = mockStatic(SaManager.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            saManager.when(SaManager::getConfig).thenReturn(config);
+            stpUtil.when(() -> StpUtil.getLoginIdByToken("upper-token")).thenReturn(77L);
+            stpUtil.when(() -> StpUtil.getExtra("upper-token", "tenantId")).thenReturn(777L);
+            tenantUtils.when(() -> TenantUtils.execute(eq(777L), any(Runnable.class)))
+                .thenAnswer(passThroughRunnable());
+            logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
+                .of("AUTHORIZATION", "bEaReR upper-token", "X-Tenant-Id", "888")));
+
+            tenantUtils.verify(() -> TenantUtils.execute(eq(777L), any(Runnable.class)));
+            tenantUtils.verify(() -> TenantUtils.execute(eq(888L), any(Runnable.class)),
+                never());
+        }
+
+        assertEquals(77L, capturedEntity().getCreateUser());
+    }
+
+    @Test
+    void shouldSkipLogWhenTokenIsInvalidInsteadOfUsingForgedTenantHeader() {
+        enableTenant();
+        SaTokenConfig config = new SaTokenConfig();
+        config.setTokenPrefix("Bearer");
+
+        try (MockedStatic<SaManager> saManager = mockStatic(SaManager.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            saManager.when(SaManager::getConfig).thenReturn(config);
+            stpUtil.when(() -> StpUtil.getLoginIdByToken("invalid-token")).thenReturn(null);
+            logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
+                .of("Authorization", "Bearer invalid-token", "X-Tenant-Id", "888")));
+
+            tenantUtils.verifyNoInteractions();
+        }
+
+        verifyNoInteractions(logMapper);
+    }
+
+    @Test
+    void shouldSkipLogWhenTokenLookupThrowsInsteadOfUsingForgedTenantHeader() {
+        enableTenant();
+        SaTokenConfig config = new SaTokenConfig();
+        config.setTokenPrefix("Bearer");
+
+        try (MockedStatic<SaManager> saManager = mockStatic(SaManager.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            saManager.when(SaManager::getConfig).thenReturn(config);
+            stpUtil.when(() -> StpUtil.getLoginIdByToken("expired-token"))
+                .thenThrow(new IllegalStateException("token expired"));
+            logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
+                .of("Authorization", "Bearer expired-token", "X-Tenant-Id", "888")));
+
+            tenantUtils.verifyNoInteractions();
+        }
+
+        verifyNoInteractions(logMapper);
+    }
+
+    @Test
+    void shouldSkipLogWhenTokenLacksTenantClaimInsteadOfUsingForgedTenantHeader() {
+        enableTenant();
+        SaTokenConfig config = new SaTokenConfig();
+        config.setTokenPrefix("Bearer");
+
+        try (MockedStatic<SaManager> saManager = mockStatic(SaManager.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            saManager.when(SaManager::getConfig).thenReturn(config);
+            stpUtil.when(() -> StpUtil.getLoginIdByToken("tenantless-token")).thenReturn(66L);
+            stpUtil.when(() -> StpUtil.getExtra("tenantless-token", "tenantId")).thenReturn(null);
+            logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
+                .of("Authorization", "Bearer tenantless-token", "X-Tenant-Id", "888")));
+
+            tenantUtils.verifyNoInteractions();
+        }
+
+        verifyNoInteractions(logMapper);
+    }
+
+    @Test
+    void shouldSkipLogWhenAuthorizationSchemeIsNotBearer() {
+        enableTenant();
+        SaTokenConfig config = new SaTokenConfig();
+        config.setTokenPrefix("Bearer");
+
+        try (MockedStatic<SaManager> saManager = mockStatic(SaManager.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            saManager.when(SaManager::getConfig).thenReturn(config);
+            logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
+                .of("Authorization", "AK-SK access-key:secret-key", "X-Tenant-Id", "888")));
+
+            tenantUtils.verifyNoInteractions();
+            stpUtil.verifyNoInteractions();
+        }
+
+        verifyNoInteractions(logMapper);
+    }
+
+    @Test
+    void shouldSkipLogWhenBearerTokenValueMissing() {
+        enableTenant();
+        SaTokenConfig config = new SaTokenConfig();
+        config.setTokenPrefix("Bearer");
+
+        try (MockedStatic<SaManager> saManager = mockStatic(SaManager.class);
+            MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            saManager.when(SaManager::getConfig).thenReturn(config);
+            logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
+                .of("Authorization", "Bearer ", "X-Tenant-Id", "888")));
+
+            tenantUtils.verifyNoInteractions();
+        }
+
+        verifyNoInteractions(logMapper);
+    }
+
+    @Test
+    void shouldSkipLogWhenAnonymousTenantHeaderIsNotNumeric() {
+        enableTenant();
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            for (String invalidTenantHeader : List
+                .of("not-a-number", "999999999999999999999999999999", "-1")) {
+                logDao.add(buildRecord("/system/user/page", null, 200, okBody(),
+                    Map.of("X-Tenant-Id", invalidTenantHeader)));
+            }
+
+            tenantUtils.verifyNoInteractions();
+        }
+
+        verifyNoInteractions(logMapper);
+    }
+
+    @Test
+    void shouldTreatBlankAuthorizationAsAnonymousAndUseTenantHeader() {
+        enableTenant();
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            tenantUtils.when(() -> TenantUtils.execute(eq(999L), any(Runnable.class)))
+                .thenAnswer(passThroughRunnable());
+            logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
+                .of("Authorization", " ", "X-Tenant-Id", "999")));
+
+            tenantUtils.verify(() -> TenantUtils.execute(eq(999L), any(Runnable.class)));
+        }
+
+        assertNotNull(capturedEntity());
     }
 
     @Test
     void shouldInsertWithoutTenantContextWhenTenantHeaderBlank() {
-        TenantProperties tenantProperties = new TenantProperties();
-        tenantProperties.setEnabled(true);
-        tenantProperties.setTenantIdHeader("X-Tenant-Id");
-        springUtilMock.when(() -> SpringUtil.getBean(TenantProperties.class))
-            .thenReturn(tenantProperties);
-        tenantContextHolderMock.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
+        enableTenant();
 
-        logDao
-            .add(buildRecord("/system/user/page", null, 200, okBody(), Map.of("X-Tenant-Id", " ")));
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
+                .of("X-Tenant-Id", " ")));
+
+            tenantUtils.verifyNoInteractions();
+        }
 
         verify(logMapper).insert(any(LogDO.class));
     }
 
     @Test
     void shouldInsertDirectlyWhenTenantDisabled() {
-        logDao.add(
-            buildRecord("/system/user/page", null, 200, okBody(), Map.of("X-Tenant-Id", "999")));
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
+                .of("X-Tenant-Id", "999")));
+
+            tenantUtils.verifyNoInteractions();
+        }
 
         verify(logMapper).insert(any(LogDO.class));
     }
@@ -363,6 +523,11 @@ class DatabaseLogDaoTest {
             buildRecord("/system/user/page", null, 200, okBody(), null, "Windows 10 or newer"));
 
         assertEquals("Windows 10", capturedEntity().getOs());
+    }
+
+    private void enableTenant() {
+        tenantProperties.setEnabled(true);
+        tenantContextHolderMock.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
     }
 
     private LogDO capturedEntity() {

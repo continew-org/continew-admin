@@ -50,6 +50,7 @@ import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import top.continew.admin.system.enums.MessageTypeEnum;
 import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.mapper.MessageMapper;
 import top.continew.admin.system.model.entity.MessageDO;
@@ -58,6 +59,7 @@ import top.continew.admin.system.model.resp.message.MessageDetailResp;
 import top.continew.admin.system.model.resp.message.MessageUnreadResp;
 import top.continew.admin.system.service.MessageLogService;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
+import top.continew.starter.extension.tenant.util.TenantUtils;
 import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 
 import java.lang.management.ManagementFactory;
@@ -497,7 +499,7 @@ class MessageServiceImplTest {
 
     @Test
     void shouldSaveUserScopedMessageAndNotifyRecipients() {
-        MessageReq req = new MessageReq(top.continew.admin.system.enums.MessageTypeEnum.SYSTEM);
+        MessageReq req = new MessageReq(MessageTypeEnum.SYSTEM);
         req.setTitle("标题");
         req.setContent("内容");
         stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId("u1"))
@@ -516,7 +518,7 @@ class MessageServiceImplTest {
 
     @Test
     void shouldBroadcastToAllWhenNoRecipients() {
-        MessageReq req = new MessageReq(top.continew.admin.system.enums.MessageTypeEnum.SYSTEM);
+        MessageReq req = new MessageReq(MessageTypeEnum.SYSTEM);
         req.setTitle("全员公告");
         req.setContent("内容");
 
@@ -526,6 +528,108 @@ class MessageServiceImplTest {
         verify(messageMapper).insert(captor.capture());
         assertEquals(NoticeScopeEnum.ALL, captor.getValue().getScope());
         webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessage("1"));
+    }
+
+    @Test
+    void shouldCanonicalizeDeduplicateAndPushRecipientsOnce() {
+        MessageReq req = new MessageReq(MessageTypeEnum.SYSTEM);
+        req.setTitle("通知");
+        req.setContent("内容");
+        stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId("1")).thenReturn(List.of("t1"));
+        stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId("2")).thenReturn(List.of("t2"));
+
+        messageService.add(req, List.of(" 1 ", "01", "+1", "2", " 2 "));
+
+        ArgumentCaptor<MessageDO> captor = ArgumentCaptor.forClass(MessageDO.class);
+        verify(messageMapper).insert(captor.capture());
+        assertEquals(List.of("1", "2"), captor.getValue().getUsers());
+        webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "1"), times(1));
+        webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t2", "1"), times(1));
+        webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessage("1"), never());
+    }
+
+    @Test
+    void shouldDeferMessagePushUntilTransactionCommit() {
+        MessageReq req = new MessageReq(MessageTypeEnum.SYSTEM);
+        req.setTitle("通知");
+        req.setContent("内容");
+        stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId("1")).thenReturn(List.of("t1"));
+        TransactionSynchronizationManager.initSynchronization();
+
+        messageService.add(req, List.of("1"));
+
+        webSocketUtilsMock.verifyNoInteractions();
+        stpUtilMock.verifyNoInteractions();
+        List<TransactionSynchronization> synchronizations =
+            TransactionSynchronizationManager.getSynchronizations();
+        synchronizations.forEach(TransactionSynchronization::afterCommit);
+        webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "1"), times(1));
+        assertTrue(unreadPushLocks().isEmpty());
+    }
+
+    @Test
+    void shouldNotPushMessageWhenTransactionRollsBack() {
+        MessageReq req = new MessageReq(MessageTypeEnum.SYSTEM);
+        req.setTitle("通知");
+        req.setContent("内容");
+        TransactionSynchronizationManager.initSynchronization();
+
+        messageService.add(req, List.of("1"));
+        TransactionSynchronizationManager.getSynchronizations()
+            .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+        TransactionSynchronizationManager.clearSynchronization();
+
+        webSocketUtilsMock.verifyNoInteractions();
+        stpUtilMock.verifyNoInteractions();
+        assertTrue(unreadPushLocks().isEmpty());
+    }
+
+    @Test
+    void shouldPushMessageWithinCapturedTenantContextAfterCommit() {
+        tenantContextHolderMock.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
+        tenantContextHolderMock.when(TenantContextHolder::isIgnore).thenReturn(false);
+        tenantContextHolderMock.when(TenantContextHolder::getTenantId).thenReturn(7L);
+        MessageReq req = new MessageReq(MessageTypeEnum.SYSTEM);
+        req.setTitle("通知");
+        req.setContent("内容");
+        stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId("1")).thenReturn(List.of("t1"));
+        TransactionSynchronizationManager.initSynchronization();
+
+        try (MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            tenantUtils.when(() -> TenantUtils.execute(eq(7L), any(Runnable.class)))
+                .thenAnswer(inv -> {
+                    ((Runnable) inv.getArgument(1)).run();
+                    return null;
+                });
+
+            messageService.add(req, List.of("1"));
+            tenantUtils.verifyNoInteractions();
+            webSocketUtilsMock.verifyNoInteractions();
+            TransactionSynchronizationManager.getSynchronizations()
+                .forEach(TransactionSynchronization::afterCommit);
+
+            tenantUtils.verify(() -> TenantUtils.execute(eq(7L), any(Runnable.class)));
+            webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "1"),
+                times(1));
+        }
+    }
+
+    @Test
+    void shouldIsolateMessagePushFailureAfterCommit() {
+        MessageReq req = new MessageReq(MessageTypeEnum.SYSTEM);
+        req.setTitle("通知");
+        req.setContent("内容");
+        stpUtilMock.when(() -> StpUtil.getTokenValueListByLoginId("1")).thenReturn(List.of("t1"));
+        webSocketUtilsMock.when(() -> WebSocketUtils.sendMessageToAll("t1", "1"))
+            .thenThrow(new IllegalStateException("push failed"));
+        TransactionSynchronizationManager.initSynchronization();
+
+        messageService.add(req, List.of("1"));
+
+        assertDoesNotThrow(() -> TransactionSynchronizationManager.getSynchronizations()
+            .forEach(TransactionSynchronization::afterCommit));
+        webSocketUtilsMock.verify(() -> WebSocketUtils.sendMessageToAll("t1", "1"), times(1));
+        assertTrue(unreadPushLocks().isEmpty());
     }
 
     @Test
@@ -571,7 +675,7 @@ class MessageServiceImplTest {
 
     @Test
     void shouldCopyPropertiesFromRequest() {
-        MessageReq req = new MessageReq(top.continew.admin.system.enums.MessageTypeEnum.SYSTEM);
+        MessageReq req = new MessageReq(MessageTypeEnum.SYSTEM);
         req.setTitle("复制校验");
         req.setContent("内容主体");
 

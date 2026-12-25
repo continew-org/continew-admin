@@ -25,6 +25,7 @@ import cn.hutool.extra.spring.SpringUtil;
 import cn.hutool.http.HttpStatus;
 import cn.hutool.json.JSONUtil;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.scheduling.annotation.Async;
 import top.continew.admin.auth.constant.AuthConstants;
@@ -61,6 +62,7 @@ import java.util.Map;
  * @author Charles7c
  * @since 2.2.0
  */
+@Slf4j
 @RequiredArgsConstructor
 public class DatabaseLogDao implements LogDao {
 
@@ -90,9 +92,14 @@ public class DatabaseLogDao implements LogDao {
         this.setCreateUser(logEntity, logRequest, logResponse);
         // 保存记录
         if (TenantContextHolder.isTenantEnabled()) {
-            Long tenantId = this.resolveTenantId(logRequest);
-            if (tenantId != null) {
-                TenantUtils.execute(tenantId, () -> logMapper.insert(logEntity));
+            TenantResolution resolution = this.resolveTenantId(logRequest);
+            if (resolution.skip()) {
+                log.warn("无法确定日志所属租户，已跳过落库：{} {}，原因：{}",
+                    logEntity.getRequestMethod(), logEntity.getRequestUrl(), resolution.reason());
+                return;
+            }
+            if (resolution.tenantId() != null) {
+                TenantUtils.execute(resolution.tenantId(), () -> logMapper.insert(logEntity));
                 return;
             }
         }
@@ -102,37 +109,80 @@ public class DatabaseLogDao implements LogDao {
     /**
      * 解析日志所属租户
      *
-     * <p>异步线程无法读取请求线程的租户上下文。已登录请求优先采用 Access Token 中的租户声明，
-     * 避免请求头被篡改或缺失时把日志写入其他租户；登录等匿名请求没有令牌，仍沿用租户请求头。</p>
+     * <p>异步线程无法读取请求线程的租户上下文。携带 Authorization 的请求只信任 Access Token 中
+     * 的租户声明，令牌无效、过期、缺少租户声明或非预期认证方案时失败关闭；只有未携带
+     * Authorization 的匿名请求才读取租户请求头。</p>
      *
      * @param logRequest 请求信息
-     * @return 租户 ID；无法确定时为 null
+     * @return 租户解析结果；失败关闭时 {@code skip} 为 {@code true}
      */
-    private Long resolveTenantId(LogRequest logRequest) {
+    private TenantResolution resolveTenantId(LogRequest logRequest) {
         Map<String, String> requestHeaders = this.getRequestHeaders(logRequest);
         String authorization = this.getAuthorizationHeader(requestHeaders);
         if (StrUtil.isNotBlank(authorization)) {
-            String token = authorization.replace(SaManager.getConfig()
-                .getTokenPrefix() + StringConstants.SPACE, StringConstants.EMPTY);
-            if (StrUtil.isNotBlank(token)) {
-                Long tokenTenantId = ExceptionUtils
-                    .exToNull(() -> Convert.toLong(StpUtil.getExtra(token, "tenantId"), null));
-                if (tokenTenantId != null) {
-                    return tokenTenantId;
-                }
+            String token = this.extractToken(authorization);
+            if (token == null) {
+                return TenantResolution.skip("Authorization 认证方案或令牌缺失");
             }
+            Object loginId = ExceptionUtils.exToNull(() -> StpUtil.getLoginIdByToken(token));
+            if (loginId == null || StrUtil.isBlank(loginId.toString())) {
+                return TenantResolution.skip("Access Token 无效、过期或未登录");
+            }
+            Long tokenTenantId = ExceptionUtils
+                .exToNull(() -> Convert.toLong(StpUtil.getExtra(token, "tenantId"), null));
+            if (tokenTenantId == null || tokenTenantId < 0) {
+                return TenantResolution.skip("Access Token 缺少有效租户声明");
+            }
+            return TenantResolution.of(tokenTenantId);
         }
-        String tenantId = requestHeaders
-            .get(SpringUtil.getBean(TenantProperties.class).getTenantIdHeader());
-        return StrUtil.isBlank(tenantId) ? null : Long.parseLong(tenantId);
+        String tenantIdHeader =
+            SpringUtil.getBean(TenantProperties.class).getTenantIdHeader();
+        String tenantId = this.getHeaderIgnoreCase(requestHeaders, tenantIdHeader);
+        if (StrUtil.isBlank(tenantId)) {
+            return TenantResolution.of(null);
+        }
+        Long parsedTenantId = this.parseTenantIdHeader(tenantId);
+        return parsedTenantId == null ? TenantResolution.skip("匿名请求租户请求头无效")
+            : TenantResolution.of(parsedTenantId);
+    }
+
+    private Long parseTenantIdHeader(String tenantId) {
+        String value = StrUtil.trim(tenantId);
+        if (StrUtil.isBlank(value) || !StrUtil.isNumeric(value)) {
+            return null;
+        }
+        Long parsed = ExceptionUtils.exToNull(() -> Long.parseLong(value));
+        return parsed == null || parsed < 0 ? null : parsed;
+    }
+
+    private String extractToken(String authorization) {
+        String value = StrUtil.trim(authorization);
+        String tokenPrefix = StrUtil.trim(SaManager.getConfig().getTokenPrefix());
+        if (StrUtil.isBlank(tokenPrefix)) {
+            return value;
+        }
+        String prefixWithSpace = tokenPrefix + StringConstants.SPACE;
+        if (!value.regionMatches(true, 0, prefixWithSpace, 0, prefixWithSpace.length())) {
+            return null;
+        }
+        String token = StrUtil.trim(value.substring(prefixWithSpace.length()));
+        return StrUtil.isBlank(token) ? null : token;
     }
 
     private String getAuthorizationHeader(Map<String, String> requestHeaders) {
-        String headerName = HttpHeaders.AUTHORIZATION;
-        if (requestHeaders.containsKey(headerName)) {
-            return requestHeaders.get(headerName);
+        return this.getHeaderIgnoreCase(requestHeaders, HttpHeaders.AUTHORIZATION);
+    }
+
+    private String getHeaderIgnoreCase(Map<String, String> requestHeaders, String headerName) {
+        if (StrUtil.isBlank(headerName)) {
+            return null;
         }
-        return requestHeaders.get(headerName.toLowerCase());
+        for (Map.Entry<String, String> entry : requestHeaders.entrySet()) {
+            if (headerName.equalsIgnoreCase(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
     /**
@@ -291,9 +341,12 @@ public class DatabaseLogDao implements LogDao {
         if (StrUtil.isBlank(authorization)) {
             return;
         }
-        String token = authorization.replace(SaManager.getConfig()
-            .getTokenPrefix() + StringConstants.SPACE, StringConstants.EMPTY);
-        logEntity.setCreateUser(Convert.toLong(StpUtil.getLoginIdByToken(token)));
+        String token = this.extractToken(authorization);
+        if (token == null) {
+            return;
+        }
+        logEntity.setCreateUser(ExceptionUtils.exToNull(() -> Convert
+            .toLong(StpUtil.getLoginIdByToken(token))));
     }
 
     private Map<String, String> getRequestHeaders(LogRequest logRequest) {
@@ -301,5 +354,16 @@ public class DatabaseLogDao implements LogDao {
             return Collections.emptyMap();
         }
         return logRequest.getHeaders();
+    }
+
+    private record TenantResolution(Long tenantId, boolean skip, String reason) {
+
+        private static TenantResolution of(Long tenantId) {
+            return new TenantResolution(tenantId, false, null);
+        }
+
+        private static TenantResolution skip(String reason) {
+            return new TenantResolution(null, true, reason);
+        }
     }
 }

@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -96,12 +97,29 @@ class PackageServiceImplTest {
     @Test
     void shouldCreatePackageAndSaveMenuRelations() {
         stubExistsQuery(false);
-        // 持久化层在单测中由 spy 短路，编排验证以重复检查通过为口径
-        doReturn(66L).when(packageService).create(any());
+        stubInsertPackage(66L);
+        ReflectionTestUtils.setField(packageService, "entityClass", PackageDO.class);
 
         Long id = packageService.create(reqOf(List.of(1L, 2L)));
 
         assertEquals(66L, id);
+        verify(packageMenuService).add(List.of(1L, 2L), 66L);
+    }
+
+    @Test
+    void shouldPropagateMenuValidationFailureAfterPackageInsert() {
+        stubExistsQuery(false);
+        stubInsertPackage(66L);
+        ReflectionTestUtils.setField(packageService, "entityClass", PackageDO.class);
+        doThrow(new BadRequestException("套餐菜单不能包含重复菜单")).when(packageMenuService)
+            .add(List.of(1L, 1L), 66L);
+
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> packageService.create(reqOf(List.of(1L, 1L))));
+
+        assertEquals("套餐菜单不能包含重复菜单", exception.getMessage());
+        verify(packageMapper).insert(any(PackageDO.class));
+        verify(packageMenuService).add(List.of(1L, 1L), 66L);
     }
 
     @Test
@@ -199,6 +217,14 @@ class PackageServiceImplTest {
         doReturn(entity).when(packageService).getById(PACKAGE_ID);
 
         packageService.checkStatus(PACKAGE_ID);
+    }
+
+    private void stubInsertPackage(Long id) {
+        doAnswer(invocation -> {
+            PackageDO entity = invocation.getArgument(0);
+            entity.setId(id);
+            return 1;
+        }).when(packageMapper).insert(any(PackageDO.class));
     }
 
     private PackageReq reqOf(List<Long> menuIds) {

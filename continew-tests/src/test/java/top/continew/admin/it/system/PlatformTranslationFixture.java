@@ -37,11 +37,12 @@ import top.continew.admin.common.context.VerifiedAccount;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
+import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * 直接调用服务的译名测试使用独立登录身份，只授予被测操作的权限。
+ * 直接调用服务的译名测试使用独立登录身份，仅授予被测操作所需权限。
  *
  * @author Charles7c
  * @since 5.0.0
@@ -50,6 +51,10 @@ import java.util.Set;
 final class PlatformTranslationFixture {
 
     static void run(long tenantId, String permission, Runnable work) {
+        run(tenantId, Set.of(permission), work);
+    }
+
+    static void run(long tenantId, Collection<String> permissions, Runnable work) {
         SaTokenContext previousSa = SaManager.getSaTokenContext();
         RequestAttributes previousRequest = RequestContextHolder.getRequestAttributes();
         SaManager.setSaTokenContext(new SaTokenContextForThreadLocal());
@@ -59,7 +64,7 @@ final class PlatformTranslationFixture {
                 new SaLoginParameter().setExtraData(Map.of("tenantId", tenantId)));
             UserContext editor = new UserContext();
             editor.setId(StpUtil.getLoginIdAsLong());
-            editor.setPermissions(Set.of(permission));
+            editor.setPermissions(Set.copyOf(permissions));
             UserContextHolder.setContext(editor, false);
             TenantUtils.execute(tenantId, () -> {
                 Long tokenTenant = Convert.toLong(StpUtil.getExtra("tenantId"));

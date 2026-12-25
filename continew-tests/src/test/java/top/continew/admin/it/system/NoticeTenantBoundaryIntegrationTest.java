@@ -18,17 +18,32 @@ package top.continew.admin.it.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
+import cn.dev33.satoken.SaManager;
+import cn.dev33.satoken.context.SaTokenContext;
+import cn.dev33.satoken.context.SaTokenContextForThreadLocal;
+import cn.dev33.satoken.context.mock.SaTokenContextMockUtil;
+import cn.dev33.satoken.stp.StpUtil;
+import cn.dev33.satoken.stp.parameter.SaLoginParameter;
 import cn.hutool.core.bean.BeanUtil;
+import cn.hutool.json.JSONUtil;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import top.continew.admin.common.context.UserContext;
+import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.it.BaseIntegrationTest;
 import top.continew.admin.system.enums.NoticeMethodEnum;
 import top.continew.admin.system.enums.NoticeScopeEnum;
@@ -43,10 +58,14 @@ import top.continew.admin.system.service.NoticeService;
 import top.continew.starter.core.exception.BadRequestException;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.BasePageResp;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
+import top.continew.starter.extension.tenant.util.TenantUtils;
 import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -78,6 +97,9 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private final String probeToken = Long.toString(System.nanoTime(), 36);
     private final String probePrefix = "qa_notice_boundary_" + probeToken;
@@ -115,7 +137,7 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
                 String title = probePrefix + "_invalid_" + i;
                 NoticeReq req = buildReq(title, NoticeScopeEnum.USER, invalidRecipients.get(i),
                     NoticeStatusEnum.DRAFT);
-                BadRequestException exception = org.junit.jupiter.api.Assertions.assertThrows(
+                BadRequestException exception = assertThrows(
                     BadRequestException.class, () -> runAs(TENANT_A, "system:notice:create",
                         () -> noticeService.create(req)));
                 assertThat(exception.getMessage()).contains("公告通知用户包含无效");
@@ -136,7 +158,7 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
 
             NoticeReq invalidUpdate = buildReq(probePrefix + "_updated", NoticeScopeEnum.USER,
                 List.of(String.valueOf(userA), String.valueOf(userB)), NoticeStatusEnum.DRAFT);
-            BadRequestException updateException = org.junit.jupiter.api.Assertions.assertThrows(
+            BadRequestException updateException = assertThrows(
                 BadRequestException.class, () -> runAsVoid(TENANT_A, "system:notice:update",
                     () -> noticeService.update(invalidUpdate, noticeId)));
             assertThat(updateException.getMessage()).contains("公告通知用户包含无效");
@@ -147,7 +169,7 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
                 NoticeScopeEnum.USER, List.of(String.valueOf(userA), String.valueOf(userB)),
                 NoticeStatusEnum.PUBLISHED);
             BadRequestException publishUpdateException =
-                org.junit.jupiter.api.Assertions.assertThrows(BadRequestException.class,
+                assertThrows(BadRequestException.class,
                     () -> runAsVoid(TENANT_A, "system:notice:update",
                         () -> noticeService.update(invalidPublishUpdate, noticeId)));
             assertThat(publishUpdateException.getMessage()).contains("公告通知用户包含无效");
@@ -167,7 +189,7 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
             .of(String.valueOf(userA)), NoticeStatusEnum.DRAFT);
 
         try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
-            BadRequestException exception = org.junit.jupiter.api.Assertions.assertThrows(
+            BadRequestException exception = assertThrows(
                 BadRequestException.class, () -> runAs(TENANT_A, "system:notice:create",
                     () -> noticeService.create(invalidReq)));
             assertThat(exception.getMessage()).contains("选择全部用户时不允许指定通知用户");
@@ -204,12 +226,12 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
 
         try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
             BadRequestException invalidException =
-                org.junit.jupiter.api.Assertions.assertThrows(BadRequestException.class,
+                assertThrows(BadRequestException.class,
                     () -> runAsVoid(TENANT_A, "system:notice:create",
                         () -> noticeService.publish(invalidRecipients)));
             assertThat(invalidException.getMessage()).contains("公告通知用户包含无效");
 
-            BadRequestException crossException = org.junit.jupiter.api.Assertions.assertThrows(
+            BadRequestException crossException = assertThrows(
                 BadRequestException.class, () -> runAsVoid(TENANT_B, "system:notice:create",
                     () -> noticeService.publish(crossTenant)));
             assertThat(crossException.getMessage()).contains("公告不存在或无权限访问");
@@ -255,7 +277,7 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
 
         NoticeReq validUpdate = buildReq(probePrefix + "_cross_update", NoticeScopeEnum.ALL, null,
             NoticeStatusEnum.DRAFT);
-        BadRequestException updateException = org.junit.jupiter.api.Assertions.assertThrows(
+        BadRequestException updateException = assertThrows(
             BadRequestException.class, () -> runAsVoid(TENANT_B, "system:notice:update",
                 () -> noticeService.update(validUpdate, noticeA)));
         assertThat(updateException.getMessage()).contains("公告不存在或无权限访问");
@@ -285,6 +307,173 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
         assertThat(noticeLogCount(noticeB)).isZero();
         assertThat(noticeDeleted(noticeA)).isZero();
         assertThat(noticeLogCount(noticeA)).isEqualTo(1L);
+    }
+
+    @Test
+    void createShouldCanonicalizeAndDeduplicateRecipientsOnImmediatePublish() {
+        String title = probePrefix + "_canonical_create";
+        String canonicalId = String.valueOf(userA);
+        List<String> nonCanonical = List.of(" " + canonicalId + " ", "0" + canonicalId,
+            "+" + canonicalId, canonicalId, " " + canonicalId + " ");
+
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            runAsRecipient(TENANT_A, userA, () -> {
+                NoticeReq req = buildReq(title, NoticeScopeEnum.USER, nonCanonical,
+                    NoticeStatusEnum.PUBLISHED);
+                Long noticeId = noticeService.create(req);
+                assertThat(noticeUserIds(noticeId)).containsExactly(canonicalId);
+                assertThat(messageUsers(title)).containsExactly(canonicalId);
+                NoticeDetailResp detail = noticeService.getForUser(noticeId, userA);
+                assertThat(detail).as("规范化后接收人应可见该公告").isNotNull();
+                assertThat(detail.getTitle()).isEqualTo(title);
+            });
+            webSocketMock.verify(() -> WebSocketUtils.sendMessageToAll(anyString(), eq("1")),
+                times(1));
+            webSocketMock.verify(() -> WebSocketUtils.sendMessage(anyString()), never());
+        }
+    }
+
+    @Test
+    void updateShouldCanonicalizeRecipientsAndPushOnce() {
+        String draftTitle = probePrefix + "_canonical_update_draft";
+        String publishedTitle = probePrefix + "_canonical_update_published";
+        String canonicalId = String.valueOf(userA);
+        Long noticeId = createNotice(TENANT_A, draftTitle, NoticeScopeEnum.USER, List.of(" "
+            + canonicalId + " ", "0" + canonicalId, "+" + canonicalId,
+            canonicalId), NoticeStatusEnum.DRAFT);
+        assertThat(noticeUserIds(noticeId)).containsExactly(canonicalId);
+        assertThat(countProbeNecessaryMessages(draftTitle)).isZero();
+
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            runAsRecipient(TENANT_A, userA, () -> {
+                NoticeReq req = buildReq(publishedTitle, NoticeScopeEnum.USER,
+                    List.of(" " + canonicalId + " ", "0" + canonicalId, "+" + canonicalId),
+                    NoticeStatusEnum.PUBLISHED);
+                noticeService.update(req, noticeId);
+                assertThat(noticeUserIds(noticeId)).containsExactly(canonicalId);
+                assertThat(messageUsers(publishedTitle)).containsExactly(canonicalId);
+                assertThat(noticeService.getForUser(noticeId, userA)).isNotNull();
+            });
+            webSocketMock.verify(() -> WebSocketUtils.sendMessageToAll(anyString(), eq("1")),
+                times(1));
+            webSocketMock.verify(() -> WebSocketUtils.sendMessage(anyString()), never());
+        }
+    }
+
+    @Test
+    void publishShouldCanonicalizeLoadedRecipientsAndMessage() {
+        String title = probePrefix + "_canonical_publish";
+        String canonicalId = String.valueOf(userA);
+        List<String> nonCanonical = List.of(" " + canonicalId + " ", "0" + canonicalId,
+            "+" + canonicalId);
+        Long noticeId = createNotice(TENANT_A, title, NoticeScopeEnum.USER, List
+            .of(canonicalId), NoticeStatusEnum.DRAFT);
+        jdbcTemplate.update("UPDATE sys_notice SET notice_users = ?, status = ? WHERE id = ?",
+            JSONUtil.toJsonStr(nonCanonical), NoticeStatusEnum.PUBLISHED.getValue(), noticeId);
+        NoticeDO notice = runAs(TENANT_A, "system:notice:create",
+            () -> noticeMapper.selectById(noticeId));
+        assertThat(notice.getNoticeUsers()).containsExactlyElementsOf(nonCanonical);
+
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            runAsRecipient(TENANT_A, userA, () -> {
+                noticeService.publish(notice);
+                assertThat(noticeUserIds(noticeId)).containsExactly(canonicalId);
+                assertThat(messageUsers(title)).containsExactly(canonicalId);
+                assertThat(noticeService.getForUser(noticeId, userA)).isNotNull();
+            });
+            webSocketMock.verify(() -> WebSocketUtils.sendMessageToAll(anyString(), eq("1")),
+                times(1));
+        }
+    }
+
+    @Test
+    void createShouldDeferPushUntilCommitAndSkipPushOnRollback() {
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        String commitTitle = probePrefix + "_tx_commit";
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            transactionTemplate.executeWithoutResult(status -> {
+                runAsVoid(TENANT_A, "system:notice:create",
+                    () -> noticeService.create(buildReq(commitTitle, NoticeScopeEnum.ALL, null,
+                        NoticeStatusEnum.PUBLISHED)));
+                webSocketMock.verifyNoInteractions();
+            });
+            webSocketMock.verify(() -> WebSocketUtils.sendMessage("1"), times(1));
+            assertThat(countProbeNecessaryMessages(commitTitle)).isEqualTo(1L);
+        }
+
+        String rollbackTitle = probePrefix + "_tx_rollback";
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            assertThrows(IllegalStateException.class, () -> transactionTemplate
+                .executeWithoutResult(status -> {
+                    runAsVoid(TENANT_A, "system:notice:create",
+                        () -> noticeService.create(buildReq(rollbackTitle, NoticeScopeEnum.ALL,
+                            null, NoticeStatusEnum.PUBLISHED)));
+                    webSocketMock.verifyNoInteractions();
+                    throw new IllegalStateException("force rollback");
+                }));
+            assertThat(countProbeNecessaryMessages(rollbackTitle)).isZero();
+            assertThat(countProbeNotices()).as("回滚后不得残留本次已回滚公告").isEqualTo(1L);
+            webSocketMock.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void publishShouldSkipPushWhenTransactionRollsBack() {
+        String title = probePrefix + "_publish_tx_rollback";
+        Long noticeId = createNotice(TENANT_A, title, NoticeScopeEnum.ALL, null,
+            NoticeStatusEnum.DRAFT);
+        NoticeDO notice = runAs(TENANT_A, "system:notice:create",
+            () -> noticeMapper.selectById(noticeId));
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+
+        try (MockedStatic<WebSocketUtils> webSocketMock = mockStatic(WebSocketUtils.class)) {
+            assertThrows(IllegalStateException.class, () -> transactionTemplate
+                .executeWithoutResult(status -> {
+                    runAsVoid(TENANT_A, "system:notice:create",
+                        () -> noticeService.publish(notice));
+                    webSocketMock.verifyNoInteractions();
+                    throw new IllegalStateException("force rollback");
+                }));
+            assertThat(countProbeNecessaryMessages(title)).isZero();
+            webSocketMock.verifyNoInteractions();
+        }
+    }
+
+    private void runAsRecipient(Long tenantId, Long userId, Runnable action) {
+        SaTokenContext previousSa = SaManager.getSaTokenContext();
+        SaManager.setSaTokenContext(new SaTokenContextForThreadLocal());
+        SaTokenContextMockUtil.setMockContext();
+        try {
+            StpUtil.login(userId,
+                new SaLoginParameter().setExtraData(Map.of("tenantId", tenantId)));
+            UserContext editor = new UserContext();
+            editor.setId(userId);
+            editor.setPermissions(Set.of());
+            UserContextHolder.setContext(editor, false);
+            TenantUtils.execute(tenantId, action);
+        } finally {
+            try {
+                StpUtil.logout();
+            } finally {
+                UserContextHolder.clearContext();
+                SaTokenContextMockUtil.clearContext();
+                SaManager.setSaTokenContext(previousSa);
+                TenantContextHolder.clear();
+            }
+        }
+    }
+
+    private List<String> noticeUserIds(Long noticeId) {
+        String noticeUsers = jdbcTemplate.queryForObject(
+            "SELECT notice_users FROM sys_notice WHERE id = ?", String.class, noticeId);
+        return noticeUsers == null ? List.of() : JSONUtil.toList(noticeUsers, String.class);
+    }
+
+    private List<String> messageUsers(String noticeTitle) {
+        String users = jdbcTemplate.queryForObject(
+            "SELECT users FROM sys_message WHERE content LIKE CONCAT('%', ?, '%') LIMIT 1",
+            String.class, noticeTitle);
+        return users == null ? List.of() : JSONUtil.toList(users, String.class);
     }
 
     private NoticeReq buildReq(String title, NoticeScopeEnum scope, List<String> users,

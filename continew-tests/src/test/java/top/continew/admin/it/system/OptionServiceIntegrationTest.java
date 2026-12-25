@@ -128,18 +128,23 @@ class OptionServiceIntegrationTest extends BaseIntegrationTest {
     @Test
     void updateShouldRejectWholeBatchWithoutDbOrCacheChangeWhenIdCodeMismatch() {
         clearOptionCaches();
-        OptionReq req = new OptionReq();
-        req.setId(MAIL_HOST_OPTION_ID);
-        req.setCode(SITE_TITLE_CODE);
-        req.setValue(UPDATED_SITE_TITLE);
+        OptionReq validReq = new OptionReq();
+        validReq.setId(SITE_TITLE_OPTION_ID);
+        validReq.setCode(SITE_TITLE_CODE);
+        validReq.setValue(UPDATED_SITE_TITLE);
+        OptionReq mismatchedReq = new OptionReq();
+        mismatchedReq.setId(MAIL_HOST_OPTION_ID);
+        mismatchedReq.setCode(SITE_TITLE_CODE);
+        mismatchedReq.setValue("smtp.example.com");
         AtomicReference<Map<String, String>> beforeRef = new AtomicReference<>();
         TenantUtils.execute(DEFAULT_TENANT_ID, () -> beforeRef.set(optionService
             .getByCategory(OptionCategoryEnum.SITE)));
 
         assertThatThrownBy(() -> PlatformTranslationFixture.run(DEFAULT_TENANT_ID,
-            "system:siteConfig:update", () -> optionService.update(List.of(req))))
+            "system:siteConfig:update",
+            () -> optionService.update(List.of(validReq, mismatchedReq))))
             .isInstanceOf(BadRequestException.class)
-            .hasMessageContaining("参数 [SITE_TITLE] 不存在");
+            .hasMessageContaining("参数 ID [21] 与编码 [SITE_TITLE] 不匹配");
 
         assertThat(jdbcTemplate.queryForList("SELECT value FROM sys_option WHERE id IN (?, ?)",
             Object.class, SITE_TITLE_OPTION_ID, MAIL_HOST_OPTION_ID))
@@ -149,6 +154,8 @@ class OptionServiceIntegrationTest extends BaseIntegrationTest {
                 .name());
         assertThat(cachedCategoryMap).isEqualTo(beforeRef.get());
         assertThat(RedisUtils.<String>get(CacheConstants.OPTION_KEY_PREFIX + SITE_TITLE_CODE))
+            .isNull();
+        assertThat(RedisUtils.<String>get(CacheConstants.OPTION_KEY_PREFIX + MAIL_HOST_CODE))
             .isNull();
     }
 
@@ -177,6 +184,60 @@ class OptionServiceIntegrationTest extends BaseIntegrationTest {
             CacheUtils.get(CacheConstants.OPTION_KEY_PREFIX + "MAP:", OptionCategoryEnum.SITE
                 .name());
         assertThat(cachedCategoryMap).isEqualTo(beforeRef.get());
+    }
+
+    /**
+     * 跨分类批量修改授予对应分类权限后应整体成功，写入新值并失效两个分类的缓存
+     */
+    @Test
+    void updateShouldPersistCrossCategoryBatchAndEvictBothCategoryCaches() {
+        clearOptionCaches();
+        AtomicReference<Map<String, String>> siteBeforeRef = new AtomicReference<>();
+        AtomicReference<Map<String, String>> mailBeforeRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> {
+            siteBeforeRef.set(optionService.getByCategory(OptionCategoryEnum.SITE));
+            mailBeforeRef.set(optionService.getByCategory(OptionCategoryEnum.MAIL));
+        });
+        assertThat(siteBeforeRef.get()).containsEntry(SITE_TITLE_CODE, SEEDED_SITE_TITLE);
+        assertThat(mailBeforeRef.get()).containsEntry(MAIL_HOST_CODE, "smtp.126.com");
+
+        OptionReq siteReq = new OptionReq();
+        siteReq.setId(SITE_TITLE_OPTION_ID);
+        siteReq.setCode(SITE_TITLE_CODE);
+        siteReq.setValue(UPDATED_SITE_TITLE);
+        OptionReq mailReq = new OptionReq();
+        mailReq.setId(MAIL_HOST_OPTION_ID);
+        mailReq.setCode(MAIL_HOST_CODE);
+        mailReq.setValue("smtp.example.com");
+        PlatformTranslationFixture.run(DEFAULT_TENANT_ID,
+            List.of("system:siteConfig:update", "system:mailConfig:update"),
+            () -> optionService.update(List.of(siteReq, mailReq)));
+
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT value FROM sys_option WHERE id = ?", String.class, SITE_TITLE_OPTION_ID))
+            .isEqualTo(UPDATED_SITE_TITLE);
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT value FROM sys_option WHERE id = ?", String.class, MAIL_HOST_OPTION_ID))
+            .isEqualTo("smtp.example.com");
+        Object cachedSiteMap = CacheUtils.get(CacheConstants.OPTION_KEY_PREFIX + "MAP:",
+            OptionCategoryEnum.SITE.name());
+        Object cachedMailMap = CacheUtils.get(CacheConstants.OPTION_KEY_PREFIX + "MAP:",
+            OptionCategoryEnum.MAIL.name());
+        assertThat(cachedSiteMap).isNull();
+        assertThat(cachedMailMap).isNull();
+        assertThat(RedisUtils.<String>get(CacheConstants.OPTION_KEY_PREFIX + SITE_TITLE_CODE))
+            .isNull();
+        assertThat(RedisUtils.<String>get(CacheConstants.OPTION_KEY_PREFIX + MAIL_HOST_CODE))
+            .isNull();
+
+        AtomicReference<Map<String, String>> siteAfterRef = new AtomicReference<>();
+        AtomicReference<Map<String, String>> mailAfterRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> {
+            siteAfterRef.set(optionService.getByCategory(OptionCategoryEnum.SITE));
+            mailAfterRef.set(optionService.getByCategory(OptionCategoryEnum.MAIL));
+        });
+        assertThat(siteAfterRef.get()).containsEntry(SITE_TITLE_CODE, UPDATED_SITE_TITLE);
+        assertThat(mailAfterRef.get()).containsEntry(MAIL_HOST_CODE, "smtp.example.com");
     }
 
     /**
