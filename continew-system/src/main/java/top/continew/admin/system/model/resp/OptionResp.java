@@ -56,6 +56,12 @@ public class OptionResp implements Serializable {
     private String code;
 
     /**
+     * 类别
+     */
+    @Schema(description = "类别", example = "SITE")
+    private String category;
+
+    /**
      * 值
      */
     @Schema(description = "值", example = "ContiNew Admin")

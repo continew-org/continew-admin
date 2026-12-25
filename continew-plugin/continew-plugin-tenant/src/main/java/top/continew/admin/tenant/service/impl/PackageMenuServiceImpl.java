@@ -17,15 +17,22 @@
 package top.continew.admin.tenant.service.impl;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.ObjectUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.common.api.system.MenuApi;
+import top.continew.admin.common.config.TenantExtensionProperties;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.tenant.mapper.PackageMenuMapper;
 import top.continew.admin.tenant.model.entity.PackageMenuDO;
 import top.continew.admin.tenant.service.PackageMenuService;
 import top.continew.starter.core.util.CollUtils;
 
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 套餐和菜单关联业务实现
@@ -38,10 +45,13 @@ import java.util.List;
 public class PackageMenuServiceImpl implements PackageMenuService {
 
     private final PackageMenuMapper baseMapper;
+    private final MenuApi menuApi;
+    private final TenantExtensionProperties tenantExtensionProperties;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean add(List<Long> menuIds, Long packageId) {
+        this.validateMenus(menuIds);
         // 检查是否有变更
         List<Long> existingMenuIds = baseMapper.lambdaQuery()
             .select(PackageMenuDO::getMenuId)
@@ -63,6 +73,22 @@ public class PackageMenuServiceImpl implements PackageMenuService {
             return true;
         }
         return baseMapper.insertBatch(packageMenus);
+    }
+
+    private void validateMenus(List<Long> menuIds) {
+        if (CollUtil.isEmpty(menuIds)) {
+            return;
+        }
+        Set<Long> requestedIds = new LinkedHashSet<>(menuIds);
+        List<Long> ignoreMenus =
+            ObjectUtil.defaultIfNull(tenantExtensionProperties.getIgnoreMenus(),
+                List.of());
+        boolean containsIgnoredMenu = requestedIds.stream().anyMatch(ignoreMenus::contains);
+        AdminMessages.reject(containsIgnoredMenu, "tenant.package.menuInvalid");
+        List<Long> existingIds = ObjectUtil.defaultIfNull(menuApi.listExistingIds(requestedIds),
+            List.of());
+        AdminMessages.reject(!new HashSet<>(existingIds).containsAll(requestedIds),
+            "tenant.package.menuInvalid");
     }
 
     @Override

@@ -24,13 +24,17 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.base.controller.BaseController;
+import top.continew.admin.common.security.PlatformIdentityGuard;
 import top.continew.admin.system.model.query.DictQuery;
 import top.continew.admin.system.model.req.DictReq;
 import top.continew.admin.system.model.resp.DictResp;
 import top.continew.admin.system.service.DictItemCache;
 import top.continew.admin.system.service.DictService;
+import top.continew.starter.extension.crud.annotation.CrudApi;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 import top.continew.starter.extension.crud.enums.Api;
+
+import java.lang.reflect.Method;
 
 /**
  * 字典管理 API
@@ -52,6 +56,14 @@ public class DictController
     @SaCheckPermission("system:dict:clearCache")
     @DeleteMapping("/cache/{code}")
     public void clearCache(@PathVariable String code) {
+        PlatformIdentityGuard.requirePlatformAccount();
         itemCache.evict(code);
+    }
+
+    @Override
+    public void preHandle(CrudApi crudApi, Object[] args, Method targetMethod, Class<?> targetClass)
+        throws Exception {
+        PlatformIdentityGuard.requirePlatformAccount();
+        super.preHandle(crudApi, args, targetMethod, targetClass);
     }
 }

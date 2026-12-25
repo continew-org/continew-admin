@@ -27,6 +27,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.constant.GlobalConstants;
+import top.continew.admin.common.util.TenantCacheUtils;
 import top.continew.admin.system.mapper.LogMapper;
 import top.continew.admin.system.model.resp.dashboard.DashboardAccessTrendResp;
 import top.continew.admin.system.model.resp.dashboard.DashboardChartCommonResp;
@@ -84,7 +85,7 @@ public class DashboardServiceImpl implements DashboardService {
         List<DashboardChartCommonResp> chartData = CacheUtils.get(
             CacheConstants.DASHBOARD_KEY_PREFIX
                 + "PV:",
-            last12Months.get(0),
+            TenantCacheUtils.currentTenantId() + ":" + last12Months.get(0),
             () -> logMapper.selectListDashboardAnalysisPv(last12Months));
         if (chartData.size() < 12) {
             // 填充缺失的数据
@@ -103,7 +104,7 @@ public class DashboardServiceImpl implements DashboardService {
         List<DashboardChartCommonResp> chartData = CacheUtils.get(
             CacheConstants.DASHBOARD_KEY_PREFIX
                 + "IP:",
-            last12Months.get(0),
+            TenantCacheUtils.currentTenantId() + ":" + last12Months.get(0),
             () -> logMapper.selectListDashboardAnalysisIp(last12Months));
         if (chartData.size() < 12) {
             // 填充缺失的数据

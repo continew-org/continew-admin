@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.base.controller.BaseController;
 import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.common.i18n.AdminMessages;
+import top.continew.admin.common.security.PlatformIdentityGuard;
 import top.continew.admin.system.model.query.MenuQuery;
 import top.continew.admin.system.model.req.MenuReq;
 import top.continew.admin.system.model.resp.MenuResp;
@@ -59,12 +60,14 @@ public class MenuController
     @SaCheckPermission("system:menu:clearCache")
     @DeleteMapping("/cache")
     public void clearCache() {
+        PlatformIdentityGuard.requirePlatformAccount();
         CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX);
     }
 
     @Override
     public void preHandle(CrudApi crudApi, Object[] args, Method targetMethod, Class<?> targetClass)
         throws Exception {
+        PlatformIdentityGuard.requirePlatformAccount();
         super.preHandle(crudApi, args, targetMethod, targetClass);
         Api api = crudApi.value();
         if (!(Api.CREATE.equals(api) || Api.UPDATE.equals(api))) {

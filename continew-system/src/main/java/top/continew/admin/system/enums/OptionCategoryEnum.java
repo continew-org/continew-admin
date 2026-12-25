@@ -42,5 +42,21 @@ public enum OptionCategoryEnum {
     /**
      * 登录配置
      */
-    LOGIN,
+    LOGIN;
+
+    /**
+     * 获取对应动作的权限码
+     *
+     * @param action 动作（get/update）
+     * @return 权限码
+     * @since 5.0.0
+     */
+    public String getPermission(String action) {
+        return switch (this) {
+            case SITE -> "system:siteConfig:" + action;
+            case PASSWORD -> "system:securityConfig:" + action;
+            case MAIL -> "system:mailConfig:" + action;
+            case LOGIN -> "system:loginConfig:" + action;
+        };
+    }
 }

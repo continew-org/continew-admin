@@ -33,7 +33,6 @@ import top.continew.admin.system.model.resp.dashboard.DashboardChartCommonResp;
 import top.continew.admin.system.model.resp.dashboard.DashboardNoticeResp;
 import top.continew.admin.system.model.resp.dashboard.DashboardOverviewCommonResp;
 import top.continew.admin.system.service.DashboardService;
-import top.continew.starter.cache.multicache.annotation.MultiCacheRefresh;
 import top.continew.starter.log.annotation.Log;
 
 import java.io.IOException;
@@ -74,8 +73,9 @@ public class DashboardController {
 
     @Operation(summary = "查询地域分析", description = "查询地域分析")
     @GetMapping("/analysis/geo")
-    @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX + "GEO", sync = true)
-    @MultiCacheRefresh(refresh = 7200)
+    @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX
+        + "GEO", key = "T(top.continew.admin.common.util.TenantCacheUtils).currentTenantId()",
+        sync = true)
     public List<DashboardChartCommonResp> getAnalysisGeo() throws IOException {
         return dashboardService.getAnalysisGeo();
     }
@@ -83,8 +83,10 @@ public class DashboardController {
     @Operation(summary = "查询访问趋势信息", description = "查询访问趋势信息")
     @Parameter(name = "days", description = "日期数", example = "30", in = ParameterIn.PATH)
     @GetMapping("/access/trend/{days}")
-    @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX + "ACCESS_TREND", sync = true)
-    @MultiCacheRefresh(refresh = 7200)
+    @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX
+        + "ACCESS_TREND",
+        key = "T(top.continew.admin.common.util.TenantCacheUtils).currentTenantId() + ':' + #days",
+        sync = true)
     public List<DashboardAccessTrendResp> listAccessTrend(@PathVariable Integer days) {
         AdminMessages.reject(7 != days && 30 != days, "system.dashboard.trendRange");
         return dashboardService.listAccessTrend(days);
@@ -92,32 +94,36 @@ public class DashboardController {
 
     @Operation(summary = "查询访问时段分析", description = "查询访问时段分析")
     @GetMapping("/analysis/timeslot")
-    @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX + "TIMESLOT", sync = true)
-    @MultiCacheRefresh(refresh = 7200)
+    @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX
+        + "TIMESLOT", key = "T(top.continew.admin.common.util.TenantCacheUtils).currentTenantId()",
+        sync = true)
     public List<DashboardChartCommonResp> getAnalysisTimeslot() {
         return dashboardService.getAnalysisTimeslot();
     }
 
     @Operation(summary = "查询模块分析", description = "查询模块分析")
     @GetMapping("/analysis/module")
-    @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX + "MODULE", sync = true)
-    @MultiCacheRefresh(refresh = 7200)
+    @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX
+        + "MODULE", key = "T(top.continew.admin.common.util.TenantCacheUtils).currentTenantId()",
+        sync = true)
     public List<DashboardChartCommonResp> getAnalysisModule() {
         return dashboardService.getAnalysisModule();
     }
 
     @Operation(summary = "查询终端分析", description = "查询终端分析")
     @GetMapping("/analysis/os")
-    @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX + "OS", sync = true)
-    @MultiCacheRefresh(refresh = 7200)
+    @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX
+        + "OS", key = "T(top.continew.admin.common.util.TenantCacheUtils).currentTenantId()",
+        sync = true)
     public List<DashboardChartCommonResp> getAnalysisOs() {
         return dashboardService.getAnalysisOs();
     }
 
     @Operation(summary = "查询浏览器分析", description = "查询浏览器分析")
     @GetMapping("/analysis/browser")
-    @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX + "BROWSER", sync = true)
-    @MultiCacheRefresh(refresh = 7200)
+    @Cacheable(cacheNames = CacheConstants.DASHBOARD_KEY_PREFIX
+        + "BROWSER", key = "T(top.continew.admin.common.util.TenantCacheUtils).currentTenantId()",
+        sync = true)
     public List<DashboardChartCommonResp> getAnalysisBrowser() {
         return dashboardService.getAnalysisBrowser();
     }

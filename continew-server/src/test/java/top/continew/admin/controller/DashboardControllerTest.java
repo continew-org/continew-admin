@@ -17,6 +17,9 @@
 package top.continew.admin.controller;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
@@ -32,17 +35,27 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.expression.ExpressionParser;
+import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.expression.spel.support.StandardEvaluationContext;
+import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.system.model.resp.dashboard.DashboardAccessTrendResp;
 import top.continew.admin.system.model.resp.dashboard.DashboardChartCommonResp;
 import top.continew.admin.system.model.resp.dashboard.DashboardNoticeResp;
 import top.continew.admin.system.model.resp.dashboard.DashboardOverviewCommonResp;
 import top.continew.admin.system.service.DashboardService;
+import top.continew.starter.cache.multicache.annotation.MultiCacheRefresh;
 import top.continew.starter.core.exception.BadRequestException;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import java.io.IOException;
+import java.lang.reflect.Method;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 仪表盘 API 委托单元测试。
@@ -156,4 +169,42 @@ class DashboardControllerTest {
 
         assertSame(chart, controller.getAnalysisBrowser());
     }
+
+    @Test
+    void shouldIsolateCacheableKeysByTenantAndRemoveRefreshAnnotation() throws Exception {
+        Map<String, String> cacheNamesByMethod = new LinkedHashMap<>();
+        cacheNamesByMethod.put("getAnalysisGeo", CacheConstants.DASHBOARD_KEY_PREFIX + "GEO");
+        cacheNamesByMethod.put("listAccessTrend", CacheConstants.DASHBOARD_KEY_PREFIX
+            + "ACCESS_TREND");
+        cacheNamesByMethod.put("getAnalysisTimeslot",
+            CacheConstants.DASHBOARD_KEY_PREFIX + "TIMESLOT");
+        cacheNamesByMethod.put("getAnalysisModule", CacheConstants.DASHBOARD_KEY_PREFIX + "MODULE");
+        cacheNamesByMethod.put("getAnalysisOs", CacheConstants.DASHBOARD_KEY_PREFIX + "OS");
+        cacheNamesByMethod.put("getAnalysisBrowser",
+            CacheConstants.DASHBOARD_KEY_PREFIX + "BROWSER");
+        ExpressionParser parser = new SpelExpressionParser();
+        StandardEvaluationContext context = new StandardEvaluationContext();
+        context.setVariable("days", 30);
+        try (MockedStatic<TenantContextHolder> tenantContext = Mockito
+            .mockStatic(TenantContextHolder.class)) {
+            for (Map.Entry<String, String> entry : cacheNamesByMethod.entrySet()) {
+                Method method = entry.getKey().equals("listAccessTrend")
+                    ? DashboardController.class.getMethod(entry.getKey(), Integer.class)
+                    : DashboardController.class.getMethod(entry.getKey());
+                Cacheable cacheable = method.getAnnotation(Cacheable.class);
+                assertNotNull(cacheable);
+                assertEquals(entry.getValue(), cacheable.cacheNames()[0]);
+                assertNull(method.getAnnotation(MultiCacheRefresh.class));
+                tenantContext.when(TenantContextHolder::getTenantId).thenReturn(1L);
+                String tenantOneKey = parser.parseExpression(cacheable.key())
+                    .getValue(context, String.class);
+                tenantContext.when(TenantContextHolder::getTenantId).thenReturn(2L);
+                String tenantTwoKey = parser.parseExpression(cacheable.key())
+                    .getValue(context, String.class);
+                assertNotNull(tenantOneKey);
+                assertNotEquals(tenantOneKey, tenantTwoKey);
+            }
+        }
+    }
+
 }

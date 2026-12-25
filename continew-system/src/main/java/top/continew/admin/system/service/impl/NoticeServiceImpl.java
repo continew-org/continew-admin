@@ -18,13 +18,17 @@ package top.continew.admin.system.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.NumberUtil;
 import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
+import cn.hutool.extra.spring.SpringUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.base.service.BaseServiceImpl;
+import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.i18n.AdminMessages;
@@ -34,6 +38,7 @@ import top.continew.admin.system.enums.NoticeMethodEnum;
 import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.enums.NoticeStatusEnum;
 import top.continew.admin.system.mapper.NoticeMapper;
+import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.entity.NoticeDO;
 import top.continew.admin.system.model.query.NoticeQuery;
 import top.continew.admin.system.model.req.MessageReq;
@@ -46,9 +51,13 @@ import top.continew.admin.system.service.NoticeLogService;
 import top.continew.admin.system.service.NoticeService;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * 公告业务实现
@@ -64,6 +73,7 @@ public class NoticeServiceImpl extends
 
     private final NoticeLogService noticeLogService;
     private final MessageService messageService;
+    private final UserMapper userMapper;
 
     @Override
     public PageResp<NoticeResp> page(NoticeQuery query, PageQuery pageQuery) {
@@ -77,6 +87,7 @@ public class NoticeServiceImpl extends
 
     @Override
     public void beforeCreate(NoticeReq req) {
+        validateNoticeRecipients(req.getNoticeScope(), req.getNoticeUsers());
         if (!NoticeStatusEnum.DRAFT.equals(req.getStatus())) {
             if (Boolean.TRUE.equals(req.getIsTiming())) {
                 // 待发布
@@ -99,7 +110,8 @@ public class NoticeServiceImpl extends
 
     @Override
     public void beforeUpdate(NoticeReq req, Long id) {
-        NoticeDO oldNotice = super.getById(id);
+        NoticeDO oldNotice = super.getById(id, false);
+        AdminMessages.reject(oldNotice == null, "system.notice.unavailable");
         switch (oldNotice.getStatus()) {
             case PUBLISHED -> {
                 AdminMessages.check(ObjectUtil.notEqual(req.getStatus(), oldNotice.getStatus()),
@@ -140,6 +152,7 @@ public class NoticeServiceImpl extends
             }
             default -> throw new IllegalArgumentException("状态无效");
         }
+        validateNoticeRecipients(req.getNoticeScope(), req.getNoticeUsers());
     }
 
     @Override
@@ -158,6 +171,16 @@ public class NoticeServiceImpl extends
     }
 
     @Override
+    public void beforeDelete(List<Long> ids) {
+        if (CollUtil.isEmpty(ids)) {
+            return;
+        }
+        List<Long> targetIds = ids.stream().filter(Objects::nonNull).distinct().toList();
+        List<NoticeDO> notices = baseMapper.selectByIds(targetIds);
+        AdminMessages.reject(notices.size() != targetIds.size(), "system.notice.unavailable");
+    }
+
+    @Override
     public void afterDelete(List<Long> ids) {
         // 删除公告日志
         noticeLogService.deleteByNoticeIds(ids);
@@ -165,6 +188,10 @@ public class NoticeServiceImpl extends
 
     @Override
     public void publish(NoticeDO notice) {
+        validateNoticeRecipients(notice.getNoticeScope(), notice.getNoticeUsers());
+        AdminMessages.reject(
+            notice.getId() == null || baseMapper.selectById(notice.getId()) == null,
+            "system.notice.unavailable");
         List<Integer> noticeMethods = notice.getNoticeMethods();
         if (CollUtil.isNotEmpty(noticeMethods)
             && noticeMethods.contains(NoticeMethodEnum.SYSTEM_MESSAGE.getValue())) {
@@ -176,6 +203,41 @@ public class NoticeServiceImpl extends
             // 新增消息
             messageService.add(req, notice.getNoticeUsers());
         }
+    }
+
+    private void validateNoticeRecipients(NoticeScopeEnum scope, List<String> noticeUsers) {
+        if (NoticeScopeEnum.ALL.equals(scope)) {
+            AdminMessages.reject(CollUtil.isNotEmpty(noticeUsers), "system.notice.usersNotAllowed");
+            return;
+        }
+        if (!NoticeScopeEnum.USER.equals(scope)) {
+            return;
+        }
+        AdminMessages.reject(CollUtil.isEmpty(noticeUsers), "system.notice.recipientsInvalid");
+        Set<Long> userIds = new LinkedHashSet<>();
+        for (String noticeUser : noticeUsers) {
+            String userIdText = StrUtil.trim(noticeUser);
+            AdminMessages.reject(!NumberUtil.isLong(userIdText), "system.notice.recipientsInvalid");
+            userIds.add(Long.parseLong(userIdText));
+        }
+        Long tenantId = currentTenantId();
+        List<Long> existingIds = ObjectUtil.defaultIfNull(userMapper
+            .selectIdsByIdsAndTenantId(userIds, tenantId), List.of());
+        AdminMessages.reject(existingIds.size() != userIds.size()
+            || !existingIds.containsAll(userIds), "system.notice.recipientsInvalid");
+    }
+
+    private Long currentTenantId() {
+        Long tenantId = TenantContextHolder.getTenantId();
+        if (tenantId != null) {
+            return tenantId;
+        }
+        AdminMessages.check(TenantContextHolder.isTenantEnabled(),
+            "system.dataPermission.contextMissing");
+        TenantExtensionProperties properties = SpringUtil
+            .getBean(TenantExtensionProperties.class);
+        return properties != null && properties.getDefaultTenantId() != null
+            ? properties.getDefaultTenantId() : 0L;
     }
 
     @Override

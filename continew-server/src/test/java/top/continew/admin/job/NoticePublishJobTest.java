@@ -17,6 +17,7 @@
 package top.continew.admin.job;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -38,6 +39,7 @@ import top.continew.admin.system.mapper.NoticeMapper;
 import top.continew.admin.system.model.entity.NoticeDO;
 import top.continew.admin.system.service.NoticeService;
 import top.continew.starter.data.mapper.BaseMapper;
+import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -56,6 +58,7 @@ class NoticePublishJobTest {
     private NoticeMapper noticeMapper;
     private NoticeService noticeService;
     private MockedStatic<SpringUtil> springUtilMock;
+    private MockedStatic<TenantUtils> tenantUtilsMock;
 
     @BeforeEach
     void setUp() {
@@ -65,10 +68,18 @@ class NoticePublishJobTest {
         springUtilMock.when(() -> SpringUtil.getBean(NoticeMapper.class)).thenReturn(noticeMapper);
         springUtilMock.when(() -> SpringUtil.getBean(NoticeService.class))
             .thenReturn(noticeService);
+        tenantUtilsMock = mockStatic(TenantUtils.class);
+        tenantUtilsMock.when(() -> TenantUtils.execute(any(Long.class), any(Runnable.class)))
+            .thenAnswer(invocation -> {
+                Runnable task = invocation.getArgument(1);
+                task.run();
+                return null;
+            });
     }
 
     @AfterEach
     void tearDown() {
+        tenantUtilsMock.close();
         springUtilMock.close();
     }
 
@@ -80,10 +91,12 @@ class NoticePublishJobTest {
         notice.setNoticeMethods(List.of(NoticeMethodEnum.SYSTEM_MESSAGE.getValue()));
         stubPendingQuery(List.of(notice));
         stubStatusUpdate(true);
+        when(noticeMapper.selectTenantIdById(9L)).thenReturn(5L);
 
         NoticePublishJob.Scheduler scheduler = new NoticePublishJob.Scheduler();
         scheduler.publishNoticeWithSchedule();
 
+        tenantUtilsMock.verify(() -> TenantUtils.execute(eq(5L), any(Runnable.class)));
         verify(noticeService).publish(notice);
         verify(noticeMapper).lambdaUpdate();
     }

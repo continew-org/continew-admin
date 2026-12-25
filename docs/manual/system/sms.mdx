@@ -3,7 +3,7 @@ title: 短信管理
 description: 短信厂商配置的维护、负载均衡与默认配置切换，以及发送日志的查询。
 ---
 
-短信管理维护短信发送通道，功能入口在「系统管理 -> 短信配置」（前端位于系统配置的短信页签），后端接口前缀为 `/system/sms/config`，对应 `SmsConfigController`。配置存储在 `sys_sms_config` 表，底层基于 SMS4J 3.3.5，发送记录落在 `sys_sms_log` 表。
+短信管理维护短信发送通道，功能入口在「系统管理 -> 短信配置」（前端位于系统配置的短信页签），后端接口前缀为 `/system/sms/config`，对应 `SmsConfigController`。配置存储在 `sys_sms_config` 表，底层基于 SMS4J 3.3.5，发送记录落在 `sys_sms_log` 表。`sys_sms_config` 与 `sys_sms_log` 为平台共享表，配置管理与短信日志的分页、详情、新增、修改、批量删除、设为默认与导出接口只允许平台账号调用，普通租户即使持有相同权限码也会被拒绝。
 
 ## 短信配置字段
 
@@ -37,7 +37,7 @@ description: 短信厂商配置的维护、负载均衡与默认配置切换，�
 
 每次发送的结果由 `SmsLogProcessor`（SMS4J 的 `CoreMethodProcessor` 实现）写入 `sys_sms_log` 表，包含配置 ID、手机号、模板参数、发送状态（1：成功；2：失败）与厂商返回数据。
 
-日志查询入口在「系统监控 -> 短信日志」，接口前缀为 `/system/sms/log`，对应 `SmsLogController`，提供分页、详情、批量删除与导出（`@CrudRequestMapping("/system/sms/log", api = {Api.PAGE, Api.GET, Api.BATCH_DELETE, Api.EXPORT})`），权限码按 API 类型自动生成（如 `system:smsLog:list`）。
+日志查询入口在「系统监控 -> 短信日志」，接口前缀为 `/system/sms/log`，对应 `SmsLogController`，提供分页、详情、批量删除与导出（`@CrudRequestMapping("/system/sms/log", api = {Api.PAGE, Api.GET, Api.BATCH_DELETE, Api.EXPORT})`），权限码按 API 类型自动生成（如 `system:smsLog:list`）。菜单中预置的 `system:smsConfig:export` 权限码当前没有对应的短信配置导出接口，导出仅适用于短信日志。
 
 ## 相关源码
 

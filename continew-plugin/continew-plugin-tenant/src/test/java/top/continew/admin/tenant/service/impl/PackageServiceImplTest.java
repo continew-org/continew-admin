@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -49,6 +50,7 @@ import top.continew.admin.tenant.model.req.PackageReq;
 import top.continew.admin.tenant.service.PackageMenuService;
 import top.continew.admin.tenant.service.TenantService;
 import top.continew.admin.tenant.support.ValidatorStubSupport;
+import top.continew.starter.core.exception.BadRequestException;
 import top.continew.starter.core.exception.BusinessException;
 
 import java.util.List;
@@ -130,6 +132,20 @@ class PackageServiceImplTest {
         PackageDO entity = new PackageDO();
         entity.setId(PACKAGE_ID);
         doReturn(entity).when(packageService).getById(PACKAGE_ID);
+    }
+
+    @Test
+    void shouldNotSyncTenantsWhenUpdateMenuValidationFails() {
+        stubExistsQuery(false);
+        stubExistingPackage();
+        doThrow(new BadRequestException("菜单包含不存在或不允许分配的菜单")).when(packageMenuService)
+            .add(List.of(1L, 999L), PACKAGE_ID);
+
+        assertThrows(BadRequestException.class,
+            () -> packageService.update(reqOf(List.of(1L, 999L)), PACKAGE_ID));
+
+        verify(tenantService, never()).invalidateSessionsByPackageId(any());
+        verify(tenantService, never()).updateTenantMenu(any(), any());
     }
 
     @Test

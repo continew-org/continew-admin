@@ -308,6 +308,33 @@ class DatabaseLogDaoTest {
     }
 
     @Test
+    void shouldPreferTokenTenantOverMismatchedTenantHeader() {
+        TenantProperties tenantProperties = new TenantProperties();
+        tenantProperties.setEnabled(true);
+        tenantProperties.setTenantIdHeader("X-Tenant-Id");
+        springUtilMock.when(() -> SpringUtil.getBean(TenantProperties.class))
+            .thenReturn(tenantProperties);
+        tenantContextHolderMock.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
+        SaTokenConfig config = new SaTokenConfig();
+        config.setTokenPrefix("Bearer");
+
+        try (MockedStatic<SaManager> saManager = mockStatic(SaManager.class);
+            MockedStatic<StpUtil> stpUtil = mockStatic(StpUtil.class);
+            MockedStatic<TenantUtils> tenantUtils = mockStatic(TenantUtils.class)) {
+            saManager.when(SaManager::getConfig).thenReturn(config);
+            stpUtil.when(() -> StpUtil.getLoginIdByToken("tenant-token")).thenReturn(66L);
+            stpUtil.when(() -> StpUtil.getExtra("tenant-token", "tenantId")).thenReturn(999L);
+            tenantUtils.when(() -> TenantUtils.execute(eq(999L), any(Runnable.class)))
+                .thenAnswer(passThroughRunnable());
+            logDao.add(buildRecord("/system/user/page", null, 200, okBody(), Map
+                .of("Authorization", "Bearer tenant-token", "X-Tenant-Id", "888")));
+        }
+
+        verify(logMapper).insert(any(LogDO.class));
+        assertEquals(66L, capturedEntity().getCreateUser());
+    }
+
+    @Test
     void shouldInsertWithoutTenantContextWhenTenantHeaderBlank() {
         TenantProperties tenantProperties = new TenantProperties();
         tenantProperties.setEnabled(true);

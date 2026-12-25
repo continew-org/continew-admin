@@ -16,6 +16,7 @@
 
 package top.continew.admin.system.service.impl;
 
+import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.NumberUtil;
@@ -79,7 +80,7 @@ public class OptionServiceImpl implements OptionService {
 
     @Override
     public void update(List<OptionReq> options) {
-        // 非空校验
+        // 先完成全部参数的归属、权限与取值校验，任一项不合法都不写入任何参数
         List<Long> optionIds = CollUtils.mapToList(options, OptionReq::getId);
         List<OptionDO> existingOptions = baseMapper.selectByIds(optionIds);
         Map<String, OptionDO> optionByCode = existingOptions.stream()
@@ -88,6 +89,10 @@ public class OptionServiceImpl implements OptionService {
         for (OptionReq req : options) {
             OptionDO option = optionByCode.get(req.getCode());
             AdminMessages.reject(option == null, "system.option.notFound", req.getCode());
+            AdminMessages.reject(!option.getId().equals(req.getId()),
+                "system.option.idCodeMismatch", req.getId(), req.getCode());
+            OptionCategoryEnum category = requireCategory(option.getCategory());
+            StpUtil.checkPermission(category.getPermission("update"));
             if (StrUtil.isNotBlank(option.getDefaultValue())) {
                 AdminMessages.reject(StrUtil.isBlank(req.getValue()), "system.option.valueRequired",
                     option.getName());
@@ -120,15 +125,53 @@ public class OptionServiceImpl implements OptionService {
         List<String> codes = req.getCode();
         AdminMessages.reject(StrUtil.isBlank(category) && CollUtil.isEmpty(codes),
             "system.option.keysRequired");
+        OptionCategoryEnum requestedCategory = StrUtil.isBlank(category) ? null
+            : requireCategory(category);
+        if (requestedCategory != null) {
+            StpUtil.checkPermission(requestedCategory.getPermission("update"));
+        }
+        if (CollUtil.isNotEmpty(codes)) {
+            List<OptionDO> existingOptions = baseMapper.lambdaQuery()
+                .select(OptionDO::getCode, OptionDO::getCategory)
+                .in(OptionDO::getCode, codes)
+                .list();
+            Map<String, OptionDO> optionByCode = existingOptions.stream()
+                .collect(Collectors.toMap(OptionDO::getCode, Function.identity(),
+                    (existing, replacement) -> existing));
+            for (String code : codes) {
+                OptionDO option = optionByCode.get(code);
+                AdminMessages.reject(option == null, "system.option.notFound", code);
+                OptionCategoryEnum optionCategory = requireCategory(option.getCategory());
+                if (requestedCategory != null) {
+                    AdminMessages.reject(optionCategory != requestedCategory,
+                        "system.option.categoryMismatch", code, category);
+                } else {
+                    StpUtil.checkPermission(optionCategory.getPermission("update"));
+                }
+            }
+        }
         LambdaUpdateChainWrapper<OptionDO> updateWrapper =
             baseMapper.lambdaUpdate().set(OptionDO::getValue, null);
-        if (StrUtil.isNotBlank(category)) {
-            updateWrapper.eq(OptionDO::getCategory, category);
+        if (requestedCategory != null) {
+            updateWrapper.eq(OptionDO::getCategory, requestedCategory.name());
         } else {
-            updateWrapper.in(OptionDO::getCode, req.getCode());
+            updateWrapper.in(OptionDO::getCode, codes);
         }
         updateWrapper.update();
         this.clearCache();
+    }
+
+    private static OptionCategoryEnum requireCategory(String category) {
+        OptionCategoryEnum result = null;
+        if (StrUtil.isNotBlank(category)) {
+            try {
+                result = OptionCategoryEnum.valueOf(category);
+            } catch (IllegalArgumentException ignored) {
+                // 交由下方统一拒绝，避免暴露枚举内部异常
+            }
+        }
+        AdminMessages.reject(result == null, "system.option.categoryInvalid", category);
+        return result;
     }
 
     /**

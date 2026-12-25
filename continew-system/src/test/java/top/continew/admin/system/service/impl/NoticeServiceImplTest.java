@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.eq;
@@ -48,14 +49,17 @@ import top.continew.admin.system.enums.NoticeMethodEnum;
 import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.enums.NoticeStatusEnum;
 import top.continew.admin.system.mapper.NoticeMapper;
+import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.entity.NoticeDO;
 import top.continew.admin.system.model.req.MessageReq;
 import top.continew.admin.system.model.req.NoticeReq;
 import top.continew.admin.system.model.resp.notice.NoticeDetailResp;
 import top.continew.admin.system.service.MessageService;
 import top.continew.admin.system.service.NoticeLogService;
+import top.continew.starter.core.exception.BadRequestException;
 import top.continew.starter.core.exception.BusinessException;
 import top.continew.starter.data.mapper.BaseMapper;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -75,6 +79,7 @@ import java.util.List;
 class NoticeServiceImplTest {
 
     private MockedStatic<SpringUtil> springUtilMock;
+    private MockedStatic<TenantContextHolder> tenantContextHolderMock;
 
     @Mock
     private NoticeMapper noticeMapper;
@@ -82,6 +87,8 @@ class NoticeServiceImplTest {
     private NoticeLogService noticeLogService;
     @Mock
     private MessageService messageService;
+    @Mock
+    private UserMapper userMapper;
 
     @Spy
     @InjectMocks
@@ -97,10 +104,14 @@ class NoticeServiceImplTest {
         OperateTemplate operateTemplate = mock(OperateTemplate.class);
         springUtilMock.when(() -> SpringUtil.getBean(OperateTemplate.class))
             .thenReturn(operateTemplate);
+        tenantContextHolderMock = mockStatic(TenantContextHolder.class);
+        tenantContextHolderMock.when(TenantContextHolder::getTenantId).thenReturn(0L);
+        tenantContextHolderMock.when(TenantContextHolder::isTenantEnabled).thenReturn(true);
     }
 
     @AfterEach
     void tearDown() {
+        tenantContextHolderMock.close();
         springUtilMock.close();
     }
 
@@ -259,15 +270,18 @@ class NoticeServiceImplTest {
 
     @Test
     void shouldSendMessagesAfterImmediatePublishUpdate() {
-        NoticeDO entity = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.ALL);
+        NoticeDO entity = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);
         entity.setId(7L);
-        entity.setNoticeUsers(List.of("u1", "u2"));
+        entity.setNoticeUsers(List.of("1", "2"));
         entity.setNoticeMethods(List.of(NoticeMethodEnum.SYSTEM_MESSAGE.getValue()));
+        when(userMapper.selectIdsByIdsAndTenantId(anyCollection(), eq(0L)))
+            .thenReturn(List.of(1L, 2L));
+        when(noticeMapper.selectById(7L)).thenReturn(entity);
         NoticeReq req = newNoticeReq();
 
         noticeService.afterUpdate(req, entity);
 
-        verify(messageService).add(any(MessageReq.class), eq(List.of("u1", "u2")));
+        verify(messageService).add(any(MessageReq.class), eq(List.of("1", "2")));
     }
 
     @Test
@@ -291,16 +305,19 @@ class NoticeServiceImplTest {
 
     @Test
     void shouldSendFormattedMessageOnPublish() {
-        NoticeDO notice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.ALL);
+        NoticeDO notice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);
         notice.setId(9L);
         notice.setTitle("系统维护");
-        notice.setNoticeUsers(List.of("u1"));
+        notice.setNoticeUsers(List.of("1"));
+        when(userMapper.selectIdsByIdsAndTenantId(anyCollection(), eq(0L)))
+            .thenReturn(List.of(1L));
+        when(noticeMapper.selectById(9L)).thenReturn(notice);
 
         noticeService.publish(notice);
 
         org.mockito.ArgumentCaptor<MessageReq> captor = org.mockito.ArgumentCaptor
             .forClass(MessageReq.class);
-        verify(messageService).add(captor.capture(), eq(List.of("u1")));
+        verify(messageService).add(captor.capture(), eq(List.of("1")));
         MessageReq message = captor.getValue();
         assertEquals("您有一条新的公告", message.getTitle());
         assertEquals("公告《系统维护》已发布，请及时查看。", message.getContent());
@@ -308,9 +325,87 @@ class NoticeServiceImplTest {
     }
 
     @Test
+    void shouldRejectAllScopeNoticeWithRecipientsBeforePublishing() {
+        NoticeDO notice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.ALL);
+        notice.setNoticeUsers(List.of("1"));
+
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> noticeService.publish(notice));
+
+        assertEquals("选择全部用户时不允许指定通知用户", exception.getMessage());
+        verifyNoInteractions(messageService);
+    }
+
+    @Test
+    void shouldRejectUserScopeNoticeWhenRecipientsEmpty() {
+        NoticeDO notice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);
+        notice.setNoticeUsers(List.of());
+
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> noticeService.publish(notice));
+
+        assertEquals("公告通知用户包含无效、已删除或不属于当前租户的用户", exception.getMessage());
+        verifyNoInteractions(messageService, userMapper);
+    }
+
+    @Test
+    void shouldRejectMalformedRecipientBeforeQueryingUsers() {
+        NoticeDO notice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);
+        notice.setNoticeUsers(List.of("1", "u2"));
+
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> noticeService.publish(notice));
+
+        assertEquals("公告通知用户包含无效、已删除或不属于当前租户的用户", exception.getMessage());
+        verifyNoInteractions(messageService, userMapper);
+    }
+
+    @Test
+    void shouldRejectBatchWhenAnyRecipientDoesNotBelongToCurrentTenant() {
+        NoticeDO notice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.USER);
+        notice.setNoticeUsers(List.of("1", "2"));
+        when(userMapper.selectIdsByIdsAndTenantId(anyCollection(), eq(0L)))
+            .thenReturn(List.of(1L));
+
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> noticeService.publish(notice));
+
+        assertEquals("公告通知用户包含无效、已删除或不属于当前租户的用户", exception.getMessage());
+        verifyNoInteractions(messageService);
+    }
+
+    @Test
+    void shouldRejectCreateWhenUserRecipientsInvalid() {
+        NoticeReq req = newNoticeReq();
+        req.setNoticeScope(NoticeScopeEnum.USER);
+        req.setNoticeUsers(List.of("1", "2"));
+        when(userMapper.selectIdsByIdsAndTenantId(anyCollection(), eq(0L))).thenReturn(List.of(1L));
+
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> noticeService.beforeCreate(req));
+
+        assertEquals("公告通知用户包含无效、已删除或不属于当前租户的用户", exception.getMessage());
+        verifyNoInteractions(noticeMapper);
+    }
+
+    @Test
+    void shouldRejectUpdateWhenAllScopeSpecifiesRecipients() {
+        stubOldNotice(oldNotice(NoticeStatusEnum.DRAFT, false, NoticeScopeEnum.ALL));
+        NoticeReq req = newNoticeReq();
+        req.setNoticeScope(NoticeScopeEnum.ALL);
+        req.setNoticeUsers(List.of("1"));
+
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> noticeService.beforeUpdate(req, 1L));
+
+        assertEquals("选择全部用户时不允许指定通知用户", exception.getMessage());
+    }
+
+    @Test
     void shouldSkipPublishWhenSystemMessageMethodAbsent() {
         NoticeDO notice = oldNotice(NoticeStatusEnum.PUBLISHED, false, NoticeScopeEnum.ALL);
         notice.setNoticeMethods(List.of(NoticeMethodEnum.POPUP.getValue()));
+        when(noticeMapper.selectById(1L)).thenReturn(notice);
 
         noticeService.publish(notice);
 
@@ -410,6 +505,6 @@ class NoticeServiceImplTest {
     }
 
     private void stubOldNotice(NoticeDO oldNotice) {
-        doReturn(oldNotice).when(noticeService).getById(1L);
+        when(noticeMapper.selectById(1L)).thenReturn(oldNotice);
     }
 }

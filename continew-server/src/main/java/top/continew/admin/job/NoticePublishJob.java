@@ -35,6 +35,7 @@ import top.continew.admin.system.service.NoticeService;
 import top.continew.starter.core.constant.PropertiesConstants;
 import top.continew.starter.core.util.CollUtils;
 import top.continew.starter.extension.tenant.annotation.TenantIgnore;
+import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -117,7 +118,8 @@ public class NoticePublishJob {
             // 而事务连接与租户上下文都绑定在 ThreadLocal 上，ForkJoinPool 线程不会继承，
             // 一旦并发执行，消息会脱离事务自动提交，回滚后公告仍为待发布状态并被下一次调度重复推送
             NoticeService noticeService = SpringUtil.getBean(NoticeService.class);
-            noticesWithSystemMessage.forEach(noticeService::publish);
+            noticesWithSystemMessage.forEach(notice -> TenantUtils.execute(noticeMapper
+                .selectTenantIdById(notice.getId()), () -> noticeService.publish(notice)));
         }
         // 更新状态
         noticeMapper.lambdaUpdate()

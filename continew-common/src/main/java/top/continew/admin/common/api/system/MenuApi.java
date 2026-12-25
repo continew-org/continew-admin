@@ -18,6 +18,7 @@ package top.continew.admin.common.api.system;
 
 import cn.hutool.core.lang.tree.Tree;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -36,4 +37,13 @@ public interface MenuApi {
      * @return 树结构列表
      */
     List<Tree<Long>> listTree(List<Long> excludeMenuIds, boolean isSimple);
+
+    /**
+     * 查询存在的菜单 ID 列表
+     *
+     * @param menuIds 菜单 ID 列表
+     * @return 存在的菜单 ID 列表
+     * @since 5.0.0
+     */
+    List<Long> listExistingIds(Collection<Long> menuIds);
 }

@@ -43,6 +43,7 @@ import top.continew.admin.system.model.resp.dashboard.DashboardNoticeResp;
 import top.continew.admin.system.model.resp.dashboard.DashboardOverviewCommonResp;
 import top.continew.admin.system.service.NoticeService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -71,6 +72,7 @@ class DashboardServiceImplTest {
     private NoticeService noticeService;
     private DashboardServiceImpl dashboardService;
     private MockedStatic<CacheUtils> cacheUtilsMock;
+    private MockedStatic<TenantContextHolder> tenantContextHolderMock;
 
     @BeforeEach
     void setUp() {
@@ -78,10 +80,13 @@ class DashboardServiceImplTest {
         noticeService = mock(NoticeService.class);
         dashboardService = new DashboardServiceImpl(logMapper, noticeService);
         cacheUtilsMock = mockStatic(CacheUtils.class);
+        tenantContextHolderMock = mockStatic(TenantContextHolder.class);
+        tenantContextHolderMock.when(TenantContextHolder::getTenantId).thenReturn(5L);
     }
 
     @AfterEach
     void tearDown() {
+        tenantContextHolderMock.close();
         cacheUtilsMock.close();
     }
 
@@ -112,7 +117,7 @@ class DashboardServiceImplTest {
         assertEquals(0, new BigDecimal("50.0").compareTo(result.getGrowth()));
         assertEquals(12, result.getDataList().size());
         cacheUtilsMock.verify(() -> CacheUtils.get(
-            eq(CacheConstants.DASHBOARD_KEY_PREFIX + "PV:"), any(), any()));
+            eq(CacheConstants.DASHBOARD_KEY_PREFIX + "PV:"), eq("5:" + firstMonth), any()));
     }
 
     @Test
@@ -133,8 +138,10 @@ class DashboardServiceImplTest {
 
         assertEquals(0, BigDecimal.valueOf(100).compareTo(result.getGrowth()));
         assertEquals(12, result.getDataList().size());
+        String firstMonth = YearMonth.now(GlobalConstants.DEFAULT_ZONE_ID).minusMonths(12)
+            .format(DateTimeFormatter.ofPattern("yyyy-MM"));
         cacheUtilsMock.verify(() -> CacheUtils.get(
-            eq(CacheConstants.DASHBOARD_KEY_PREFIX + "IP:"), any(), any()));
+            eq(CacheConstants.DASHBOARD_KEY_PREFIX + "IP:"), eq("5:" + firstMonth), any()));
     }
 
     @Test

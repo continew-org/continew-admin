@@ -45,6 +45,8 @@ continew-starter.log:
 
 登录日志与操作日志各自提供导出接口：`GET /system/log/export/login` 与 `GET /system/log/export/operation`，权限码均为 `monitor:log:export`。导出基于 FastExcel，按当前筛选与排序条件生成 Excel 文件，导出字段分别由 `LoginLogExportResp` 与 `OperationLogExportResp` 定义。两种导出表中，`address` 列的表头均为「IP 归属地」。
 
+列表、详情与导出均按当前租户隔离：跨租户日志详情按不存在拒绝，导出文件只包含当前租户的日志行。日志异步落库时，已登录请求优先取 Access Token 中的租户声明确定归属，避免篡改或缺失 `X-Tenant-Id` 导致日志写入其他租户；登录等匿名请求没有令牌，仍按租户请求头归属。
+
 <Callout type="warn">
 日志包含请求体与响应体，可能夹带业务敏感数据。导出权限应只授予确有审计需要的角色；不需要全量报文的场景，可在方法级用 `@Log(excludes = {...})` 收窄记录范围。
 </Callout>

@@ -18,7 +18,6 @@ package top.continew.admin.config.log;
 
 import cn.dev33.satoken.SaManager;
 import cn.dev33.satoken.stp.StpUtil;
-import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.convert.Convert;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.core.util.URLUtil;
@@ -55,7 +54,6 @@ import top.continew.starter.web.model.R;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * 日志持久层 - 数据库存储
@@ -92,15 +90,49 @@ public class DatabaseLogDao implements LogDao {
         this.setCreateUser(logEntity, logRequest, logResponse);
         // 保存记录
         if (TenantContextHolder.isTenantEnabled()) {
-            // 异步无法获取租户 ID
-            String tenantId = this.getRequestHeaders(logRequest)
-                .get(SpringUtil.getBean(TenantProperties.class).getTenantIdHeader());
-            if (StrUtil.isNotBlank(tenantId)) {
-                TenantUtils.execute(Long.parseLong(tenantId), () -> logMapper.insert(logEntity));
+            Long tenantId = this.resolveTenantId(logRequest);
+            if (tenantId != null) {
+                TenantUtils.execute(tenantId, () -> logMapper.insert(logEntity));
                 return;
             }
         }
         logMapper.insert(logEntity);
+    }
+
+    /**
+     * 解析日志所属租户
+     *
+     * <p>异步线程无法读取请求线程的租户上下文。已登录请求优先采用 Access Token 中的租户声明，
+     * 避免请求头被篡改或缺失时把日志写入其他租户；登录等匿名请求没有令牌，仍沿用租户请求头。</p>
+     *
+     * @param logRequest 请求信息
+     * @return 租户 ID；无法确定时为 null
+     */
+    private Long resolveTenantId(LogRequest logRequest) {
+        Map<String, String> requestHeaders = this.getRequestHeaders(logRequest);
+        String authorization = this.getAuthorizationHeader(requestHeaders);
+        if (StrUtil.isNotBlank(authorization)) {
+            String token = authorization.replace(SaManager.getConfig()
+                .getTokenPrefix() + StringConstants.SPACE, StringConstants.EMPTY);
+            if (StrUtil.isNotBlank(token)) {
+                Long tokenTenantId = ExceptionUtils
+                    .exToNull(() -> Convert.toLong(StpUtil.getExtra(token, "tenantId"), null));
+                if (tokenTenantId != null) {
+                    return tokenTenantId;
+                }
+            }
+        }
+        String tenantId = requestHeaders
+            .get(SpringUtil.getBean(TenantProperties.class).getTenantIdHeader());
+        return StrUtil.isBlank(tenantId) ? null : Long.parseLong(tenantId);
+    }
+
+    private String getAuthorizationHeader(Map<String, String> requestHeaders) {
+        String headerName = HttpHeaders.AUTHORIZATION;
+        if (requestHeaders.containsKey(headerName)) {
+            return requestHeaders.get(headerName);
+        }
+        return requestHeaders.get(headerName.toLowerCase());
     }
 
     /**
@@ -255,16 +287,7 @@ public class DatabaseLogDao implements LogDao {
      * @param logRequest 请求信息
      */
     private void setCreateUserByToken(LogDO logEntity, LogRequest logRequest) {
-        Map<String, String> requestHeaders = this.getRequestHeaders(logRequest);
-        String headerName = HttpHeaders.AUTHORIZATION;
-        boolean isContainsAuthHeader = CollUtil.containsAny(requestHeaders.keySet(), Set
-            .of(headerName, headerName.toLowerCase()));
-        if (!isContainsAuthHeader) {
-            return;
-        }
-        String authorization =
-            requestHeaders.getOrDefault(headerName, requestHeaders
-                .get(headerName.toLowerCase()));
+        String authorization = this.getAuthorizationHeader(this.getRequestHeaders(logRequest));
         if (StrUtil.isBlank(authorization)) {
             return;
         }

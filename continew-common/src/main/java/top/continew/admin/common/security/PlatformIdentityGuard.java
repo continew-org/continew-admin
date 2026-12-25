@@ -18,16 +18,22 @@ package top.continew.admin.common.security;
 
 import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.extra.spring.SpringUtil;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.common.context.UserContext;
 import top.continew.admin.common.context.UserContextHolder;
+import top.continew.admin.common.context.VerifiedAccount;
 import top.continew.admin.common.i18n.AdminMessages;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 /**
  * 平台身份守卫
  *
- * <p>租户、套餐等平台级接口必须在权限码之外再校验可信的平台身份：仅登录时由服务端写入会话的
- * 超级管理员角色与默认租户 ID 参与判定，不信任请求头中的租户、路径租户或同名权限码。</p>
+ * <p>平台级接口在权限码之外还要校验可信的平台身份，不信任请求头中的租户、路径租户或同名
+ * 权限码：租户与套餐管理要求会话中的超级管理员角色与默认租户；平台共享配置与译名维护要求
+ * 拦截器验签后写入请求的平台账号，即启用租户时的默认租户账号或未启用租户时的空租户账号，
+ * 不要求超级管理员角色。</p>
  *
  * @author Charles7c
  * @since 5.0.0
@@ -48,6 +54,54 @@ public final class PlatformIdentityGuard {
             && properties.getDefaultTenantId() != null
             && properties.getDefaultTenantId().equals(context.getTenantId());
         AdminMessages.check(!platformAdmin, "system.platform.identityRequired");
+    }
+
+    /**
+     * 要求当前操作者具备平台账号身份
+     *
+     * <p>仅认可拦截器验签后写入请求的账号身份：默认租户内的个人账号，或未启用租户时
+     * 租户为空的账号；不要求超级管理员角色，也不读取请求头中的租户。</p>
+     *
+     * @since 5.0.0
+     */
+    public static void requirePlatformAccount() {
+        AdminMessages.check(!isPlatformAccount(), "system.platform.accountRequired");
+    }
+
+    /**
+     * 当前请求是否来自平台账号
+     *
+     * @return 是否平台账号
+     * @since 5.0.0
+     */
+    public static boolean isPlatformAccount() {
+        VerifiedAccount account = currentVerifiedAccount();
+        return account != null && isPlatformAccount(account, SpringUtil
+            .getBean(TenantExtensionProperties.class));
+    }
+
+    /**
+     * 判断指定账号身份是否属于平台账号
+     *
+     * @param account    校验后的账号身份
+     * @param properties 租户扩展配置
+     * @return 是否平台账号
+     * @since 5.0.0
+     */
+    public static boolean isPlatformAccount(VerifiedAccount account,
+        TenantExtensionProperties properties) {
+        if (!TenantContextHolder.isTenantEnabled()) {
+            return account.tenantId() == null;
+        }
+        return account.tenantId() != null
+            && account.tenantId().equals(properties.getDefaultTenantId());
+    }
+
+    private static VerifiedAccount currentVerifiedAccount() {
+        RequestAttributes request = RequestContextHolder.getRequestAttributes();
+        Object identity = request == null ? null : request.getAttribute(VerifiedAccount.ATTRIBUTE,
+            RequestAttributes.SCOPE_REQUEST);
+        return identity instanceof VerifiedAccount account ? account : null;
     }
 
     private static UserContext currentPlatformContext() {

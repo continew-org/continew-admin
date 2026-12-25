@@ -19,13 +19,17 @@ package top.continew.admin.system.controller;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.base.controller.BaseController;
+import top.continew.admin.common.security.PlatformIdentityGuard;
 import top.continew.admin.system.model.query.DictItemQuery;
 import top.continew.admin.system.model.req.DictItemReq;
 import top.continew.admin.system.model.resp.DictItemResp;
 import top.continew.admin.system.service.DictItemService;
+import top.continew.starter.extension.crud.annotation.CrudApi;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 import top.continew.starter.extension.crud.enums.Api;
 import top.continew.starter.log.annotation.Log;
+
+import java.lang.reflect.Method;
 
 /**
  * 字典项管理 API
@@ -40,4 +44,11 @@ import top.continew.starter.log.annotation.Log;
     api = {Api.PAGE, Api.GET, Api.CREATE, Api.UPDATE, Api.BATCH_DELETE})
 public class DictItemController extends
     BaseController<DictItemService, DictItemResp, DictItemResp, DictItemQuery, DictItemReq> {
+
+    @Override
+    public void preHandle(CrudApi crudApi, Object[] args, Method targetMethod, Class<?> targetClass)
+        throws Exception {
+        PlatformIdentityGuard.requirePlatformAccount();
+        super.preHandle(crudApi, args, targetMethod, targetClass);
+    }
 }

@@ -19,6 +19,7 @@ package top.continew.admin.system.service.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doReturn;
@@ -28,6 +29,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import cn.dev33.satoken.exception.NotPermissionException;
+import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.extra.spring.SpringUtil;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
@@ -37,6 +40,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import top.continew.admin.common.i18n.AdminMessages;
+import top.continew.admin.system.enums.OptionCategoryEnum;
 import top.continew.admin.system.mapper.OptionMapper;
 import top.continew.admin.system.model.entity.OptionDO;
 import top.continew.admin.system.model.req.OptionReq;
@@ -67,6 +71,7 @@ class OptionServiceImplTest {
     private MockedStatic<RedisUtils> redisUtilsMock;
     private MockedStatic<CacheUtils> cacheUtilsMock;
     private MockedStatic<SpringUtil> springUtilMock;
+    private MockedStatic<StpUtil> stpUtilMock;
 
     @BeforeEach
     @SuppressWarnings("unchecked")
@@ -86,10 +91,12 @@ class OptionServiceImplTest {
             .thenReturn(redissonClient);
         redisUtilsMock = mockStatic(RedisUtils.class);
         cacheUtilsMock = mockStatic(CacheUtils.class);
+        stpUtilMock = mockStatic(StpUtil.class);
     }
 
     @AfterEach
     void tearDown() {
+        stpUtilMock.close();
         redisUtilsMock.close();
         cacheUtilsMock.close();
         springUtilMock.close();
@@ -104,7 +111,7 @@ class OptionServiceImplTest {
         doReturn(List.of(option)).when(optionMapper).selectByCategory("SITE");
 
         Map<String, String> result =
-            optionService.getByCategory(top.continew.admin.system.enums.OptionCategoryEnum.SITE);
+            optionService.getByCategory(OptionCategoryEnum.SITE);
 
         assertEquals("ContiNew Admin", result.get("SITE_TITLE"));
     }
@@ -118,6 +125,7 @@ class OptionServiceImplTest {
         OptionDO existing = new OptionDO();
         existing.setId(1L);
         existing.setCode("SITE_TITLE");
+        existing.setCategory("SITE");
         doReturn(List.of(existing)).when(optionMapper).selectByIds(List.of(1L));
         List<OptionReq> updates = List.of(req);
 
@@ -137,6 +145,7 @@ class OptionServiceImplTest {
         OptionDO existing = new OptionDO();
         existing.setId(1L);
         existing.setCode("SITE_TITLE");
+        existing.setCategory("SITE");
         existing.setName("网站标题");
         existing.setDefaultValue("默认值");
         doReturn(List.of(existing)).when(optionMapper).selectByIds(List.of(1L));
@@ -159,6 +168,7 @@ class OptionServiceImplTest {
         OptionDO existing = new OptionDO();
         existing.setId(1L);
         existing.setCode(req.getCode());
+        existing.setCategory("PASSWORD");
         doReturn(List.of(existing)).when(optionMapper).selectByIds(List.of(1L));
         List<OptionReq> policyUpdates = List.of(req);
 
@@ -179,6 +189,7 @@ class OptionServiceImplTest {
         OptionDO existing = new OptionDO();
         existing.setId(1L);
         existing.setCode("SITE_TITLE");
+        existing.setCategory("SITE");
         doReturn(List.of(existing)).when(optionMapper).selectByIds(List.of(1L));
         doReturn(1).when(optionMapper).updateById(any(OptionDO.class));
 
@@ -224,6 +235,164 @@ class OptionServiceImplTest {
     }
 
     @Test
+    void shouldRejectUpdateBatchWithoutWritingAnyOptionWhenLaterOptionForbidden() {
+        OptionReq siteReq = new OptionReq();
+        siteReq.setId(1L);
+        siteReq.setCode("SITE_TITLE");
+        siteReq.setValue("新标题");
+        OptionReq mailReq = new OptionReq();
+        mailReq.setId(2L);
+        mailReq.setCode("MAIL_HOST");
+        mailReq.setValue("smtp.example.com");
+        OptionDO site = new OptionDO();
+        site.setId(1L);
+        site.setCode("SITE_TITLE");
+        site.setCategory("SITE");
+        OptionDO mail = new OptionDO();
+        mail.setId(2L);
+        mail.setCode("MAIL_HOST");
+        mail.setCategory("MAIL");
+        doReturn(List.of(site, mail)).when(optionMapper).selectByIds(List.of(1L, 2L));
+        stpUtilMock.when(() -> StpUtil.checkPermission("system:mailConfig:update"))
+            .thenThrow(new NotPermissionException("system:mailConfig:update", StpUtil.TYPE));
+
+        assertThrows(NotPermissionException.class,
+            () -> optionService.update(List.of(siteReq, mailReq)));
+
+        verify(optionMapper, never()).updateById(any(OptionDO.class));
+        verifyNoCacheEvict();
+    }
+
+    @Test
+    void shouldRejectUpdateWhenOptionIdDoesNotMatchCode() {
+        OptionReq req = new OptionReq();
+        req.setId(2L);
+        req.setCode("SITE_TITLE");
+        req.setValue("新标题");
+        OptionDO existing = new OptionDO();
+        existing.setId(1L);
+        existing.setCode("SITE_TITLE");
+        existing.setCategory("SITE");
+        doReturn(List.of(existing)).when(optionMapper).selectByIds(List.of(2L));
+
+        BadRequestException exception =
+            assertThrows(BadRequestException.class, () -> optionService.update(List.of(req)));
+
+        assertEquals("参数 ID [2] 与编码 [SITE_TITLE] 不匹配", exception.getMessage());
+        verify(optionMapper, never()).updateById(any(OptionDO.class));
+    }
+
+    @Test
+    void shouldRejectUpdateWhenOptionCategoryInvalid() {
+        OptionReq req = new OptionReq();
+        req.setId(1L);
+        req.setCode("SITE_TITLE");
+        req.setValue("新标题");
+        OptionDO existing = new OptionDO();
+        existing.setId(1L);
+        existing.setCode("SITE_TITLE");
+        existing.setCategory("UNKNOWN");
+        doReturn(List.of(existing)).when(optionMapper).selectByIds(List.of(1L));
+
+        BadRequestException exception =
+            assertThrows(BadRequestException.class, () -> optionService.update(List.of(req)));
+
+        assertEquals("参数类别 [UNKNOWN] 不正确", exception.getMessage());
+        verify(optionMapper, never()).updateById(any(OptionDO.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldResetValueWhenAllCodesBelongToRequestedCategory() {
+        LambdaQueryChainWrapper<OptionDO> queryWrapper = mock(LambdaQueryChainWrapper.class);
+        doReturn(queryWrapper).when(optionMapper).lambdaQuery();
+        doReturn(queryWrapper).when(queryWrapper)
+            .select(any(SFunction.class), any(SFunction.class));
+        doReturn(queryWrapper).when(queryWrapper).in(any(), anyCollection());
+        OptionDO first = new OptionDO();
+        first.setCode("SITE_TITLE");
+        first.setCategory("SITE");
+        OptionDO second = new OptionDO();
+        second.setCode("SITE_COPYRIGHT");
+        second.setCategory("SITE");
+        when(queryWrapper.list()).thenReturn(List.of(first, second));
+        LambdaUpdateChainWrapper<OptionDO> updateWrapper =
+            mock(LambdaUpdateChainWrapper.class);
+        doReturn(updateWrapper).when(optionMapper).lambdaUpdate();
+        doReturn(updateWrapper).when(updateWrapper).set(any(), any());
+        doReturn(updateWrapper).when(updateWrapper).eq(any(), any());
+        when(updateWrapper.update()).thenReturn(true);
+        OptionValueResetReq req = new OptionValueResetReq();
+        req.setCategory("SITE");
+        req.setCode(List.of("SITE_TITLE", "SITE_COPYRIGHT"));
+
+        optionService.resetValue(req);
+
+        verify(updateWrapper).eq(any(), any());
+        verify(updateWrapper).update();
+        verify(optionMapper, never()).updateById(any(OptionDO.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldRejectResetBatchWhenAnyCodeUnknown() {
+        stubResetCodeQuery(List.of(resetOption("SITE_TITLE", "SITE")));
+        OptionValueResetReq req = new OptionValueResetReq();
+        req.setCategory("SITE");
+        req.setCode(List.of("SITE_TITLE", "UNKNOWN_CODE"));
+
+        BadRequestException exception =
+            assertThrows(BadRequestException.class, () -> optionService.resetValue(req));
+
+        assertEquals("参数 [UNKNOWN_CODE] 不存在", exception.getMessage());
+        verify(optionMapper, never()).lambdaUpdate();
+        verifyNoCacheEvict();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldRejectResetBatchWhenCodeCategoryMismatch() {
+        stubResetCodeQuery(List.of(resetOption("MAIL_HOST", "MAIL")));
+        OptionValueResetReq req = new OptionValueResetReq();
+        req.setCategory("SITE");
+        req.setCode(List.of("MAIL_HOST"));
+
+        BadRequestException exception =
+            assertThrows(BadRequestException.class, () -> optionService.resetValue(req));
+
+        assertEquals("参数 [MAIL_HOST] 不属于类别 [SITE]", exception.getMessage());
+        verify(optionMapper, never()).lambdaUpdate();
+        verifyNoCacheEvict();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldRejectResetBatchWithoutPermissionForCategory() {
+        stubResetCodeQuery(List.of(resetOption("MAIL_HOST", "MAIL")));
+        stpUtilMock.when(() -> StpUtil.checkPermission("system:mailConfig:update"))
+            .thenThrow(new NotPermissionException("system:mailConfig:update", StpUtil.TYPE));
+        OptionValueResetReq req = new OptionValueResetReq();
+        req.setCode(List.of("MAIL_HOST"));
+
+        assertThrows(NotPermissionException.class, () -> optionService.resetValue(req));
+
+        verify(optionMapper, never()).lambdaUpdate();
+        verifyNoCacheEvict();
+    }
+
+    @Test
+    void shouldRejectResetWhenCategoryInvalid() {
+        OptionValueResetReq req = new OptionValueResetReq();
+        req.setCategory("UNKNOWN");
+
+        BadRequestException exception =
+            assertThrows(BadRequestException.class, () -> optionService.resetValue(req));
+
+        assertEquals("参数类别 [UNKNOWN] 不正确", exception.getMessage());
+        verify(optionMapper, never()).lambdaUpdate();
+    }
+
+    @Test
     void shouldFallbackToDatabaseWhenCacheValueBlank() {
         redisUtilsMock.when(() -> RedisUtils.get(anyString())).thenReturn(null);
         @SuppressWarnings("unchecked")
@@ -258,5 +427,26 @@ class OptionServiceImplTest {
         when(queryWrapper.one()).thenReturn(null);
 
         assertThrows(BusinessException.class, () -> optionService.getValueByCode2Int("NOT_EXIST"));
+    }
+
+    private OptionDO resetOption(String code, String category) {
+        OptionDO option = new OptionDO();
+        option.setCode(code);
+        option.setCategory(category);
+        return option;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void stubResetCodeQuery(List<OptionDO> options) {
+        LambdaQueryChainWrapper<OptionDO> queryWrapper = mock(LambdaQueryChainWrapper.class);
+        doReturn(queryWrapper).when(optionMapper).lambdaQuery();
+        doReturn(queryWrapper).when(queryWrapper)
+            .select(any(SFunction.class), any(SFunction.class));
+        doReturn(queryWrapper).when(queryWrapper).in(any(), anyCollection());
+        when(queryWrapper.list()).thenReturn(options);
+    }
+
+    private void verifyNoCacheEvict() {
+        cacheUtilsMock.verify(() -> CacheUtils.evictAll(anyString()), never());
     }
 }

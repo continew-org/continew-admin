@@ -17,7 +17,9 @@
 package top.continew.admin.it.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cn.dev33.satoken.exception.NotPermissionException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,9 +29,11 @@ import top.continew.admin.common.constant.CacheConstants;
 import top.continew.admin.it.BaseIntegrationTest;
 import top.continew.admin.system.enums.OptionCategoryEnum;
 import top.continew.admin.system.model.req.OptionReq;
+import top.continew.admin.system.model.req.OptionValueResetReq;
 import top.continew.admin.system.service.OptionService;
 import top.continew.starter.cache.multicache.util.CacheUtils;
 import top.continew.starter.cache.redisson.util.RedisUtils;
+import top.continew.starter.core.exception.BadRequestException;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
 import java.util.List;
@@ -58,6 +62,8 @@ class OptionServiceIntegrationTest extends BaseIntegrationTest {
 
     private static final Long DEFAULT_TENANT_ID = 0L;
     private static final Long SITE_TITLE_OPTION_ID = 1L;
+    private static final Long MAIL_HOST_OPTION_ID = 21L;
+    private static final String MAIL_HOST_CODE = "MAIL_HOST";
     private static final String SITE_TITLE_CODE = "SITE_TITLE";
     private static final String SEEDED_SITE_TITLE = "ContiNew Admin";
     private static final String UPDATED_SITE_TITLE = "IT集成测试站名";
@@ -70,10 +76,107 @@ class OptionServiceIntegrationTest extends BaseIntegrationTest {
 
     @AfterEach
     void restoreOption() {
-        jdbcTemplate.update("UPDATE sys_option SET value = NULL WHERE id = ?",
-            SITE_TITLE_OPTION_ID);
+        jdbcTemplate.update("UPDATE sys_option SET value = NULL WHERE id IN (?, ?)",
+            SITE_TITLE_OPTION_ID, MAIL_HOST_OPTION_ID);
+        clearOptionCaches();
+    }
+
+    private void clearOptionCaches() {
         CacheUtils.evictAll(CacheConstants.OPTION_KEY_PREFIX + "MAP:");
         RedisUtils.deleteByPattern(CacheConstants.OPTION_KEY_PREFIX + "*");
+    }
+
+    /**
+     * 批量修改中任一参数所属分类无权限时整批拒绝，数据库与已预热的参数缓存均不被修改
+     */
+    @Test
+    void updateShouldRejectWholeBatchWithoutDbOrCacheChangeWhenAnyCategoryForbidden() {
+        clearOptionCaches();
+        OptionReq siteReq = new OptionReq();
+        siteReq.setId(SITE_TITLE_OPTION_ID);
+        siteReq.setCode(SITE_TITLE_CODE);
+        siteReq.setValue(UPDATED_SITE_TITLE);
+        OptionReq mailReq = new OptionReq();
+        mailReq.setId(MAIL_HOST_OPTION_ID);
+        mailReq.setCode(MAIL_HOST_CODE);
+        mailReq.setValue("smtp.example.com");
+        AtomicReference<Map<String, String>> beforeRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> beforeRef.set(optionService
+            .getByCategory(OptionCategoryEnum.SITE)));
+        assertThat(beforeRef.get()).containsEntry(SITE_TITLE_CODE, SEEDED_SITE_TITLE);
+
+        assertThatThrownBy(() -> PlatformTranslationFixture.run(DEFAULT_TENANT_ID,
+            "system:siteConfig:update", () -> optionService.update(List.of(siteReq, mailReq))))
+            .isInstanceOf(NotPermissionException.class);
+
+        assertThat(jdbcTemplate.queryForList("SELECT value FROM sys_option WHERE id IN (?, ?)",
+            Object.class, SITE_TITLE_OPTION_ID, MAIL_HOST_OPTION_ID))
+            .containsOnlyNulls();
+        Object cachedCategoryMap =
+            CacheUtils.get(CacheConstants.OPTION_KEY_PREFIX + "MAP:", OptionCategoryEnum.SITE
+                .name());
+        assertThat(cachedCategoryMap).isEqualTo(beforeRef.get());
+        assertThat(RedisUtils.<String>get(CacheConstants.OPTION_KEY_PREFIX + SITE_TITLE_CODE))
+            .isNull();
+        assertThat(RedisUtils.<String>get(CacheConstants.OPTION_KEY_PREFIX + MAIL_HOST_CODE))
+            .isNull();
+    }
+
+    /**
+     * 批量修改中存在 ID 与编码不匹配时整批拒绝，数据库与缓存均无变化
+     */
+    @Test
+    void updateShouldRejectWholeBatchWithoutDbOrCacheChangeWhenIdCodeMismatch() {
+        clearOptionCaches();
+        OptionReq req = new OptionReq();
+        req.setId(MAIL_HOST_OPTION_ID);
+        req.setCode(SITE_TITLE_CODE);
+        req.setValue(UPDATED_SITE_TITLE);
+        AtomicReference<Map<String, String>> beforeRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> beforeRef.set(optionService
+            .getByCategory(OptionCategoryEnum.SITE)));
+
+        assertThatThrownBy(() -> PlatformTranslationFixture.run(DEFAULT_TENANT_ID,
+            "system:siteConfig:update", () -> optionService.update(List.of(req))))
+            .isInstanceOf(BadRequestException.class)
+            .hasMessageContaining("参数 [SITE_TITLE] 不存在");
+
+        assertThat(jdbcTemplate.queryForList("SELECT value FROM sys_option WHERE id IN (?, ?)",
+            Object.class, SITE_TITLE_OPTION_ID, MAIL_HOST_OPTION_ID))
+            .containsOnlyNulls();
+        Object cachedCategoryMap =
+            CacheUtils.get(CacheConstants.OPTION_KEY_PREFIX + "MAP:", OptionCategoryEnum.SITE
+                .name());
+        assertThat(cachedCategoryMap).isEqualTo(beforeRef.get());
+        assertThat(RedisUtils.<String>get(CacheConstants.OPTION_KEY_PREFIX + SITE_TITLE_CODE))
+            .isNull();
+    }
+
+    /**
+     * 重置参数包含未知编码时整批拒绝且不静默忽略，数据库与缓存无变化
+     */
+    @Test
+    void resetShouldRejectWholeBatchWhenAnyCodeUnknownWithoutDbOrCacheChange() {
+        clearOptionCaches();
+        OptionValueResetReq req = new OptionValueResetReq();
+        req.setCategory(OptionCategoryEnum.SITE.name());
+        req.setCode(List.of(SITE_TITLE_CODE, "UNKNOWN_CODE"));
+        AtomicReference<Map<String, String>> beforeRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> beforeRef.set(optionService
+            .getByCategory(OptionCategoryEnum.SITE)));
+
+        assertThatThrownBy(() -> PlatformTranslationFixture.run(DEFAULT_TENANT_ID,
+            "system:siteConfig:update", () -> optionService.resetValue(req)))
+            .isInstanceOf(BadRequestException.class)
+            .hasMessage("参数 [UNKNOWN_CODE] 不存在");
+
+        assertThat(jdbcTemplate.queryForList("SELECT value FROM sys_option WHERE id IN (?, ?)",
+            Object.class, SITE_TITLE_OPTION_ID, MAIL_HOST_OPTION_ID))
+            .containsOnlyNulls();
+        Object cachedCategoryMap =
+            CacheUtils.get(CacheConstants.OPTION_KEY_PREFIX + "MAP:", OptionCategoryEnum.SITE
+                .name());
+        assertThat(cachedCategoryMap).isEqualTo(beforeRef.get());
     }
 
     /**
@@ -108,7 +211,8 @@ class OptionServiceIntegrationTest extends BaseIntegrationTest {
         req.setId(SITE_TITLE_OPTION_ID);
         req.setCode(SITE_TITLE_CODE);
         req.setValue(UPDATED_SITE_TITLE);
-        TenantUtils.execute(DEFAULT_TENANT_ID, () -> optionService.update(List.of(req)));
+        PlatformTranslationFixture.run(DEFAULT_TENANT_ID, "system:siteConfig:update",
+            () -> optionService.update(List.of(req)));
 
         Object cachedCategoryMap =
             CacheUtils.get(CacheConstants.OPTION_KEY_PREFIX + "MAP:", OptionCategoryEnum.SITE
