@@ -58,6 +58,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class OptionServiceImpl implements OptionService {
 
+    private static final String OPTION_NOT_FOUND_MSG = "system.option.notFound";
+    private static final String UPDATE_PERMISSION = "update";
+
     private final OptionMapper baseMapper;
 
     @Override
@@ -88,11 +91,11 @@ public class OptionServiceImpl implements OptionService {
                 (existing, replacement) -> existing));
         for (OptionReq req : options) {
             OptionDO option = optionByCode.get(req.getCode());
-            AdminMessages.reject(option == null, "system.option.notFound", req.getCode());
+            AdminMessages.reject(option == null, OPTION_NOT_FOUND_MSG, req.getCode());
             AdminMessages.reject(!option.getId().equals(req.getId()),
                 "system.option.idCodeMismatch", req.getId(), req.getCode());
             OptionCategoryEnum category = requireCategory(option.getCategory());
-            StpUtil.checkPermission(category.getPermission("update"));
+            StpUtil.checkPermission(category.getPermission(UPDATE_PERMISSION));
             if (StrUtil.isNotBlank(option.getDefaultValue())) {
                 AdminMessages.reject(StrUtil.isBlank(req.getValue()), "system.option.valueRequired",
                     option.getName());
@@ -128,7 +131,7 @@ public class OptionServiceImpl implements OptionService {
         OptionCategoryEnum requestedCategory = StrUtil.isBlank(category) ? null
             : requireCategory(category);
         if (requestedCategory != null) {
-            StpUtil.checkPermission(requestedCategory.getPermission("update"));
+            StpUtil.checkPermission(requestedCategory.getPermission(UPDATE_PERMISSION));
         }
         if (CollUtil.isNotEmpty(codes)) {
             List<OptionDO> existingOptions = baseMapper.lambdaQuery()
@@ -140,13 +143,13 @@ public class OptionServiceImpl implements OptionService {
                     (existing, replacement) -> existing));
             for (String code : codes) {
                 OptionDO option = optionByCode.get(code);
-                AdminMessages.reject(option == null, "system.option.notFound", code);
+                AdminMessages.reject(option == null, OPTION_NOT_FOUND_MSG, code);
                 OptionCategoryEnum optionCategory = requireCategory(option.getCategory());
                 if (requestedCategory != null) {
                     AdminMessages.reject(optionCategory != requestedCategory,
                         "system.option.categoryMismatch", code, category);
                 } else {
-                    StpUtil.checkPermission(optionCategory.getPermission("update"));
+                    StpUtil.checkPermission(optionCategory.getPermission(UPDATE_PERMISSION));
                 }
             }
         }
@@ -207,7 +210,7 @@ public class OptionServiceImpl implements OptionService {
             .eq(OptionDO::getCode, code)
             .select(OptionDO::getValue, OptionDO::getDefaultValue)
             .one();
-        AdminMessages.check(option == null, "system.option.notFound", code);
+        AdminMessages.check(option == null, OPTION_NOT_FOUND_MSG, code);
         value = StrUtil.nullToDefault(option.getValue(), option.getDefaultValue());
         AdminMessages.check(StrUtil.isBlank(value), "system.option.invalidData", code);
         RedisUtils.set(CacheConstants.OPTION_KEY_PREFIX + code, value);

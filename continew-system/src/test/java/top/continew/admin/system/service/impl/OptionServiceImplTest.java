@@ -256,8 +256,8 @@ class OptionServiceImplTest {
         stpUtilMock.when(() -> StpUtil.checkPermission("system:mailConfig:update"))
             .thenThrow(new NotPermissionException("system:mailConfig:update", StpUtil.TYPE));
 
-        assertThrows(NotPermissionException.class,
-            () -> optionService.update(List.of(siteReq, mailReq)));
+        List<OptionReq> options = List.of(siteReq, mailReq);
+        assertThrows(NotPermissionException.class, () -> optionService.update(options));
 
         verify(optionMapper, never()).updateById(any(OptionDO.class));
         verifyNoCacheEvict();
@@ -275,8 +275,9 @@ class OptionServiceImplTest {
         existing.setCategory("SITE");
         doReturn(List.of(existing)).when(optionMapper).selectByIds(List.of(2L));
 
+        List<OptionReq> options = List.of(req);
         BadRequestException exception =
-            assertThrows(BadRequestException.class, () -> optionService.update(List.of(req)));
+            assertThrows(BadRequestException.class, () -> optionService.update(options));
 
         assertEquals("参数 ID [2] 与编码 [SITE_TITLE] 不匹配", exception.getMessage());
         verify(optionMapper, never()).updateById(any(OptionDO.class));
@@ -294,8 +295,9 @@ class OptionServiceImplTest {
         existing.setCategory("UNKNOWN");
         doReturn(List.of(existing)).when(optionMapper).selectByIds(List.of(1L));
 
+        List<OptionReq> options = List.of(req);
         BadRequestException exception =
-            assertThrows(BadRequestException.class, () -> optionService.update(List.of(req)));
+            assertThrows(BadRequestException.class, () -> optionService.update(options));
 
         assertEquals("参数类别 [UNKNOWN] 不正确", exception.getMessage());
         verify(optionMapper, never()).updateById(any(OptionDO.class));

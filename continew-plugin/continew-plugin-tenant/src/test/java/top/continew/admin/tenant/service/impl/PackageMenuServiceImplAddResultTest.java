@@ -108,8 +108,9 @@ class PackageMenuServiceImplAddResultTest {
     void shouldRejectWholeBatchWithoutMutationWhenAnyMenuMissing() {
         this.stubExistingMenus(MENU_ID_A);
 
+        List<Long> menuIds = List.of(MENU_ID_A, MENU_ID_B);
         BadRequestException exception = assertThrows(BadRequestException.class,
-            () -> packageMenuService.add(List.of(MENU_ID_A, MENU_ID_B), PACKAGE_ID));
+            () -> packageMenuService.add(menuIds, PACKAGE_ID));
 
         assertEquals("套餐菜单包含不存在或不允许分配的菜单", exception.getMessage());
         verifyNoInteractions(baseMapper);
@@ -119,8 +120,9 @@ class PackageMenuServiceImplAddResultTest {
     void shouldRejectWholeBatchWithoutMutationWhenAnyMenuIgnored() {
         tenantExtensionProperties.setIgnoreMenus(List.of(MENU_ID_B));
 
+        List<Long> menuIds = List.of(MENU_ID_A, MENU_ID_B);
         BadRequestException exception = assertThrows(BadRequestException.class,
-            () -> packageMenuService.add(List.of(MENU_ID_A, MENU_ID_B), PACKAGE_ID));
+            () -> packageMenuService.add(menuIds, PACKAGE_ID));
 
         assertEquals("套餐菜单包含不存在或不允许分配的菜单", exception.getMessage());
         verifyNoInteractions(baseMapper, menuApi);
@@ -128,8 +130,9 @@ class PackageMenuServiceImplAddResultTest {
 
     @Test
     void shouldRejectWholeBatchWithoutMutationWhenMenuIsNull() {
+        List<Long> menuIds = Arrays.asList(MENU_ID_A, null);
         BadRequestException exception = assertThrows(BadRequestException.class,
-            () -> packageMenuService.add(Arrays.asList(MENU_ID_A, null), PACKAGE_ID));
+            () -> packageMenuService.add(menuIds, PACKAGE_ID));
 
         assertEquals("套餐菜单不能包含空菜单", exception.getMessage());
         verifyNoInteractions(baseMapper, menuApi);
@@ -137,8 +140,9 @@ class PackageMenuServiceImplAddResultTest {
 
     @Test
     void shouldRejectWholeBatchWithoutMutationWhenMenuIsDuplicate() {
+        List<Long> menuIds = List.of(MENU_ID_A, MENU_ID_B, MENU_ID_A);
         BadRequestException exception = assertThrows(BadRequestException.class,
-            () -> packageMenuService.add(List.of(MENU_ID_A, MENU_ID_B, MENU_ID_A), PACKAGE_ID));
+            () -> packageMenuService.add(menuIds, PACKAGE_ID));
 
         assertEquals("套餐菜单不能包含重复菜单", exception.getMessage());
         verifyNoInteractions(baseMapper, menuApi);

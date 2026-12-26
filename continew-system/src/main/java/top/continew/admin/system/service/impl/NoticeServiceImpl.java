@@ -57,6 +57,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -70,6 +71,10 @@ import java.util.Set;
 public class NoticeServiceImpl extends
     BaseServiceImpl<NoticeMapper, NoticeDO, NoticeResp, NoticeDetailResp, NoticeQuery, NoticeReq>
     implements NoticeService {
+
+    private static final String NOTICE_UNAVAILABLE_MSG = "system.notice.unavailable";
+    private static final String USERS_NOT_ALLOWED_MSG = "system.notice.usersNotAllowed";
+    private static final String RECIPIENTS_INVALID_MSG = "system.notice.recipientsInvalid";
 
     private final NoticeLogService noticeLogService;
     private final MessageService messageService;
@@ -111,7 +116,7 @@ public class NoticeServiceImpl extends
     @Override
     public void beforeUpdate(NoticeReq req, Long id) {
         NoticeDO oldNotice = super.getById(id, false);
-        AdminMessages.reject(oldNotice == null, "system.notice.unavailable");
+        AdminMessages.reject(oldNotice == null, NOTICE_UNAVAILABLE_MSG);
         switch (oldNotice.getStatus()) {
             case PUBLISHED -> {
                 AdminMessages.check(ObjectUtil.notEqual(req.getStatus(), oldNotice.getStatus()),
@@ -131,7 +136,7 @@ public class NoticeServiceImpl extends
                     AdminMessages.reject(CollUtil.isNotEmpty(req.getNoticeUsers())
                         && !areRecipientsEquivalent(req.getNoticeUsers(), oldNotice
                             .getNoticeUsers()),
-                        "system.notice.usersNotAllowed");
+                        USERS_NOT_ALLOWED_MSG);
                     req.setNoticeUsers(List.of());
                 } else {
                     req.setNoticeUsers(validateNoticeRecipients(oldNotice.getNoticeScope(),
@@ -188,7 +193,7 @@ public class NoticeServiceImpl extends
         }
         List<Long> targetIds = ids.stream().filter(Objects::nonNull).distinct().toList();
         List<NoticeDO> notices = baseMapper.selectByIds(targetIds);
-        AdminMessages.reject(notices.size() != targetIds.size(), "system.notice.unavailable");
+        AdminMessages.reject(notices.size() != targetIds.size(), NOTICE_UNAVAILABLE_MSG);
     }
 
     @Override
@@ -203,7 +208,7 @@ public class NoticeServiceImpl extends
             validateNoticeRecipients(notice.getNoticeScope(), notice.getNoticeUsers());
         AdminMessages.reject(
             notice.getId() == null || baseMapper.selectById(notice.getId()) == null,
-            "system.notice.unavailable");
+            NOTICE_UNAVAILABLE_MSG);
         this.persistCanonicalRecipients(notice, noticeUsers);
         this.sendMessage(notice, noticeUsers);
     }
@@ -211,7 +216,7 @@ public class NoticeServiceImpl extends
     private void republishExisting(NoticeDO notice) {
         AdminMessages.reject(
             notice.getId() == null || baseMapper.selectById(notice.getId()) == null,
-            "system.notice.unavailable");
+            NOTICE_UNAVAILABLE_MSG);
         List<String> noticeUsers =
             normalizeExistingRecipients(notice.getNoticeScope(), notice.getNoticeUsers());
         this.persistCanonicalRecipients(notice, noticeUsers);
@@ -245,7 +250,7 @@ public class NoticeServiceImpl extends
     private List<String> validateNoticeRecipients(NoticeScopeEnum scope,
         List<String> noticeUsers) {
         if (NoticeScopeEnum.ALL.equals(scope)) {
-            AdminMessages.reject(CollUtil.isNotEmpty(noticeUsers), "system.notice.usersNotAllowed");
+            AdminMessages.reject(CollUtil.isNotEmpty(noticeUsers), USERS_NOT_ALLOWED_MSG);
             return List.of();
         }
         if (!NoticeScopeEnum.USER.equals(scope)) {
@@ -260,14 +265,14 @@ public class NoticeServiceImpl extends
         List<Long> existingIds = ObjectUtil.defaultIfNull(userMapper
             .selectIdsByIdsAndTenantId(userIds, tenantId), List.of());
         AdminMessages.reject(existingIds.size() != userIds.size()
-            || !existingIds.containsAll(userIds), "system.notice.recipientsInvalid");
+            || !existingIds.containsAll(userIds), RECIPIENTS_INVALID_MSG);
         return normalizedUsers;
     }
 
     private List<String> normalizeExistingRecipients(NoticeScopeEnum scope,
         List<String> noticeUsers) {
         if (NoticeScopeEnum.ALL.equals(scope)) {
-            AdminMessages.reject(CollUtil.isNotEmpty(noticeUsers), "system.notice.usersNotAllowed");
+            AdminMessages.reject(CollUtil.isNotEmpty(noticeUsers), USERS_NOT_ALLOWED_MSG);
             return List.of();
         }
         if (!NoticeScopeEnum.USER.equals(scope)) {
@@ -277,11 +282,11 @@ public class NoticeServiceImpl extends
     }
 
     private List<String> canonicalizeRecipients(List<String> noticeUsers) {
-        AdminMessages.reject(CollUtil.isEmpty(noticeUsers), "system.notice.recipientsInvalid");
+        AdminMessages.reject(CollUtil.isEmpty(noticeUsers), RECIPIENTS_INVALID_MSG);
         Set<Long> userIds = new LinkedHashSet<>();
         for (String noticeUser : noticeUsers) {
             Long userId = parseRecipientId(noticeUser);
-            AdminMessages.reject(userId == null, "system.notice.recipientsInvalid");
+            AdminMessages.reject(userId == null, RECIPIENTS_INVALID_MSG);
             userIds.add(userId);
         }
         List<String> normalizedUsers = new ArrayList<>(userIds.size());
@@ -292,27 +297,25 @@ public class NoticeServiceImpl extends
     }
 
     private boolean areRecipientsEquivalent(List<String> left, List<String> right) {
-        Set<String> leftCanonical = canonicalRecipientSet(left);
-        Set<String> rightCanonical = canonicalRecipientSet(right);
-        if (leftCanonical != null && rightCanonical != null) {
-            return leftCanonical.equals(rightCanonical);
-        }
-        return ObjectUtil.isEmpty(CollUtil.disjunction(left, right));
+        return canonicalRecipientSet(left)
+            .flatMap(leftCanonical -> canonicalRecipientSet(right)
+                .map(leftCanonical::equals))
+            .orElseGet(() -> ObjectUtil.isEmpty(CollUtil.disjunction(left, right)));
     }
 
-    private Set<String> canonicalRecipientSet(List<String> noticeUsers) {
+    private Optional<Set<String>> canonicalRecipientSet(List<String> noticeUsers) {
         if (CollUtil.isEmpty(noticeUsers)) {
-            return Set.of();
+            return Optional.of(Set.of());
         }
         Set<String> canonical = new LinkedHashSet<>();
         for (String noticeUser : noticeUsers) {
             Long userId = parseRecipientId(noticeUser);
             if (userId == null) {
-                return null;
+                return Optional.empty();
             }
             canonical.add(userId.toString());
         }
-        return canonical;
+        return Optional.of(canonical);
     }
 
     private static Long parseRecipientId(String noticeUser) {

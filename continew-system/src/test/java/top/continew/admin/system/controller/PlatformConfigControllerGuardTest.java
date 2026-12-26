@@ -245,6 +245,7 @@ class PlatformConfigControllerGuardTest {
 
     @SuppressWarnings("unused")
     private void dummyTarget() {
+        throw new UnsupportedOperationException("仅作为注解反射目标");
     }
 
     private interface ThrowingAssertion {

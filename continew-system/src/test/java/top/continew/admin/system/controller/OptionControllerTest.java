@@ -119,8 +119,8 @@ class OptionControllerTest {
         guard.when(PlatformIdentityGuard::requirePlatformAccount)
             .thenThrow(new BusinessException("仅平台账号可执行该操作"));
 
-        assertThatThrownBy(() -> controller.update(List.of(new OptionReq())))
-            .isInstanceOf(BusinessException.class);
+        List<OptionReq> options = List.of(new OptionReq());
+        assertThatThrownBy(() -> controller.update(options)).isInstanceOf(BusinessException.class);
         verifyNoInteractions(optionService);
     }
 

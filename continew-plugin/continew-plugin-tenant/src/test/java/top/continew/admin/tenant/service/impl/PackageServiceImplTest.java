@@ -114,8 +114,9 @@ class PackageServiceImplTest {
         doThrow(new BadRequestException("套餐菜单不能包含重复菜单")).when(packageMenuService)
             .add(List.of(1L, 1L), 66L);
 
-        BadRequestException exception = assertThrows(BadRequestException.class,
-            () -> packageService.create(reqOf(List.of(1L, 1L))));
+        PackageReq req = reqOf(List.of(1L, 1L));
+        BadRequestException exception =
+            assertThrows(BadRequestException.class, () -> packageService.create(req));
 
         assertEquals("套餐菜单不能包含重复菜单", exception.getMessage());
         verify(packageMapper).insert(any(PackageDO.class));
@@ -159,8 +160,8 @@ class PackageServiceImplTest {
         doThrow(new BadRequestException("菜单包含不存在或不允许分配的菜单")).when(packageMenuService)
             .add(List.of(1L, 999L), PACKAGE_ID);
 
-        assertThrows(BadRequestException.class,
-            () -> packageService.update(reqOf(List.of(1L, 999L)), PACKAGE_ID));
+        PackageReq req = reqOf(List.of(1L, 999L));
+        assertThrows(BadRequestException.class, () -> packageService.update(req, PACKAGE_ID));
 
         verify(tenantService, never()).invalidateSessionsByPackageId(any());
         verify(tenantService, never()).updateTenantMenu(any(), any());

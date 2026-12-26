@@ -138,10 +138,7 @@ class LogTenantBoundaryIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void rawSqlQueriesShouldNotLeakOtherTenantLogs() {
-        insertLog(TENANT_A, "a1", moduleA, osA, browserA, addressA, ipA, null);
-        insertLog(TENANT_A, "a2", moduleA, osA, browserA, addressA, ipA, null);
-        insertLog(TENANT_B, "b1", moduleB, osB, browserB, addressB, ipB, null);
-        insertLog(TENANT_B, "b2", moduleB, osB, browserB, addressB, ipB, null);
+        insertBaseLogs();
 
         AtomicReference<Long> countA = new AtomicReference<>();
         AtomicReference<Long> countB = new AtomicReference<>();
@@ -167,6 +164,12 @@ class LogTenantBoundaryIntegrationTest extends BaseIntegrationTest {
         assertThat(listB).extracting(LogResp::getDescription)
             .anyMatch(desc -> desc.startsWith(probePrefix + "_b"))
             .noneMatch(desc -> desc.startsWith(probePrefix + "_a"));
+
+    }
+
+    @Test
+    void dashboardRawSqlQueriesShouldNotLeakOtherTenantLogs() {
+        insertBaseLogs();
 
         DashboardOverviewCommonResp pvA = query(TENANT_A, logMapper::selectDashboardOverviewPv);
         DashboardOverviewCommonResp pvB = query(TENANT_B, logMapper::selectDashboardOverviewPv);
@@ -311,6 +314,13 @@ class LogTenantBoundaryIntegrationTest extends BaseIntegrationTest {
         String previousMonthKey = DateTimeFormatter.ofPattern("yyyy-MM").format(previousMonth);
         assertThat(valueOf(overviewA.getDataList(), previousMonthKey)).isEqualTo(1L);
         assertThat(valueOf(overviewB.getDataList(), previousMonthKey)).isEqualTo(2L);
+    }
+
+    private void insertBaseLogs() {
+        insertLog(TENANT_A, "a1", moduleA, osA, browserA, addressA, ipA, null);
+        insertLog(TENANT_A, "a2", moduleA, osA, browserA, addressA, ipA, null);
+        insertLog(TENANT_B, "b1", moduleB, osB, browserB, addressB, ipB, null);
+        insertLog(TENANT_B, "b2", moduleB, osB, browserB, addressB, ipB, null);
     }
 
     private List<LogResp> queryPage(Long tenantId) {
