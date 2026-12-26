@@ -40,9 +40,11 @@ import {
   countDataPermissionChanges,
   type DataPermissionFormValues,
   groupDataPermissionResources,
+  hasMissingCustomScopeDept,
   resolveFieldAccess,
   toCheckableDeptNodes,
-  toDataPermissionFormValues
+  toDataPermissionFormValues,
+  toDataPermissionFormValuesFromPayload
 } from './role-workbench'
 
 interface RoleDataPermissionPanelProps {
@@ -92,12 +94,27 @@ export function RoleDataPermissionPanel({
   const [onlyModified, setOnlyModified] = React.useState(false)
   const [collapsedGroups, setCollapsedGroups] = React.useState<ReadonlySet<number>>(() => new Set())
   const [isSaving, setIsSaving] = React.useState(false)
+  const [isRefreshing, setIsRefreshing] = React.useState(false)
+  const [refreshPending, setRefreshPending] = React.useState(false)
 
   const seededRoleRef = React.useRef<string | null>(null)
   const baselineRef = React.useRef(baseline)
   baselineRef.current = baseline
   // 角色切换会带着累计的放弃版本重新挂载，只响应挂载之后的新版本，避免初始空基线覆盖已播种的数据
   const mountDiscardVersionRef = React.useRef(discardVersion)
+  const mountedRef = React.useRef(true)
+  const activeRoleIdRef = React.useRef(String(role.id))
+  activeRoleIdRef.current = String(role.id)
+  const discardVersionRef = React.useRef(discardVersion)
+  discardVersionRef.current = discardVersion
+  const saveRequestRef = React.useRef(0)
+
+  React.useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const query = useQuery({
     queryKey: roleKeys.dataPermission(role.id),
@@ -126,14 +143,17 @@ export function RoleDataPermissionPanel({
     setValues(baselineRef.current)
   }, [discardVersion])
 
-  const dirtyCount = React.useMemo(() => countDataPermissionChanges(values, baseline), [values, baseline])
+  const resources = query.data?.resources ?? EMPTY_RESOURCES
+  const rules = query.data?.rules ?? EMPTY_RULES
+
+  const dirtyCount = React.useMemo(
+    () => countDataPermissionChanges(values, baseline, resources),
+    [baseline, resources, values]
+  )
 
   React.useEffect(() => {
     onDirtyChange(dirtyCount > 0)
   }, [dirtyCount, onDirtyChange])
-
-  const resources = query.data?.resources ?? EMPTY_RESOURCES
-  const rules = query.data?.rules ?? EMPTY_RULES
 
   const groups = React.useMemo(
     () =>
@@ -164,8 +184,9 @@ export function RoleDataPermissionPanel({
   )
 
   const readOnly = Boolean(role.isSystem) || !canUpdate
-  const customScopeMissingDept = values.dataScope === 5 && values.deptIds.length === 0
-  const canSave = !readOnly && dirtyCount > 0 && !customScopeMissingDept && !isSaving
+  const locking = isSaving || isRefreshing
+  const customScopeMissingDept = hasMissingCustomScopeDept(values)
+  const canSave = !readOnly && dirtyCount > 0 && !customScopeMissingDept && !locking
 
   const toggleRule = (ruleId: number, checked: boolean) => {
     setValues(current => ({
@@ -181,20 +202,82 @@ export function RoleDataPermissionPanel({
     }))
   }
 
+  const isCurrentRequest = (roleId: string, discardAtStart: number, requestId: number) =>
+    mountedRef.current &&
+    saveRequestRef.current === requestId &&
+    activeRoleIdRef.current === roleId &&
+    discardVersionRef.current === discardAtStart
+
+  const fetchServerValues = async () => {
+    try {
+      const result = await query.refetch()
+      if (result.isError || !result.data) return null
+      return toDataPermissionFormValues(result.data)
+    } catch {
+      return null
+    }
+  }
+
   const handleSave = async () => {
     if (!canSave) return
 
+    const roleId = String(role.id)
+    const discardAtStart = discardVersionRef.current
+    const requestId = ++saveRequestRef.current
+    const payload = buildDataPermissionPayload(values, resources)
     setIsSaving(true)
     try {
-      await updateRoleDataPermission(role.id, buildDataPermissionPayload(values, resources))
-      setBaseline(values)
-      toast.add({ title: t('role.dataSaved'), type: 'success' })
+      await updateRoleDataPermission(roleId, payload)
       void queryClient.invalidateQueries({ queryKey: roleKeys.all })
       void queryClient.invalidateQueries({ queryKey: userKeys.fieldPermissions() })
+      if (!isCurrentRequest(roleId, discardAtStart, requestId)) return
+
+      const refreshed = await fetchServerValues()
+      if (!isCurrentRequest(roleId, discardAtStart, requestId)) return
+
+      if (refreshed) {
+        setValues(refreshed)
+        setBaseline(refreshed)
+        setRefreshPending(false)
+      } else {
+        const fallback = toDataPermissionFormValuesFromPayload(payload, resources)
+        setValues(fallback)
+        setBaseline(fallback)
+        setRefreshPending(true)
+      }
+      toast.add({ title: t('role.dataSaved'), type: 'success' })
     } catch {
       // The HTTP layer already reported the failure.
     } finally {
-      setIsSaving(false)
+      if (mountedRef.current && saveRequestRef.current === requestId) {
+        setIsSaving(false)
+      }
+    }
+  }
+
+  const handleRetryRefresh = async () => {
+    if (isSaving || isRefreshing) return
+
+    const roleId = String(role.id)
+    const discardAtStart = discardVersionRef.current
+    const requestId = ++saveRequestRef.current
+    setIsRefreshing(true)
+    try {
+      const refreshed = await fetchServerValues()
+      if (!isCurrentRequest(roleId, discardAtStart, requestId)) return
+
+      if (refreshed) {
+        setValues(refreshed)
+        setBaseline(refreshed)
+        setRefreshPending(false)
+        toast.add({ title: t('role.dataRefreshed'), type: 'success' })
+      } else {
+        toast.add({ title: t('role.dataRefreshFailed'), type: 'warning' })
+      }
+    } finally {
+      if (mountedRef.current && saveRequestRef.current === requestId) {
+        setIsRefreshing(false)
+      }
     }
   }
 
@@ -208,7 +291,7 @@ export function RoleDataPermissionPanel({
     )
   }
 
-  if (query.isError) {
+  if (!query.data) {
     return <QueryState state="error" className="p-6" onRetry={() => void query.refetch()} />
   }
 
@@ -240,7 +323,7 @@ export function RoleDataPermissionPanel({
                   }))
                 }
               >
-                <SelectTrigger disabled={readOnly || isSaving} aria-label={t('role.dataScopeSection')}>
+                <SelectTrigger disabled={readOnly || locking} aria-label={t('role.dataScopeSection')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent align="start" alignItemWithTrigger={false}>
@@ -269,11 +352,11 @@ export function RoleDataPermissionPanel({
                   emptyText={t('crud.noMatchingDepts')}
                   showSelectActions={!readOnly}
                   showExpandActions
-                  readOnly={readOnly || isSaving}
+                  readOnly={readOnly || locking}
                   toolbarExtra={
                     <RoleLinkageSwitch
                       checked={!values.deptCheckStrictly}
-                      disabled={readOnly || isSaving}
+                      disabled={readOnly || locking}
                       onCheckedChange={checked => setValues(current => ({ ...current, deptCheckStrictly: !checked }))}
                     />
                   }
@@ -449,7 +532,7 @@ export function RoleDataPermissionPanel({
                             </div>
                             {group.rules.map(rule => {
                               const checked = values.ruleIds.includes(rule.id)
-                              const ruleDisabled = readOnly || isSaving || (rule.status !== 1 && !checked)
+                              const ruleDisabled = readOnly || locking || (rule.status !== 1 && !checked)
 
                               return (
                                 <div
@@ -509,7 +592,7 @@ export function RoleDataPermissionPanel({
                                     value={String(access)}
                                     onValueChange={value => setFieldAccess(field.id, Number(value) as DataFieldAccess)}
                                   >
-                                    <SelectTrigger size="sm" className="w-20 shrink-0" disabled={readOnly || isSaving}>
+                                    <SelectTrigger size="sm" className="w-20 shrink-0" disabled={readOnly || locking}>
                                       <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent align="end" alignItemWithTrigger={false}>
@@ -537,6 +620,25 @@ export function RoleDataPermissionPanel({
         </div>
       </div>
 
+      {refreshPending && (
+        <div
+          role="status"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-amber-500/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-400"
+        >
+          <span>{t('role.dataRefreshFailed')}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={locking || dirtyCount > 0}
+            onClick={() => void handleRetryRefresh()}
+          >
+            {isRefreshing && <Spinner />}
+            {t('role.retryRefresh')}
+          </Button>
+        </div>
+      )}
+
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-muted/20 px-4 py-3">
         <span className={cn('text-xs', dirtyCount > 0 && !readOnly ? 'text-foreground' : 'text-muted-foreground')}>
           {readOnly
@@ -553,7 +655,7 @@ export function RoleDataPermissionPanel({
             type="button"
             variant="outline"
             size="sm"
-            disabled={readOnly || dirtyCount === 0 || isSaving}
+            disabled={readOnly || dirtyCount === 0 || locking}
             onClick={() => setValues(baseline)}
           >
             <RotateCcw />

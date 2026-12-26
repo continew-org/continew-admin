@@ -130,6 +130,12 @@ export const role = {
   'role.permissionDirty': ['功能权限有未保存的修改', 'Menu permissions have unsaved changes'],
   'role.discardChanges': ['放弃修改', 'Discard changes'],
   'role.dataSaved': ['数据权限已保存', 'Data access saved'],
+  'role.dataRefreshed': ['已同步最新数据权限配置', 'Data access settings refreshed'],
+  'role.dataRefreshFailed': [
+    '数据权限已保存，但刷新最新配置失败，当前显示为已提交的规范化结果',
+    'Data access was saved, but the latest settings could not be refreshed. Showing the normalized saved payload.'
+  ],
+  'role.retryRefresh': ['重试刷新', 'Retry refresh'],
   'role.permissionSavedToast': ['功能权限已保存', 'Menu permissions saved'],
   'role.buttonGroupAria': ['{name} 按钮权限', '{name} action permissions'],
   'role.selectedButtons': ['已选 {selected}/{total}', 'Selected: {selected}/{total}'],

@@ -60,7 +60,7 @@ export const Route = createFileRoute('/(main)/(app)/system/user')({
 
 `src/navigation/menu.ts` 的 `toMenuGroups` 把仪表盘放在后台菜单之前。它是应用自带的一级目录，包含工作台和分析页，不需要配置 `sys_menu`。在默认的「侧边导航」和「垂直」布局中，仪表盘和后台一级目录都显示为分组标题，页面链接列在标题下；切到「经典」布局，一级目录可以展开、收起。水平菜单和双列菜单也使用相同的一级目录。
 
-后台的顶级独立页面归入无标题组，嵌套目录最多保留一层子项；类型 3（按钮）与 `isHidden` 节点不出现在侧边栏。菜单节点还带 `isExternal`（外链新开标签页）与 `redirect`（占位页直接跳转）字段。
+后台的顶级独立页面归入无标题组，嵌套目录最多保留一层子项；类型 3（按钮）与 `isHidden` 节点不出现在侧边栏。菜单节点还带 `isExternal`（外链新开标签页）与 `redirect`（占位页直接跳转）字段。仅授权下级页面或按钮而缺少上级菜单时，后端会在 `GET /auth/user/route` 响应中补出 `navigationOnly: true` 的导航节点：它只用于侧边栏分组与面包屑层级，不提供页面路径，`isPathAllowed` 与 `findMenuByPath` 不把它当作可访问页面，侧边栏中也不可点击打开；真实授权页面仍按原路径可达。
 
 <Callout type="info">
 菜单里隐藏（`isHidden`）的节点不出现在侧边栏，但只要在菜单树里就仍然可以访问。访问控制看的是「菜单树里有没有」，与显不显示无关。

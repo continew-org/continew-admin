@@ -112,5 +112,7 @@ export interface RouteResp {
   isHidden?: boolean
   permission?: string | null
   sort?: number
+  /** True when the node only completes hierarchy for a granted descendant and is not a page. */
+  navigationOnly?: boolean
   children?: RouteResp[]
 }

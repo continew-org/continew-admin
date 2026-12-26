@@ -46,6 +46,73 @@ const menu: RouteResp[] = [
   }
 ]
 
+const navigationOnlyMenu: RouteResp[] = [
+  {
+    id: 1,
+    parentId: 0,
+    title: '系统管理',
+    type: 1,
+    path: '/system',
+    name: 'System',
+    component: 'Layout',
+    children: [
+      {
+        id: 2,
+        parentId: 1,
+        title: '仅导航父菜单',
+        type: 2,
+        path: '/system/nav-parent',
+        name: 'SystemNavParent',
+        component: '',
+        navigationOnly: true,
+        children: [
+          {
+            id: 3,
+            parentId: 2,
+            title: '真实叶页面',
+            type: 2,
+            path: '/system/leaf',
+            name: 'SystemLeaf',
+            component: 'system/leaf/index',
+            children: [
+              {
+                id: 4,
+                parentId: 3,
+                title: '保存',
+                type: 3,
+                path: '',
+                name: '',
+                component: '',
+                permission: 'system:leaf:save'
+              }
+            ]
+          },
+          {
+            id: 5,
+            parentId: 2,
+            title: '隐藏叶页面',
+            type: 2,
+            path: '/system/hidden-leaf',
+            name: 'SystemHiddenLeaf',
+            component: 'system/hidden/index',
+            isHidden: true
+          }
+        ]
+      },
+      {
+        id: 6,
+        parentId: 1,
+        title: '仅导航叶',
+        type: 2,
+        path: '/system/nav-leaf',
+        name: 'SystemNavLeaf',
+        component: '',
+        navigationOnly: true
+      }
+    ]
+  }
+]
+
 describe('hasPermission', () => {
   it('grants a listed code and rejects an unlisted one', () => {
     expect(hasPermission(['system:user:list'], 'system:user:list')).toBe(true)
@@ -84,5 +151,15 @@ describe('isPathAllowed', () => {
   it('rejects a page missing from the menu', () => {
     expect(isPathAllowed(menu, '/system/role')).toBe(false)
     expect(isPathAllowed(menu, '/dashboard/unknown')).toBe(false)
+  })
+
+  it('never treats navigation-only ancestors as accessible pages', () => {
+    expect(isPathAllowed(navigationOnlyMenu, '/system/nav-parent')).toBe(false)
+    expect(isPathAllowed(navigationOnlyMenu, '/system/nav-leaf')).toBe(false)
+  })
+
+  it('keeps granted real leaves reachable under navigation-only ancestors', () => {
+    expect(isPathAllowed(navigationOnlyMenu, '/system/leaf')).toBe(true)
+    expect(isPathAllowed(navigationOnlyMenu, '/system/hidden-leaf')).toBe(true)
   })
 })

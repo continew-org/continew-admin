@@ -52,13 +52,14 @@ export function useBreadcrumbTrail(): BreadcrumbItemData[] {
     if (menuTrail.length > 0) {
       const trailItems: BreadcrumbItemData[] = menuTrail.map((node, index) => {
         const isLast = index === menuTrail.length - 1
-        const url = isLast
-          ? undefined
-          : node.redirect
-            ? toPathname(node.redirect)
-            : node.type === 2
-              ? toPathname(node.path)
-              : undefined
+        const url =
+          isLast || node.navigationOnly
+            ? undefined
+            : node.redirect
+              ? toPathname(node.redirect)
+              : node.type === 2
+                ? toPathname(node.path)
+                : undefined
 
         return {
           id: `menu-${node.id}`,

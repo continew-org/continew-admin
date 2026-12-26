@@ -17,6 +17,7 @@
 package top.continew.admin.auth.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
@@ -44,6 +45,7 @@ import top.continew.admin.common.context.RoleContext;
 import top.continew.admin.common.enums.DataScopeEnum;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.system.enums.MenuTypeEnum;
+import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.resp.ClientResp;
 import top.continew.admin.system.model.resp.MenuResp;
 import top.continew.admin.system.service.ClientService;
@@ -119,6 +121,218 @@ class AuthServiceImplTest {
         when(legacy.buildRouteTree(8L, Locale.US)).thenCallRealMethod();
         assertEquals(routes, legacy.buildRouteTree(8L, Locale.US));
         verify(legacy).buildRouteTree(8L);
+    }
+
+    private static MenuResp routeMenu(long id, long parentId, MenuTypeEnum type, int sort,
+        String title, String titleEn, String path) {
+        MenuResp menu = new MenuResp();
+        menu.setId(id);
+        menu.setParentId(parentId);
+        menu.setType(type);
+        menu.setSort(sort);
+        menu.setTitle(title);
+        menu.setTitleEn(titleEn);
+        menu.setPath(path);
+        menu.setName("menu" + id);
+        menu.setComponent("/component/" + id);
+        menu.setRedirect("/redirect/" + id);
+        menu.setPermission("perm:" + id);
+        menu.setIsExternal(false);
+        menu.setIsCache(false);
+        menu.setIsHidden(false);
+        return menu;
+    }
+
+    private static MenuDO ancestorMenu(long id, long parentId, MenuTypeEnum type, int sort,
+        String title, String titleEn) {
+        MenuDO menu = new MenuDO();
+        menu.setId(id);
+        menu.setParentId(parentId);
+        menu.setType(type);
+        menu.setSort(sort);
+        menu.setTitle(title);
+        menu.setTitleEn(titleEn);
+        menu.setPath("/ancestor/" + id);
+        menu.setName("ancestor" + id);
+        menu.setComponent("/ancestor/component/" + id);
+        menu.setRedirect("/ancestor/redirect/" + id);
+        menu.setPermission("ancestor:perm:" + id);
+        menu.setIsExternal(true);
+        menu.setIsCache(true);
+        menu.setIsHidden(true);
+        return menu;
+    }
+
+    private AuthServiceImpl routeService(MenuService menus) {
+        RoleService roles = mock(RoleService.class);
+        when(roles.listByUserId(8L))
+            .thenReturn(Set.of(new RoleContext(9L, "test", DataScopeEnum.SELF)));
+        return new AuthServiceImpl(loginHandlerFactory, clientService, roles, menus,
+            new CrudProperties());
+    }
+
+    @Test
+    void synthesizesNavigationOnlyAncestorsForGrantedLeaf() {
+        MenuResp leaf = routeMenu(1030L, 1010L, MenuTypeEnum.MENU, 3, "用户管理", "User Management",
+            "/system/user");
+        leaf.setName("User");
+        leaf.setComponent("/system/user/index");
+        leaf.setRedirect("/system/user/redirect");
+        leaf.setPermission("system:user:list");
+        leaf.setIsHidden(true);
+        MenuDO parent = ancestorMenu(1010L, 1000L, MenuTypeEnum.DIR, 2, "系统管理", "System");
+        MenuDO root = ancestorMenu(1000L, 0L, MenuTypeEnum.DIR, 1, "平台", "Platform");
+        MenuService menus = mock(MenuService.class);
+        when(menus.listByRoleId(9L)).thenReturn(List.of(leaf));
+        when(menus.listByIds(any())).thenAnswer(invocation -> {
+            List<?> ids = invocation.getArgument(0);
+            if (ids.contains(1010L)) {
+                return List.of(parent);
+            }
+            if (ids.contains(1000L)) {
+                return List.of(root);
+            }
+            return List.of();
+        });
+        AuthServiceImpl service = this.routeService(menus);
+
+        List<RouteResp> routes = service.buildRouteTree(8L, Locale.US);
+
+        assertEquals(1, routes.size());
+        RouteResp rootRoute = routes.get(0);
+        assertEquals(1000L, rootRoute.getId());
+        assertEquals("Platform", rootRoute.getTitle());
+        assertEquals(Boolean.TRUE, rootRoute.getNavigationOnly());
+        assertNull(rootRoute.getPath());
+        assertNull(rootRoute.getName());
+        assertNull(rootRoute.getComponent());
+        assertNull(rootRoute.getRedirect());
+        assertNull(rootRoute.getPermission());
+        assertEquals(Boolean.FALSE, rootRoute.getIsExternal());
+        assertEquals(Boolean.FALSE, rootRoute.getIsCache());
+        assertEquals(Boolean.FALSE, rootRoute.getIsHidden());
+        assertEquals(1, rootRoute.getChildren().size());
+        RouteResp parentRoute = rootRoute.getChildren().get(0);
+        assertEquals(1010L, parentRoute.getId());
+        assertEquals("System", parentRoute.getTitle());
+        assertEquals(Boolean.TRUE, parentRoute.getNavigationOnly());
+        assertNull(parentRoute.getPath());
+        assertNull(parentRoute.getName());
+        assertNull(parentRoute.getComponent());
+        assertNull(parentRoute.getRedirect());
+        assertNull(parentRoute.getPermission());
+        assertEquals(1, parentRoute.getChildren().size());
+        RouteResp leafRoute = parentRoute.getChildren().get(0);
+        assertEquals(1030L, leafRoute.getId());
+        assertEquals("User Management", leafRoute.getTitle());
+        assertNull(leafRoute.getNavigationOnly());
+        assertEquals("/system/user", leafRoute.getPath());
+        assertEquals("User", leafRoute.getName());
+        assertEquals("/system/user/index", leafRoute.getComponent());
+        assertEquals("/system/user/redirect", leafRoute.getRedirect());
+        assertEquals("system:user:list", leafRoute.getPermission());
+        assertEquals(Boolean.TRUE, leafRoute.getIsHidden());
+
+        assertEquals("平台", service.buildRouteTree(8L).get(0).getTitle());
+        assertEquals("系统管理",
+            service.buildRouteTree(8L).get(0).getChildren().get(0).getTitle());
+        assertEquals("系统管理", parent.getTitle());
+        assertEquals("/ancestor/1010", parent.getPath());
+        assertEquals("ancestor:perm:1010", parent.getPermission());
+        assertEquals("/system/user", leaf.getPath());
+        assertEquals("system:user:list", leaf.getPermission());
+        assertEquals("用户管理", leaf.getTitle());
+    }
+
+    @Test
+    void keepsGrantedAncestorsAsRealRoutesWithoutSynthesizing() {
+        MenuResp parent = routeMenu(1000L, 0L, MenuTypeEnum.DIR, 1, "系统管理", "System", "/system");
+        parent.setName("System");
+        parent.setComponent("Layout");
+        parent.setRedirect("/system/user");
+        parent.setPermission("system:list");
+        MenuResp leaf = routeMenu(1010L, 1000L, MenuTypeEnum.MENU, 2, "用户管理", "User",
+            "/system/user");
+        leaf.setPermission("system:user:list");
+        MenuService menus = mock(MenuService.class);
+        when(menus.listByRoleId(9L)).thenReturn(List.of(leaf, parent));
+
+        List<RouteResp> routes = this.routeService(menus).buildRouteTree(8L);
+
+        assertEquals(1, routes.size());
+        RouteResp parentRoute = routes.get(0);
+        assertEquals(1000L, parentRoute.getId());
+        assertNull(parentRoute.getNavigationOnly());
+        assertEquals("/system", parentRoute.getPath());
+        assertEquals("System", parentRoute.getName());
+        assertEquals("Layout", parentRoute.getComponent());
+        assertEquals("/system/user", parentRoute.getRedirect());
+        assertEquals("system:list", parentRoute.getPermission());
+        assertEquals(1, parentRoute.getChildren().size());
+        RouteResp leafRoute = parentRoute.getChildren().get(0);
+        assertNull(leafRoute.getNavigationOnly());
+        assertEquals("/system/user", leafRoute.getPath());
+        assertEquals("system:user:list", leafRoute.getPermission());
+        verify(menus, never()).listByIds(any());
+    }
+
+    @Test
+    void ignoresButtonsAndDoesNotSynthesizeButtonAncestors() {
+        MenuResp leaf = routeMenu(1030L, 1010L, MenuTypeEnum.MENU, 1, "页面", null, "/page");
+        MenuResp button = routeMenu(1040L, 1030L, MenuTypeEnum.BUTTON, 2, "按钮", null, null);
+        MenuResp orphanButton = routeMenu(1050L, 999L, MenuTypeEnum.BUTTON, 3, "独立按钮", null, null);
+        MenuDO parent = ancestorMenu(1010L, 0L, MenuTypeEnum.DIR, 1, "父级", null);
+        MenuService menus = mock(MenuService.class);
+        when(menus.listByRoleId(9L)).thenReturn(List.of(leaf, button, orphanButton));
+        when(menus.listByIds(any())).thenAnswer(invocation -> {
+            List<?> ids = invocation.getArgument(0);
+            return ids.contains(1010L) ? List.of(parent) : List.of();
+        });
+
+        List<RouteResp> routes = this.routeService(menus).buildRouteTree(8L);
+
+        assertEquals(1, routes.size());
+        RouteResp parentRoute = routes.get(0);
+        assertEquals(1010L, parentRoute.getId());
+        assertEquals(Boolean.TRUE, parentRoute.getNavigationOnly());
+        assertEquals(1, parentRoute.getChildren().size());
+        RouteResp leafRoute = parentRoute.getChildren().get(0);
+        assertEquals(1030L, leafRoute.getId());
+        assertNull(leafRoute.getChildren());
+        verify(menus).listByIds(List.of(1010L));
+    }
+
+    @Test
+    void dropsRouteWhenAncestorUnavailable() {
+        MenuResp leaf = routeMenu(1030L, 1010L, MenuTypeEnum.MENU, 1, "页面", null, "/page");
+        MenuService menus = mock(MenuService.class);
+        when(menus.listByRoleId(9L)).thenReturn(List.of(leaf));
+        when(menus.listByIds(any())).thenReturn(List.of());
+
+        List<RouteResp> routes = this.routeService(menus).buildRouteTree(8L);
+
+        assertEquals(0, routes.size());
+        verify(menus).listByIds(List.of(1010L));
+    }
+
+    @Test
+    void ordersSiblingsAndSynthesizedAncestorsStably() {
+        MenuResp first = routeMenu(1031L, 1010L, MenuTypeEnum.MENU, 2, "第二", null, "/second");
+        MenuResp smallest = routeMenu(1032L, 1010L, MenuTypeEnum.MENU, 1, "最前", null, "/first");
+        MenuResp sameSort = routeMenu(1033L, 1010L, MenuTypeEnum.MENU, 2, "第三", null, "/third");
+        MenuDO parent = ancestorMenu(1010L, 0L, MenuTypeEnum.DIR, 1, "父级", null);
+        MenuService menus = mock(MenuService.class);
+        when(menus.listByRoleId(9L)).thenReturn(List.of(first, smallest, sameSort));
+        when(menus.listByIds(any())).thenReturn(List.of(parent));
+
+        List<RouteResp> routes = this.routeService(menus).buildRouteTree(8L);
+
+        assertEquals(1, routes.size());
+        RouteResp parentRoute = routes.get(0);
+        assertEquals(1010L, parentRoute.getId());
+        assertEquals(Boolean.TRUE, parentRoute.getNavigationOnly());
+        assertEquals(List.of(1032L, 1031L, 1033L),
+            parentRoute.getChildren().stream().map(RouteResp::getId).toList());
     }
 
     @Test
