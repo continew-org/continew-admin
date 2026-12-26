@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import type { DataResourceFieldResp, DataResourceResp, DataRuleResp } from '@/lib/api/data-rule'
-import type { RoleResp } from '@/lib/api/role'
+import type { DeptResp } from '@/lib/api/dept'
+import type { RolePermissionResp, RoleResp } from '@/lib/api/role'
 
 import {
   buildDataPermissionPayload,
@@ -10,10 +11,14 @@ import {
   type DataPermissionFormValues,
   filterRoles,
   groupDataPermissionResources,
+  hasMissingCustomScopeDept,
   normalizeRoleTab,
   pickFallbackRoleId,
   resolveFieldAccess,
-  toDataPermissionFormValues
+  resolveRolePermissionMenuIds,
+  toCheckableDeptNodes,
+  toDataPermissionFormValues,
+  toDataPermissionFormValuesFromPayload
 } from '../src/routes/(main)/(app)/system/role/-components/role-workbench'
 
 function role(id: number, overrides: Partial<RoleResp> = {}): RoleResp {
@@ -182,6 +187,58 @@ describe('buildDataPermissionPayload', () => {
   })
 })
 
+describe('resolveRolePermissionMenuIds', () => {
+  const permissionTree: RolePermissionResp[] = [
+    {
+      id: 1,
+      title: '系统管理',
+      parentId: 0,
+      type: 1,
+      permission: null,
+      children: [
+        {
+          id: 2,
+          title: '用户管理',
+          parentId: 1,
+          type: 2,
+          permission: null,
+          children: [
+            {
+              id: 21,
+              title: '查询',
+              parentId: 2,
+              type: 3,
+              permission: 'system:user:list'
+            }
+          ]
+        },
+        {
+          id: 3,
+          title: '角色管理',
+          parentId: 1,
+          type: 2,
+          permission: null
+        }
+      ]
+    }
+  ]
+
+  it('adds missing ancestors to the saved menu ids in cascade mode', () => {
+    expect(resolveRolePermissionMenuIds(permissionTree, ['21'], false).sort()).toEqual(['1', '2', '21'])
+    expect(resolveRolePermissionMenuIds(permissionTree, ['3'], false).sort()).toEqual(['1', '3'])
+  })
+
+  it('submits only the selected real ids in independent mode', () => {
+    expect(resolveRolePermissionMenuIds(permissionTree, ['21'], true)).toEqual(['21'])
+    expect(resolveRolePermissionMenuIds(permissionTree, ['3', '3'], true)).toEqual(['3'])
+  })
+
+  it('dedupes selected ids while adding ancestors in cascade mode', () => {
+    expect(resolveRolePermissionMenuIds(permissionTree, ['1', '3', '3'], false).sort()).toEqual(['1', '3'])
+    expect(resolveRolePermissionMenuIds(permissionTree, [], false)).toEqual([])
+  })
+})
+
 describe('countDataPermissionChanges', () => {
   it('ignores rule order and default field access', () => {
     const current: DataPermissionFormValues = {
@@ -218,11 +275,24 @@ describe('countDataPermissionChanges', () => {
   })
 
   it('counts non-writable field changes relative to its read-only default', () => {
+    const resources = [
+      resource(10, '用户', [field(1, 'name'), field(8, 'createTime', '创建时间', { writable: false })])
+    ]
     const baseline: DataPermissionFormValues = { ...baseValues, fieldAccess: { 1: 1, 8: 2 } }
 
-    expect(countDataPermissionChanges(baseline, baseline)).toBe(0)
-    expect(countDataPermissionChanges({ ...baseline, fieldAccess: { 1: 1, 8: 3 } }, baseline)).toBe(1)
-    expect(countDataPermissionChanges({ ...baseline, fieldAccess: { 1: 1, 8: 4 } }, baseline)).toBe(1)
+    expect(countDataPermissionChanges(baseline, baseline, resources)).toBe(0)
+    expect(countDataPermissionChanges({ ...baseline, fieldAccess: { 1: 1, 8: 2 } }, baseValues, resources)).toBe(0)
+    expect(countDataPermissionChanges({ ...baseline, fieldAccess: { 1: 1, 8: 3 } }, baseline, resources)).toBe(1)
+    expect(countDataPermissionChanges({ ...baseline, fieldAccess: { 1: 1, 8: 4 } }, baseline, resources)).toBe(1)
+  })
+
+  it('normalizes legacy read-write on a non-writable field to its read-only default', () => {
+    const resources = [
+      resource(10, '用户', [field(1, 'name'), field(8, 'createTime', '创建时间', { writable: false })])
+    ]
+
+    expect(countDataPermissionChanges({ ...baseValues, fieldAccess: { 1: 1, 8: 1 } }, baseValues, resources)).toBe(0)
+    expect(countDataPermissionChanges({ ...baseValues, fieldAccess: { 1: 2 } }, baseValues, resources)).toBe(1)
   })
 
   it('does not count department changes while the scope is not custom', () => {
@@ -230,6 +300,102 @@ describe('countDataPermissionChanges', () => {
     const current: DataPermissionFormValues = { ...baseValues, dataScope: 3, deptIds: ['2'] }
 
     expect(countDataPermissionChanges(current, baseline)).toBe(0)
+  })
+})
+
+describe('toCheckableDeptNodes', () => {
+  const depts: DeptResp[] = [
+    { id: 1, parentId: 0, name: '总部' },
+    {
+      id: 2,
+      parentId: 1,
+      name: '仅导航节点',
+      navigationOnly: true,
+      children: [{ id: 3, parentId: 2, name: '研发部' }]
+    }
+  ]
+
+  it('disables navigation-only departments but keeps them visible as hierarchy', () => {
+    const nodes = toCheckableDeptNodes(depts)
+
+    expect(nodes[0]).toMatchObject({ id: '1', label: '总部' })
+    expect(nodes[0].disabled).toBeUndefined()
+    expect(nodes[1]).toMatchObject({ id: '2', label: '仅导航节点', disabled: true })
+    expect(nodes[1].children?.[0]).toMatchObject({ id: '3', label: '研发部' })
+    expect(nodes[1].children?.[0].disabled).toBeUndefined()
+  })
+})
+
+describe('hasMissingCustomScopeDept', () => {
+  it('requires at least one department only for the custom scope', () => {
+    expect(hasMissingCustomScopeDept({ dataScope: 5, deptIds: [] })).toBe(true)
+    expect(hasMissingCustomScopeDept({ dataScope: 5, deptIds: ['1'] })).toBe(false)
+    expect(hasMissingCustomScopeDept({ dataScope: 4, deptIds: [] })).toBe(false)
+  })
+})
+
+describe('toDataPermissionFormValuesFromPayload', () => {
+  const resources = [resource(10, '用户', [field(1, 'name'), field(8, 'createTime', '创建时间', { writable: false })])]
+
+  it('normalizes non-custom scope and dedupes ids from the saved payload', () => {
+    const values = toDataPermissionFormValuesFromPayload(
+      {
+        dataScope: 2,
+        deptIds: ['1'],
+        deptCheckStrictly: true,
+        ruleIds: [2, 2, 1],
+        fields: []
+      },
+      resources
+    )
+
+    expect(values).toEqual({
+      dataScope: 2,
+      deptIds: [],
+      deptCheckStrictly: false,
+      ruleIds: [2, 1],
+      fieldAccess: {}
+    })
+  })
+
+  it('keeps only non-default normalized field access from the saved payload', () => {
+    const values = toDataPermissionFormValuesFromPayload(
+      {
+        dataScope: 5,
+        deptIds: ['3', '3', '1'],
+        deptCheckStrictly: true,
+        ruleIds: [1],
+        fields: [
+          { resourceFieldId: 1, access: 2 },
+          { resourceFieldId: 8, access: 4 }
+        ]
+      },
+      resources
+    )
+
+    expect(values).toEqual({
+      dataScope: 5,
+      deptIds: ['3', '1'],
+      deptCheckStrictly: true,
+      ruleIds: [1],
+      fieldAccess: { 1: 2, 8: 4 }
+    })
+    expect(countDataPermissionChanges(values, values, resources)).toBe(0)
+  })
+
+  it('normalizes legacy read-write on a non-writable field to the read-only default', () => {
+    const values = toDataPermissionFormValuesFromPayload(
+      {
+        dataScope: 1,
+        deptIds: [],
+        deptCheckStrictly: false,
+        ruleIds: [],
+        fields: [{ resourceFieldId: 8, access: 1 }]
+      },
+      resources
+    )
+
+    expect(values.fieldAccess).toEqual({})
   })
 })
 

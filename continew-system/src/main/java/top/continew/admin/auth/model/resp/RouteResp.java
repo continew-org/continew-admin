@@ -123,6 +123,12 @@ public class RouteResp implements Serializable {
     private Integer sort;
 
     /**
+     * 是否为仅用于补全层级的导航节点
+     */
+    @Schema(description = "是否为仅用于补全层级的导航节点", example = "false")
+    private Boolean navigationOnly;
+
+    /**
      * 子路由列表
      */
     @Schema(description = "子路由列表")

@@ -26,6 +26,7 @@ import { useI18n } from '@/lib/i18n'
 import type { LabelKey, Translator } from '@/lib/i18n/messages'
 
 import { RoleLinkageSwitch } from './role-linkage-switch'
+import { resolveRolePermissionMenuIds } from './role-workbench'
 import { useRoleDetail } from './use-role-detail'
 
 interface RolePermissionPanelProps {
@@ -258,15 +259,17 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
   const handleSave = async () => {
     if (!canSave) return
 
+    const submittedMenuIds = resolveRolePermissionMenuIds(permTree.data ?? [], selectedMenuIds, menuCheckStrictly)
     setIsSaving(true)
     try {
       await updateRolePermission(role.id, {
         roleId: role.id,
-        menuIds: selectedMenuIds,
+        menuIds: submittedMenuIds,
         menuCheckStrictly
       })
 
-      const next: PermissionBaseline = { menuIds: selectedMenuIds, menuCheckStrictly }
+      const next: PermissionBaseline = { menuIds: submittedMenuIds, menuCheckStrictly }
+      setSelectedMenuIds(submittedMenuIds)
       setBaseline(next)
       toast.add({ title: t('role.permissionSavedToast'), type: 'success' })
       void queryClient.invalidateQueries({ queryKey: roleKeys.all })

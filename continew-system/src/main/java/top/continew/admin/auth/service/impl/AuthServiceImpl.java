@@ -30,12 +30,14 @@ import top.continew.admin.auth.model.req.LoginReq;
 import top.continew.admin.auth.model.resp.LoginResp;
 import top.continew.admin.auth.model.resp.RouteResp;
 import top.continew.admin.auth.service.AuthService;
+import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.context.RoleContext;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
 import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.common.i18n.SupportedLocales;
 import top.continew.admin.system.constant.SystemConstants;
 import top.continew.admin.system.enums.MenuTypeEnum;
+import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.resp.ClientResp;
 import top.continew.admin.system.model.resp.MenuResp;
 import top.continew.admin.system.service.ClientService;
@@ -47,9 +49,12 @@ import top.continew.starter.extension.crud.autoconfigure.CrudProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -61,6 +66,8 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
+
+    private static final int MAX_MENU_ANCESTOR_DEPTH = 100;
 
     private final LoginHandlerFactory loginHandlerFactory;
     private final ClientService clientService;
@@ -123,28 +130,104 @@ public class AuthServiceImpl implements AuthService {
         if (CollUtil.isEmpty(routeMenus)) {
             return new ArrayList<>(0);
         }
+        Set<Long> navigationOnlyIds = new LinkedHashSet<>();
+        List<MenuResp> allRouteMenus = this.completeRouteMenus(routeMenus, navigationOnlyIds);
+        allRouteMenus.sort(Comparator
+            .comparing(MenuResp::getSort, Comparator.nullsLast(Integer::compareTo))
+            .thenComparing(MenuResp::getId, Comparator.nullsLast(Long::compareTo)));
         // 构建路由树
         TreeField treeField = MenuResp.class.getDeclaredAnnotation(TreeField.class);
         TreeNodeConfig treeNodeConfig =
             crudProperties.getTreeDictModel().genTreeNodeConfig(treeField);
         List<Tree<Long>> routeTrees =
-            TreeUtil.build(routeMenus, treeField.rootId(), treeNodeConfig, (menu, tree) -> {
+            TreeUtil.build(allRouteMenus, treeField.rootId(), treeNodeConfig, (menu, tree) -> {
+                boolean navigationOnly = navigationOnlyIds.contains(menu.getId());
                 tree.setId(menu.getId());
                 tree.setParentId(menu.getParentId());
                 tree.setName(
                     SupportedLocales.displayLabel(menu.getTitle(), menu.getTitleEn(), locale));
                 tree.setWeight(menu.getSort());
                 tree.putExtra("type", menu.getType().getValue());
-                tree.putExtra("path", menu.getPath());
-                tree.putExtra("name", menu.getName());
-                tree.putExtra("component", menu.getComponent());
-                tree.putExtra("redirect", menu.getRedirect());
+                tree.putExtra("path", navigationOnly ? null : menu.getPath());
+                tree.putExtra("name", navigationOnly ? null : menu.getName());
+                tree.putExtra("component", navigationOnly ? null : menu.getComponent());
+                tree.putExtra("redirect", navigationOnly ? null : menu.getRedirect());
                 tree.putExtra("icon", menu.getIcon());
-                tree.putExtra("isExternal", menu.getIsExternal());
-                tree.putExtra("isCache", menu.getIsCache());
-                tree.putExtra("isHidden", menu.getIsHidden());
-                tree.putExtra("permission", menu.getPermission());
+                tree.putExtra("isExternal",
+                    navigationOnly ? Boolean.FALSE : menu.getIsExternal());
+                tree.putExtra("isCache", navigationOnly ? Boolean.FALSE : menu.getIsCache());
+                tree.putExtra("isHidden", navigationOnly ? Boolean.FALSE : menu.getIsHidden());
+                tree.putExtra("permission", navigationOnly ? null : menu.getPermission());
+                if (navigationOnly) {
+                    tree.putExtra("navigationOnly", Boolean.TRUE);
+                }
             });
+        if (CollUtil.isEmpty(routeTrees)) {
+            return new ArrayList<>(0);
+        }
         return BeanUtil.copyToList(routeTrees, RouteResp.class);
+    }
+
+    private List<MenuResp> completeRouteMenus(List<MenuResp> routeMenus,
+        Set<Long> navigationOnlyIds) {
+        Map<Long, MenuResp> menuMap = new LinkedHashMap<>();
+        for (MenuResp menu : routeMenus) {
+            menuMap.putIfAbsent(menu.getId(), menu);
+        }
+        Set<Long> pendingParentIds = new LinkedHashSet<>();
+        for (MenuResp menu : routeMenus) {
+            collectMissingParentId(menu.getParentId(), menuMap, pendingParentIds);
+        }
+        int depth = 0;
+        while (!pendingParentIds.isEmpty() && depth++ < MAX_MENU_ANCESTOR_DEPTH) {
+            pendingParentIds.removeIf(menuMap::containsKey);
+            if (pendingParentIds.isEmpty()) {
+                break;
+            }
+            List<MenuDO> ancestors = menuService.listByIds(new ArrayList<>(pendingParentIds));
+            pendingParentIds.clear();
+            if (CollUtil.isEmpty(ancestors)) {
+                break;
+            }
+            for (MenuDO ancestor : ancestors) {
+                if (ancestor == null || ancestor.getId() == null
+                    || ancestor.getType() == null
+                    || MenuTypeEnum.BUTTON.equals(ancestor.getType())
+                    || menuMap.containsKey(ancestor.getId())) {
+                    continue;
+                }
+                MenuResp navigationOnly = toNavigationOnlyMenu(ancestor);
+                menuMap.put(navigationOnly.getId(), navigationOnly);
+                navigationOnlyIds.add(navigationOnly.getId());
+                collectMissingParentId(navigationOnly.getParentId(), menuMap,
+                    pendingParentIds);
+            }
+        }
+        return new ArrayList<>(menuMap.values());
+    }
+
+    private static void collectMissingParentId(Long parentId,
+        Map<Long, MenuResp> menuMap,
+        Set<Long> pendingParentIds) {
+        if (parentId == null || GlobalConstants.ROOT_PARENT_ID.equals(parentId)
+            || menuMap.containsKey(parentId)) {
+            return;
+        }
+        pendingParentIds.add(parentId);
+    }
+
+    private static MenuResp toNavigationOnlyMenu(MenuDO ancestor) {
+        MenuResp menu = new MenuResp();
+        menu.setId(ancestor.getId());
+        menu.setParentId(ancestor.getParentId());
+        menu.setTitle(ancestor.getTitle());
+        menu.setTitleEn(ancestor.getTitleEn());
+        menu.setType(ancestor.getType());
+        menu.setSort(ancestor.getSort());
+        menu.setIcon(ancestor.getIcon());
+        menu.setIsExternal(false);
+        menu.setIsCache(false);
+        menu.setIsHidden(false);
+        return menu;
     }
 }
