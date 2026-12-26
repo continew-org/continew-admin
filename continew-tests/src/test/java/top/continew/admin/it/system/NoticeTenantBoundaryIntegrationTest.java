@@ -203,6 +203,7 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
                 null, NoticeStatusEnum.DRAFT);
             assertThat(validId).isNotNull();
             assertThat(noticeTenantId(validId)).isEqualTo(TENANT_A);
+            assertThat(noticeUsersJson(validId)).isEqualTo("[]");
         }
     }
 
@@ -211,9 +212,11 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
         String titleA = probePrefix + "_publish_reject";
         Long noticeId = createNotice(TENANT_A, titleA, NoticeScopeEnum.ALL, null,
             NoticeStatusEnum.DRAFT);
+        jdbcTemplate.update("UPDATE sys_notice SET notice_users = NULL WHERE id = ?", noticeId);
         NoticeDO notice = runAs(TENANT_A, "system:notice:create", () -> noticeMapper
             .selectById(noticeId));
         assertThat(notice).isNotNull();
+        assertThat(notice.getNoticeUsers()).isNull();
         long messagesBefore = countProbeMessages();
 
         NoticeDO invalidRecipients = BeanUtil.copyProperties(notice, NoticeDO.class);
@@ -245,7 +248,10 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
             // 成功对照：本租户全员公告发布写入消息并触发全员 WebSocket 推送
             runAsVoid(TENANT_A, "system:notice:create",
                 () -> noticeService.publish(crossTenant));
+            assertThat(noticeUsersJson(noticeId)).isEqualTo("[]");
             assertThat(countProbeNecessaryMessages(titleA)).as("本租户公告发布应写入消息").isEqualTo(1L);
+            assertThat(messageScope(titleA)).isEqualTo(NoticeScopeEnum.ALL.getValue());
+            assertThat(messageUsers(titleA)).isEmpty();
             webSocketMock.verify(() -> WebSocketUtils.sendMessage("1"), times(1));
         }
     }
@@ -333,6 +339,19 @@ class NoticeTenantBoundaryIntegrationTest extends BaseIntegrationTest {
                 times(1));
             webSocketMock.verify(() -> WebSocketUtils.sendMessage(anyString()), never());
         }
+    }
+
+    @Test
+    void createShouldNormalizeAllScopeRecipientsOnImmediatePublish() {
+        String title = probePrefix + "_all_immediate_publish";
+        Long noticeId = createNotice(TENANT_A, title, NoticeScopeEnum.ALL, List.of(),
+            NoticeStatusEnum.PUBLISHED);
+
+        assertThat(noticeStatus(noticeId)).isEqualTo(NoticeStatusEnum.PUBLISHED.getValue());
+        assertThat(noticeUsersJson(noticeId)).isEqualTo("[]");
+        assertThat(countProbeNecessaryMessages(title)).isEqualTo(1L);
+        assertThat(messageScope(title)).isEqualTo(NoticeScopeEnum.ALL.getValue());
+        assertThat(messageUsers(title)).isEmpty();
     }
 
     @Test

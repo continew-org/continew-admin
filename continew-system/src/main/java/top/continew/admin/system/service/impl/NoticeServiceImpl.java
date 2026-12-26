@@ -71,8 +71,6 @@ public class NoticeServiceImpl extends
     BaseServiceImpl<NoticeMapper, NoticeDO, NoticeResp, NoticeDetailResp, NoticeQuery, NoticeReq>
     implements NoticeService {
 
-    private static final ThreadLocal<Boolean> REPUBLISHING = new ThreadLocal<>();
-
     private final NoticeLogService noticeLogService;
     private final MessageService messageService;
     private final UserMapper userMapper;
@@ -85,20 +83,6 @@ public class NoticeServiceImpl extends
         PageResp<NoticeResp> pageResp = PageResp.build(page);
         pageResp.getList().forEach(this::fill);
         return pageResp;
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void update(NoticeReq req, Long id) {
-        NoticeDO oldNotice = id == null ? null : super.getById(id, false);
-        if (oldNotice != null && NoticeStatusEnum.PUBLISHED.equals(oldNotice.getStatus())) {
-            REPUBLISHING.set(Boolean.TRUE);
-        }
-        try {
-            super.update(req, id);
-        } finally {
-            REPUBLISHING.remove();
-        }
     }
 
     @Override
@@ -193,11 +177,7 @@ public class NoticeServiceImpl extends
         // 发送消息
         if (Boolean.FALSE.equals(entity.getIsTiming())
             && NoticeStatusEnum.PUBLISHED.equals(entity.getStatus())) {
-            if (Boolean.TRUE.equals(REPUBLISHING.get())) {
-                this.republishExisting(entity);
-            } else {
-                this.publish(entity);
-            }
+            this.republishExisting(entity);
         }
     }
 

@@ -276,14 +276,13 @@ class NoticeServiceImplTest {
         entity.setId(7L);
         entity.setNoticeUsers(List.of("1", "2"));
         entity.setNoticeMethods(List.of(NoticeMethodEnum.SYSTEM_MESSAGE.getValue()));
-        when(userMapper.selectIdsByIdsAndTenantId(anyCollection(), eq(0L)))
-            .thenReturn(List.of(1L, 2L));
         when(noticeMapper.selectById(7L)).thenReturn(entity);
         NoticeReq req = newNoticeReq();
 
         noticeService.afterUpdate(req, entity);
 
         verify(messageService).add(any(MessageReq.class), eq(List.of("1", "2")));
+        verifyNoInteractions(userMapper);
     }
 
     @Test
