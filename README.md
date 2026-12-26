@@ -75,15 +75,15 @@
 
 </div>
 
-<div align="center">
-  <img src=".image/screenshot-dashboard.png" alt="ContiNew Admin 仪表盘（浅色 / 深色主题）" width="100%" />
-</div>
-
 <p align="center"><sub>赞助商 · <a href="https://continew.top/sponsor">成为合作伙伴</a></sub></p>
 
 <p align="center">
   <a href="https://www.lcayun.com/?utm_source=continew&utm_medium=sponsor&utm_campaign=continew_2026&utm_content=readme" target="_blank" rel="sponsored nofollow noopener noreferrer"><picture><source media="(prefers-color-scheme: dark)" srcset=".image/sponsor/lcayun-card-dark.svg"><img src=".image/sponsor/lcayun-card-light.svg" alt="莱卡云 — 为 Java 项目部署、Docker 应用和网站搭建提供云服务器。" width="270"></picture></a>
 </p>
+
+<div align="center">
+  <img src=".image/screenshot-dashboard.png" alt="ContiNew Admin 仪表盘（浅色 / 深色主题）" width="100%" />
+</div>
 
 ## 简介
 
