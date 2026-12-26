@@ -468,6 +468,14 @@ ContiNew 系列项目采用清晰的分支策略，确保开发与维护有序�
   <img src=".image/qrcode.jpg" alt="二维码" height="230px" />
 </div>
 
+## 开源合作伙伴
+
+<a href="https://www.lcayun.com/?utm_source=continew&utm_medium=sponsor&utm_campaign=continew_2026&utm_content=readme" target="_blank" rel="noopener noreferrer">
+  <img src="https://continew.top/images/sponsor/partners/lcayun/logo.webp" alt="莱卡云" width="48" height="48" />
+</a>
+
+**莱卡云**：为 Java 项目部署、Docker 应用和网站搭建提供云服务器。
+
 ## 鸣谢
 
 感谢参与贡献的每一位小伙伴🥰
