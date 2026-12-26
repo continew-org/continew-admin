@@ -21,9 +21,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import top.continew.admin.common.api.system.MenuApi;
 import top.continew.admin.common.enums.DisEnableStatusEnum;
+import top.continew.admin.system.model.entity.MenuDO;
 import top.continew.admin.system.model.query.MenuQuery;
 import top.continew.admin.system.service.MenuService;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -45,5 +47,13 @@ public class MenuApiImpl implements MenuApi {
         // 过滤掉租户不能使用的菜单
         query.setExcludeMenuIdList(excludeMenuIds);
         return baseService.tree(query, null, isSimple);
+    }
+
+    @Override
+    public List<Long> listExistingIds(Collection<Long> menuIds) {
+        if (menuIds.isEmpty()) {
+            return List.of();
+        }
+        return baseService.listByIds(menuIds).stream().map(MenuDO::getId).toList();
     }
 }

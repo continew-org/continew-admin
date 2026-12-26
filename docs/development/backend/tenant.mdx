@@ -79,6 +79,8 @@ Liquibase 脚本放进 `continew-server` 的 `db/changelog/mysql` 与 `db/change
 
 <Callout type="warn">
 表进了白名单就不再有行级隔离兜底，跨租户越权只能靠业务代码自己防。`sys_menu`、`sys_dict` 这类表对应的操作接口同时出现在 `continew-starter.tenant.ignore-menus`（1050、1130、1140、1150 等菜单 ID）里，租户套餐不含这些菜单，普通租户连入口都看不到。新增平台级共享表时两个名单要一起考虑。
+
+除菜单无关的公开读取外，平台共享表的管理接口统一经 `PlatformIdentityGuard.requirePlatformAccount` 校验平台账号：启用租户时只接受默认租户账号，未启用租户时只接受空租户账号，不信任请求头中的租户，也不要求超级管理员；普通租户即使持有同名权限码也无法调用。菜单与字典的译名维护同样只接受平台账号，但允许默认租户中持有对应权限的个人账号操作。套餐保存菜单时会整批校验菜单存在且不在 `ignore-menus` 中，避免把平台独占配置菜单分配给租户。
 </Callout>
 
 ## 配套行为

@@ -19,12 +19,16 @@ package top.continew.admin.system.controller;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.base.controller.BaseController;
+import top.continew.admin.common.security.PlatformIdentityGuard;
 import top.continew.admin.system.model.query.SmsLogQuery;
 import top.continew.admin.system.model.req.SmsLogReq;
 import top.continew.admin.system.model.resp.SmsLogResp;
 import top.continew.admin.system.service.SmsLogService;
+import top.continew.starter.extension.crud.annotation.CrudApi;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 import top.continew.starter.extension.crud.enums.Api;
+
+import java.lang.reflect.Method;
 
 /**
  * 短信日志管理 API
@@ -39,4 +43,11 @@ import top.continew.starter.extension.crud.enums.Api;
     api = {Api.PAGE, Api.GET, Api.BATCH_DELETE, Api.EXPORT})
 public class SmsLogController
     extends BaseController<SmsLogService, SmsLogResp, SmsLogResp, SmsLogQuery, SmsLogReq> {
+
+    @Override
+    public void preHandle(CrudApi crudApi, Object[] args, Method targetMethod, Class<?> targetClass)
+        throws Exception {
+        PlatformIdentityGuard.requirePlatformAccount();
+        super.preHandle(crudApi, args, targetMethod, targetClass);
+    }
 }

@@ -16,14 +16,18 @@
 
 package top.continew.admin.tenant.service.impl;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
@@ -31,9 +35,13 @@ import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapp
 import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWrapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import top.continew.admin.common.api.system.MenuApi;
+import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.tenant.mapper.PackageMenuMapper;
 import top.continew.admin.tenant.model.entity.PackageMenuDO;
+import top.continew.starter.core.exception.BadRequestException;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -53,12 +61,17 @@ class PackageMenuServiceImplAddResultTest {
     private static final long MENU_ID_B = 202L;
 
     private PackageMenuMapper baseMapper;
+    private MenuApi menuApi;
+    private TenantExtensionProperties tenantExtensionProperties;
     private PackageMenuServiceImpl packageMenuService;
 
     @BeforeEach
     void setUp() {
         baseMapper = mock(PackageMenuMapper.class);
-        packageMenuService = new PackageMenuServiceImpl(baseMapper);
+        menuApi = mock(MenuApi.class);
+        tenantExtensionProperties = new TenantExtensionProperties();
+        packageMenuService = new PackageMenuServiceImpl(baseMapper, menuApi,
+            tenantExtensionProperties);
     }
 
     @Test
@@ -77,6 +90,7 @@ class PackageMenuServiceImplAddResultTest {
     void shouldReportChangedWhenMenusChanged() {
         this.stubOldMenus(List.of(this.packageMenu(MENU_ID_A)));
         this.mockUpdateChain();
+        this.stubExistingMenus(MENU_ID_A, MENU_ID_B);
         when(baseMapper.insertBatch(anyList())).thenReturn(true);
 
         assertTrue(packageMenuService.add(List.of(MENU_ID_A, MENU_ID_B), PACKAGE_ID));
@@ -85,8 +99,53 @@ class PackageMenuServiceImplAddResultTest {
     @Test
     void shouldReturnFalseWhenNoDiff() {
         this.stubOldMenus(List.of(this.packageMenu(MENU_ID_A), this.packageMenu(MENU_ID_B)));
+        this.stubExistingMenus(MENU_ID_A, MENU_ID_B);
 
         assertFalse(packageMenuService.add(List.of(MENU_ID_B, MENU_ID_A), PACKAGE_ID));
+    }
+
+    @Test
+    void shouldRejectWholeBatchWithoutMutationWhenAnyMenuMissing() {
+        this.stubExistingMenus(MENU_ID_A);
+
+        List<Long> menuIds = List.of(MENU_ID_A, MENU_ID_B);
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> packageMenuService.add(menuIds, PACKAGE_ID));
+
+        assertEquals("套餐菜单包含不存在或不允许分配的菜单", exception.getMessage());
+        verifyNoInteractions(baseMapper);
+    }
+
+    @Test
+    void shouldRejectWholeBatchWithoutMutationWhenAnyMenuIgnored() {
+        tenantExtensionProperties.setIgnoreMenus(List.of(MENU_ID_B));
+
+        List<Long> menuIds = List.of(MENU_ID_A, MENU_ID_B);
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> packageMenuService.add(menuIds, PACKAGE_ID));
+
+        assertEquals("套餐菜单包含不存在或不允许分配的菜单", exception.getMessage());
+        verifyNoInteractions(baseMapper, menuApi);
+    }
+
+    @Test
+    void shouldRejectWholeBatchWithoutMutationWhenMenuIsNull() {
+        List<Long> menuIds = Arrays.asList(MENU_ID_A, null);
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> packageMenuService.add(menuIds, PACKAGE_ID));
+
+        assertEquals("套餐菜单不能包含空菜单", exception.getMessage());
+        verifyNoInteractions(baseMapper, menuApi);
+    }
+
+    @Test
+    void shouldRejectWholeBatchWithoutMutationWhenMenuIsDuplicate() {
+        List<Long> menuIds = List.of(MENU_ID_A, MENU_ID_B, MENU_ID_A);
+        BadRequestException exception = assertThrows(BadRequestException.class,
+            () -> packageMenuService.add(menuIds, PACKAGE_ID));
+
+        assertEquals("套餐菜单不能包含重复菜单", exception.getMessage());
+        verifyNoInteractions(baseMapper, menuApi);
     }
 
     private void stubOldMenus(List<PackageMenuDO> oldPackageMenus) {
@@ -103,6 +162,10 @@ class PackageMenuServiceImplAddResultTest {
         doReturn(updateChain).when(updateChain).eq(any(SFunction.class), any());
         when(updateChain.remove()).thenReturn(true);
         return updateChain;
+    }
+
+    private void stubExistingMenus(Long... menuIds) {
+        when(menuApi.listExistingIds(anyCollection())).thenReturn(List.of(menuIds));
     }
 
     private PackageMenuDO packageMenu(Long menuId) {

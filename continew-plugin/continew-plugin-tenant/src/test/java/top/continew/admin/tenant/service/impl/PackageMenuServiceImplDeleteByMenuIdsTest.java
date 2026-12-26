@@ -28,6 +28,8 @@ import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWra
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import top.continew.admin.common.api.system.MenuApi;
+import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.tenant.mapper.PackageMenuMapper;
 import top.continew.admin.tenant.model.entity.PackageMenuDO;
 
@@ -56,7 +58,8 @@ class PackageMenuServiceImplDeleteByMenuIdsTest {
     @BeforeEach
     void setUp() {
         baseMapper = mock(PackageMenuMapper.class);
-        packageMenuService = new PackageMenuServiceImpl(baseMapper);
+        packageMenuService = new PackageMenuServiceImpl(baseMapper, mock(MenuApi.class),
+            new TenantExtensionProperties());
     }
 
     @Test

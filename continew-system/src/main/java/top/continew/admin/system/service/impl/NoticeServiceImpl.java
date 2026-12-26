@@ -19,12 +19,15 @@ package top.continew.admin.system.service.impl;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
+import cn.hutool.extra.spring.SpringUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import top.continew.admin.common.base.service.BaseServiceImpl;
+import top.continew.admin.common.config.TenantExtensionProperties;
 import top.continew.admin.common.constant.GlobalConstants;
 import top.continew.admin.common.context.UserContextHolder;
 import top.continew.admin.common.i18n.AdminMessages;
@@ -34,6 +37,7 @@ import top.continew.admin.system.enums.NoticeMethodEnum;
 import top.continew.admin.system.enums.NoticeScopeEnum;
 import top.continew.admin.system.enums.NoticeStatusEnum;
 import top.continew.admin.system.mapper.NoticeMapper;
+import top.continew.admin.system.mapper.user.UserMapper;
 import top.continew.admin.system.model.entity.NoticeDO;
 import top.continew.admin.system.model.query.NoticeQuery;
 import top.continew.admin.system.model.req.MessageReq;
@@ -46,9 +50,15 @@ import top.continew.admin.system.service.NoticeLogService;
 import top.continew.admin.system.service.NoticeService;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
+import top.continew.starter.extension.tenant.context.TenantContextHolder;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * 公告业务实现
@@ -62,8 +72,13 @@ public class NoticeServiceImpl extends
     BaseServiceImpl<NoticeMapper, NoticeDO, NoticeResp, NoticeDetailResp, NoticeQuery, NoticeReq>
     implements NoticeService {
 
+    private static final String NOTICE_UNAVAILABLE_MSG = "system.notice.unavailable";
+    private static final String USERS_NOT_ALLOWED_MSG = "system.notice.usersNotAllowed";
+    private static final String RECIPIENTS_INVALID_MSG = "system.notice.recipientsInvalid";
+
     private final NoticeLogService noticeLogService;
     private final MessageService messageService;
+    private final UserMapper userMapper;
 
     @Override
     public PageResp<NoticeResp> page(NoticeQuery query, PageQuery pageQuery) {
@@ -77,6 +92,7 @@ public class NoticeServiceImpl extends
 
     @Override
     public void beforeCreate(NoticeReq req) {
+        req.setNoticeUsers(validateNoticeRecipients(req.getNoticeScope(), req.getNoticeUsers()));
         if (!NoticeStatusEnum.DRAFT.equals(req.getStatus())) {
             if (Boolean.TRUE.equals(req.getIsTiming())) {
                 // 待发布
@@ -99,7 +115,8 @@ public class NoticeServiceImpl extends
 
     @Override
     public void beforeUpdate(NoticeReq req, Long id) {
-        NoticeDO oldNotice = super.getById(id);
+        NoticeDO oldNotice = super.getById(id, false);
+        AdminMessages.reject(oldNotice == null, NOTICE_UNAVAILABLE_MSG);
         switch (oldNotice.getStatus()) {
             case PUBLISHED -> {
                 AdminMessages.check(ObjectUtil.notEqual(req.getStatus(), oldNotice.getStatus()),
@@ -111,9 +128,19 @@ public class NoticeServiceImpl extends
                     "system.notice.publishedScope");
                 if (NoticeScopeEnum.USER.equals(oldNotice.getNoticeScope())) {
                     AdminMessages.check(
-                        ObjectUtil.isNotEmpty(CollUtil.disjunction(req.getNoticeUsers(), oldNotice
-                            .getNoticeUsers())),
+                        !areRecipientsEquivalent(req.getNoticeUsers(), oldNotice
+                            .getNoticeUsers()),
                         "system.notice.publishedUsers");
+                    req.setNoticeUsers(canonicalizeRecipients(oldNotice.getNoticeUsers()));
+                } else if (NoticeScopeEnum.ALL.equals(oldNotice.getNoticeScope())) {
+                    AdminMessages.reject(CollUtil.isNotEmpty(req.getNoticeUsers())
+                        && !areRecipientsEquivalent(req.getNoticeUsers(), oldNotice
+                            .getNoticeUsers()),
+                        USERS_NOT_ALLOWED_MSG);
+                    req.setNoticeUsers(List.of());
+                } else {
+                    req.setNoticeUsers(validateNoticeRecipients(oldNotice.getNoticeScope(),
+                        req.getNoticeUsers()));
                 }
                 AdminMessages.check(!CollUtil.isEqualList(req.getNoticeMethods(), oldNotice
                     .getNoticeMethods()), "system.notice.publishedMethods");
@@ -137,6 +164,8 @@ public class NoticeServiceImpl extends
                         req.setPublishTime(LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID));
                     }
                 }
+                req.setNoticeUsers(validateNoticeRecipients(req.getNoticeScope(),
+                    req.getNoticeUsers()));
             }
             default -> throw new IllegalArgumentException("状态无效");
         }
@@ -153,8 +182,18 @@ public class NoticeServiceImpl extends
         // 发送消息
         if (Boolean.FALSE.equals(entity.getIsTiming())
             && NoticeStatusEnum.PUBLISHED.equals(entity.getStatus())) {
-            this.publish(entity);
+            this.republishExisting(entity);
         }
+    }
+
+    @Override
+    public void beforeDelete(List<Long> ids) {
+        if (CollUtil.isEmpty(ids)) {
+            return;
+        }
+        List<Long> targetIds = ids.stream().filter(Objects::nonNull).distinct().toList();
+        List<NoticeDO> notices = baseMapper.selectByIds(targetIds);
+        AdminMessages.reject(notices.size() != targetIds.size(), NOTICE_UNAVAILABLE_MSG);
     }
 
     @Override
@@ -165,6 +204,36 @@ public class NoticeServiceImpl extends
 
     @Override
     public void publish(NoticeDO notice) {
+        List<String> noticeUsers =
+            validateNoticeRecipients(notice.getNoticeScope(), notice.getNoticeUsers());
+        AdminMessages.reject(
+            notice.getId() == null || baseMapper.selectById(notice.getId()) == null,
+            NOTICE_UNAVAILABLE_MSG);
+        this.persistCanonicalRecipients(notice, noticeUsers);
+        this.sendMessage(notice, noticeUsers);
+    }
+
+    private void republishExisting(NoticeDO notice) {
+        AdminMessages.reject(
+            notice.getId() == null || baseMapper.selectById(notice.getId()) == null,
+            NOTICE_UNAVAILABLE_MSG);
+        List<String> noticeUsers =
+            normalizeExistingRecipients(notice.getNoticeScope(), notice.getNoticeUsers());
+        this.persistCanonicalRecipients(notice, noticeUsers);
+        this.sendMessage(notice, noticeUsers);
+    }
+
+    private void persistCanonicalRecipients(NoticeDO notice, List<String> noticeUsers) {
+        if (!Objects.equals(noticeUsers, notice.getNoticeUsers())) {
+            NoticeDO canonicalUsers = new NoticeDO();
+            canonicalUsers.setId(notice.getId());
+            canonicalUsers.setNoticeUsers(noticeUsers);
+            baseMapper.updateById(canonicalUsers);
+            notice.setNoticeUsers(noticeUsers);
+        }
+    }
+
+    private void sendMessage(NoticeDO notice, List<String> noticeUsers) {
         List<Integer> noticeMethods = notice.getNoticeMethods();
         if (CollUtil.isNotEmpty(noticeMethods)
             && noticeMethods.contains(NoticeMethodEnum.SYSTEM_MESSAGE.getValue())) {
@@ -174,8 +243,105 @@ public class NoticeServiceImpl extends
             req.setContent(template.getContent().formatted(notice.getTitle()));
             req.setPath(template.getPath().formatted(notice.getId()));
             // 新增消息
-            messageService.add(req, notice.getNoticeUsers());
+            messageService.add(req, noticeUsers);
         }
+    }
+
+    private List<String> validateNoticeRecipients(NoticeScopeEnum scope,
+        List<String> noticeUsers) {
+        if (NoticeScopeEnum.ALL.equals(scope)) {
+            AdminMessages.reject(CollUtil.isNotEmpty(noticeUsers), USERS_NOT_ALLOWED_MSG);
+            return List.of();
+        }
+        if (!NoticeScopeEnum.USER.equals(scope)) {
+            return noticeUsers;
+        }
+        List<String> normalizedUsers = canonicalizeRecipients(noticeUsers);
+        Set<Long> userIds = new LinkedHashSet<>();
+        for (String normalizedUser : normalizedUsers) {
+            userIds.add(Long.parseLong(normalizedUser));
+        }
+        Long tenantId = currentTenantId();
+        List<Long> existingIds = ObjectUtil.defaultIfNull(userMapper
+            .selectIdsByIdsAndTenantId(userIds, tenantId), List.of());
+        AdminMessages.reject(existingIds.size() != userIds.size()
+            || !existingIds.containsAll(userIds), RECIPIENTS_INVALID_MSG);
+        return normalizedUsers;
+    }
+
+    private List<String> normalizeExistingRecipients(NoticeScopeEnum scope,
+        List<String> noticeUsers) {
+        if (NoticeScopeEnum.ALL.equals(scope)) {
+            AdminMessages.reject(CollUtil.isNotEmpty(noticeUsers), USERS_NOT_ALLOWED_MSG);
+            return List.of();
+        }
+        if (!NoticeScopeEnum.USER.equals(scope)) {
+            return noticeUsers;
+        }
+        return canonicalizeRecipients(noticeUsers);
+    }
+
+    private List<String> canonicalizeRecipients(List<String> noticeUsers) {
+        AdminMessages.reject(CollUtil.isEmpty(noticeUsers), RECIPIENTS_INVALID_MSG);
+        Set<Long> userIds = new LinkedHashSet<>();
+        for (String noticeUser : noticeUsers) {
+            Long userId = parseRecipientId(noticeUser);
+            AdminMessages.reject(userId == null, RECIPIENTS_INVALID_MSG);
+            userIds.add(userId);
+        }
+        List<String> normalizedUsers = new ArrayList<>(userIds.size());
+        for (Long userId : userIds) {
+            normalizedUsers.add(userId.toString());
+        }
+        return normalizedUsers;
+    }
+
+    private boolean areRecipientsEquivalent(List<String> left, List<String> right) {
+        return canonicalRecipientSet(left)
+            .flatMap(leftCanonical -> canonicalRecipientSet(right)
+                .map(leftCanonical::equals))
+            .orElseGet(() -> ObjectUtil.isEmpty(CollUtil.disjunction(left, right)));
+    }
+
+    private Optional<Set<String>> canonicalRecipientSet(List<String> noticeUsers) {
+        if (CollUtil.isEmpty(noticeUsers)) {
+            return Optional.of(Set.of());
+        }
+        Set<String> canonical = new LinkedHashSet<>();
+        for (String noticeUser : noticeUsers) {
+            Long userId = parseRecipientId(noticeUser);
+            if (userId == null) {
+                return Optional.empty();
+            }
+            canonical.add(userId.toString());
+        }
+        return Optional.of(canonical);
+    }
+
+    private static Long parseRecipientId(String noticeUser) {
+        String userIdText = StrUtil.trim(noticeUser);
+        if (StrUtil.isBlank(userIdText)) {
+            return null;
+        }
+        try {
+            long userId = Long.parseLong(userIdText);
+            return userId > 0 ? userId : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private Long currentTenantId() {
+        Long tenantId = TenantContextHolder.getTenantId();
+        if (tenantId != null) {
+            return tenantId;
+        }
+        AdminMessages.check(TenantContextHolder.isTenantEnabled(),
+            "system.dataPermission.contextMissing");
+        TenantExtensionProperties properties = SpringUtil
+            .getBean(TenantExtensionProperties.class);
+        return properties != null && properties.getDefaultTenantId() != null
+            ? properties.getDefaultTenantId() : 0L;
     }
 
     @Override
@@ -226,8 +392,16 @@ public class NoticeServiceImpl extends
         if (NoticeScopeEnum.ALL.equals(notice.getNoticeScope())) {
             return true;
         }
-        return NoticeScopeEnum.USER.equals(notice.getNoticeScope()) && CollUtil
-            .contains(notice.getNoticeUsers(), userId.toString());
+        if (!NoticeScopeEnum.USER.equals(notice.getNoticeScope())
+            || CollUtil.isEmpty(notice.getNoticeUsers())) {
+            return false;
+        }
+        String targetUserId = userId.toString();
+        return notice.getNoticeUsers().stream()
+            .map(NoticeServiceImpl::parseRecipientId)
+            .filter(Objects::nonNull)
+            .map(Object::toString)
+            .anyMatch(targetUserId::equals);
     }
 
     @Override

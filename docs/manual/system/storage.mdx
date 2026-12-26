@@ -3,7 +3,7 @@ title: 存储管理
 description: 本地存储与对象存储的配置管理、默认存储切换与分片上传参数。
 ---
 
-存储管理维护文件落盘的目标平台，功能入口在「系统管理 -> 存储管理」（前端位于系统配置的存储页签），后端接口前缀为 `/system/storage`，对应 `StorageController`。存储配置存储在 `sys_storage` 表，运行时由 `StorageServiceImpl.load` 注册为 ContiNew Starter 存储模块的动态存储策略，保存即生效，不需要重启。
+存储管理维护文件落盘的目标平台，功能入口在「系统管理 -> 存储管理」（前端位于系统配置的存储页签），后端接口前缀为 `/system/storage`，对应 `StorageController`。存储配置存储在 `sys_storage` 表，运行时由 `StorageServiceImpl.load` 注册为 ContiNew Starter 存储模块的动态存储策略，保存即生效，不需要重启。`sys_storage` 为平台共享配置表，存储管理的列表、详情、新增、修改、批量删除、启停与设为默认接口只允许平台账号调用，普通租户即使持有相同权限码也会被拒绝。
 
 ## 存储类型
 

@@ -27,14 +27,17 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.base.controller.BaseController;
 import top.continew.admin.common.model.req.CommonStatusUpdateReq;
+import top.continew.admin.common.security.PlatformIdentityGuard;
 import top.continew.admin.system.model.query.StorageQuery;
 import top.continew.admin.system.model.req.StorageReq;
 import top.continew.admin.system.model.resp.StorageResp;
 import top.continew.admin.system.service.StorageService;
+import top.continew.starter.extension.crud.annotation.CrudApi;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 import top.continew.starter.extension.crud.enums.Api;
 
 import jakarta.validation.Valid;
+import java.lang.reflect.Method;
 
 /**
  * 存储管理 API
@@ -55,6 +58,7 @@ public class StorageController
     @PutMapping({"/{id}/status"})
     public void updateStatus(@RequestBody @Valid CommonStatusUpdateReq req,
         @PathVariable("id") Long id) {
+        PlatformIdentityGuard.requirePlatformAccount();
         baseService.updateStatus(req, id);
     }
 
@@ -63,6 +67,14 @@ public class StorageController
     @SaCheckPermission("system:storage:setDefault")
     @PutMapping({"/{id}/default"})
     public void setDefault(@PathVariable("id") Long id) {
+        PlatformIdentityGuard.requirePlatformAccount();
         baseService.setDefaultStorage(id);
+    }
+
+    @Override
+    public void preHandle(CrudApi crudApi, Object[] args, Method targetMethod, Class<?> targetClass)
+        throws Exception {
+        PlatformIdentityGuard.requirePlatformAccount();
+        super.preHandle(crudApi, args, targetMethod, targetClass);
     }
 }

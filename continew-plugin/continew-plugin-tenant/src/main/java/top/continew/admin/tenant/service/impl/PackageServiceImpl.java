@@ -58,6 +58,7 @@ public class PackageServiceImpl extends
     private TenantService tenantService;
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public Long create(PackageReq req) {
         this.checkNameRepeat(req.getName(), null);
         // 新增信息

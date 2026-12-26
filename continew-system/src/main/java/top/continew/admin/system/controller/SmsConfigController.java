@@ -25,12 +25,16 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 import top.continew.admin.common.base.controller.BaseController;
+import top.continew.admin.common.security.PlatformIdentityGuard;
 import top.continew.admin.system.model.query.SmsConfigQuery;
 import top.continew.admin.system.model.req.SmsConfigReq;
 import top.continew.admin.system.model.resp.SmsConfigResp;
 import top.continew.admin.system.service.SmsConfigService;
+import top.continew.starter.extension.crud.annotation.CrudApi;
 import top.continew.starter.extension.crud.annotation.CrudRequestMapping;
 import top.continew.starter.extension.crud.enums.Api;
+
+import java.lang.reflect.Method;
 
 /**
  * 短信配置管理 API
@@ -51,6 +55,14 @@ public class SmsConfigController extends
     @SaCheckPermission("system:smsConfig:setDefault")
     @PutMapping({"/{id}/default"})
     public void setDefault(@PathVariable("id") Long id) {
+        PlatformIdentityGuard.requirePlatformAccount();
         baseService.setDefaultConfig(id);
+    }
+
+    @Override
+    public void preHandle(CrudApi crudApi, Object[] args, Method targetMethod, Class<?> targetClass)
+        throws Exception {
+        PlatformIdentityGuard.requirePlatformAccount();
+        super.preHandle(crudApi, args, targetMethod, targetClass);
     }
 }

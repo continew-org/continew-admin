@@ -47,6 +47,16 @@ public interface NoticeMapper extends BaseMapper<NoticeDO> {
     Long selectIdByIdForUpdate(@Param("id") Long id);
 
     /**
+     * 查询公告所属租户 ID
+     *
+     * @param id ID
+     * @return 租户 ID
+     * @since 5.0.0
+     */
+    @Select("SELECT tenant_id FROM sys_notice WHERE id = #{id}")
+    Long selectTenantIdById(@Param("id") Long id);
+
+    /**
      * 分页查询公告列表
      *
      * @param page  分页条件

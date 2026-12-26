@@ -17,15 +17,22 @@
 package top.continew.admin.tenant.service.impl;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.ObjectUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import top.continew.admin.common.api.system.MenuApi;
+import top.continew.admin.common.config.TenantExtensionProperties;
+import top.continew.admin.common.i18n.AdminMessages;
 import top.continew.admin.tenant.mapper.PackageMenuMapper;
 import top.continew.admin.tenant.model.entity.PackageMenuDO;
 import top.continew.admin.tenant.service.PackageMenuService;
 import top.continew.starter.core.util.CollUtils;
 
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 套餐和菜单关联业务实现
@@ -38,10 +45,13 @@ import java.util.List;
 public class PackageMenuServiceImpl implements PackageMenuService {
 
     private final PackageMenuMapper baseMapper;
+    private final MenuApi menuApi;
+    private final TenantExtensionProperties tenantExtensionProperties;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean add(List<Long> menuIds, Long packageId) {
+        List<Long> validatedMenuIds = this.validateMenus(menuIds);
         // 检查是否有变更
         List<Long> existingMenuIds = baseMapper.lambdaQuery()
             .select(PackageMenuDO::getMenuId)
@@ -50,7 +60,7 @@ public class PackageMenuServiceImpl implements PackageMenuService {
             .stream()
             .map(PackageMenuDO::getMenuId)
             .toList();
-        if (CollUtil.isEmpty(CollUtil.disjunction(menuIds, existingMenuIds))) {
+        if (CollUtil.isEmpty(CollUtil.disjunction(validatedMenuIds, existingMenuIds))) {
             return false;
         }
         // 删除原有关联，此后关联关系即视为已变更：置空撤销时没有新关联可插入，
@@ -58,11 +68,32 @@ public class PackageMenuServiceImpl implements PackageMenuService {
         baseMapper.lambdaUpdate().eq(PackageMenuDO::getPackageId, packageId).remove();
         // 保存最新关联
         List<PackageMenuDO> packageMenus =
-            CollUtils.mapToList(menuIds, menuId -> new PackageMenuDO(packageId, menuId));
+            CollUtils.mapToList(validatedMenuIds, menuId -> new PackageMenuDO(packageId, menuId));
         if (CollUtil.isEmpty(packageMenus)) {
             return true;
         }
         return baseMapper.insertBatch(packageMenus);
+    }
+
+    private List<Long> validateMenus(List<Long> menuIds) {
+        if (CollUtil.isEmpty(menuIds)) {
+            return List.of();
+        }
+        AdminMessages.reject(menuIds.stream().anyMatch(ObjectUtil::isNull),
+            "tenant.package.menuNull");
+        Set<Long> requestedIds = new LinkedHashSet<>();
+        AdminMessages.reject(menuIds.stream().anyMatch(menuId -> !requestedIds.add(menuId)),
+            "tenant.package.menuDuplicate");
+        List<Long> ignoreMenus =
+            ObjectUtil.defaultIfNull(tenantExtensionProperties.getIgnoreMenus(),
+                List.of());
+        boolean containsIgnoredMenu = requestedIds.stream().anyMatch(ignoreMenus::contains);
+        AdminMessages.reject(containsIgnoredMenu, "tenant.package.menuInvalid");
+        List<Long> existingIds = ObjectUtil.defaultIfNull(menuApi.listExistingIds(requestedIds),
+            List.of());
+        AdminMessages.reject(!new HashSet<>(existingIds).containsAll(requestedIds),
+            "tenant.package.menuInvalid");
+        return List.copyOf(requestedIds);
     }
 
     @Override

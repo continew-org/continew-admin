@@ -123,7 +123,15 @@ Starter 的 `DefaultDataPermissionHandler` 对标注 `@DataPermission` 的 Mappe
 
 历史数据中已存在、但超出当前套餐的角色菜单关联，由应用启动时的 `TenantPackageMenuHistoryCleaner` 收敛：先将租户管理员角色（`admin`）的菜单关联重置为套餐菜单，使“管理员角色即套餐”的单源假设重新成立；再清理非内置角色的越界关联，并在事务内登记待刷新任务、提交后定向刷新这些角色的用户上下文，同时持久化该租户的会话失效任务。越界清理入口只接受明确的套餐菜单列表：`null` 直接拒绝，空列表表示套餐已无菜单并撤销非内置角色的全部授权，调用方不得把表示“无上限”的 `null` 透传进来。清理不使用 Liquibase 变更集，因为 SQL 删除后无法反查受影响的角色与在线会话；该巡检幂等，每次启动都会执行，存量会话不会带着超额权限继续访问。之后每次套餐收缩仍由 `TenantServiceImpl.updateTenantMenu` 同步删除越界关联、补齐管理员菜单，并在提交后刷新受影响角色上下文。
 
-租户与套餐属于平台级资源：`TenantController`、`PackageController` 的 CRUD 与自定义接口在权限码之外统一经 `PlatformIdentityGuard.requirePlatformIdentity` 校验，只信任登录时由服务端写入会话的超级管理员角色与默认租户 ID，不信任 `X-Tenant-Id` 等请求头、路径租户或同名权限码。
+租户与套餐属于平台级资源：`TenantController`、`PackageController` 的继承 CRUD 在重写的 `preHandle` 中先执行 `PlatformIdentityGuard.requirePlatformIdentity` 再进入父类权限码校验；带 `@SaCheckPermission` 的自定义接口由认证拦截器先校验功能权限码，再在控制器方法内执行平台身份校验。两者共同构成边界，身份判定只信任登录时由服务端写入会话的超级管理员角色与默认租户 ID，不信任 `X-Tenant-Id` 等请求头、路径租户或同名权限码。
+
+### 平台共享配置与平台账号边界
+
+`sys_menu`、`sys_dict`、`sys_dict_item`、`sys_option`、`sys_storage`、`sys_sms_config`、`sys_sms_log`、`sys_client` 在 `ignore-tables` 中，全租户共用一份数据。这些表的管理接口仅允许平台账号维护：`MenuController`、`DictController`、`DictItemController`、`StorageController`、`SmsConfigController`、`SmsLogController`、`ClientController` 的继承 CRUD（列表、分页、详情、新增、修改、批量删除、实际导出）在重写的 `preHandle` 中先调用 `PlatformIdentityGuard.requirePlatformAccount`，再进入父类权限码校验；带 `@SaCheckPermission` 的自定义接口（菜单/字典清理缓存、存储启停与设为默认、短信配置设为默认）以及 `OptionController` 的查询、修改、重置由认证拦截器先校验权限码，再在控制器方法内调用同一平台账号守卫。
+
+平台账号只取 `SaExtensionInterceptor` 验签后写入请求的 `VerifiedAccount`：启用租户时账号租户 ID 等于 `default-tenant-id`（默认 `0`），未启用租户时账号租户 ID 为空；不要求超级管理员角色，也不读取 `X-Tenant-Id`、`X-Tenant-Code`、路径租户或同名权限码。继承 CRUD 入口先由平台守卫拒绝普通租户，再走权限码校验；带 `@SaCheckPermission` 的自定义入口（例如 `OptionController` 的查询、修改、重置）先由认证拦截器校验权限码，通过后再由平台账号守卫拒绝普通租户，因此普通租户即使被授予完全相同的权限码，也在业务写入前被拒绝；缺少权限码的请求在自定义入口先被权限校验拒绝，不进入业务逻辑。AK/SK 签名请求与未登录请求没有 `VerifiedAccount`，签名请求跳过注解权限码后仍会在继承 CRUD 的 `preHandle` 或自定义接口方法内被平台账号守卫拒绝。上述完整 Spring MVC 认证拦截器与 CRUD AOP 链路由 `PlatformIdentityBoundaryIntegrationTest` 在真实容器上验证。菜单与字典译名维护沿用同一平台账号判定（`SharedTranslationGuard`），默认租户中的个人账号只要持有相应功能权限即可维护译名，不需要开放译名维护所需的管理菜单。
+
+`OptionController` 查询列表按调用方实际持有的 `system:{site|security|login|mail}Config:get` 过滤分类，显式查询无权限分类返回无权限，未知分类直接拒绝。修改接口先批量读取并校验整批参数：编码必须存在、ID 与编码必须对应、所属分类必须合法且调用方持有对应分类的 `update` 权限、内置默认值非空时提交值不得为空；任一参数不合法整批拒绝，不写入任何行且不清理参数缓存。重置接口校验类别枚举、编码存在性、编码所属类别与对应分类修改权限；未知编码不会被静默忽略，任一不合法整批拒绝且不清理缓存。`GET /system/common/dict/option/site` 仍为公开接口，公共参数缓存保持原语义。
 
 ## 业务资源接入
 
@@ -279,6 +287,18 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 用户侧公告详情与已读写入统一要求公告已发布且当前用户属于 `notice_scope` / `notice_users` 接收范围，草稿、待发布、已删除或他人专属公告返回 `system.notice.unavailable` 且不写 `sys_notice_log`；已读写入按公告行锁串行，重复或并发读取保持单条已读记录。管理侧 `/system/notice` 仍按公告管理功能权限读取全部状态公告。
 
+### 公告管理、仪表盘、日志与在线会话
+
+公告管理（`/system/notice`）按当前租户隔离：跨租户公告在详情、分页、修改、删除与发布入口按不可用或不存在拒绝，批量删除混入跨租户或不存在的 ID 时整批拒绝且不删除任何公告或日志。草稿与待发布公告的保存、修改以及首次发布（含 `NoticePublishJob` 定时任务按公告所属租户进入租户上下文执行）对 `notice_users` 做整批校验并规范化：`USER` 范围要求名单非空且全部为当前租户存在、未删除用户，输入按整数解析、去空白、去重并统一为十进制字符串（保持首次出现顺序），非法、非正整数与重复或非规范输入在写入前收敛为规范名单，任一无效整批拒绝，不写入公告、系统消息与消息日志，也不推送 WebSocket；`ALL` 范围显式拒绝非空通知用户名单，省略或空名单在写入前规范化为 `[]`。已发布公告可修改标题、内容、分类与置顶状态，通知范围、接收人集合与通知方式不可变更：`USER` 范围按集合等价校验提交名单并回写原规范名单，不要求原接收人仍存在或未删除；`ALL` 范围拒绝与原名单不等价的新名单，并在修改时清空历史残留名单为 `[]`，即使请求带回原残留名单也按空名单落库。公告保存、消息写入、用户可见性判断与 Mapper JSON 查询均使用规范化后的用户 ID。
+
+公告发布的系统消息写入与公告状态变更处于同一事务：`MessageService.add` 将 WebSocket 提醒延迟到事务提交后执行，携带提交时捕获的租户上下文，提交前不推送，事务回滚时不推送。`NoticePublishJob` 逐条按公告所属租户切换上下文并调用统一发布逻辑，`POPUP` 单方式待发布公告同样经过接收人校验、规范化与发布；公告所属租户缺失时记录告警并跳过，不更新为已发布状态；任一公告发布失败整批回滚，不更新状态也不推送。面向所有人（`ALL`）的系统消息提醒沿用现有全局广播 `WebSocketUtils.sendMessage("1")`，属于跨租户的无业务数据刷新信号：载荷仅为 `"1"`，不含消息内容或接收人，客户端收到后按当前租户会话查询自身消息，并非按租户定向推送；指定用户消息按目标用户在线令牌推送。
+
+仪表盘统计与缓存全部按当前租户隔离：`DashboardController` 的访问趋势、访问时段、模块分布、操作系统、浏览器分布与地理分布使用带租户 ID 的缓存键，PV/IP 总览与月度分析缓存键同样拼接租户 ID；当前租户缺失时使用固定哨兵值避免不同租户串用同一键。原先依赖后台刷新的 `@MultiCacheRefresh` 已移除，因为刷新线程不携带租户上下文，无法安全重建按租户分片的缓存。`LogMapper.xml` 中的原生查询（JOIN 别名、标量子查询、GROUP BY、计数与仪表盘统计）均由 MyBatis-Plus 租户拦截器自动追加租户条件，并由真实容器集成测试验证。
+
+系统日志（`/system/log`）分页、详情、登录日志导出与操作日志导出只返回当前租户数据，跨租户日志详情按不存在拒绝，导出内容只包含当前租户行。在线用户（`/monitor/online`）非超级管理员列表只展示当前租户会话；强退拒绝当前会话、目标不存在与越权跨租户，普通管理员只能撤销当前租户会话，超级管理员可跨租户撤销。`DatabaseLogDao` 异步落库在启用租户时采用失败关闭的租户解析：Authorization 请求头键大小写不敏感；只要请求携带非空 `Authorization`，只信任合法 Access Token（支持大小写不敏感的 `Bearer` 前缀）内的租户声明，不回退读取租户请求头，令牌无效、过期、缺少租户声明或认证方案不符时跳过落库并记录告警；只有未携带 `Authorization` 的匿名请求才按大小写不敏感的租户请求头解析，非数字、负数或溢出值安全判为无效并跳过告警。未启用租户时保持原落库行为。
+
+套餐保存菜单时，`PackageMenuServiceImpl.add` 在任何关联比对、删除与插入前整批校验提交的菜单 ID：`null` 元素、重复 ID、不存在或位于 `ignore-menus` 的菜单一律以稳定业务错误整批拒绝，整批不产生任何关联变更；套餐新增与修改均在事务内执行，校验失败不会留下半写入的套餐或关联记录。
+
 后续业务模块按上面的接入步骤套用即可，不需要在 Service 里手写过滤逻辑。规则与绑定关系的管理接口位于 `/system/data/rule` 与 `/system/role/{id}/dataPermission`，使用说明见[数据规则](/docs/admin/manual/system/data-rule)与[角色管理](/docs/admin/manual/system/role)。
 
 ## 验证入口
@@ -301,6 +321,15 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 | `MessageNoticeBoundaryIntegrationTest` | 个人删除共享消息仅标记本人日志、其他收件人不受影响、详情/分页/未读/已读一致过滤、并发已读与删除不复活、公告详情与已读要求已发布且为接收人 |
 | `MessageLogMigrationIntegrationTest` | 隔离临时库执行 changelog 后模拟旧结构升级：仅重放新增消息日志变更集、旧日志行保留且默认未删除、校验和一致、已当前结构重复执行无变化 |
 | `MessageNoticeBoundaryApiTest` | HTTP 层个人删除与越权消息/公告读取拒绝、已读不复活、接收人列表与未读统计一致、越权请求无数据库副作用及匿名拒绝 |
+| `NoticeTenantBoundaryIntegrationTest` / `NoticePublishJobIntegrationTest` / `NoticeServiceImplTest` / `MessageServiceImplTest` | 公告接收人规范化去重与持久化、可见性及消息记录规范值、提交后推送与回滚零推送、定时任务多公告租户切换/缺失租户跳过/失败回滚/仅弹窗公告统一校验与发布、全员消息全局无数据刷新信号 |
+| `PlatformIdentityGuardTest` / `PlatformConfigControllerGuardTest` / `PlatformIdentityBoundaryIntegrationTest` | 平台账号判定（启用/未启用租户、默认/普通租户、无 `VerifiedAccount` 与伪造租户请求头）；控制器直接调用单元测试锁定守卫方法本身；真实 Spring MVC 认证拦截器、CRUD AOP 与数据库链路验证匿名、无权限、普通租户同名权限、伪造租户头与 AK/SK 签名请求均在业务写入前被拒绝且无数据库/缓存/会话副作用，平台账号加权限成功对照 |
+| `OptionControllerTest` / `OptionServiceImplTest` / `OptionServiceIntegrationTest` | 参数列表按分类权限过滤、显式无权限与未知分类拒绝；批量修改与重置整批校验、未知编码不忽略、失败无数据库变更且响应无缓存写入/失效、成功对照 |
+| `DashboardServiceImplTest` / `DashboardControllerTest` | 仪表盘分类缓存名与 PV/IP 缓存键按租户隔离，租户缺失哨兵值 |
+| `LogTenantBoundaryIntegrationTest` | `sys_log` 原生 SQL（JOIN、标量子查询、GROUP BY、计数）、跨租户详情、操作日志导出只含当前租户行与仪表盘缓存隔离 |
+| `DatabaseLogDaoTest` | 异步日志租户解析：携带 Authorization 时仅信任令牌租户声明且失败关闭，Authorization 与租户头大小写不敏感，匿名请求非法租户头跳过告警，租户禁用保持原行为 |
+| `OnlineUserControllerTest` / `OnlineUserServiceImplTest` | 在线列表租户过滤、强退自己/不存在/普通管理员跨租户拒绝且无撤销副作用、同租户与超级管理员跨租户成功撤销 |
+| `NoticeTenantBoundaryIntegrationTest` / `NoticePublishJobTest` | 公告新增/修改/发布对通知用户整批校验且无公告/消息/日志/推送副作用、`ALL` 拒绝非空名单、跨租户详情修改删除发布拒绝、定时发布按公告租户顺序执行与缺失租户跳过 |
+| `PackageMenuServiceImplAddResultTest` / `PackageServiceImplTest` / `PackageCreateRollbackIntegrationTest` | 套餐菜单 `null`、重复、不存在或被忽略时整批拒绝且无关联变更，套餐新增/修改验证失败事务回滚且无套餐或关联残留 |
 | `EntryClassificationMatrixTest` / `RouteInventoryEnabledPluginIntegrationTest` | 入口分类矩阵覆盖全部默认 Handler，调度启用/禁用状态与内部调用单独登记 |
 | `RouteInventoryIntegrationTest` | 路由快照与基线一致 |
 | `BaseControllerPreHandleTest` / `SaExtensionInterceptorTest` | 权限码生成、sign 参数与字典入口跳过、异常与正常完成后的上下文清理 |

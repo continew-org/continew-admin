@@ -20,6 +20,7 @@ import cn.crane4j.annotation.AutoOperate;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +44,7 @@ import top.continew.admin.system.service.MessageService;
 import top.continew.starter.extension.crud.model.query.PageQuery;
 import top.continew.starter.extension.crud.model.resp.PageResp;
 import top.continew.starter.extension.tenant.context.TenantContextHolder;
+import top.continew.starter.extension.tenant.util.TenantUtils;
 import top.continew.starter.messaging.websocket.util.WebSocketUtils;
 
 import java.util.ArrayList;
@@ -64,7 +66,7 @@ public class MessageServiceImpl implements MessageService {
 
     private final MessageMapper baseMapper;
     private final MessageLogService messageLogService;
-    private final ConcurrentHashMap<Long, UserPushLock> unreadPushLocks =
+    private final ConcurrentHashMap<Object, UserPushLock> unreadPushLocks =
         new ConcurrentHashMap<>();
 
     @Override
@@ -164,22 +166,90 @@ public class MessageServiceImpl implements MessageService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void add(MessageReq req, List<String> userIds) {
+        List<String> recipients = normalizeRecipients(userIds);
         MessageDO message = BeanUtil.copyProperties(req, MessageDO.class);
-        message.setScope(CollUtil.isEmpty(userIds) ? NoticeScopeEnum.ALL : NoticeScopeEnum.USER);
-        message.setUsers(userIds);
+        message.setScope(CollUtil.isEmpty(recipients) ? NoticeScopeEnum.ALL : NoticeScopeEnum.USER);
+        message.setUsers(recipients);
         baseMapper.insert(message);
-        // 发送消息给指定在线用户
-        if (CollUtil.isNotEmpty(userIds)) {
-            // 顺序执行：本方法处于 @Transactional 之下，且是阻塞式的 Redis 与 WebSocket 调用，
-            // 放到 ForkJoinPool 公共池上既拿不到事务与租户上下文，也会阻塞公共池
-            userIds.forEach(userId -> {
-                List<String> tokens = StpUtil.getTokenValueListByLoginId(userId);
-                tokens.forEach(token -> WebSocketUtils.sendMessageToAll(token, "1"));
-            });
-            return;
+        Long tenantId = currentTenantId();
+        TransactionUtils.afterCommit(() -> pushMessage(tenantId, recipients));
+    }
+
+    private List<String> normalizeRecipients(List<String> userIds) {
+        if (CollUtil.isEmpty(userIds)) {
+            return List.of();
         }
-        // 发送消息给所有在线用户
-        WebSocketUtils.sendMessage("1");
+        return userIds.stream()
+            .filter(Objects::nonNull)
+            .map(StrUtil::trim)
+            .filter(StrUtil::isNotBlank)
+            .map(this::canonicalRecipient)
+            .distinct()
+            .toList();
+    }
+
+    private String canonicalRecipient(String userId) {
+        Long parsed = parseRecipientId(userId);
+        return parsed == null ? userId : parsed.toString();
+    }
+
+    private static Long parseRecipientId(String userId) {
+        try {
+            long parsed = Long.parseLong(userId);
+            return parsed > 0 ? parsed : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private void pushMessage(Long tenantId, List<String> recipients) {
+        Runnable push = () -> {
+            if (CollUtil.isNotEmpty(recipients)) {
+                recipients.forEach(this::pushMessageToUser);
+                return;
+            }
+            pushMessageToAll();
+        };
+        try {
+            if (tenantId != null) {
+                TenantUtils.execute(tenantId, push);
+            } else {
+                push.run();
+            }
+        } catch (Exception e) {
+            log.warn("推送新消息提醒失败，接收人数：{}，原因：{}", recipients.size(), e.getMessage());
+        }
+    }
+
+    private void pushMessageToUser(String userId) {
+        Object lockKey = pushLockKey(userId);
+        UserPushLock pushLock = acquirePushLock(lockKey);
+        try {
+            synchronized (pushLock) {
+                List<String> tokens = StpUtil.getTokenValueListByLoginId(userId);
+                if (CollUtil.isEmpty(tokens)) {
+                    return;
+                }
+                tokens.forEach(token -> WebSocketUtils.sendMessageToAll(token, "1"));
+            }
+        } catch (Exception e) {
+            log.warn("推送新消息提醒失败，用户 ID：{}，原因：{}", userId, e.getMessage());
+        } finally {
+            releasePushLock(lockKey, pushLock);
+        }
+    }
+
+    private void pushMessageToAll() {
+        try {
+            WebSocketUtils.sendMessage("1");
+        } catch (Exception e) {
+            log.warn("推送新消息提醒失败，原因：{}", e.getMessage());
+        }
+    }
+
+    private Object pushLockKey(String userId) {
+        Long parsed = parseRecipientId(userId);
+        return parsed == null ? userId : parsed;
     }
 
     @Override
@@ -229,16 +299,16 @@ public class MessageServiceImpl implements MessageService {
         });
     }
 
-    private UserPushLock acquirePushLock(Long userId) {
-        return unreadPushLocks.compute(userId, (key, existing) -> {
+    private UserPushLock acquirePushLock(Object key) {
+        return unreadPushLocks.compute(key, (k, existing) -> {
             UserPushLock lock = existing == null ? new UserPushLock() : existing;
             lock.references++;
             return lock;
         });
     }
 
-    private void releasePushLock(Long userId, UserPushLock lock) {
-        unreadPushLocks.computeIfPresent(userId, (key, existing) -> {
+    private void releasePushLock(Object key, UserPushLock lock) {
+        unreadPushLocks.computeIfPresent(key, (k, existing) -> {
             if (existing != lock) {
                 return existing;
             }
