@@ -13,7 +13,7 @@
     <parent>
         <groupId>top.continew.starter</groupId>
         <artifactId>continew-starter</artifactId>
-        <version>3.0.0</version>
+        <version>3.1.0-SNAPSHOT</version>
     </parent>
 
     <groupId>top.continew.admin</groupId>
@@ -168,13 +168,13 @@
                             <message>Maven 版本不满足要求：需要 &gt;= 3.9 且 &lt; 4.0（项目锁定 3.9.16；Maven 4 暂未适配），当前为 ${maven.version}。&#10;请改用项目自带的 Maven Wrapper 构建：&#10;· 命令行：Linux/macOS 执行 ./mvnw，Windows 执行 mvnw.cmd&#10;· IntelliJ IDEA：设置内搜索 Maven，将 Maven home path（Maven 主路径）设为 Use Maven wrapper</message>
                         </requireMavenVersion>
                         <requireJavaVersion>
-                            <version>[17,)</version>
-                            <message>本项目要求 JDK 17 及以上版本。</message>
+                            <version>[21,)</version>
+                            <message>本项目要求 JDK 21 及以上版本。</message>
                         </requireJavaVersion>
                         <banDuplicatePomDependencyVersions/>
                         <enforceBytecodeVersion>
-                            <maxJdkVersion>17</maxJdkVersion>
-                            <message>依赖中存在高于 Java 17 字节码版本的构件，请勿引入。</message>
+                            <maxJdkVersion>21</maxJdkVersion>
+                            <message>依赖中存在高于 Java 21 字节码版本的构件，请勿引入。</message>
                         </enforceBytecodeVersion>
                     </rules>
                 </configuration>

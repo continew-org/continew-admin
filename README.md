@@ -15,10 +15,10 @@
 <img src="https://img.shields.io/badge/SNAPSHOT-v5.0.0-%23ff3f59.svg" alt="Current Version" />
 </a>
 <a href="https://github.com/continew-org/continew-starter" title="ContiNew Starter" target="_blank">
-<img src="https://img.shields.io/badge/ContiNew Starter-3.0.0-%236CB52D.svg" alt="ContiNew Starter" />
+<img src="https://img.shields.io/badge/ContiNew Starter-3.1.0-%236CB52D.svg" alt="ContiNew Starter" />
 </a>
 <a href="https://spring.io/projects/spring-boot" title="Spring Boot" target="_blank">
-<img src="https://img.shields.io/badge/Spring Boot-4.1.1-%236CB52D.svg?logo=Spring-Boot" alt="Spring Boot" />
+<img src="https://img.shields.io/badge/Spring Boot-4.1.2-%236CB52D.svg?logo=Spring-Boot" alt="Spring Boot" />
 </a>
 <a href="https://github.com/continew-org/continew-admin" title="Open JDK" target="_blank">
 <img src="https://img.shields.io/badge/Open JDK-25-%236CB52D.svg?logo=OpenJDK&logoColor=FFF" alt="Open JDK" />
@@ -85,7 +85,7 @@
 
 ContiNew Admin（Continue New Admin），页面现代美观，且专注设计与代码细节的 **高质量多租户中后台** 管理系统框架。开箱即用，持续迭代优化，持续提供舒适的开发体验。
 
-当前前端采用 React 19 & shadcn/ui & Tailwind CSS（配合 TanStack Router · Query · Table 与 Vite），后端采用 Spring Boot 4（Java 17+，构建基线 JDK 25）& ContiNew Starter，更多组件见下方[核心技术栈](#核心技术栈)。
+当前前端采用 React 19 & shadcn/ui & Tailwind CSS（配合 TanStack Router · Query · Table 与 Vite），后端采用 Spring Boot 4（Java 21+，构建基线 JDK 25）& ContiNew Starter，更多组件见下方[核心技术栈](#核心技术栈)。
 
 我们始终坚信好的产品必然是反复打磨出来的，而在工作中我们受限于客户需求、开发周期等因素，无法深度打磨、重构我们的代码，这也是架构腐烂的根源。所以，我们希望能在业余时间，通过开源社区的力量来打磨出一个好的产品，一个好的实践，一个好的生态。
 
@@ -202,8 +202,8 @@ public class DeptController extends BaseController<DeptService, DeptResp, DeptDe
 | <a href="https://tailwindcss.com/" target="_blank">Tailwind CSS</a>                                                                 | 4.3.3        | 原子化 CSS 框架，通过工具类快速构建界面。                    |
 | <a href="https://www.typescriptlang.org/zh/" target="_blank">TypeScript</a>                                                       | 7.0.2        | 微软开源的编程语言，在 JavaScript 基础上添加静态类型定义。   |
 | <a href="https://vite.dev/" target="_blank">Vite</a>                                                                              | 8.0.5        | 下一代的前端工具链，为开发提供极速响应。                     |
-| [ContiNew Starter](https://github.com/continew-org/continew-starter)                                                              | 3.0.0 | 经过企业实践优化的依赖包与配置封装集合（如 MyBatis-Plus、Sa-Token），统一供给第三方依赖版本，减少手动引入与配置成本。 |
-| <a href="https://spring.io/projects/spring-boot" target="_blank">Spring Boot</a>                                                  | 4.1.1        | 简化 Spring 应用的初始搭建和开发过程，基于“约定优于配置”的理念。（Spring Boot 3.0 开始，要求 Java 17 作为最低版本） |
+| [ContiNew Starter](https://github.com/continew-org/continew-starter)                                                              | 3.1.0 | 经过企业实践优化的依赖包与配置封装集合（如 MyBatis-Plus、Sa-Token），统一供给第三方依赖版本，减少手动引入与配置成本。 |
+| <a href="https://spring.io/projects/spring-boot" target="_blank">Spring Boot</a>                                                  | 4.1.2        | 简化 Spring 应用的初始搭建和开发过程，基于“约定优于配置”的理念。（Spring Boot 3.0 开始，要求 Java 17 作为最低版本） |
 | <a href="https://tomcat.apache.org/" target="_blank">Tomcat</a>                                                                   | 11.0.24      | 采用 Java 开发的 Servlet 容器，Spring Boot 4 起内置并作为默认 Web 服务器。 |
 | <a href="https://sa-token.dev33.cn/" target="_blank">Sa-Token + JWT</a>                                                           | 1.46.0       | 轻量级 Java 权限认证框架，让鉴权变得简单、优雅。             |
 | <a href="https://baomidou.com/" target="_blank">MyBatis Plus</a>                                                                  | 3.5.17       | MyBatis 的增强工具，在 MyBatis 的基础上只做增强不做改变，简化开发、提高效率。 |

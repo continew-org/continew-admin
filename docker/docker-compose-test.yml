@@ -7,7 +7,7 @@ name: continew-admin-test
 # 两个应用服务仅启动方式不同（挂载宿主构建产物 / compose 多阶段构建），
 # 运行时镜像、端口、环境变量、依赖关系完全一致，公共部分收敛到锚点
 x-app-common: &app-common
-  image: bellsoft/liberica-openjdk-debian:17.0.14
+  image: bellsoft/liberica-openjdk-debian:21.0.13.1
   restart: no
   # 仅回环地址可达（评审 F1）：测试实例使用公开弱凭据，不发布到宿主外网卡
   ports:
