@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -42,7 +43,7 @@ import jakarta.validation.Validator;
 /**
  * 应用业务实现单元测试。
  *
- * <p>覆盖凭证生成、更新路径凭证防覆写与密钥轮换。</p>
+ * <p>覆盖创建入口凭证生成、更新路径凭证防覆写与密钥轮换。</p>
  *
  * @author Charles7c
  * @since 5.0.0
@@ -76,12 +77,13 @@ class AppServiceImplTest {
     void shouldGenerateCredentialsOnCreate() {
         AppReq req = req();
 
-        appService.beforeCreate(req);
+        appService.create(req);
 
-        assertNotNull(req.getAccessKey());
-        assertEquals(30, req.getAccessKey().length());
-        assertNotNull(req.getSecretKey());
-        assertNotEquals(req.getAccessKey(), req.getSecretKey());
+        ArgumentCaptor<AppDO> captor = ArgumentCaptor.forClass(AppDO.class);
+        verify(appMapper).insert(captor.capture());
+        AppDO entity = captor.getValue();
+        assertCredentials(entity.getAccessKey(), entity.getSecretKey());
+        assertEquals("应用1", entity.getName());
     }
 
     @Test
@@ -132,6 +134,16 @@ class AppServiceImplTest {
         AppReq req = new AppReq();
         req.setName("应用1");
         return req;
+    }
+
+    private void assertCredentials(String accessKey, String secretKey) {
+        assertNotNull(accessKey);
+        assertNotNull(secretKey);
+        assertEquals(30, accessKey.length());
+        assertTrue(accessKey.matches("[A-Za-z0-9]{30}"));
+        assertEquals(44, secretKey.length());
+        assertTrue(secretKey.matches("[A-Za-z0-9]+=*"));
+        assertNotEquals(accessKey, secretKey);
     }
 
     private AppDO app(String accessKey, String secretKey, String name) {

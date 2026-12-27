@@ -114,13 +114,16 @@ class ClientServiceImplTest {
     void shouldKeepClientIdUnchangedOnUpdate() {
         when(clientMapper.selectById(CLIENT_ID)).thenReturn(client("cid-original"));
         ClientReq req = req(null);
+        req.setClientType("XCX");
         req.setClientId("forged-id");
 
         clientService.update(req, CLIENT_ID);
 
         ArgumentCaptor<ClientDO> captor = ArgumentCaptor.forClass(ClientDO.class);
         verify(clientMapper).updateById(captor.capture());
-        assertEquals("cid-original", captor.getValue().getClientId());
+        ClientDO updated = captor.getValue();
+        assertEquals("cid-original", updated.getClientId());
+        assertEquals("XCX", updated.getClientType());
     }
 
     @Test

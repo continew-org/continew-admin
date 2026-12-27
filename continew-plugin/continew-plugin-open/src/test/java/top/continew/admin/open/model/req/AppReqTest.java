@@ -17,15 +17,18 @@
 package top.continew.admin.open.model.req;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 应用创建或修改请求参数单元测试。
  *
- * <p>锁定凭证字段的服务端托管契约：外部 JSON 无法写入 accessKey、secretKey。</p>
+ * <p>锁定凭证字段的服务端托管契约：外部 JSON 无法写入 accessKey、secretKey，序列化时也不回显。</p>
  *
  * @author Charles7c
  * @since 5.0.0
@@ -43,5 +46,20 @@ class AppReqTest {
         assertEquals("应用1", req.getName());
         assertNull(req.getAccessKey());
         assertNull(req.getSecretKey());
+    }
+
+    @Test
+    void shouldNotSerializeServerManagedCredentials() throws Exception {
+        JsonMapper json = new JsonMapper();
+        AppReq req = new AppReq();
+        req.setName("应用1");
+        req.setAccessKey("forged-ak");
+        req.setSecretKey("forged-sk");
+
+        JsonNode node = json.readTree(json.writeValueAsString(req));
+
+        assertTrue(node.has("name"));
+        assertFalse(node.has("accessKey"));
+        assertFalse(node.has("secretKey"));
     }
 }
