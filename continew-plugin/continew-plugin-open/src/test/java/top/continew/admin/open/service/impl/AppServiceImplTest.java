@@ -58,8 +58,8 @@ class AppServiceImplTest {
     @BeforeEach
     void setUp() {
         springUtilMock = mockStatic(SpringUtil.class);
-        springUtilMock.when(() -> SpringUtil.getBean(Validator.class))
-            .thenReturn(mock(Validator.class));
+        Validator validator = mock(Validator.class);
+        springUtilMock.when(() -> SpringUtil.getBean(Validator.class)).thenReturn(validator);
         appMapper = mock(AppMapper.class);
         appService = new AppServiceImpl();
         ReflectionTestUtils.setField(appService, "baseMapper", appMapper);
