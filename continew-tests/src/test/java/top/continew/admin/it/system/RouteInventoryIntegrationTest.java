@@ -20,21 +20,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.MediaType;
-import org.springframework.web.bind.annotation.RequestMethod;
-import org.springframework.web.method.HandlerMethod;
-import org.springframework.web.servlet.mvc.condition.ParamsRequestCondition;
-import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import top.continew.admin.it.BaseIntegrationTest;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collection;
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * 业务路由清单快照测试。
@@ -61,76 +53,14 @@ class RouteInventoryIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void inventoryMatchesBaseline() throws IOException {
-        List<String> actual = collectInventory();
+        List<String> actual = RouteInventorySupport.collect(handlerMapping);
         Path actualFile = Path.of("target", "route-inventory-actual.txt");
         Files.createDirectories(actualFile.getParent());
         Files.write(actualFile, actual);
 
         List<String> expected = Files.readAllLines(Path.of(SNAPSHOT_PATH));
-        assertThat(actual).as("业务路由清单与基线不一致，实际结果见 %s", actualFile.toAbsolutePath())
-            .containsExactlyElementsOf(expected);
-    }
-
-    private List<String> collectInventory() {
-        return handlerMapping.getHandlerMethods()
-            .entrySet()
-            .stream()
-            .filter(
-                entry -> entry.getValue().getBeanType().getName().startsWith("top.continew.admin"))
-            .map(entry -> describe(entry.getKey(), entry.getValue()))
-            .sorted()
-            .toList();
-    }
-
-    private String describe(RequestMappingInfo info, HandlerMethod handler) {
-        String methods = info.getMethodsCondition()
-            .getMethods()
-            .stream()
-            .map(RequestMethod::name)
-            .sorted()
-            .collect(Collectors.joining(","));
-        String paths = info.getPatternValues()
-            .stream()
-            .sorted()
-            .collect(Collectors.joining("|"));
-        StringBuilder line = new StringBuilder();
-        line.append('[').append(methods).append("] ").append(paths);
-        appendParams(line, info.getParamsCondition());
-        appendExpressions(line, "headers", info.getHeadersCondition().getExpressions());
-        appendMediaTypes(line, "consumes", info.getConsumesCondition().getConsumableMediaTypes());
-        appendMediaTypes(line, "produces", info.getProducesCondition().getProducibleMediaTypes());
-        line.append(" -> ")
-            .append(handler.getBeanType().getSimpleName())
-            .append('#')
-            .append(handler.getMethod().getName());
-        return line.toString();
-    }
-
-    private void appendParams(StringBuilder line, ParamsRequestCondition condition) {
-        appendExpressions(line, "params", condition.getExpressions());
-    }
-
-    private void appendExpressions(StringBuilder line,
-        String name,
-        Collection<?> expressions) {
-        if (expressions.isEmpty()) {
-            return;
-        }
-        String value = expressions.stream()
-            .map(Object::toString)
-            .sorted()
-            .collect(Collectors.joining(","));
-        line.append(' ').append(name).append("=[").append(value).append(']');
-    }
-
-    private void appendMediaTypes(StringBuilder line, String name, Set<MediaType> mediaTypes) {
-        if (mediaTypes.isEmpty()) {
-            return;
-        }
-        String value = mediaTypes.stream()
-            .map(MediaType::toString)
-            .sorted()
-            .collect(Collectors.joining(","));
-        line.append(' ').append(name).append("=[").append(value).append(']');
+        assertThat(actual).as("业务路由清单应与基线一致且包含调度禁用兜底，实际结果见 %s", actualFile.toAbsolutePath())
+            .containsExactlyElementsOf(expected)
+            .anyMatch(line -> line.endsWith(" -> DefaultController#error"));
     }
 }

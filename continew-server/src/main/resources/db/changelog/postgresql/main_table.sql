@@ -924,6 +924,8 @@ WHERE ("resource_id" = 1 AND "field_key" IN ('createUser', 'createTime', 'update
    OR ("resource_id" = 2 AND "field_key" IN ('createUser', 'createTime', 'updateTime'));
 
 -- changeset charles7c:message-log-deleted-postgresql
+-- preconditions onFail:MARK_RAN
+-- precondition-sql-check expectedResult:0 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'sys_message_log' AND column_name = 'is_deleted'
 -- comment 消息日志增加个人删除状态（不删除共享消息本体）
 ALTER TABLE "sys_message_log"
     ADD COLUMN "is_deleted" boolean NOT NULL DEFAULT FALSE;

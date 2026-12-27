@@ -65,6 +65,12 @@
             <artifactId>testcontainers-mysql</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- PostgreSQL JDBC 驱动（仅测试期使用；PostgreSQL Liquibase 升级测试需要，运行期数据源仍使用 MySQL） -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
 
         <!-- REST Assured（L3 API 黑盒测试，对脚本起的独立实例发真实 HTTP；版本由根 POM 统一管理） -->
         <dependency>

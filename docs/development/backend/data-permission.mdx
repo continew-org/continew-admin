@@ -203,18 +203,20 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 - 路由快照回答「实际注册了哪些映射」，并锁定默认配置下的完整 Handler 集合。
 - 分类矩阵回答「每个入口属于哪类服务操作、受哪层控制、对应用哪个用例」，默认状态、调度禁用兜底、调度启用与内部调用分列登记。
 - `EntryClassificationMatrixTest` 断言默认与调度禁用入口恰好覆盖路由快照中的全部 Handler，且每个 Handler 只登记一次；调度启用的 10 个 Handler 与内部调用 `DeptUserPolicyLockTargetResolver#resolve` 单独断言。
-- `RouteInventoryEnabledPluginIntegrationTest` 用独立 Spring 上下文打开 `snail-job.enabled`，从真实 `RequestMappingHandlerMapping` 确认调度控制器注册、禁用兜底控制器不再注册。
+- `RouteInventoryEnabledPluginIntegrationTest` 用独立 Spring 上下文打开 `snail-job.enabled`，从真实 `RequestMappingHandlerMapping` 收集完整启用态路由与 `route-inventory-enabled.txt` 逐行比较，断言不含 `DefaultController#error`，并精确核对 `JobController`、`JobLogController` 的 10 个调度处理方法。
 
 新增 Handler 必须同时更新快照与矩阵，否则测试失败。
 
-带 `sign` 参数的请求由开放接口签名链路完成应用级认证，不存在登录用户上下文，数据权限处理器不套用角色数据范围；其可访问范围由签名校验与接口自身授权控制。该分支不能扩展到普通未登录请求：没有 `sign` 且没有登录态时，标注 `@DataScopeResource` 的查询仍按上表失败关闭。
+带 `sign` 参数的请求由开放接口签名链路完成应用级认证，不存在登录用户上下文，数据权限处理器不套用角色数据范围。`BaseController` 对带 `sign` 参数的请求跳过功能权限码校验，因此签名链路是这类入口的唯一防线；签名校验由开放接口拦截器负责，伪造、缺失或过期的签名均被拒绝。矩阵中 `APP-01` 到 `APP-04` 统一登记该例外。该分支不能扩展到普通未登录请求：没有 `sign` 且没有登录态时，标注 `@DataScopeResource` 的查询仍按上表失败关闭。
+
+`INTERNAL-01` 的 `DeptUserPolicyLockTargetResolver#resolve` 属于认证策略锁内部调用，按目标部门直查 `sys_user` 直属用户并受租户隔离约束，不套角色数据范围，避免操作者可见范围外的目标用户漏锁。`USER-02` 的批量删除 SQL 仍未进入 Starter 数据范围拦截，业务层在删除前用受保护的查询校验选择集后兜底，该框架缺口在矩阵中保持显式登记。`FILE-01` 按实际注解分别登记 `system:file:list`、`system:file:upload`、`system:file:check` 权限，`SMS-CONFIG-02` 的菜单 1216 虽声明 `system:smsConfig:export`，当前没有对应导出路由，矩阵按实际映射登记。
 
 ## 路由清单维护
 
 `continew-tests/src/test/resources/data-permission/route-inventory.txt` 是由真实 `RequestMappingHandlerMapping` 生成的路由快照，记录请求方法、路径、参数、请求头、`consumes`/`produces` 与处理方法，用于评审和文档核对，不参与运行时鉴权。
 
-- 快照运行于 dev 配置，调度插件默认关闭（`snail-job.enabled = false`），因此包含 `/schedule/**` 的兜底映射而不含调度任务接口。
-- 新增、删除或修改映射后，`RouteInventoryIntegrationTest` 会失败。确认路由变更符合预期后，用测试输出的 `continew-tests/target/route-inventory-actual.txt` 覆盖快照。
+- 快照运行于 dev 配置，调度插件默认关闭（`snail-job.enabled = false`），因此包含 `/schedule/job/**` 与 `/schedule/log/**` 的 `DefaultController#error` 兜底映射，测试同时断言该兜底映射存在；调度启用态另由 `route-inventory-enabled.txt` 锁定完整路由集合，包含 10 个调度处理方法且不含 `DefaultController#error`。
+- 新增、删除或修改映射后，`RouteInventoryIntegrationTest` 与 `RouteInventoryEnabledPluginIntegrationTest` 会失败。确认路由变更符合预期后，分别用测试输出的 `continew-tests/target/route-inventory-actual.txt` 与 `continew-tests/target/route-inventory-enabled-actual.txt` 覆盖对应快照。
 - 权限仍由 `@SaCheckPermission`、CRUD 接口权限码与开放接口签名链路控制，路由清单不替代权限配置。
 
 ## 字段访问策略
@@ -330,17 +332,24 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 | `OnlineUserControllerTest` / `OnlineUserServiceImplTest` | 在线列表租户过滤、强退自己/不存在/普通管理员跨租户拒绝且无撤销副作用、同租户与超级管理员跨租户成功撤销 |
 | `NoticeTenantBoundaryIntegrationTest` / `NoticePublishJobTest` | 公告新增/修改/发布对通知用户整批校验且无公告/消息/日志/推送副作用、`ALL` 拒绝非空名单、跨租户详情修改删除发布拒绝、定时发布按公告租户顺序执行与缺失租户跳过 |
 | `PackageMenuServiceImplAddResultTest` / `PackageServiceImplTest` / `PackageCreateRollbackIntegrationTest` | 套餐菜单 `null`、重复、不存在或被忽略时整批拒绝且无关联变更，套餐新增/修改验证失败事务回滚且无套餐或关联残留 |
-| `EntryClassificationMatrixTest` / `RouteInventoryEnabledPluginIntegrationTest` | 入口分类矩阵覆盖全部默认 Handler，调度启用/禁用状态与内部调用单独登记 |
-| `RouteInventoryIntegrationTest` | 路由快照与基线一致 |
+| `EntryClassificationMatrixTest` / `RouteInventoryEnabledPluginIntegrationTest` | 入口分类矩阵覆盖全部默认 Handler，调度禁用兜底与 10 个调度启用 Handler 单独登记；启用态完整路由与快照逐行一致且不含 `DefaultController#error` |
+| `RouteInventoryIntegrationTest` | 默认态路由快照与基线一致，且包含调度禁用兜底 `DefaultController#error` |
+| `FieldPolicyAndImportApiTest` | HTTP 层角色字段策略隐藏/只读元数据、列表与详情出口、隐藏写入与只读改值拒绝码、同角色合法更新对照、导入无权限拒绝模板与解析、授权后模板下载与解析成功及业务表无副作用 |
+| `SortParameterInjectionApiTest` | HTTP 层分页、列表、树、导出与自定义日志入口对 9 种恶意 `sort` 参数全部以业务码 400 拒绝且业务表与结构无副作用，合法排序返回正常结构 |
+| `PostgreSqlMigrationIntegrationTest` | PostgreSQL 17 真实容器执行完整 PostgreSQL 变更集与种子校验、消息日志旧结构升级与前置条件幂等、数据权限增量变更集重放幂等（运行期数据源仍为 MySQL） |
 | `BaseControllerPreHandleTest` / `SaExtensionInterceptorTest` | 权限码生成、sign 参数与字典入口跳过、异常与正常完成后的上下文清理 |
 
 带 `sign` 参数只表示请求交给开放接口签名链路处理，本层跳过权限码校验不等于认证通过；签名校验由开放接口拦截器负责。签名通过后数据权限处理器不套登录用户范围，`DataPermissionBoundaryApiTest` 断言合法签名请求成功、未签名请求返回 401、带 `sign` 但签名错误的请求被拒绝，并对照普通用户查询验证拒绝请求没有写入副作用。
 
 ## 数据库升级验证
 
-`data-permission-encrypted-field-mysql` 与 `data-permission-field-writable-mysql` 均为增量变更集，不修改已合并的建表或初始化数据变更集。`writable` 变更集新增字段可写标记并把用户、部门的系统维护字段置为不可写，MySQL 与 PostgreSQL 两套 SQL 同步提供；PostgreSQL 侧已做静态核对，尚未在真实 PostgreSQL 实例执行。已在 MySQL 8.4.13 测试库上验证旧结构升级：删除 `sys_data_resource_field.encrypted` 列并移除该变更集的 `DATABASECHANGELOG` 记录后启动应用，Liquibase 仅重放该增量变更集，列被重新添加，`phone`、`email` 的 `encrypted` 置为 1、`operators` 收敛为 `EQ,NE,IN,NOT_IN`。
+`data-permission-encrypted-field-mysql`、`data-permission-field-writable-mysql` 及对应的 PostgreSQL 变更集均为增量变更集，不修改已合并的建表或初始化数据变更集。`writable` 变更集新增字段可写标记并把用户、部门的系统维护字段置为不可写，MySQL 与 PostgreSQL 两套 SQL 同步提供。MySQL 8.4.13 测试库已验证旧结构升级：删除 `sys_data_resource_field.encrypted` 列并移除该变更集的 `DATABASECHANGELOG` 记录后启动应用，Liquibase 仅重放该增量变更集，列被重新添加，`phone`、`email` 的 `encrypted` 置为 1、`operators` 收敛为 `EQ,NE,IN,NOT_IN`。
 
-`message-log-deleted-mysql` 与 `message-log-deleted-postgresql` 为消息个人删除状态的增量变更集，在 `sys_message_log.read_time` 后增加 `is_deleted`（MySQL `tinyint(1) NOT NULL DEFAULT 0`，PostgreSQL `boolean NOT NULL DEFAULT FALSE`），不修改已发布建表与历史变更集。`MessageLogMigrationIntegrationTest` 在 MySQL 8.4.13 临时库验证：先执行当前完整 changelog，再移除 `is_deleted` 列与对应 `DATABASECHANGELOG` 记录并保留旧格式消息日志行（近期发布版与 `#369` 前该表结构相同），再次执行 Liquibase 只补登该增量变更集，旧行读取时间保留且 `is_deleted` 默认为 0，实际 `MD5SUM` 与当前变更一致；已执行当前变更的库再次升级不重放且校验和不变。PostgreSQL SQL 已同步提供并做静态核对，尚未在真实 PostgreSQL 实例执行，发布前需在 PG 环境补跑同一升级路径。
+`message-log-deleted-mysql` 与 `message-log-deleted-postgresql` 是消息个人删除状态的增量变更集，在 `sys_message_log.read_time` 后增加 `is_deleted`（MySQL `tinyint(1) NOT NULL DEFAULT 0`，PostgreSQL `boolean NOT NULL DEFAULT FALSE`），不修改已发布建表与历史变更集。`MessageLogMigrationIntegrationTest` 在 MySQL 8.4.13 临时库验证：先执行当前完整 changelog，再移除 `is_deleted` 列与对应 `DATABASECHANGELOG` 记录并保留旧格式消息日志行（近期发布版与 `#369` 前该表结构相同），再次执行 Liquibase 只补登该增量变更集，旧行读取时间保留且 `is_deleted` 默认为 0，实际 `MD5SUM` 与当前变更一致；已执行当前变更的库再次升级不重放且校验和不变。
+
+`PostgreSqlMigrationIntegrationTest` 在 Testcontainers 拉起的 PostgreSQL 17（`postgres:17-alpine`）临时库执行真实升级验证。测试期清单 `db/changelog/db.changelog-master-postgresql.yaml` 仅镜像生产 `db.changelog-master.yaml` 中保持注释的 PostgreSQL includes，测试断言两者变更集顺序一致；生产配置继续使用 MySQL 数据源，PostgreSQL 变更集保持注释未启用，JDBC 驱动仅为 `continew-tests` 的测试期依赖。验证覆盖三项路径：全量执行 30 个 PostgreSQL 变更集并核对资源、字段加密标记与运算符、系统维护字段不可写、菜单权限及消息日志列类型等种子；模拟旧消息日志结构升级并核对旧行保留、校验和一致与重复执行幂等；重放 `data-permission-encrypted-field-postgresql`、`data-permission-dept-resource-postgresql` 与 `data-permission-field-writable-postgresql` 并核对结构、种子与校验和恢复。
+
+`message-log-deleted-postgresql` 与 MySQL 口径一致增加列存在性前置条件（`onFail:MARK_RAN` 与 `information_schema.columns` 查询）。当 DDL 已执行但 `DATABASECHANGELOG` 记录丢失时，重复执行不再因重复 `ADD COLUMN` 失败而停滞，前置条件跳过写入且不重建列，已有 `is_deleted` 数据保持原值；该变更集属于尚未随正式版发布的 5.0.0，已发布历史变更集未作修改。
 
 **回滚语义**：`is_deleted` 是 5.0.0 新增状态，最低兼容版本为 5.0.0。新版本不再物理删除共享消息与日志行，因此回滚到 5.0.0 之前版本时旧代码不认识该字段，个人已删除消息会重新显示、个人删除能力不可用；不要伪造历史全局删除记录。需要保留个人删除能力的部署不得回滚到 5.0.0 之前。
 
