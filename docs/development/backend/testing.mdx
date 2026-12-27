@@ -14,7 +14,7 @@ ContiNew Admin 的自动化测试分四层，每层验证目标不同、对环�
 | L3 | API 黑盒测试 | 认证、权限、租户隔离、接口契约、缓存失效 | 否，对独立实例发真实 HTTP | 脚本起停的独立实例（MySQL、Redis、应用） |
 | L4 | E2E 测试 | 关键用户路径 | 否 | 浏览器与前后端服务 |
 
-L1 在本机毫秒级完成，是日常迭代的主力反馈。L2 经 Testcontainers 拉起真实 MySQL 8.4.13 与 Redis 7.2.17 容器（`BaseIntegrationTest`），验证 SQL、事务与缓存行为，CI 中真实执行。L3 对脚本起的独立实例发真实 HTTP 请求，验证整条链路对外暴露的行为，覆盖 L2 内部视角看不到的认证、租户与缓存失效问题。L4（Playwright）在前端并入本仓库后启动，当前未实施。
+L1 在本机毫秒级完成，是日常迭代的主力反馈。L2 经 Testcontainers 拉起真实 MySQL 8.4.13 与 Redis 7.2.17 容器（`BaseIntegrationTest`），验证 SQL、事务与缓存行为，CI 中真实执行；数据库迁移用例另行拉起 PostgreSQL 17（`postgres:17-alpine`）临时容器验证 PostgreSQL 变更集，不影响运行期 MySQL 数据源。L3 对脚本起的独立实例发真实 HTTP 请求，验证整条链路对外暴露的行为，覆盖 L2 内部视角看不到的认证、租户与缓存失效问题。L4（Playwright）在前端并入本仓库后启动，当前未实施。
 
 ## 分层判定
 
@@ -120,9 +120,11 @@ L1 放在对应模块的 `src/test` 下（continew-common、continew-system、co
 
 L2 放在 `continew-tests/src/test/java/top/continew/admin/it/` 包下，继承 `BaseIntegrationTest`。基类以 singleton 模式管理 MySQL 与 Redis 容器（跨测试类复用同一实例，Liquibase 建表与上下文启动成本只支付一次），并已注入容器连接信息，子类只需注入 Service 编写断言。现有示例为 `it/cache/CacheIntegrationTest`、`it/system/SystemServiceIntegrationTest`、`it/system/SessionRefreshTaskIntegrationTest`、`it/tenant/TenantIsolationIntegrationTest`。L2 聚焦 L3 黑盒覆盖不到的内部行为（事务回滚、唯一约束、软删除、数据权限），避免与 L3 重复验证同一面。
 
+`it/system/PostgreSqlMigrationIntegrationTest` 不继承 `BaseIntegrationTest`，而是用 `@Testcontainers` 管理独立的 PostgreSQL 17 通用容器并在每个用例中创建、删除临时库。它在测试期清单 `db/changelog/db.changelog-master-postgresql.yaml` 中执行生产 `db.changelog-master.yaml` 注释区的同序 PostgreSQL 变更集，覆盖全量建库与种子数据、旧消息日志结构与数据权限增量变更集的升级重放及前置条件幂等；测试断言测试清单与生产注释区一致，生产运行期数据源与 Liquibase 配置保持 MySQL。`continew-tests/pom.xml` 中的 PostgreSQL JDBC 驱动为测试期依赖，不作为运行期依赖。
+
 ### 新增一个 L3 用例
 
-L3 放在 `continew-tests/src/test/java/top/continew/admin/api/` 包下，类上标注 `@Tag("api")` 并继承 `ApiTestSupport`，现有套件见该目录（如 `AuthApiTest`、`CoreReadApiTest`、`TenantApiTest`、`CacheEvictApiTest` 与跨实例撤权的 `TwoInstanceRevocationApiTest`）。执行方式为 `up.sh` 起环境后运行 `api-smoke.sh`，或直接执行 `-Papi-test` 命令指向目标实例。跨实例用例在两台实例上分别持有连接并交替发请求，确保不依赖单实例一级缓存；用例会比较规范化后的地址（统一 scheme/host 大小写、把 `localhost`/`127.0.0.1`/`::1` 归并为 `127.0.0.1`、省略默认端口并去除尾部斜杠），并通过访问根路径读取响应头 `X-Instance-Id` 验证两个地址确实指向不同应用实例。应用配置 `instance-header.enabled` 默认 `false`，普通环境不返回该响应头；测试环境 `docker/docker-compose-test.yml` 通过 `INSTANCE_HEADER_ENABLED: "true"` 开启，由 `InstanceHeaderFilter` 为成功与错误响应统一写入 `X-Instance-Id`。`api-smoke.sh` 对脚本管理的本地实例先校验成对应用容器、MySQL/Redis 状态与端口映射，再自动注入 `API_BASE_URL` 与 `API_BASE_URL_2` 并以系统属性显式传给测试 JVM；外部目标须显式提供 `API_BASE_URL_2`，两个地址不能相同，系统属性与环境变量地址不一致时测试基类直接拒绝执行。
+L3 放在 `continew-tests/src/test/java/top/continew/admin/api/` 包下，类上标注 `@Tag("api")` 并继承 `ApiTestSupport`，现有套件见该目录（如 `AuthApiTest`、`CoreReadApiTest`、`TenantApiTest`、`CacheEvictApiTest`、`SortParameterInjectionApiTest`、`FieldPolicyAndImportApiTest` 与跨实例撤权的 `TwoInstanceRevocationApiTest`）。执行方式为 `up.sh` 起环境后运行 `api-smoke.sh`，或直接执行 `-Papi-test` 命令指向目标实例。跨实例用例在两台实例上分别持有连接并交替发请求，确保不依赖单实例一级缓存；用例会比较规范化后的地址（统一 scheme/host 大小写、把 `localhost`/`127.0.0.1`/`::1` 归并为 `127.0.0.1`、省略默认端口并去除尾部斜杠），并通过访问根路径读取响应头 `X-Instance-Id` 验证两个地址确实指向不同应用实例。应用配置 `instance-header.enabled` 默认 `false`，普通环境不返回该响应头；测试环境 `docker/docker-compose-test.yml` 通过 `INSTANCE_HEADER_ENABLED: "true"` 开启，由 `InstanceHeaderFilter` 为成功与错误响应统一写入 `X-Instance-Id`。`api-smoke.sh` 对脚本管理的本地实例先校验成对应用容器、MySQL/Redis 状态与端口映射，再自动注入 `API_BASE_URL` 与 `API_BASE_URL_2` 并以系统属性显式传给测试 JVM；外部目标须显式提供 `API_BASE_URL_2`，两个地址不能相同，系统属性与环境变量地址不一致时测试基类直接拒绝执行。
 
 L3 用例应验证对外契约而非内部实现，每个端点至少带一条结构断言（如分页端点断言 `data.list` 为数组）。缓存相关断言默认走 `awaitConsistency()`；跨实例撤权用例验证旧令牌撤权后首个请求的确定性边界时直接断言，不轮询，也不先向第一实例热身。
 
