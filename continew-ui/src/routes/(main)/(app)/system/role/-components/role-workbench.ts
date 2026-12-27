@@ -98,16 +98,28 @@ export function toDataPermissionFormValues(record: RoleDataPermissionResp | unde
   }
 }
 
+const fieldIndexCache = new WeakMap<readonly DataResourceResp[], ReadonlyMap<number, DataResourceFieldResp>>()
+
+function getFieldIndex(resources: readonly DataResourceResp[]): ReadonlyMap<number, DataResourceFieldResp> {
+  let index = fieldIndexCache.get(resources)
+  if (!index) {
+    const fields = new Map<number, DataResourceFieldResp>()
+    for (const resource of resources) {
+      for (const field of resource.fields) {
+        fields.set(field.id, field)
+      }
+    }
+    index = fields
+    fieldIndexCache.set(resources, index)
+  }
+  return index
+}
+
 export function normalizeDataPermissionFormValues(
   values: DataPermissionFormValues,
   resources: readonly DataResourceResp[]
 ): DataPermissionFormValues {
-  const fields = new Map<number, DataResourceFieldResp>()
-  for (const resource of resources) {
-    for (const field of resource.fields) {
-      fields.set(field.id, field)
-    }
-  }
+  const fields = getFieldIndex(resources)
 
   const fieldAccess: Record<number, DataFieldAccess> = {}
   for (const field of fields.values()) {
@@ -177,38 +189,31 @@ function sortedStrings(values: readonly string[]): string {
   return [...values].sort().join(',')
 }
 
-function nonDefaultFieldAccess(
+function comparableFieldAccess(
+  id: number,
   access: Readonly<Record<number, DataFieldAccess>>,
+  fields?: ReadonlyMap<number, DataResourceFieldResp>
+): DataFieldAccess {
+  const field = fields?.get(id)
+  if (field) return resolveFieldAccess(field, access)
+
+  const raw = access[id]
+  return raw === undefined || raw === 1 ? 1 : raw
+}
+
+function hasSameFieldAccess(
+  current: Readonly<Record<number, DataFieldAccess>>,
+  baseline: Readonly<Record<number, DataFieldAccess>>,
   resources?: readonly DataResourceResp[]
-): string {
-  if (!resources) {
-    return Object.entries(access)
-      .filter(([, value]) => value !== 1)
-      .sort(([left], [right]) => Number(left) - Number(right))
-      .map(([id, value]) => `${id}:${value}`)
-      .join(',')
+): boolean {
+  if (current === baseline) return true
+
+  const fields = resources ? getFieldIndex(resources) : undefined
+  const ids = new Set<number>([...Object.keys(current).map(Number), ...Object.keys(baseline).map(Number)])
+  for (const id of ids) {
+    if (comparableFieldAccess(id, current, fields) !== comparableFieldAccess(id, baseline, fields)) return false
   }
-
-  const fields = new Map<number, DataResourceFieldResp>()
-  for (const resource of resources) {
-    for (const field of resource.fields) {
-      fields.set(field.id, field)
-    }
-  }
-
-  const ids = [...new Set([...Object.keys(access).map(Number), ...fields.keys()])].sort((a, b) => a - b)
-  return ids
-    .flatMap(id => {
-      const field = fields.get(id)
-      if (field) {
-        const resolved = resolveFieldAccess(field, access)
-        return resolved === defaultFieldAccess(field) ? [] : [`${id}:${resolved}`]
-      }
-
-      const raw = access[id]
-      return raw === undefined || raw === 1 ? [] : [`${id}:${raw}`]
-    })
-    .join(',')
+  return true
 }
 
 /** Counts differing sections; the save bar shows the count without listing every field. */
@@ -224,12 +229,36 @@ export function countDataPermissionChanges(
     if (current.deptCheckStrictly !== baseline.deptCheckStrictly) count += 1
   }
   if (sortedNumbers(current.ruleIds) !== sortedNumbers(baseline.ruleIds)) count += 1
-  if (
-    nonDefaultFieldAccess(current.fieldAccess, resources) !== nonDefaultFieldAccess(baseline.fieldAccess, resources)
-  ) {
+  if (!hasSameFieldAccess(current.fieldAccess, baseline.fieldAccess, resources)) {
     count += 1
   }
   return count
+}
+
+/** Mirrors the server read model after a successful save, before the refetch settles. */
+export function mergeSavedDataPermission(
+  current: RoleDataPermissionResp,
+  payload: RoleDataPermissionUpdateReq
+): RoleDataPermissionResp {
+  const resources = current.resources
+  const values = toDataPermissionFormValuesFromPayload(payload, resources)
+  const fields = [...getFieldIndex(resources).values()].map(field => ({
+    resourceFieldId: field.id,
+    fieldKey: field.fieldKey,
+    fieldName: field.fieldName,
+    writable: field.writable,
+    maskType: field.maskType,
+    access: resolveFieldAccess(field, values.fieldAccess)
+  }))
+
+  return {
+    ...current,
+    dataScope: values.dataScope,
+    deptIds: values.deptIds,
+    deptCheckStrictly: values.deptCheckStrictly,
+    ruleIds: values.ruleIds,
+    fields
+  }
 }
 
 export function toCheckableDeptNodes(nodes: readonly DeptResp[]): CheckableTreeNode[] {

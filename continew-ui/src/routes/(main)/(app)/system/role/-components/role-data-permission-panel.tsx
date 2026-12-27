@@ -25,6 +25,7 @@ import {
   type DataFieldAccess,
   getRoleDataPermission,
   getRoleDeptTree,
+  type RoleDataPermissionResp,
   roleKeys,
   type RoleResp,
   updateRoleDataPermission
@@ -41,6 +42,7 @@ import {
   type DataPermissionFormValues,
   groupDataPermissionResources,
   hasMissingCustomScopeDept,
+  mergeSavedDataPermission,
   resolveFieldAccess,
   toCheckableDeptNodes,
   toDataPermissionFormValues,
@@ -64,6 +66,8 @@ const EMPTY_FORM_VALUES: DataPermissionFormValues = {
 
 const EMPTY_RESOURCES: DataResourceResp[] = []
 const EMPTY_RULES: DataRuleResp[] = []
+
+const pendingRefreshRoles = new Set<string>()
 
 function toggleId(set: ReadonlySet<number>, id: number): ReadonlySet<number> {
   const next = new Set(set)
@@ -95,7 +99,7 @@ export function RoleDataPermissionPanel({
   const [collapsedGroups, setCollapsedGroups] = React.useState<ReadonlySet<number>>(() => new Set())
   const [isSaving, setIsSaving] = React.useState(false)
   const [isRefreshing, setIsRefreshing] = React.useState(false)
-  const [refreshPending, setRefreshPending] = React.useState(false)
+  const [refreshPending, setRefreshPending] = React.useState(() => pendingRefreshRoles.has(String(role.id)))
 
   const seededRoleRef = React.useRef<string | null>(null)
   const baselineRef = React.useRef(baseline)
@@ -105,8 +109,6 @@ export function RoleDataPermissionPanel({
   const mountedRef = React.useRef(true)
   const activeRoleIdRef = React.useRef(String(role.id))
   activeRoleIdRef.current = String(role.id)
-  const discardVersionRef = React.useRef(discardVersion)
-  discardVersionRef.current = discardVersion
   const saveRequestRef = React.useRef(0)
 
   React.useEffect(() => {
@@ -134,6 +136,7 @@ export function RoleDataPermissionPanel({
 
     seededRoleRef.current = roleId
     const next = toDataPermissionFormValues(query.data)
+    baselineRef.current = next
     setValues(next)
     setBaseline(next)
   }, [query.data, role.id])
@@ -202,15 +205,21 @@ export function RoleDataPermissionPanel({
     }))
   }
 
-  const isCurrentRequest = (roleId: string, discardAtStart: number, requestId: number) =>
-    mountedRef.current &&
-    saveRequestRef.current === requestId &&
-    activeRoleIdRef.current === roleId &&
-    discardVersionRef.current === discardAtStart
+  const isCurrentRequest = (roleId: string, requestId: number) =>
+    mountedRef.current && saveRequestRef.current === requestId && activeRoleIdRef.current === roleId
+
+  const applySavedValues = (roleId: string, next: DataPermissionFormValues, refreshFailed: boolean) => {
+    baselineRef.current = next
+    setValues(next)
+    setBaseline(next)
+    if (refreshFailed) pendingRefreshRoles.add(roleId)
+    else pendingRefreshRoles.delete(roleId)
+    setRefreshPending(refreshFailed)
+  }
 
   const fetchServerValues = async () => {
     try {
-      const result = await query.refetch()
+      const result = await query.refetch({ cancelRefetch: false })
       if (result.isError || !result.data) return null
       return toDataPermissionFormValues(result.data)
     } catch {
@@ -222,28 +231,26 @@ export function RoleDataPermissionPanel({
     if (!canSave) return
 
     const roleId = String(role.id)
-    const discardAtStart = discardVersionRef.current
     const requestId = ++saveRequestRef.current
     const payload = buildDataPermissionPayload(values, resources)
     setIsSaving(true)
     try {
       await updateRoleDataPermission(roleId, payload)
+      const cached = queryClient.getQueryData<RoleDataPermissionResp>(roleKeys.dataPermission(roleId)) ?? query.data
+      if (cached) {
+        queryClient.setQueryData(roleKeys.dataPermission(roleId), mergeSavedDataPermission(cached, payload))
+      }
       void queryClient.invalidateQueries({ queryKey: roleKeys.all })
       void queryClient.invalidateQueries({ queryKey: userKeys.fieldPermissions() })
-      if (!isCurrentRequest(roleId, discardAtStart, requestId)) return
+      if (!isCurrentRequest(roleId, requestId)) return
 
       const refreshed = await fetchServerValues()
-      if (!isCurrentRequest(roleId, discardAtStart, requestId)) return
+      if (!isCurrentRequest(roleId, requestId)) return
 
       if (refreshed) {
-        setValues(refreshed)
-        setBaseline(refreshed)
-        setRefreshPending(false)
+        applySavedValues(roleId, refreshed, false)
       } else {
-        const fallback = toDataPermissionFormValuesFromPayload(payload, resources)
-        setValues(fallback)
-        setBaseline(fallback)
-        setRefreshPending(true)
+        applySavedValues(roleId, toDataPermissionFormValuesFromPayload(payload, resources), true)
       }
       toast.add({ title: t('role.dataSaved'), type: 'success' })
     } catch {
@@ -259,17 +266,14 @@ export function RoleDataPermissionPanel({
     if (isSaving || isRefreshing) return
 
     const roleId = String(role.id)
-    const discardAtStart = discardVersionRef.current
     const requestId = ++saveRequestRef.current
     setIsRefreshing(true)
     try {
       const refreshed = await fetchServerValues()
-      if (!isCurrentRequest(roleId, discardAtStart, requestId)) return
+      if (!isCurrentRequest(roleId, requestId)) return
 
       if (refreshed) {
-        setValues(refreshed)
-        setBaseline(refreshed)
-        setRefreshPending(false)
+        applySavedValues(roleId, refreshed, false)
         toast.add({ title: t('role.dataRefreshed'), type: 'success' })
       } else {
         toast.add({ title: t('role.dataRefreshFailed'), type: 'warning' })
@@ -656,7 +660,7 @@ export function RoleDataPermissionPanel({
             variant="outline"
             size="sm"
             disabled={readOnly || dirtyCount === 0 || locking}
-            onClick={() => setValues(baseline)}
+            onClick={() => setValues(baselineRef.current)}
           >
             <RotateCcw />
             {t('role.discardChanges')}

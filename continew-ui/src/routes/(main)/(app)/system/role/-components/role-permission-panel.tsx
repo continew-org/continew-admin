@@ -260,16 +260,19 @@ export function RolePermissionPanel({ role, discardVersion, canUpdate, onDirtyCh
     if (!canSave) return
 
     const submittedMenuIds = resolveRolePermissionMenuIds(permTree.data ?? [], selectedMenuIds, menuCheckStrictly)
+    const submittedCheckStrictly = menuCheckStrictly
     setIsSaving(true)
     try {
       await updateRolePermission(role.id, {
         roleId: role.id,
         menuIds: submittedMenuIds,
-        menuCheckStrictly
+        menuCheckStrictly: submittedCheckStrictly
       })
 
-      const next: PermissionBaseline = { menuIds: submittedMenuIds, menuCheckStrictly }
-      setSelectedMenuIds(submittedMenuIds)
+      const next: PermissionBaseline = { menuIds: submittedMenuIds, menuCheckStrictly: submittedCheckStrictly }
+      baselineRef.current = next
+      setSelectedMenuIds(next.menuIds)
+      setMenuCheckStrictly(next.menuCheckStrictly)
       setBaseline(next)
       toast.add({ title: t('role.permissionSavedToast'), type: 'success' })
       void queryClient.invalidateQueries({ queryKey: roleKeys.all })

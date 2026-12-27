@@ -110,6 +110,25 @@ class MenuServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void shouldReadBatchAncestorChainsWithoutTenantInterceptorRewrite() {
+        Long parentA = insertProbeMenu("批量父目录", "ItBatchAncestorParentA" + System.nanoTime(), 0L,
+            MenuTypeEnum.DIR);
+        Long childA = insertProbeMenu("批量后代菜单", "ItBatchAncestorChildA" + System.nanoTime(),
+            parentA, MenuTypeEnum.MENU);
+        Long parentB = insertProbeMenu("批量兄弟目录", "ItBatchAncestorParentB" + System.nanoTime(),
+            0L, MenuTypeEnum.DIR);
+        Long childB = insertProbeMenu("批量兄弟菜单", "ItBatchAncestorChildB" + System.nanoTime(),
+            parentB, MenuTypeEnum.MENU);
+
+        List<MenuDO> ancestors = menuMapper.selectAncestorsByIds(List.of(childA, childB));
+
+        assertThat(ancestors).extracting(MenuDO::getId)
+            .containsExactlyInAnyOrder(childA, parentA, childB, parentB);
+        assertThat(ancestors).extracting(MenuDO::getTitle)
+            .allMatch(title -> title.startsWith(PROBE_MENU_TITLE_PREFIX));
+    }
+
+    @Test
     void deleteShouldCascadeChildrenAndEvictCache() {
         Long parentId =
             insertProbeMenu("父目录", "ItCascadeParent" + System.nanoTime(), 0L, MenuTypeEnum.DIR);

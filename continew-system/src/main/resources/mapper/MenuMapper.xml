@@ -55,4 +55,24 @@
         FROM menu_ancestor
         ORDER BY depth
     </select>
+
+    <select id="selectAncestorsByIds"
+            resultType="top.continew.admin.system.model.entity.MenuDO">
+        WITH RECURSIVE menu_ancestor (id, parent_id, depth) AS (
+            SELECT id, parent_id, 0
+            FROM sys_menu
+            WHERE id IN
+            <foreach collection="menuIds" item="item" open="(" separator="," close=")">#{item}</foreach>
+              AND deleted = 0
+            UNION ALL
+            SELECT m.id, m.parent_id, a.depth + 1
+            FROM sys_menu AS m
+            INNER JOIN menu_ancestor AS a ON m.id = a.parent_id
+            WHERE m.deleted = 0 AND a.depth &lt; 100
+        )
+        SELECT t1.*
+        FROM sys_menu AS t1
+        INNER JOIN (SELECT DISTINCT id FROM menu_ancestor) AS a ON a.id = t1.id
+        WHERE t1.deleted = 0
+    </select>
 </mapper>

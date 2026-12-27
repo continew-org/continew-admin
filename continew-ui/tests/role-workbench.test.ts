@@ -12,6 +12,7 @@ import {
   filterRoles,
   groupDataPermissionResources,
   hasMissingCustomScopeDept,
+  mergeSavedDataPermission,
   normalizeRoleTab,
   pickFallbackRoleId,
   resolveFieldAccess,
@@ -184,6 +185,83 @@ describe('buildDataPermissionPayload', () => {
     expect(buildDataPermissionPayload({ ...baseValues, fieldAccess: { 2: 4 } }, withSystemField).fields).toEqual([
       { resourceFieldId: 2, access: 4 }
     ])
+  })
+})
+
+describe('mergeSavedDataPermission', () => {
+  const resources = [
+    resource(10, '用户', [
+      field(1, 'name', '姓名'),
+      field(2, 'phone', '手机号'),
+      field(8, 'createTime', '创建时间', { writable: false })
+    ])
+  ]
+  const rules = [rule(100, 10, '仅本人'), rule(200, 10, '本部门数据')]
+  const current = {
+    dataScope: 1 as const,
+    deptIds: ['9'],
+    deptCheckStrictly: false,
+    resources,
+    rules,
+    ruleIds: [100],
+    fields: [
+      {
+        resourceFieldId: 1,
+        fieldKey: 'name',
+        fieldName: '姓名',
+        writable: true,
+        maskType: 'NONE',
+        access: 4 as const
+      }
+    ]
+  }
+
+  it('rebuilds fields from resources and keeps resources and rules untouched', () => {
+    const merged = mergeSavedDataPermission(current, {
+      dataScope: 5,
+      deptIds: ['3', '3', '1'],
+      deptCheckStrictly: true,
+      ruleIds: [200, 200, 100],
+      fields: [
+        { resourceFieldId: 2, access: 3 },
+        { resourceFieldId: 8, access: 1 }
+      ]
+    })
+
+    expect(merged.resources).toBe(resources)
+    expect(merged.rules).toBe(rules)
+    expect(merged.dataScope).toBe(5)
+    expect(merged.deptIds).toEqual(['3', '1'])
+    expect(merged.deptCheckStrictly).toBe(true)
+    expect(merged.ruleIds).toEqual([200, 100])
+    expect(merged.fields).toEqual([
+      { resourceFieldId: 1, fieldKey: 'name', fieldName: '姓名', writable: true, maskType: 'NONE', access: 1 },
+      { resourceFieldId: 2, fieldKey: 'phone', fieldName: '手机号', writable: true, maskType: 'NONE', access: 3 },
+      {
+        resourceFieldId: 8,
+        fieldKey: 'createTime',
+        fieldName: '创建时间',
+        writable: false,
+        maskType: 'NONE',
+        access: 2
+      }
+    ])
+  })
+
+  it('clears department input when the saved scope is not custom', () => {
+    const merged = mergeSavedDataPermission(current, {
+      dataScope: 2,
+      deptIds: ['3'],
+      deptCheckStrictly: true,
+      ruleIds: [],
+      fields: []
+    })
+
+    expect(merged.deptIds).toEqual([])
+    expect(merged.deptCheckStrictly).toBe(false)
+    expect(merged.fields.every(item => item.access === 1 || (item.resourceFieldId === 8 && item.access === 2))).toBe(
+      true
+    )
   })
 })
 

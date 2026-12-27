@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 
 import { getLocale, type Locale } from '@/lib/i18n/locale'
+import { MENU_TYPE } from '@/lib/api/menu'
 import type { RouteResp } from '@/lib/api/types'
 
 import { resolveMenuIcon } from './menu-icons'
@@ -44,10 +45,6 @@ export interface MenuRoot {
   items: MenuItem[]
 }
 
-/** Backend menu type: 1 directory, 2 menu, 3 button. */
-const TYPE_MENU = 2
-const TYPE_BUTTON = 3
-
 /** The backend stores paths with an optional query string, for example `?tab=site`. */
 export function toPathname(path: string | null | undefined) {
   if (!path) return ''
@@ -57,7 +54,7 @@ export function toPathname(path: string | null | undefined) {
 
 /** Buttons carry a permission code instead of a page, and hidden nodes are details. */
 function isVisible(node: RouteResp) {
-  return node.type !== TYPE_BUTTON && !node.isHidden
+  return node.type !== MENU_TYPE.BUTTON && !node.isHidden
 }
 
 /**
@@ -65,7 +62,7 @@ function isVisible(node: RouteResp) {
  * while navigation-only ancestors act as groups regardless of their backend type.
  */
 function isGroupNode(node: RouteResp) {
-  return Boolean(node.children?.length) && (node.type !== TYPE_MENU || Boolean(node.navigationOnly))
+  return Boolean(node.children?.length) && (node.type !== MENU_TYPE.MENU || Boolean(node.navigationOnly))
 }
 
 function toMenuItem(node: RouteResp): MenuItem {
@@ -84,7 +81,6 @@ function toMenuSubItems(nodes: readonly RouteResp[]): MenuItem[] {
     if (isGroupNode(node)) {
       const subItems = toMenuSubItems(node.children ?? [])
       if (subItems.length > 0) return subItems
-      if (node.navigationOnly) return []
     }
 
     if (node.navigationOnly) return []
@@ -128,7 +124,6 @@ export function toMenuGroups(nodes: readonly RouteResp[], locale = getLocale()):
       if (isGroupNode(child)) {
         const subItems = toMenuSubItems(child.children ?? [])
         if (subItems.length > 0) return [{ ...toMenuItem(child), subItems }]
-        if (child.navigationOnly) return []
       }
 
       if (child.navigationOnly) return []

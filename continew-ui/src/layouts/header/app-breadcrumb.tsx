@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/breadcrumb'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useMenuRoutes } from '@/hooks/use-menu'
+import { MENU_TYPE } from '@/lib/api/menu'
 import { useI18n } from '@/lib/i18n'
 import { findMenuTrail, toPathname } from '@/navigation/menu'
 import { resolveMenuIcon } from '@/navigation/menu-icons'
@@ -52,14 +53,11 @@ export function useBreadcrumbTrail(): BreadcrumbItemData[] {
     if (menuTrail.length > 0) {
       const trailItems: BreadcrumbItemData[] = menuTrail.map((node, index) => {
         const isLast = index === menuTrail.length - 1
-        const url =
-          isLast || node.navigationOnly
-            ? undefined
-            : node.redirect
-              ? toPathname(node.redirect)
-              : node.type === 2
-                ? toPathname(node.path)
-                : undefined
+        let url: string | undefined
+        if (!isLast && !node.navigationOnly) {
+          if (node.redirect) url = toPathname(node.redirect)
+          else if (node.type === MENU_TYPE.MENU) url = toPathname(node.path)
+        }
 
         return {
           id: `menu-${node.id}`,

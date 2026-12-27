@@ -69,4 +69,15 @@ public interface MenuMapper extends BaseMapper<MenuDO> {
     @InterceptorIgnore(tenantLine = "true", dataPermission = "true", blockAttack = "true",
         illegalSql = "true")
     List<MenuDO> selectAncestorsById(@Param("menuId") Long menuId);
+
+    /**
+     * 批量查询菜单及其上级菜单链
+     *
+     * @param menuIds 菜单 ID 集合
+     * @return 包含输入菜单及其全部祖先的菜单列表
+     * @since 5.0.0
+     */
+    @InterceptorIgnore(tenantLine = "true", dataPermission = "true", blockAttack = "true",
+        illegalSql = "true")
+    List<MenuDO> selectAncestorsByIds(@Param("menuIds") Collection<Long> menuIds);
 }

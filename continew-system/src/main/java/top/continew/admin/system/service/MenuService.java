@@ -79,4 +79,13 @@ public interface MenuService
      * @since 5.0.0
      */
     List<Long> listCurrentTenantMenuIds();
+
+    /**
+     * 批量查询菜单及其全部祖先菜单
+     *
+     * @param menuIds 菜单 ID 集合
+     * @return 包含输入菜单及其祖先的菜单列表
+     * @since 5.0.0
+     */
+    List<MenuDO> listAncestors(Collection<Long> menuIds);
 }
