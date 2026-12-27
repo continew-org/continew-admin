@@ -263,6 +263,14 @@ public class MenuServiceImpl
         return CollUtils.mapToList(baseMapper.selectListByRoleId(roleId), MenuDO::getId);
     }
 
+    @Override
+    public List<MenuDO> listAncestors(Collection<Long> menuIds) {
+        if (CollUtil.isEmpty(menuIds)) {
+            return Collections.emptyList();
+        }
+        return baseMapper.selectAncestorsByIds(menuIds);
+    }
+
     private void scheduleMenuPermissionRefresh(Long menuId) {
         List<Runnable> refreshActions = new ArrayList<>();
         for (Long cleanupTenantId : this.listCleanupTenantIds()) {

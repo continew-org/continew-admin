@@ -103,8 +103,8 @@ export interface RouteResp {
   type: RouteType
   /** Omitted for directories created without a route path. */
   path?: string | null
-  name: string
-  component: string
+  name?: string | null
+  component?: string | null
   redirect?: string | null
   icon?: string | null
   isExternal?: boolean
@@ -112,5 +112,7 @@ export interface RouteResp {
   isHidden?: boolean
   permission?: string | null
   sort?: number
+  /** True when the node only completes hierarchy for a granted descendant and is not a page. */
+  navigationOnly?: boolean
   children?: RouteResp[]
 }

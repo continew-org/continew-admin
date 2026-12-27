@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 
 import { getLocale, type Locale } from '@/lib/i18n/locale'
+import { MENU_TYPE } from '@/lib/api/menu'
 import type { RouteResp } from '@/lib/api/types'
 
 import { resolveMenuIcon } from './menu-icons'
@@ -44,10 +45,6 @@ export interface MenuRoot {
   items: MenuItem[]
 }
 
-/** Backend menu type: 1 directory, 2 menu, 3 button. */
-const TYPE_MENU = 2
-const TYPE_BUTTON = 3
-
 /** The backend stores paths with an optional query string, for example `?tab=site`. */
 export function toPathname(path: string | null | undefined) {
   if (!path) return ''
@@ -57,14 +54,22 @@ export function toPathname(path: string | null | undefined) {
 
 /** Buttons carry a permission code instead of a page, and hidden nodes are details. */
 function isVisible(node: RouteResp) {
-  return node.type !== TYPE_BUTTON && !node.isHidden
+  return node.type !== MENU_TYPE.BUTTON && !node.isHidden
+}
+
+/**
+ * Whether a node is a container for its children. Real menus stay pages even with children,
+ * while navigation-only ancestors act as groups regardless of their backend type.
+ */
+function isGroupNode(node: RouteResp) {
+  return Boolean(node.children?.length) && (node.type !== MENU_TYPE.MENU || Boolean(node.navigationOnly))
 }
 
 function toMenuItem(node: RouteResp): MenuItem {
   return {
     id: String(node.id),
     title: node.title,
-    url: node.path ?? '',
+    url: node.navigationOnly ? '' : (node.path ?? ''),
     icon: resolveMenuIcon(node.icon),
     external: Boolean(node.isExternal)
   }
@@ -73,11 +78,12 @@ function toMenuItem(node: RouteResp): MenuItem {
 /** Nested directories are flattened: the sidebar renders a single sub-item level. */
 function toMenuSubItems(nodes: readonly RouteResp[]): MenuItem[] {
   return nodes.filter(isVisible).flatMap(node => {
-    if (node.type !== TYPE_MENU && node.children?.length) {
-      const subItems = toMenuSubItems(node.children)
+    if (isGroupNode(node)) {
+      const subItems = toMenuSubItems(node.children ?? [])
       if (subItems.length > 0) return subItems
     }
 
+    if (node.navigationOnly) return []
     return node.path ? [toMenuItem(node)] : []
   })
 }
@@ -109,17 +115,18 @@ export function toMenuGroups(nodes: readonly RouteResp[], locale = getLocale()):
   const looseItems: MenuItem[] = []
 
   for (const node of nodes.filter(isVisible)) {
-    if (node.type === TYPE_MENU || !node.children?.length) {
-      if (node.path) looseItems.push(toMenuItem(node))
+    if (!isGroupNode(node)) {
+      if (!node.navigationOnly && node.path) looseItems.push(toMenuItem(node))
       continue
     }
 
-    const items = node.children.filter(isVisible).flatMap(child => {
-      if (child.type !== TYPE_MENU && child.children?.length) {
-        const subItems = toMenuSubItems(child.children)
+    const items = (node.children ?? []).filter(isVisible).flatMap(child => {
+      if (isGroupNode(child)) {
+        const subItems = toMenuSubItems(child.children ?? [])
         if (subItems.length > 0) return [{ ...toMenuItem(child), subItems }]
       }
 
+      if (child.navigationOnly) return []
       return child.path ? [toMenuItem(child)] : []
     })
 
@@ -138,7 +145,7 @@ export function toMenuGroups(nodes: readonly RouteResp[], locale = getLocale()):
 /** Finds the full trail of menu entries leading to a pathname, for breadcrumb navigation. */
 export function findMenuTrail(nodes: readonly RouteResp[], pathname: string): RouteResp[] {
   for (const node of nodes) {
-    if (toPathname(node.path) === pathname) {
+    if (!node.navigationOnly && toPathname(node.path) === pathname) {
       return [node]
     }
 

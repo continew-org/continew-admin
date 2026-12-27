@@ -33,6 +33,87 @@ const routes = [
 
 const dashboardPages = [HOME_PATH, ANALYSIS_PATH]
 
+const navigationOnlyRoutes = [
+  route(20, '/system', {
+    type: 1,
+    title: '系统管理',
+    children: [
+      route(21, '/system/nav', {
+        title: '导航父菜单',
+        navigationOnly: true,
+        children: [route(22, '/system/page', { title: '真实页面' }), route(23, '/system/other', { title: '兄弟页面' })]
+      }),
+      route(24, '/system/nav-leaf', { title: '无子导航', navigationOnly: true }),
+      route(25, '/system/hidden-page', { title: '隐藏真实页', isHidden: true })
+    ]
+  }),
+  route(30, '/top-nav', {
+    title: '顶层导航父菜单',
+    navigationOnly: true,
+    children: [
+      route(31, '/top-page', { title: '顶层真实页面' }),
+      route(32, '/top-empty', { title: '空导航子项', navigationOnly: true })
+    ]
+  }),
+  route(40, '/empty-nav', { title: '空顶层导航', navigationOnly: true })
+]
+
+interface LayoutItem {
+  url: string
+  subItems?: LayoutItem[]
+}
+
+function collectItemUrls(items: readonly LayoutItem[]): string[] {
+  return items.flatMap(item => [item.url, ...(item.subItems ? collectItemUrls(item.subItems) : [])])
+}
+
+describe('navigation-only route ancestors', () => {
+  it('renders a top-level type-2 navigation-only node as a labelled group without a page link', () => {
+    const groups = toMenuGroups(navigationOnlyRoutes)
+    expect(groups.map(group => group.label)).toEqual(['仪表盘', '系统管理', '顶层导航父菜单'])
+
+    const topNavGroup = groups[2]
+    expect(topNavGroup.items.map(item => item.id)).toEqual(['31'])
+    expect(topNavGroup.items[0]?.url).toBe('/top-page')
+
+    const systemGroup = groups[1]
+    expect(systemGroup.items).toMatchObject([
+      {
+        id: '21',
+        url: '',
+        subItems: [
+          { id: '22', url: '/system/page' },
+          { id: '23', url: '/system/other' }
+        ]
+      }
+    ])
+    expect(collectItemUrls(groups.flatMap(group => group.items))).not.toContain('/system/nav')
+    expect(collectItemUrls(groups.flatMap(group => group.items))).not.toContain('/system/nav-leaf')
+    expect(collectItemUrls(groups.flatMap(group => group.items))).not.toContain('/empty-nav')
+  })
+
+  it('keeps navigation-only ancestors as non-clickable roots', () => {
+    const roots = toMenuRoots(toMenuGroups(navigationOnlyRoutes))
+    const topNavRoot = roots.find(root => root.id === '30')
+    expect(topNavRoot?.link).toBeUndefined()
+    expect(topNavRoot?.items.map(item => item.url)).toEqual(['/top-page'])
+
+    const systemRoot = roots.find(root => root.id === '20')
+    expect(systemRoot?.items[0]).toMatchObject({ id: '21', url: '' })
+  })
+
+  it('matches only the real leaf path while keeping the navigation trail', () => {
+    expect(findMenuTrail(navigationOnlyRoutes, '/system/page').map(node => node.id)).toEqual([20, 21, 22])
+    expect(findMenuTrail(navigationOnlyRoutes, '/system/nav')).toEqual([])
+    expect(findMenuTrail(navigationOnlyRoutes, '/system/nav-leaf')).toEqual([])
+    expect(findMenuTrail(navigationOnlyRoutes, '/top-nav')).toEqual([])
+    expect(isPathAllowed(navigationOnlyRoutes, '/system/page')).toBe(true)
+    expect(isPathAllowed(navigationOnlyRoutes, '/system/hidden-page')).toBe(true)
+    expect(isPathAllowed(navigationOnlyRoutes, '/system/nav')).toBe(false)
+    expect(isPathAllowed(navigationOnlyRoutes, '/top-nav')).toBe(false)
+  })
+})
+
 describe('menu layout projections', () => {
   it('shows dashboard pages directly under a labelled group even without backend routes', () => {
     const groups = toMenuGroups([])
