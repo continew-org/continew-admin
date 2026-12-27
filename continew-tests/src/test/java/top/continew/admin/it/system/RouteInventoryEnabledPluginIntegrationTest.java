@@ -63,9 +63,9 @@ class RouteInventoryEnabledPluginIntegrationTest extends BaseIntegrationTest {
         Files.write(actualFile, actual);
 
         List<String> expected = Files.readAllLines(SNAPSHOT_PATH);
-        assertThat(actual).as("调度启用态路由清单与基线不一致，实际结果见 %s", actualFile.toAbsolutePath())
-            .containsExactlyElementsOf(expected);
-        assertThat(actual).as("调度启用后不得再注册禁用兜底控制器")
+        assertThat(actual)
+            .as("调度启用态路由清单应与基线一致且不得注册禁用兜底控制器，实际结果见 %s", actualFile.toAbsolutePath())
+            .containsExactlyElementsOf(expected)
             .noneMatch(line -> line.endsWith(" -> DefaultController#error"));
 
         Set<String> scheduleHandlers = handlerMapping.getHandlerMethods()

@@ -94,9 +94,9 @@ class FieldPolicyAndImportApiTest extends L3FixtureSupport {
             Map<String, Object> listedTarget = findUser(listed.jsonPath().getList("data"),
                 targetId);
             assertThat(listedTarget).as("列表应包含目标用户").isNotNull();
-            assertThat(listedTarget.get("phone")).as("列表响应中隐藏字段应为空").isNull();
-            assertThat(listedTarget.get("email")).as("列表响应中只读字段应保留原值")
-                .isEqualTo(originalEmail);
+            assertThat(listedTarget).as("列表响应中隐藏字段应为空且只读字段保留原值")
+                .containsEntry("phone", null)
+                .containsEntry("email", originalEmail);
 
             Response detail = asToken(actorToken).get(USER_PATH + "/" + targetId);
             assertBizOk(detail);

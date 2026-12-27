@@ -59,8 +59,8 @@ class RouteInventoryIntegrationTest extends BaseIntegrationTest {
         Files.write(actualFile, actual);
 
         List<String> expected = Files.readAllLines(Path.of(SNAPSHOT_PATH));
-        assertThat(actual).as("业务路由清单与基线不一致，实际结果见 %s", actualFile.toAbsolutePath())
-            .containsExactlyElementsOf(expected);
-        assertThat(actual).anyMatch(line -> line.endsWith(" -> DefaultController#error"));
+        assertThat(actual).as("业务路由清单应与基线一致且包含调度禁用兜底，实际结果见 %s", actualFile.toAbsolutePath())
+            .containsExactlyElementsOf(expected)
+            .anyMatch(line -> line.endsWith(" -> DefaultController#error"));
     }
 }
