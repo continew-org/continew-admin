@@ -60,6 +60,7 @@ class FieldPolicyAndImportApiTest extends L3FixtureSupport {
         1014L);
 
     @Test
+    @SuppressWarnings("java:S5961")
     void fieldPolicyHidesAndProtectsWritesWithValidUpdateControl() {
         long timestamp = System.currentTimeMillis();
         String suffix = String.valueOf(timestamp % 1000000000L);
