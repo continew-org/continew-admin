@@ -228,7 +228,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 - 无隐藏、脱敏但存在只读时结果为只读。
 - 全部为读写时结果为读写。
 
-应用结果时，隐藏字段在响应对象中置空；脱敏按字段注册的 `mask_type` 调用 `DesensitizedUtil` 处理；读写与只读保留原值。列表与导出出口对注册了非默认 `mask_type` 的字段默认脱敏，角色显式授予读写或只读后才返回原值；详情出口保留原值供编辑，仅按显式字段策略处理。未登录与超级管理员直接跳过。
+应用结果时，隐藏字段在响应对象中置空；脱敏按字段注册的 `mask_type` 调用 `DesensitizedUtil` 处理；读写与只读保留原值。列表与导出出口对注册了非默认 `mask_type` 的字段默认脱敏，角色显式授予读写或只读后才返回原值；详情与个人中心出口保留原值供编辑与本人查看，仅按显式字段策略处理，未配置字段保留原值，个人中心响应中邮箱与手机号码再经 `UserInfoResp` 的 `@JsonMask` 整体脱敏（null 值不参与脱敏、保持 null），独立于字段策略。角色成员分页响应的 `RoleUserResp` 不含注册了字段策略的敏感字段，该出口不应用字段策略。未登录与超级管理员直接跳过。
 
 ### 写入协议与字段元数据
 
@@ -267,7 +267,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 ## 使用现状
 
-`UserMapper` 的 `selectList`（含分页重载）、`selectUserPage`、`selectUserList` 与 `deleteById` 标注了 `@DataScopeResource(DataResourceConstants.USER)`，联表查询按 `t1` 别名过滤；`deleteById` 因框架参数绑定缺陷当前运行不可用，业务删除实际走未标注的 `deleteByIds`；SQL 层 `deleteByIds` 未进入数据范围拦截，操作层由 `UserServiceImpl.delete` 先以受保护的 `selectList` 校验选择集兜底，越界 ID 会按选择集缺失拒绝删除。详情与更新通过带数据范围过滤的查询校验行范围；登录、刷新令牌与个人中心等身份读取使用不带数据权限的 `selectById`。用户业务在分页、列表、详情与导出出口调用 `DataFieldPermissionService`，因此用户管理同时具备数据范围、数据规则与字段策略。`AppMapper` 只继承 `DataPermissionMapper`，登录态下的列表查询与单 ID 删除按角色数据范围过滤；带 `sign` 的开放接口调用由签名链路认证，不套用登录用户的数据范围。
+`UserMapper` 的 `selectList`（含分页重载）、`selectUserPage`、`selectUserList` 与 `deleteById` 标注了 `@DataScopeResource(DataResourceConstants.USER)`，联表查询按 `t1` 别名过滤；`deleteById` 因框架参数绑定缺陷当前运行不可用，业务删除实际走未标注的 `deleteByIds`；SQL 层 `deleteByIds` 未进入数据范围拦截，操作层由 `UserServiceImpl.delete` 先以受保护的 `selectList` 校验选择集兜底，越界 ID 会按选择集缺失拒绝删除。详情与更新通过带数据范围过滤的查询校验行范围；登录、刷新令牌与个人中心等身份读取使用不带数据权限的 `selectById`。用户业务在分页、列表、详情、导出与个人中心出口调用 `DataFieldPermissionService`，角色成员分页响应不含注册字段策略的敏感字段、不经过字段策略出口，因此用户管理同时具备数据范围、数据规则与字段策略。`AppMapper` 只继承 `DataPermissionMapper`，登录态下的列表查询与单 ID 删除按角色数据范围过滤；带 `sign` 的开放接口调用由签名链路认证，不套用登录用户的数据范围。
 
 `DeptMapper.selectList`（含分页重载）标注 `@DataPermission(deptId = "id")` 与 `@DataScopeResource(DataResourceConstants.DEPT)`，部门详情与列表按部门资源范围过滤，并为过滤后的结果补全最小导航祖先。`UserMapper.selectIdsByDeptId`、`countByDeptIds` 与 `DeptMapper` 的锁定/影响集查询不带数据权限注解，供登录初始化、完整性校验、策略锁目标与写入影响集使用；它们仍受租户行级隔离约束，不能用来替代业务读取。
 
@@ -334,7 +334,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 | `PackageMenuServiceImplAddResultTest` / `PackageServiceImplTest` / `PackageCreateRollbackIntegrationTest` | 套餐菜单 `null`、重复、不存在或被忽略时整批拒绝且无关联变更，套餐新增/修改验证失败事务回滚且无套餐或关联残留 |
 | `EntryClassificationMatrixTest` / `RouteInventoryEnabledPluginIntegrationTest` | 入口分类矩阵覆盖全部默认 Handler，调度禁用兜底与 10 个调度启用 Handler 单独登记；启用态完整路由与快照逐行一致且不含 `DefaultController#error` |
 | `RouteInventoryIntegrationTest` | 默认态路由快照与基线一致，且包含调度禁用兜底 `DefaultController#error` |
-| `FieldPolicyAndImportApiTest` | HTTP 层角色字段策略隐藏/只读元数据、列表与详情出口、隐藏写入与只读改值拒绝码、同角色合法更新对照、导入无权限拒绝模板与解析、授权后模板下载与解析成功及业务表无副作用 |
+| `FieldPolicyAndImportApiTest` | HTTP 层角色字段策略隐藏/只读元数据、分页/列表/详情/个人中心/导出出口、隐藏写入与只读改值拒绝码、同角色合法更新对照、导入无权限拒绝模板与解析、授权后模板下载与解析成功、导入提交隐藏字段值拒绝及业务表无副作用 |
 | `SortParameterInjectionApiTest` | HTTP 层分页、列表、树、导出与自定义日志入口对 9 种恶意 `sort` 参数全部以业务码 400 拒绝且业务表与结构无副作用，合法排序返回正常结构 |
 | `PostgreSqlMigrationIntegrationTest` | PostgreSQL 17 真实容器执行完整 PostgreSQL 变更集与种子校验、消息日志旧结构升级与前置条件幂等、数据权限增量变更集重放幂等（运行期数据源仍为 MySQL） |
 | `BaseControllerPreHandleTest` / `SaExtensionInterceptorTest` | 权限码生成、sign 参数与字典入口跳过、异常与正常完成后的上下文清理 |
