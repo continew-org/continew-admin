@@ -16,6 +16,7 @@
 
 package top.continew.admin.tenant.model.req;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import org.hibernate.validator.constraints.Length;
@@ -109,12 +110,14 @@ public class TenantReq implements Serializable {
     /**
      * 编码
      */
+    @JsonIgnore
     @Schema(hidden = true)
     private String code;
 
     /**
      * ID
      */
+    @JsonIgnore
     @Schema(hidden = true)
     private Long id;
 }

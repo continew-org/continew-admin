@@ -34,6 +34,7 @@ import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapp
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.auth.model.query.OnlineUserQuery;
@@ -97,6 +98,29 @@ class ClientServiceImplTest {
 
         assertNotNull(req.getClientId());
         assertEquals(32, req.getClientId().length());
+    }
+
+    @Test
+    void shouldClearClientIdInBeforeUpdate() {
+        ClientReq req = req(null);
+        req.setClientId("forged-id");
+
+        clientService.beforeUpdate(req, CLIENT_ID);
+
+        assertNull(req.getClientId());
+    }
+
+    @Test
+    void shouldKeepClientIdUnchangedOnUpdate() {
+        when(clientMapper.selectById(CLIENT_ID)).thenReturn(client("cid-original"));
+        ClientReq req = req(null);
+        req.setClientId("forged-id");
+
+        clientService.update(req, CLIENT_ID);
+
+        ArgumentCaptor<ClientDO> captor = ArgumentCaptor.forClass(ClientDO.class);
+        verify(clientMapper).updateById(captor.capture());
+        assertEquals("cid-original", captor.getValue().getClientId());
     }
 
     @Test
