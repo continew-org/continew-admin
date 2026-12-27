@@ -11,7 +11,7 @@ description: 多端认证客户端的维护，包括 Token 有效期、Refresh T
 
 | 字段 | 说明 |
 |:-----|:-----|
-| `client_id` | 客户端 ID，唯一，前端经 `VITE_CLIENT_ID` 环境变量携带 |
+| `client_id` | 客户端 ID，唯一，由服务端新增时生成、创建后不可变更，前端经 `VITE_CLIENT_ID` 环境变量携带 |
 | `client_type` | 客户端类型，取值来自字典 `client_type`（PC、ANDROID、XCX） |
 | `auth_type` | 允许的认证方式（JSON 数组），取值见 `AuthTypeEnum` |
 | `active_timeout` | Token 最低活跃频率（秒），-1 表示不限制 |
@@ -24,6 +24,8 @@ description: 多端认证客户端的维护，包括 Token 有效期、Refresh T
 | `max_login_count` | 同一账号最大登录数量，-1 不限制 |
 | `overflow_logout_mode` | 溢出下线方式（LOGOUT / KICKOUT / REPLACED） |
 | `status` | 状态（1：启用；2：禁用） |
+
+`client_id` 由服务端托管：新增客户端时自动生成，创建与修改请求中传入的 `clientId` 会被忽略，创建后不可通过配置接口变更。
 
 ## 认证方式
 
