@@ -37,7 +37,7 @@ ContiNew 系列项目采用清晰的分支策略，确保开发与维护有序�
 
 | 要求 | 说明 |
 |:-----|:-----|
-| JDK 17+ | Enforcer 下限为 JDK 17；官方构建基线为 JDK 25（CI 使用 Temurin 25），产物字节码为 Java 17 |
+| JDK 21+ | Enforcer 下限为 JDK 21；官方构建基线为 JDK 25（CI 使用 Temurin 25），产物字节码为 Java 21 |
 | Maven 3.9+ | 推荐直接使用仓库内置的 `./mvnw`（Windows 为 `mvnw.cmd`），无需单独安装 |
 | Node 22 | 前端（`continew-ui/`）开发与构建要求 |
 | pnpm | 版本以 `continew-ui/package.json` 的 `packageManager` 字段为准 |
