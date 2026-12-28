@@ -136,6 +136,11 @@ public class TenantServiceImpl extends
 
     @Override
     public void beforeUpdate(TenantReq req, Long id) {
+        // 主键与租户编码由服务端生成、管理员账号凭据不随租户更新变更，置空避免外部传入的值落库
+        req.setId(null);
+        req.setCode(null);
+        req.setAdminUsername(null);
+        req.setAdminPassword(null);
         this.checkNameRepeat(req.getName(), id);
         this.checkDomainRepeat(req.getDomain(), id);
         TenantDO tenant = super.getById(id);

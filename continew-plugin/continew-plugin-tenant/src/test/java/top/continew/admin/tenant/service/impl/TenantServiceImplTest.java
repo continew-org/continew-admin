@@ -44,6 +44,7 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.common.api.system.RoleApi;
@@ -175,6 +176,56 @@ class TenantServiceImplTest {
         tenantService.beforeUpdate(req, TENANT_ID);
 
         verify(packageService).checkStatus(PACKAGE_ID + 1);
+    }
+
+    @Test
+    void shouldClearServerManagedFieldsInBeforeUpdate() {
+        stubExistsQuery(false);
+        TenantDO tenant = new TenantDO();
+        tenant.setId(TENANT_ID);
+        tenant.setPackageId(PACKAGE_ID);
+        doReturn(tenant).when(tenantService).getById(TENANT_ID);
+        TenantReq req = req();
+        req.setId(999L);
+        req.setCode("forged-code");
+        req.setAdminUsername("forged-admin");
+        req.setAdminPassword("forged-pwd");
+
+        tenantService.beforeUpdate(req, TENANT_ID);
+
+        assertNull(req.getId());
+        assertNull(req.getCode());
+        assertNull(req.getAdminUsername());
+        assertNull(req.getAdminPassword());
+    }
+
+    @Test
+    void shouldKeepServerManagedFieldsUnchangedOnUpdate() {
+        stubExistsQuery(false);
+        TenantDO tenant = new TenantDO();
+        tenant.setId(TENANT_ID);
+        tenant.setCode("T-original");
+        tenant.setAdminUsername("admin-original");
+        tenant.setPackageId(PACKAGE_ID);
+        doReturn(tenant).when(tenantService).getById(TENANT_ID);
+        doNothing().when(tenantService).afterUpdate(any(TenantReq.class), any(TenantDO.class));
+        when(tenantMapper.updateById(any(TenantDO.class))).thenReturn(1);
+        TenantReq req = req();
+        req.setName("新租户名");
+        req.setId(999L);
+        req.setCode("forged-code");
+        req.setAdminUsername("forged-admin");
+        req.setAdminPassword("forged-pwd");
+
+        tenantService.update(req, TENANT_ID);
+
+        ArgumentCaptor<TenantDO> captor = ArgumentCaptor.forClass(TenantDO.class);
+        verify(tenantMapper).updateById(captor.capture());
+        TenantDO updated = captor.getValue();
+        assertEquals(TENANT_ID, updated.getId());
+        assertEquals("T-original", updated.getCode());
+        assertEquals("admin-original", updated.getAdminUsername());
+        assertEquals("新租户名", updated.getName());
     }
 
     @Test

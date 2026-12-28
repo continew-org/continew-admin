@@ -53,6 +53,13 @@ public class AppServiceImpl
     }
 
     @Override
+    protected void beforeUpdate(AppReq req, Long id) {
+        // 凭证只能由服务端生成或经 resetSecret 轮换，置空避免外部传入的值随更新落库
+        req.setAccessKey(null);
+        req.setSecretKey(null);
+    }
+
+    @Override
     public AppSecretResp getSecret(Long id) {
         AppDO app = super.getById(id);
         AppSecretResp resp = new AppSecretResp();

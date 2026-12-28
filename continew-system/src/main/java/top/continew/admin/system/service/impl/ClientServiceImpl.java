@@ -68,6 +68,8 @@ public class ClientServiceImpl
 
     @Override
     protected void beforeUpdate(ClientReq req, Long id) {
+        // 客户端 ID 创建后不可变更，置空避免外部传入的值随更新落库
+        req.setClientId(null);
         this.checkIdleTimeout(req);
     }
 

@@ -18,6 +18,7 @@ package top.continew.admin.system.model.req;
 
 import cn.sticki.spel.validator.constrain.SpelNotNull;
 import cn.sticki.spel.validator.jakarta.SpelValid;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import org.hibernate.validator.constraints.Length;
@@ -143,6 +144,7 @@ public class ClientReq implements Serializable {
     /**
      * 客户端 ID
      */
+    @JsonIgnore
     @Schema(hidden = true)
     private String clientId;
 }

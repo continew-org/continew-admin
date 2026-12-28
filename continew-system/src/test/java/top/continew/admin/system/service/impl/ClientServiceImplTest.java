@@ -17,6 +17,7 @@
 package top.continew.admin.system.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -34,6 +35,7 @@ import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapp
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 import top.continew.admin.auth.model.query.OnlineUserQuery;
@@ -53,7 +55,7 @@ import java.util.Optional;
 /**
  * 客户端业务实现单元测试。
  *
- * <p>覆盖 clientId 生成、闲置失效阈值拦截、删除前在线用户校验与会话统一撤销、
+ * <p>覆盖 clientId 生成与创建链伪造值覆盖、闲置失效阈值拦截、删除前在线用户校验与会话统一撤销、
  * 更新后撤销会话，以及按 clientId 查询的命中与未命中。</p>
  *
  * @author Charles7c
@@ -97,6 +99,47 @@ class ClientServiceImplTest {
 
         assertNotNull(req.getClientId());
         assertEquals(32, req.getClientId().length());
+    }
+
+    @Test
+    void shouldOverwriteForgedClientIdOnCreate() {
+        ClientReq req = req(null);
+        req.setClientId("forged-id");
+
+        clientService.create(req);
+
+        ArgumentCaptor<ClientDO> captor = ArgumentCaptor.forClass(ClientDO.class);
+        verify(clientMapper).insert(captor.capture());
+        ClientDO created = captor.getValue();
+        assertNotNull(created.getClientId());
+        assertEquals(32, created.getClientId().length());
+        assertNotEquals("forged-id", created.getClientId());
+    }
+
+    @Test
+    void shouldClearClientIdInBeforeUpdate() {
+        ClientReq req = req(null);
+        req.setClientId("forged-id");
+
+        clientService.beforeUpdate(req, CLIENT_ID);
+
+        assertNull(req.getClientId());
+    }
+
+    @Test
+    void shouldKeepClientIdUnchangedOnUpdate() {
+        when(clientMapper.selectById(CLIENT_ID)).thenReturn(client("cid-original"));
+        ClientReq req = req(null);
+        req.setClientType("XCX");
+        req.setClientId("forged-id");
+
+        clientService.update(req, CLIENT_ID);
+
+        ArgumentCaptor<ClientDO> captor = ArgumentCaptor.forClass(ClientDO.class);
+        verify(clientMapper).updateById(captor.capture());
+        ClientDO updated = captor.getValue();
+        assertEquals("cid-original", updated.getClientId());
+        assertEquals("XCX", updated.getClientType());
     }
 
     @Test

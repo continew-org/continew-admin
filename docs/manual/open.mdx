@@ -11,6 +11,8 @@ description: 能力开放模块通过应用管理发放 AK/SK 密钥对，第三
 
 应用字段由 `AppDO` 定义：名称、Access Key、Secret Key、失效时间、描述、状态。两个密钥字段标注了 `@FieldEncrypt`，在库中以密文存储。Access Key 在新增时自动生成（UUID 派生的 30 位字符串），Secret Key 不在列表与详情接口返回，页面通过「显示」按钮单独调用 `GET /open/app/{id}/secret`（权限码 `open:app:secret`）获取，「重置密钥」调用 `PATCH /open/app/{id}/secret`（权限码 `open:app:resetSecret`）换发新 Secret Key，旧密钥立即作废。
 
+两个密钥字段由服务端托管：创建与修改请求中传入的 `accessKey`、`secretKey` 会被忽略，修改应用不会变更既有凭证，Secret Key 仅可通过「重置密钥」接口轮换。
+
 ## 签名机制
 
 验签逻辑在 `OpenApiSignTemplate` 中，它继承 Sa-Token Sign 的 `SaSignTemplate`，签名算法为 MD5。调用方需要携带四个公共参数。

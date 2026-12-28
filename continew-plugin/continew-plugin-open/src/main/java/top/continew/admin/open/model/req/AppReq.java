@@ -16,6 +16,7 @@
 
 package top.continew.admin.open.model.req;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import org.hibernate.validator.constraints.Length;
@@ -72,12 +73,14 @@ public class AppReq implements Serializable {
     /**
      * Access Key（访问密钥）
      */
+    @JsonIgnore
     @Schema(hidden = true)
     private String accessKey;
 
     /**
      * Secret Key（密钥）
      */
+    @JsonIgnore
     @Schema(hidden = true)
     private String secretKey;
 }
