@@ -18,13 +18,21 @@ package top.continew.admin.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cn.idev.excel.FastExcelFactory;
+import cn.idev.excel.annotation.ExcelProperty;
+import cn.idev.excel.read.listener.PageReadListener;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
+import lombok.Data;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import top.continew.admin.api.support.L3FixtureSupport;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,9 +41,10 @@ import java.util.Map;
  * 字段策略与导入入口的 L3 权限回归测试。
  *
  * <p>
- * 字段策略用例通过真实角色数据权限配置验证隐藏/只读字段在列表、详情与更新请求中的行为，
- * 并保留同角色合法更新作为成功对照；导入入口用例验证无导入权限时模板与解析均被拒绝，
- * 授权后模板下载成功且解析请求可达，同时校验业务表无副作用。
+ * 字段策略用例通过真实角色数据权限配置验证隐藏/只读字段在分页、列表、详情、个人中心、
+ * 导出与更新请求中的行为，并保留同角色合法更新作为成功对照；导入入口用例验证无导入权限时
+ * 模板与解析均被拒绝，授权后模板下载成功且解析请求可达，同时校验导入提交对隐藏字段的
+ * 写入拒绝及业务表无副作用。
  * </p>
  *
  * @author Charles7c
@@ -51,6 +60,7 @@ class FieldPolicyAndImportApiTest extends L3FixtureSupport {
         1014L);
 
     @Test
+    @SuppressWarnings("java:S5961")
     void fieldPolicyHidesAndProtectsWritesWithValidUpdateControl() {
         long timestamp = System.currentTimeMillis();
         String suffix = String.valueOf(timestamp % 1000000000L);
@@ -61,6 +71,8 @@ class FieldPolicyAndImportApiTest extends L3FixtureSupport {
         String originalEmail = targetUsername + "@qa.example.test";
         String originalPhone = "138" + String.format("%08d", timestamp % 100000000L);
         String originalNickname = "qa_field_nick";
+        String actorEmail = actorUsername + "@qa.example.test";
+        String actorPhone = "137" + String.format("%08d", timestamp % 100000000L);
         Long roleId = null;
         Long actorId = null;
         Long targetId = null;
@@ -68,7 +80,8 @@ class FieldPolicyAndImportApiTest extends L3FixtureSupport {
             loginAsDefaultAdmin();
             roleId = createRole("qa_field_role_" + suffix, roleCode);
             updateRolePermission(roleId, USER_BASE_MENUS);
-            actorId = createUser(actorUsername, "qa_field_actor", password, List.of(roleId));
+            actorId = createContactUser(actorUsername, "qa_field_actor", password, roleId,
+                actorEmail, actorPhone);
             targetId = createContactUser(targetUsername, originalNickname, password, roleId,
                 originalEmail, originalPhone);
 
@@ -98,12 +111,33 @@ class FieldPolicyAndImportApiTest extends L3FixtureSupport {
                 .containsEntry("phone", null)
                 .containsEntry("email", originalEmail);
 
+            Response paged = asToken(actorToken).get(USER_PATH + "?page=1&size=100");
+            assertBizOk(paged);
+            Map<String, Object> pagedTarget = findUser(paged.jsonPath().getList("data.list"),
+                targetId);
+            assertThat(pagedTarget).as("分页应包含目标用户").isNotNull();
+            assertThat(pagedTarget).as("分页响应中隐藏字段应为空且只读字段保留原值")
+                .containsEntry("phone", null)
+                .containsEntry("email", originalEmail);
+
             Response detail = asToken(actorToken).get(USER_PATH + "/" + targetId);
             assertBizOk(detail);
             Map<String, Object> detailData = detail.jsonPath().getMap("data");
             assertThat(detailData.get("phone")).as("详情响应中隐藏字段应为空").isNull();
             assertThat(detail.jsonPath().getString("data.email")).as("详情响应中只读字段应保留原值")
                 .isEqualTo(originalEmail);
+
+            Response profile = asToken(actorToken).get(USER_INFO_PATH);
+            assertBizOk(profile);
+            assertThat(profile.jsonPath().getString("data.phone"))
+                .as("个人中心隐藏字段应为 null（Jackson 3 对 null 值不调用脱敏序列化器）")
+                .isNull();
+            int at = actorEmail.indexOf('@');
+            String maskedActorEmail = actorEmail.charAt(0) + "*".repeat(at - 1) + actorEmail
+                .substring(at);
+            assertThat(profile.jsonPath().getString("data.email"))
+                .as("个人中心只读字段应保留原值并按整体脱敏展示")
+                .isEqualTo(maskedActorEmail);
 
             long contactDigestBefore = queryCurrentUserDigest(targetId);
             Map<String, Object> updateBody = userBody(targetUsername, originalNickname,
@@ -146,6 +180,60 @@ class FieldPolicyAndImportApiTest extends L3FixtureSupport {
                 .as("只读字段在合法更新后应保持原值").isEqualTo(originalEmail);
             Assertions.assertEquals(contactDigestBefore, queryCurrentUserDigest(targetId),
                 "合法更新不得改动隐藏/只读字段");
+        } finally {
+            loginAsDefaultAdmin();
+            if (targetId != null) {
+                deleteQuietly(USER_PATH, Map.of("ids", List.of(targetId)));
+            }
+            if (actorId != null) {
+                deleteQuietly(USER_PATH, Map.of("ids", List.of(actorId)));
+            }
+            if (roleId != null) {
+                deleteQuietly(ROLE_PATH, Map.of("ids", List.of(roleId)));
+            }
+        }
+    }
+
+    @Test
+    void exportAppliesFieldPolicyWithoutLeakingHiddenFields() {
+        long timestamp = System.currentTimeMillis();
+        String suffix = String.valueOf(timestamp % 1000000000L);
+        String roleCode = "qa_export_" + suffix;
+        String actorUsername = "qa_export_actor_" + suffix;
+        String targetUsername = "qa_export_target_" + suffix;
+        String password = "QaExport1" + suffix;
+        String originalEmail = targetUsername + "@qa.example.test";
+        String originalPhone = "136" + String.format("%08d", timestamp % 100000000L);
+        Long roleId = null;
+        Long actorId = null;
+        Long targetId = null;
+        try {
+            loginAsDefaultAdmin();
+            roleId = createRole("qa_export_role_" + suffix, roleCode);
+            updateRolePermission(roleId, List.of(1000L, 1010L, 1011L, 1016L));
+            actorId = createUser(actorUsername, "qa_export_actor", password, List.of(roleId));
+            targetId = createContactUser(targetUsername, "qa_export_nick", password, roleId,
+                originalEmail, originalPhone);
+
+            Response configured = configureFieldPolicy(roleId);
+            assertBizOk(configured);
+
+            String actorToken = login(actorUsername, password);
+            Response exported = asToken(actorToken)
+                .get(USER_PATH + "/export?description=" + targetUsername);
+            assertThat(exported.statusCode()).as("授权后导出应返回 HTTP 200").isEqualTo(200);
+            byte[] content = exported.asByteArray();
+            assertThat(content).as("导出响应体不应为空").isNotEmpty();
+
+            List<ExportUserRow> rows = readExportedRows(content);
+            ExportUserRow targetRow = rows.stream()
+                .filter(row -> targetUsername.equals(row.getUsername()))
+                .findFirst()
+                .orElse(null);
+            assertThat(targetRow).as("导出应包含目标用户").isNotNull();
+            assertThat(targetRow.getPhone()).as("导出中隐藏字段应为空").isNull();
+            assertThat(targetRow.getEmail()).as("导出中只读字段应保留原值")
+                .isEqualTo(originalEmail);
         } finally {
             loginAsDefaultAdmin();
             if (targetId != null) {
@@ -226,6 +314,67 @@ class FieldPolicyAndImportApiTest extends L3FixtureSupport {
         }
     }
 
+    @Test
+    void importRejectsRowsSubmittingHiddenFieldValues() {
+        long timestamp = System.currentTimeMillis();
+        String suffix = String.valueOf(timestamp % 1000000000L);
+        String roleCode = "qa_imph_" + suffix;
+        String roleName = "qa_imph_role_" + suffix;
+        String actorUsername = "qa_imph_actor_" + suffix;
+        String importUsername = "qa_imph_row_" + suffix;
+        String password = "QaImph1" + suffix;
+        String importPhone = "135" + String.format("%08d", timestamp % 100000000L);
+        Long roleId = null;
+        Long actorId = null;
+        int userCountBefore;
+        String importKey = null;
+        try {
+            loginAsDefaultAdmin();
+            roleId = createRole(roleName, roleCode);
+            updateRolePermission(roleId, List.of(1000L, 1010L, 1011L, 1017L));
+            actorId = createUser(actorUsername, "qa_imph_actor", password, List.of(roleId));
+            userCountBefore = queryMysqlInt("SELECT COUNT(*) FROM sys_user");
+
+            Response configured = configureFieldPolicy(roleId);
+            assertBizOk(configured);
+
+            String actorToken = login(actorUsername, password);
+            byte[] importFile = buildImportXlsx(importUsername, "qa_imph_nick", password,
+                "Xxx科技有限公司", roleName, "男", "", importPhone, "qa_imph_desc");
+            Response parse = asToken(actorToken)
+                .multiPart("file", "import.xlsx", importFile,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                .post(IMPORT_PARSE_PATH);
+            assertBizOk(parse);
+            importKey = parse.jsonPath().getString("data.importKey");
+            assertThat(importKey).as("解析应返回导入会话 Key").isNotBlank();
+
+            Map<String, Object> submitBody = new HashMap<>();
+            submitBody.put("importKey", importKey);
+            submitBody.put("duplicateUser", 3);
+            submitBody.put("duplicateEmail", 3);
+            submitBody.put("duplicatePhone", 3);
+            Response submitted = asToken(actorToken).contentType(ContentType.JSON)
+                .body(submitBody)
+                .post(USER_PATH + "/import");
+            assertBizRejected(submitted, "导入提交隐藏字段值应被拒绝", "system.dataField.hiddenWrite",
+                "隐藏");
+            Assertions.assertEquals(userCountBefore,
+                queryMysqlInt("SELECT COUNT(*) FROM sys_user"), "被拒绝的导入不得写入用户");
+        } finally {
+            if (importKey != null) {
+                deleteRedisByPattern("SYSTEM:DATA_IMPORT:" + importKey);
+            }
+            loginAsDefaultAdmin();
+            if (actorId != null) {
+                deleteQuietly(USER_PATH, Map.of("ids", List.of(actorId)));
+            }
+            if (roleId != null) {
+                deleteQuietly(ROLE_PATH, Map.of("ids", List.of(roleId)));
+            }
+        }
+    }
+
     private Response configureFieldPolicy(Long roleId) {
         Map<String, Object> body = new HashMap<>();
         body.put("dataScope", 1);
@@ -278,6 +427,53 @@ class FieldPolicyAndImportApiTest extends L3FixtureSupport {
     private static long queryCurrentUserDigest(Long userId) {
         return queryMysqlLong("SELECT CRC32(CONCAT(IFNULL(phone,''),'|',IFNULL(email,''))) "
             + "FROM sys_user WHERE id = " + userId);
+    }
+
+    private static byte[] buildImportXlsx(String username, String nickname, String password,
+        String deptName, String roleName, String gender, String email, String phone,
+        String description) {
+        List<List<String>> head = List.of(List.of("用户名"), List.of("昵称"), List.of("密码"),
+            List.of("所属部门"), List.of("角色"), List.of("性别"), List.of("邮箱"), List.of("手机号码"),
+            List.of("描述"));
+        List<Object> row = List.of(username, nickname, password, deptName, roleName, gender, email,
+            phone, description);
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            FastExcelFactory.write(out)
+                .head(head)
+                .sheet("Sheet1")
+                .doWrite(List.of(row));
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new AssertionError("构建导入文件失败", e);
+        }
+    }
+
+    private static List<ExportUserRow> readExportedRows(byte[] content) {
+        List<ExportUserRow> result = new ArrayList<>();
+        PageReadListener<ExportUserRow> listener = new PageReadListener<>(result::addAll);
+        FastExcelFactory.read(new ByteArrayInputStream(content), ExportUserRow.class, listener)
+            .sheet()
+            .doRead();
+        return result;
+    }
+
+    /**
+     * 用户导出文件行，按表头名匹配用户名、手机号码与邮箱列。
+     *
+     * @author Charles7c
+     * @since 5.0.0
+     */
+    @Data
+    public static class ExportUserRow {
+
+        @ExcelProperty("用户名")
+        private String username;
+
+        @ExcelProperty("手机号码")
+        private String phone;
+
+        @ExcelProperty("邮箱")
+        private String email;
     }
 
     private static void assertBizRejected(Response response, String stage, String expectedCode,
