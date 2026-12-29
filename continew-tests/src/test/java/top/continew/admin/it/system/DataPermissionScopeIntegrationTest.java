@@ -41,6 +41,7 @@ import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.resp.user.UserDetailResp;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -180,6 +181,9 @@ class DataPermissionScopeIntegrationTest extends BaseIntegrationTest {
     void annotatedSingleDeleteRespectsScope() {
         loginWithRoles(parentUserId, PARENT_DEPT_ID,
             new RoleContext(parentRoleId, PARENT_ROLE_CODE, DataScopeEnum.DEPT_AND_CHILD));
+        jdbcTemplate.update(
+            "UPDATE sys_user SET update_user = 42, update_time = '2020-01-01 00:00:00' WHERE id = ?",
+            childUserId);
 
         AtomicReference<Integer> inScopeDeletedRef = new AtomicReference<>();
         AtomicReference<Integer> outOfScopeDeletedRef = new AtomicReference<>();
@@ -192,6 +196,14 @@ class DataPermissionScopeIntegrationTest extends BaseIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
             "SELECT deleted FROM sys_user WHERE id = ?", Long.class, childUserId))
             .isEqualTo(childUserId);
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT update_user FROM sys_user WHERE id = ?", Long.class, childUserId))
+            .as("重写 deleteById 不走实体包装与删除自动填充，不刷新 update_user")
+            .isEqualTo(42L);
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT update_time FROM sys_user WHERE id = ?", LocalDateTime.class, childUserId))
+            .as("重写 deleteById 不走实体包装与删除自动填充，不刷新 update_time")
+            .isEqualTo(LocalDateTime.of(2020, 1, 1, 0, 0, 0));
         assertThat(outOfScopeDeletedRef.get()).as("范围外单条删除被数据范围过滤").isZero();
         assertThat(jdbcTemplate.queryForObject(
             "SELECT deleted FROM sys_user WHERE id = ?", Long.class, rootUserId)).isZero();

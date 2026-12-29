@@ -187,7 +187,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 | `UserMapper.selectList(IPage, Wrapper)` | 是 | 数据范围 + 资源规则 |
 | `UserMapper.selectUserPage` / `selectUserList` | 是 | 联表查询，按 `tableAlias = "t1"` 定位主表 |
 | `UserRoleMapper.selectUserPage` | 是 | 角色成员分页，按 `tableAlias = "t2"` 定位 `sys_user` |
-| `UserMapper.deleteById` | 是 | 数据范围 + 资源规则；单条逻辑删除按数据范围过滤，范围外 ID 返回 0，业务批量删除仍走 `deleteByIds` |
+| `UserMapper.deleteById` | 是 | 数据范围 + 资源规则；单条逻辑删除按数据范围过滤，范围外 ID 返回 0，业务批量删除仍走 `deleteByIds`；直接重写 `BaseMapper#deleteById(Serializable)` 不经实体包装与删除自动填充，不刷新 `update_user`/`update_time`，需要审计字段时由调用方显式更新 |
 | `selectById`、`selectCount`、`updateById` | 否 | 未标注；详情与更新需先用带数据权限的查询校验行范围。集成测试以未过滤基线精确比对 `selectCount`，避免把缺口误写成已保护 |
 | `deleteByIds` | 否 | 服务层批量删除使用该方法，既未标注也不进入拦截，属于 Starter 尚未覆盖的缺口 |
 | `selectByUsername`、`selectByPhone`、`selectByEmail` | 否 | 身份读取专用，不应叠加数据权限 |
