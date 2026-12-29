@@ -154,6 +154,14 @@ public class SessionController {
         return loginId;
     }
 
+    /**
+     * 判断刷新请求是否针对明确指定或当前令牌对应的会话。
+     *
+     * @param accessToken 访问令牌
+     * @param refreshToken 刷新令牌
+     * @param req 刷新请求参数
+     * @return 是否为定向刷新
+     */
     private boolean isAddressedRefresh(String accessToken, String refreshToken,
         RefreshTokenReq req) {
         if (refreshToken == null) {

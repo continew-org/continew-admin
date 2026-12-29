@@ -33,6 +33,9 @@ import java.util.List;
 @Slf4j
 public class TransactionUtils {
 
+    /**
+     * 工具类禁止实例化。
+     */
     private TransactionUtils() {
     }
 

@@ -84,6 +84,12 @@ public class UserExtraContext implements Serializable {
      */
     private String clientId;
 
+    /**
+     * 从当前请求提取客户端 IP、归属地、浏览器等登录环境信息。
+     *
+     * @param request HTTP 请求
+     * @param tenantId 租户 ID
+     */
     public UserExtraContext(HttpServletRequest request, Long tenantId) {
         this.ip = JakartaServletUtil.getClientIP(request);
         this.address = ExceptionUtils.exToNull(() -> IpUtils.getIpv4Address(this.ip));

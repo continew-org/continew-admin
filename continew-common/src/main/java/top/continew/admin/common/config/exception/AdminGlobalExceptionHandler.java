@@ -349,6 +349,12 @@ public class AdminGlobalExceptionHandler {
         return R.fail("http.upload.invalid", AdminMessages.text("http.upload.invalid"));
     }
 
+    /**
+     * 构造文件过大失败响应，文案包含可读文件大小。
+     *
+     * @param limit 文件大小限制（字节）
+     * @return 失败响应
+     */
     private static R uploadTooLarge(long limit) {
         return R.fail(CODE_UPLOAD_TOO_LARGE, AdminMessages.text(CODE_UPLOAD_TOO_LARGE, FileUtil
             .readableFileSize(limit)));
@@ -385,6 +391,13 @@ public class AdminGlobalExceptionHandler {
             AdminMessages.text("http.method.unsupported", e.getMethod()));
     }
 
+    /**
+     * 解析异常对应的稳定业务码，无法识别时返回兜底值。
+     *
+     * @param error 异常对象
+     * @param fallback 兜底文本
+     * @return 业务码
+     */
     private static String code(Throwable error, String fallback) {
         String code = AdminMessages.code(error);
         return code == null ? fallback : code;

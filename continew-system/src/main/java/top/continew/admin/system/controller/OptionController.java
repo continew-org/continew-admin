@@ -91,6 +91,11 @@ public class OptionController {
             .toList();
     }
 
+    /**
+     * 更新选项配置。
+     *
+     * @param options 选项模式列表
+     */
     @Operation(summary = "修改参数", description = "修改参数")
     @SaCheckPermission(value = {"system:siteConfig:update", "system:securityConfig:update",
         "system:loginConfig:update",
@@ -101,6 +106,11 @@ public class OptionController {
         baseService.update(options);
     }
 
+    /**
+     * 重置指定选项的值。
+     *
+     * @param req 选项重置请求
+     */
     @Operation(summary = "重置参数", description = "重置参数")
     @SaCheckPermission(value = {"system:siteConfig:update", "system:securityConfig:update",
         "system:loginConfig:update",

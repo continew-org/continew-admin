@@ -47,6 +47,9 @@ public class RsaProperties {
         return SpringUtil.getProperty("continew-starter.encrypt.field.public-key");
     }
 
+    /**
+     * 工具类禁止实例化。
+     */
     private RsaProperties() {
     }
 }

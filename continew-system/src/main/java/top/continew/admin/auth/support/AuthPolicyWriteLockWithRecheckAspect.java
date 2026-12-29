@@ -69,6 +69,14 @@ public class AuthPolicyWriteLockWithRecheckAspect {
     private final AuthPolicyLockManager authPolicyLockManager;
     private final LongSupplier nanoClock;
 
+    /**
+     * 使用系统纳秒时钟创建认证策略写锁重检切面。
+     *
+     * @param applicationContext Spring 应用上下文
+     * @param menuPolicyLockManager 菜单策略写锁管理器
+     * @param rolePolicyLockManager 角色策略写锁管理器
+     * @param authPolicyLockManager 认证策略写锁管理器
+     */
     @Autowired
     public AuthPolicyWriteLockWithRecheckAspect(ApplicationContext applicationContext,
         MenuPolicyLockManager menuPolicyLockManager,
@@ -78,6 +86,15 @@ public class AuthPolicyWriteLockWithRecheckAspect {
             authPolicyLockManager, System::nanoTime);
     }
 
+    /**
+     * 创建认证策略写锁重检切面并注入时钟。
+     *
+     * @param applicationContext Spring 应用上下文
+     * @param menuPolicyLockManager 菜单策略写锁管理器
+     * @param rolePolicyLockManager 角色策略写锁管理器
+     * @param authPolicyLockManager 认证策略写锁管理器
+     * @param nanoClock 纳秒时钟
+     */
     AuthPolicyWriteLockWithRecheckAspect(ApplicationContext applicationContext,
         MenuPolicyLockManager menuPolicyLockManager,
         RolePolicyLockManager rolePolicyLockManager,
@@ -157,6 +174,13 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         }
     }
 
+    /**
+     * 在写锁上下文中执行目标方法，结束后清理上下文。
+     *
+     * @param joinPoint 切点连接点
+     * @param targets 锁目标集合
+     * @return 目标方法返回值
+     */
     private Object proceed(ProceedingJoinPoint joinPoint, LockTargets targets) throws Throwable {
         AuthPolicyWriteLockContext.set(targets.menuIds(), targets.roleIds(),
             targets.policyTargets());
@@ -167,6 +191,15 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         }
     }
 
+    /**
+     * 解析目标方法的菜单、角色与策略锁目标并规范化。
+     *
+     * @param menuResolver 菜单策略锁目标解析器
+     * @param roleResolver 角色策略锁目标解析器
+     * @param resolver 认证策略锁目标解析器
+     * @param args 拦截器方法参数
+     * @return 规范化后的锁目标集合
+     */
     private LockTargets resolveTargets(MenuPolicyLockTargetResolver menuResolver,
         RolePolicyLockTargetResolver roleResolver,
         AuthPolicyLockTargetResolver resolver,
@@ -192,6 +225,12 @@ public class AuthPolicyWriteLockWithRecheckAspect {
             : null;
     }
 
+    /**
+     * 去重、排序并过滤空的认证策略锁目标。
+     *
+     * @param targets 目标集合
+     * @return 规范化后的目标列表
+     */
     private static List<AuthPolicyLockTarget> normalize(Collection<AuthPolicyLockTarget> targets) {
         if (targets == null) {
             return List.of();
@@ -205,6 +244,12 @@ public class AuthPolicyWriteLockWithRecheckAspect {
             .toList();
     }
 
+    /**
+     * 去重排序并过滤空的 ID 列表。
+     *
+     * @param ids 记录 ID 集合
+     * @return 规范化后的 ID 列表
+     */
     private static List<Long> normalizeIds(Collection<Long> ids) {
         if (ids == null) {
             return List.of();
@@ -212,6 +257,13 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         return ids.stream().filter(Objects::nonNull).distinct().sorted().toList();
     }
 
+    /**
+     * 按菜单 ID 顺序获取认证策略写锁，失败时释放已持有锁。
+     *
+     * @param menuIds 菜单 ID 集合
+     * @param deadlineNanos 等待截止时间的纳秒时间戳
+     * @return 已获取的锁列表
+     */
     private List<AuthPolicyLock> acquireMenus(List<Long> menuIds, long deadlineNanos) {
         List<AuthPolicyLock> locks = new ArrayList<>(menuIds.size());
         try {
@@ -226,6 +278,13 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         }
     }
 
+    /**
+     * 按角色 ID 顺序获取认证策略写锁，失败时释放已持有锁。
+     *
+     * @param roleIds 角色 ID 集合
+     * @param deadlineNanos 等待截止时间的纳秒时间戳
+     * @return 已获取的锁列表
+     */
     private List<AuthPolicyLock> acquireRoles(List<Long> roleIds, long deadlineNanos) {
         List<AuthPolicyLock> locks = new ArrayList<>(roleIds.size());
         try {
@@ -240,6 +299,13 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         }
     }
 
+    /**
+     * 按目标顺序获取认证策略写锁，失败时释放已持有锁。
+     *
+     * @param targets 目标集合
+     * @param deadlineNanos 等待截止时间的纳秒时间戳
+     * @return 已获取的锁列表
+     */
     private List<AuthPolicyLock> acquire(List<AuthPolicyLockTarget> targets,
         long deadlineNanos) {
         List<AuthPolicyLock> locks = new ArrayList<>(targets.size());
@@ -254,6 +320,12 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         }
     }
 
+    /**
+     * 计算距离截止时间的剩余等待毫秒数，超时抛出限流异常。
+     *
+     * @param deadlineNanos 等待截止时间的纳秒时间戳
+     * @return 剩余等待毫秒数
+     */
     private long remainingWaitMillis(long deadlineNanos) {
         long remaining = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - nanoClock.getAsLong());
         if (remaining <= 0) {
@@ -262,6 +334,13 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         return remaining;
     }
 
+    /**
+     * 根据目标类型获取对应的认证策略写锁。
+     *
+     * @param target 认证策略锁目标
+     * @param waitMillis 等待毫秒数
+     * @return 认证策略写锁
+     */
     private AuthPolicyLock lock(AuthPolicyLockTarget target, long waitMillis) {
         return switch (target.type()) {
             case USER -> authPolicyLockManager.lockUser(this.parseNumericKey(target),
@@ -272,6 +351,12 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         };
     }
 
+    /**
+     * 将锁目标键解析为数字 ID，非法值抛出非法状态异常。
+     *
+     * @param target 认证策略锁目标
+     * @return 数字锁键
+     */
     private Long parseNumericKey(AuthPolicyLockTarget target) {
         try {
             return Long.valueOf(target.key());
@@ -281,6 +366,11 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         }
     }
 
+    /**
+     * 逆序释放已获取的锁，单个释放失败仅记录告警。
+     *
+     * @param locks 已获取的锁列表
+     */
     private void release(List<AuthPolicyLock> locks) {
         for (int i = locks.size() - 1; i >= 0; i--) {
             try {
@@ -295,6 +385,12 @@ public class AuthPolicyWriteLockWithRecheckAspect {
         List<Long> roleIds,
         List<AuthPolicyLockTarget> policyTargets) {
 
+        /**
+         * 判断当前线程持有的锁是否覆盖上下文所需目标。
+         *
+         * @param current 当前写锁上下文
+         * @return 是否已覆盖
+         */
         boolean covers(LockTargets current) {
             return new HashSet<>(menuIds).containsAll(current.menuIds)
                 && new HashSet<>(roleIds).containsAll(current.roleIds)

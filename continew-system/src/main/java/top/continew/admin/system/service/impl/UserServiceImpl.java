@@ -1035,6 +1035,11 @@ public class UserServiceImpl
         return permissionMap;
     }
 
+    /**
+     * 校验用户必需字段的权限定义是否齐全。
+     *
+     * @param permissions 权限映射
+     */
     private void checkRequiredFieldPermissionsPresent(
         Map<String, DataFieldPermissionResp> permissions) {
         for (String fieldKey : USER_METADATA_FIELDS) {
@@ -1043,6 +1048,11 @@ public class UserServiceImpl
         }
     }
 
+    /**
+     * 校验创建用户请求中提交字段的写入权限与只读限制。
+     *
+     * @param req 用户创建请求
+     */
     private void checkCreateFieldPermissions(UserReq req) {
         Map<String, DataFieldPermissionResp> permissions = this.getUserFieldPermissions();
         Map<String, Object> submittedValues = new LinkedHashMap<>();
@@ -1054,6 +1064,12 @@ public class UserServiceImpl
         this.checkCreateFieldValues(permissions, submittedValues);
     }
 
+    /**
+     * 校验创建用户时各字段值符合字段权限要求。
+     *
+     * @param permissions 权限映射
+     * @param submittedValues 提交的字段值映射
+     */
     private void checkCreateFieldValues(Map<String, DataFieldPermissionResp> permissions,
         Map<String, Object> submittedValues) {
         this.checkRequiredFieldPermissionsPresent(permissions);
@@ -1085,6 +1101,15 @@ public class UserServiceImpl
         });
     }
 
+    /**
+     * 合并原用户值与本次提交值，生成遵循字段权限的有效更新请求。
+     *
+     * @param req 用户更新请求
+     * @param oldUser 原用户信息
+     * @param oldRoleIds 原角色 ID 列表
+     * @param permissions 权限映射
+     * @return 有效更新请求
+     */
     private UserReq composeEffectiveUpdate(UserReq req, UserDO oldUser, List<Long> oldRoleIds,
         Map<String, DataFieldPermissionResp> permissions) {
         this.checkRequiredFieldPermissionsPresent(permissions);
@@ -1127,6 +1152,15 @@ public class UserServiceImpl
         return effectiveReq;
     }
 
+    /**
+     * 判断只读字段提交值是否与现有值一致。
+     *
+     * @param fieldKey 字段标识
+     * @param submittedValue 提交的单字段值
+     * @param oldUser 原用户信息
+     * @param oldRoleIds 原角色 ID 列表
+     * @return 是否未发生变化
+     */
     private boolean isSameReadOnlyValue(String fieldKey, Object submittedValue,
         UserDO oldUser, List<Long> oldRoleIds) {
         if (FIELD_ROLE_IDS.equals(fieldKey)) {
@@ -1140,6 +1174,12 @@ public class UserServiceImpl
         return ObjectUtil.equal(submittedValue, BeanUtil.getProperty(oldUser, fieldKey));
     }
 
+    /**
+     * 拒绝将必填字段更新为空值。
+     *
+     * @param fieldKey 字段标识
+     * @param permission 字段权限
+     */
     private void rejectNullUpdateField(String fieldKey, DataFieldPermissionResp permission) {
         switch (fieldKey) {
             case FIELD_USERNAME -> AdminMessages.reject(true, "validation.username.required");
@@ -1152,6 +1192,11 @@ public class UserServiceImpl
         }
     }
 
+    /**
+     * 校验合并后的用户信息满足必填约束。
+     *
+     * @param effectiveReq 合并后的有效用户请求
+     */
     private void validateEffectiveUser(UserReq effectiveReq) {
         AdminMessages.reject(StrUtil.isBlank(effectiveReq.getUsername()),
             "validation.username.required");
@@ -1165,6 +1210,16 @@ public class UserServiceImpl
             "validation.user.roles.required");
     }
 
+    /**
+     * 校验导入行在字段权限约束下可执行创建或更新。
+     *
+     * @param row 导入行数据
+     * @param targetDeptId 目标部门 ID
+     * @param update 是否为更新操作
+     * @param req 请求参数
+     * @param existingUser 已存在的用户
+     * @param permissions 权限映射
+     */
     private void checkImportRowFieldPermissions(UserImportRowReq row, Long targetDeptId,
         boolean update, UserImportReq req, UserDO existingUser,
         Map<String, DataFieldPermissionResp> permissions) {
@@ -1207,6 +1262,13 @@ public class UserServiceImpl
         });
     }
 
+    /**
+     * 将非空导入字段值写入字段映射。
+     *
+     * @param values 字段值映射
+     * @param fieldKey 字段标识
+     * @param value 字段值
+     */
     private void putImportValue(Map<String, Object> values, String fieldKey, String value) {
         if (value != null) {
             values.put(fieldKey, value);
@@ -1318,12 +1380,25 @@ public class UserServiceImpl
         }
     }
 
+    /**
+     * 为当前租户的用户调度会话上下文刷新。
+     *
+     * @param userIds 用户 ID 集合
+     * @return 按用户分组的任务 ID 映射
+     */
     private Map<Long, List<Long>> scheduleContextRefresh(Collection<Long> userIds) {
         Map<Long, List<Long>> taskIdsByUser =
             sessionRefreshTaskManager.schedule(userIds, TenantContextHolder.getTenantId());
         return taskIdsByUser == null ? Map.of() : taskIdsByUser;
     }
 
+    /**
+     * 合并聚合异常与新失败异常，跳过同一异常实例。
+     *
+     * @param aggregateFailure 已聚合的异常
+     * @param failure 失败异常
+     * @return 合并后的异常
+     */
     private static RuntimeException mergeFailure(RuntimeException aggregateFailure,
         RuntimeException failure) {
         if (aggregateFailure == null) {
@@ -1367,6 +1442,12 @@ public class UserServiceImpl
         });
     }
 
+    /**
+     * 刷新指定用户的角色、权限与部门快照，供会话继续使用。
+     *
+     * @param id 用户 ID
+     * @param userContext 用户上下文
+     */
     private void refreshSessionSnapshot(Long id, UserContext userContext) {
         userContext.setRoles(roleService.listByUserId(id));
         userContext.setPermissions(roleService.listPermissionByUserId(id));

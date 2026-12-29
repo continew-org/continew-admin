@@ -258,6 +258,12 @@ public class DataRuleServiceImpl implements DataRuleService {
         return resource;
     }
 
+    /**
+     * 校验同一资源下规则名称是否重复。
+     *
+     * @param req 数据规则请求
+     * @param id 排除的规则 ID
+     */
     private void validateNameRepeat(DataRuleReq req, Long id) {
         boolean exists = baseMapper.lambdaQuery()
             .eq(DataRuleDO::getResourceId, req.getResourceId())
@@ -267,6 +273,12 @@ public class DataRuleServiceImpl implements DataRuleService {
         AdminMessages.check(exists, "system.dataRule.nameDuplicate", req.getName());
     }
 
+    /**
+     * 校验数据规则条件的字段、运算符与值配置。
+     *
+     * @param req 数据规则请求
+     * @param resourceId 数据资源 ID
+     */
     private void validateConditions(DataRuleReq req, Long resourceId) {
         Map<String, DataResourceFieldDO> fieldMap = dataResourceService.mapFields(resourceId);
         AdminMessages.check(CollUtil.isEmpty(req.getConditions()),
@@ -319,6 +331,12 @@ public class DataRuleServiceImpl implements DataRuleService {
         }
     }
 
+    /**
+     * 按逗号拆分并过滤空白条件值。
+     *
+     * @param value 逗号分隔值
+     * @return 拆分后的值列表
+     */
     private List<String> splitValues(String value) {
         return StrUtil.split(value, ',', true, true)
             .stream()
@@ -326,6 +344,12 @@ public class DataRuleServiceImpl implements DataRuleService {
             .toList();
     }
 
+    /**
+     * 保存数据规则条件并维护排序号。
+     *
+     * @param ruleId 规则 ID
+     * @param conditions 数据规则条件请求列表
+     */
     private void saveConditions(Long ruleId, List<DataRuleConditionReq> conditions) {
         for (int i = 0; i < conditions.size(); i++) {
             DataRuleConditionReq req = conditions.get(i);
@@ -339,10 +363,22 @@ public class DataRuleServiceImpl implements DataRuleService {
         }
     }
 
+    /**
+     * 查询角色配置的字段权限列表。
+     *
+     * @param roleId 角色 ID
+     * @return 角色字段权限列表
+     */
     private List<RoleDataFieldDO> listRoleFields(Long roleId) {
         return roleDataFieldMapper.lambdaQuery().eq(RoleDataFieldDO::getRoleId, roleId).list();
     }
 
+    /**
+     * 查询角色字段权限响应，补充资源与字段信息。
+     *
+     * @param roleId 角色 ID
+     * @return 角色字段权限响应列表
+     */
     private List<RoleDataFieldResp> listRoleFieldsResp(Long roleId) {
         List<DataResourceResp> resources = dataResourceService.list();
         Map<Long, DataResourceFieldDO> fieldMap = resources.stream()
@@ -385,6 +421,12 @@ public class DataRuleServiceImpl implements DataRuleService {
         }).toList();
     }
 
+    /**
+     * 保存角色字段权限，空列表时清空现有配置。
+     *
+     * @param roleId 角色 ID
+     * @param fields 角色字段权限请求列表
+     */
     private void saveRoleFields(Long roleId, List<RoleDataFieldReq> fields) {
         if (CollUtil.isEmpty(fields)) {
             roleDataFieldMapper.lambdaUpdate().eq(RoleDataFieldDO::getRoleId, roleId).remove();
@@ -417,6 +459,13 @@ public class DataRuleServiceImpl implements DataRuleService {
         });
     }
 
+    /**
+     * 将规则 ID 转换为角色规则关联实体列表。
+     *
+     * @param roleId 角色 ID
+     * @param ruleIds 规则 ID 列表
+     * @return 角色规则关联列表
+     */
     private List<RoleDataRuleDO> toRoleRules(Long roleId, List<Long> ruleIds) {
         return ruleIds.stream().map(ruleId -> {
             RoleDataRuleDO roleRule = new RoleDataRuleDO();
@@ -426,6 +475,14 @@ public class DataRuleServiceImpl implements DataRuleService {
         }).toList();
     }
 
+    /**
+     * 将规则实体转换为响应并补全资源与条件信息。
+     *
+     * @param rule 数据规则实体
+     * @param resourceMap 按资源 ID 映射的资源信息
+     * @param conditionMap 按规则 ID 分组的条件映射
+     * @return 数据规则响应
+     */
     private DataRuleResp toResp(DataRuleDO rule,
         Map<Long, DataResourceResp> resourceMap,
         Map<Long, List<DataRuleConditionDO>> conditionMap) {
@@ -440,6 +497,13 @@ public class DataRuleServiceImpl implements DataRuleService {
         return resp;
     }
 
+    /**
+     * 将规则条件实体转换为响应并补全字段名称。
+     *
+     * @param conditions 规则条件列表
+     * @param fieldMap 按字段标识映射的字段定义
+     * @return 规则条件响应列表
+     */
     private List<DataRuleConditionResp> toConditionResp(List<DataRuleConditionDO> conditions,
         Map<String, DataResourceFieldDO> fieldMap) {
         return conditions.stream().map(condition -> {
@@ -450,6 +514,13 @@ public class DataRuleServiceImpl implements DataRuleService {
         }).toList();
     }
 
+    /**
+     * 校验期望集合是否全部存在于实际集合，否则按消息键拒绝。
+     *
+     * @param expected 期望存在的 ID 集合
+     * @param actual 实际存在的 ID 集合
+     * @param key 缺失提示消息键
+     */
     private void checkAllExists(Collection<Long> expected, Collection<Long> actual, String key) {
         Collection<Long> missing = CollUtil.subtract(expected, actual);
         AdminMessages.check(!missing.isEmpty(), key, CollUtil.join(missing, ","));

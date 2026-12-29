@@ -7,6 +7,7 @@ OCN-CodeStyle（OCN 即 OpenContiNew 缩写）基于 Apache Nacos 社区代码�
 | `ocn-eclipse-formatter.xml` | Eclipse Formatter Profile，供 Spotless 与 Eclipse 使用 |
 | `ocn-idea-code-style.xml` | IntelliJ IDEA Code Style Scheme（与 Eclipse Formatter 同源映射，仅覆盖 Java/XML） |
 | `ocn-checkstyle.xml` | Checkstyle 规则（Maven `validate` 阶段门禁） |
+| `ocn-suppressions.xml` | Checkstyle 抑制规则（仅对 `src/test` 豁免 `MissingJavadocMethod`） |
 | `ocn-spotbugs-exclude.xml` | SpotBugs 排除清单（豁免需留痕） |
 | `license-header` | License Header 模板（Spotless 校验与补全） |
 
@@ -82,6 +83,16 @@ Spotless 使用 Eclipse JDT 格式化引擎执行 `ocn-eclipse-formatter.xml`，
 | Import | 自动清理无用 import |
 | License Header | `validate` 阶段校验，缺失或不符合自动补全 |
 | 区间跳过 | `// @formatter:off` 与 `// @formatter:on` 之间的代码不参与格式化 |
+
+### Javadoc 规则
+
+| 规则 | 值 |
+|:--|:--|
+| 适用范围 | 生产代码（`src/main`）所有可见性的方法、构造方法（含 `private`、`CTOR_DEF` 与紧凑构造方法 `COMPACT_CTOR_DEF`）及注解字段必须有 Javadoc |
+| 写法 | 多行中文 Javadoc，禁止单行；描述基于实际代码，补齐 `@param`（含泛型参数）、非 `void` 的 `@return` 与必要的 `@throws` |
+| 存在性检查豁免 | 标注 `@Override`、`@Test`、`@Before`、`@After`、`@BeforeClass`、`@AfterClass`、`@Parameterized`、`@Parameters`、`@Bean`、`@PostConstruct` 的方法，以及 `get*`、`set*`、`main` 方法 |
+| 测试源码 | `src/test` 通过 `ocn-suppressions.xml` 豁免 `MissingJavadocMethod` 存在性检查，其他 Checkstyle 规则与既有 Javadoc 的标签、格式校验保持启用 |
+| `@since` | `private` 方法不标，存量方法与构造方法不补；仅发布后新增的 public/protected 方法补方法级 `@since` |
 
 ### 与 IDE 格式化的关系
 

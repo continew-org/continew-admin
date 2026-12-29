@@ -51,6 +51,14 @@ public enum ImportPolicyEnum implements BaseEnum<Integer> {
     private final Integer value;
     private final String description;
 
+    /**
+     * 判断当前导入策略下数据是否已存在且需跳过或覆盖。
+     *
+     * @param importPolicy 导入策略
+     * @param data 待校验数据
+     * @param existingValues 已存在的值列表
+     * @return 是否命中当前策略
+     */
     public boolean validate(ImportPolicyEnum importPolicy, String data,
         List<String> existingValues) {
         return this == importPolicy && CollUtil.isNotEmpty(existingValues)

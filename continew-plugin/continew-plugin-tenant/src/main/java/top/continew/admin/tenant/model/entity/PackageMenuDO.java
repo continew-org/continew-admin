@@ -47,6 +47,12 @@ public class PackageMenuDO implements Serializable {
      */
     private Long menuId;
 
+    /**
+     * 创建套餐菜单关联实体。
+     *
+     * @param packageId 套餐 ID
+     * @param menuId 菜单 ID
+     */
     public PackageMenuDO(Long packageId, Long menuId) {
         this.packageId = packageId;
         this.menuId = menuId;

@@ -56,6 +56,12 @@ public class MenuWritePolicyLockTargetResolver implements MenuPolicyLockTargetRe
         return menuIds.stream().distinct().toList();
     }
 
+    /**
+     * 从拦截器参数中解析当前菜单 ID，无法提供时返回 null。
+     *
+     * @param args 拦截器方法参数
+     * @return 当前菜单 ID
+     */
     private static Long resolveSelfId(Object[] args) {
         if (args.length <= 1) {
             return null;
@@ -66,6 +72,13 @@ public class MenuWritePolicyLockTargetResolver implements MenuPolicyLockTargetRe
         return menuId;
     }
 
+    /**
+     * 解析菜单目标父级 ID，更新场景参数未指定时回查现有菜单父级。
+     *
+     * @param req 菜单请求参数
+     * @param selfId 当前菜单 ID
+     * @return 父级菜单 ID
+     */
     private Long resolveParentId(MenuReq req, Long selfId) {
         Long parentId = req.getParentId();
         if (parentId != null || selfId == null) {
@@ -75,6 +88,13 @@ public class MenuWritePolicyLockTargetResolver implements MenuPolicyLockTargetRe
         return existingMenu == null ? null : existingMenu.getParentId();
     }
 
+    /**
+     * 将指定父级的全部祖先菜单 ID 加入集合，循环引用时抛出业务异常。
+     *
+     * @param menuIds 菜单 ID 集合
+     * @param parentId 父级 ID
+     * @param selfId 当前菜单 ID
+     */
     private void addAncestorMenuIds(List<Long> menuIds, Long parentId, Long selfId) {
         if (parentId == null || GlobalConstants.ROOT_PARENT_ID.equals(parentId)) {
             return;
@@ -87,6 +107,12 @@ public class MenuWritePolicyLockTargetResolver implements MenuPolicyLockTargetRe
         }
     }
 
+    /**
+     * 将非空且非根节点的菜单 ID 加入集合。
+     *
+     * @param menuIds 菜单 ID 集合
+     * @param menuId 菜单 ID
+     */
     private static void addMenuId(List<Long> menuIds, Long menuId) {
         if (menuId != null && !GlobalConstants.ROOT_PARENT_ID.equals(menuId)) {
             menuIds.add(menuId);

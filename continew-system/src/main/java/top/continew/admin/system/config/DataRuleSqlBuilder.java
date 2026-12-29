@@ -83,6 +83,15 @@ public class DataRuleSqlBuilder {
         return ruleSqlList.stream().map(sql -> "(" + sql + ")").collect(Collectors.joining(" OR "));
     }
 
+    /**
+     * 根据数据规则与条件列表构建 SQL 过滤片段。
+     *
+     * @param rule 数据规则实体
+     * @param conditions 数据规则条件列表
+     * @param fieldMap 按字段标识映射的字段定义
+     * @param tableAlias 数据表别名
+     * @return SQL 条件片段
+     */
     private String buildRule(DataRuleDO rule,
         List<DataRuleConditionDO> conditions,
         Map<String, DataResourceFieldDO> fieldMap,
@@ -110,6 +119,14 @@ public class DataRuleSqlBuilder {
         return sql.toString();
     }
 
+    /**
+     * 将单个数据规则条件转换为 SQL 条件片段。
+     *
+     * @param condition 数据规则条件
+     * @param fieldMap 按字段标识映射的字段定义
+     * @param tableAlias 数据表别名
+     * @return SQL 条件片段
+     */
     private String buildCondition(DataRuleConditionDO condition,
         Map<String, DataResourceFieldDO> fieldMap,
         String tableAlias) {
@@ -224,6 +241,12 @@ public class DataRuleSqlBuilder {
         };
     }
 
+    /**
+     * 提取用户上下文中的角色 ID 字符串列表。
+     *
+     * @param userContext 用户上下文
+     * @return 角色 ID 字符串列表
+     */
     private List<String> roleIds(UserContext userContext) {
         Set<RoleContext> roles = userContext.getRoles();
         if (CollUtil.isEmpty(roles)) {
@@ -232,6 +255,12 @@ public class DataRuleSqlBuilder {
         return roles.stream().map(role -> role.getId().toString()).toList();
     }
 
+    /**
+     * 解析条件中的固定比较值，IN 条件按逗号拆分。
+     *
+     * @param condition 数据规则条件
+     * @return 固定值列表
+     */
     private List<String> fixedValues(DataRuleConditionDO condition) {
         String value = condition.getValue();
         if (StrUtil.isEmpty(value)) {
@@ -262,6 +291,13 @@ public class DataRuleSqlBuilder {
             : DataValueTypeEnum.NUMBER;
     }
 
+    /**
+     * 按值类型生成安全的 SQL 字面量。
+     *
+     * @param value 原始值
+     * @param valueType 值类型
+     * @return SQL 字面量
+     */
     private String literal(String value, DataValueTypeEnum valueType) {
         if (StrUtil.isEmpty(value)) {
             return "''";
@@ -273,6 +309,12 @@ public class DataRuleSqlBuilder {
         };
     }
 
+    /**
+     * 校验并规范化数字字面量。
+     *
+     * @param value 原始值
+     * @return 数字 SQL 字面量
+     */
     private String numberLiteral(String value) {
         if (!NUMBER_PATTERN.matcher(value).matches()) {
             throw new DataPermissionException(
@@ -281,6 +323,12 @@ public class DataRuleSqlBuilder {
         return new BigDecimal(value).toPlainString();
     }
 
+    /**
+     * 校验日期格式并生成日期 SQL 字面量。
+     *
+     * @param value 原始值
+     * @return 日期 SQL 字面量
+     */
     private String dateLiteral(String value) {
         if (!DATE_PATTERN.matcher(value).matches()) {
             throw new DataPermissionException(
@@ -289,10 +337,23 @@ public class DataRuleSqlBuilder {
         return "'" + value + "'";
     }
 
+    /**
+     * 转义字符串并生成字符串 SQL 字面量。
+     *
+     * @param value 原始值
+     * @return 字符串 SQL 字面量
+     */
     private String stringLiteral(String value) {
         return "'" + value.replace("\\", "\\\\").replace("'", "''") + "'";
     }
 
+    /**
+     * 校验列名与表别名并拼接带别名的列引用。
+     *
+     * @param columnName 数据列名
+     * @param tableAlias 数据表别名
+     * @return 带别名的列引用
+     */
     private String column(String columnName, String tableAlias) {
         if (StrUtil.isEmpty(columnName) || !IDENTIFIER_PATTERN.matcher(columnName).matches()) {
             throw new DataPermissionException(

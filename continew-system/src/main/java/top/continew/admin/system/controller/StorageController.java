@@ -52,6 +52,12 @@ import java.lang.reflect.Method;
 public class StorageController
     extends BaseController<StorageService, StorageResp, StorageResp, StorageQuery, StorageReq> {
 
+    /**
+     * 更新指定存储配置的状态。
+     *
+     * @param req 存储状态请求
+     * @param id 存储配置 ID
+     */
     @Operation(summary = "修改状态", description = "修改状态")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @SaCheckPermission("system:storage:updateStatus")

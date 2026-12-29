@@ -186,6 +186,12 @@ public enum PasswordPolicyEnum {
      */
     public static final OptionCategoryEnum CATEGORY = OptionCategoryEnum.PASSWORD;
 
+    /**
+     * 构造密码策略范围配置的完整键。
+     *
+     * @param name 策略名称
+     * @return 配置键
+     */
     private static String rangeKey(String name) {
         return "auth.policy." + name + ".range";
     }

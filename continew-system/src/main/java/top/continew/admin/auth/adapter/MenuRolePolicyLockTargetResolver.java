@@ -88,6 +88,12 @@ public class MenuRolePolicyLockTargetResolver implements MenuAwareRolePolicyLock
         return roleIds;
     }
 
+    /**
+     * 从拦截器参数中提取菜单 ID 集合并校验参数形态。
+     *
+     * @param args 拦截器方法参数
+     * @return 去重后的菜单 ID 列表
+     */
     private List<Long> resolveRootMenuIds(Object[] args) {
         if (args == null || args.length == 0 || !(args[0] instanceof Collection<?> values)) {
             throw new IllegalArgumentException("菜单角色策略锁参数无效");
@@ -100,6 +106,11 @@ public class MenuRolePolicyLockTargetResolver implements MenuAwareRolePolicyLock
             .toList();
     }
 
+    /**
+     * 列出需要联动清理权限的租户 ID，未启用多租户时使用 null 占位。
+     *
+     * @return 租户 ID 列表
+     */
     private List<Long> listCleanupTenantIds() {
         if (!TenantContextHolder.isTenantEnabled()) {
             List<Long> tenantIds = new ArrayList<>(1);

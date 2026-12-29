@@ -38,6 +38,11 @@ public class LoginHandlerFactory {
     private final Map<AuthTypeEnum, LoginHandler<? extends LoginReq>> handlerMap =
         new EnumMap<>(AuthTypeEnum.class);
 
+    /**
+     * 按认证类型索引登录处理器。
+     *
+     * @param handlers 登录处理器列表
+     */
     @Autowired
     public LoginHandlerFactory(List<LoginHandler<? extends LoginReq>> handlers) {
         for (LoginHandler<? extends LoginReq> handler : handlers) {

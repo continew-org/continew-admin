@@ -31,6 +31,9 @@ import java.util.Collection;
  */
 public class OpenApiUtils {
 
+    /**
+     * 工具类禁止实例化。
+     */
     private OpenApiUtils() {
     }
 

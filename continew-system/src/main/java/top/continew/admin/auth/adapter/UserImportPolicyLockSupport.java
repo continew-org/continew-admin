@@ -32,9 +32,18 @@ import java.util.List;
  */
 final class UserImportPolicyLockSupport {
 
+    /**
+     * 工具类禁止实例化。
+     */
     private UserImportPolicyLockSupport() {
     }
 
+    /**
+     * 从缓存读取导入行数据与用户名列表，缺失或异常时返回空结果。
+     *
+     * @param importKey 导入临时缓存键
+     * @return 导入行快照
+     */
     static ImportRows loadRows(String importKey) {
         if (StrUtil.isBlank(importKey)) {
             return new ImportRows(List.of(), List.of());
@@ -61,6 +70,12 @@ final class UserImportPolicyLockSupport {
         }
     }
 
+    /**
+     * 加载导入批次中的用户名列表。
+     *
+     * @param importKey 导入临时缓存键
+     * @return 用户名列表
+     */
     static List<String> loadUsernames(String importKey) {
         return loadRows(importKey).usernames();
     }

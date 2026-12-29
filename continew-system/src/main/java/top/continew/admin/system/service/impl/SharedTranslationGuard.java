@@ -35,6 +35,13 @@ import top.continew.admin.common.security.PlatformIdentityGuard;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class SharedTranslationGuard {
 
+    /**
+     * 校验共享翻译访问权限，仅对平台令牌身份限制跨租户访问。
+     *
+     * @param translation 翻译文本
+     * @param permission 权限标识
+     * @param tenants 租户扩展配置
+     */
     static void check(String translation, String permission, TenantExtensionProperties tenants) {
         if (translation == null) {
             return;

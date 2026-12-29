@@ -164,6 +164,12 @@ public class OptionServiceImpl implements OptionService {
         this.clearCache();
     }
 
+    /**
+     * 解析并校验选项分类，非法分类直接拒绝。
+     *
+     * @param category 选项分类
+     * @return 选项分类枚举
+     */
     private static OptionCategoryEnum requireCategory(String category) {
         OptionCategoryEnum result = null;
         if (StrUtil.isNotBlank(category)) {

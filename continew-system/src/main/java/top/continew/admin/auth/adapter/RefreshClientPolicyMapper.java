@@ -30,6 +30,9 @@ import top.continew.starter.auth.refresh.token.model.RefreshClientPolicy;
  */
 public final class RefreshClientPolicyMapper {
 
+    /**
+     * 工具类禁止实例化。
+     */
     private RefreshClientPolicyMapper() {
     }
 

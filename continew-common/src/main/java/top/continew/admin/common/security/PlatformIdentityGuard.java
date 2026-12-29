@@ -40,6 +40,9 @@ import top.continew.starter.extension.tenant.context.TenantContextHolder;
  */
 public final class PlatformIdentityGuard {
 
+    /**
+     * 工具类禁止实例化。
+     */
     private PlatformIdentityGuard() {
     }
 
@@ -97,6 +100,11 @@ public final class PlatformIdentityGuard {
             && account.tenantId().equals(properties.getDefaultTenantId());
     }
 
+    /**
+     * 获取当前请求经拦截器校验的平台身份。
+     *
+     * @return 已校验身份，不存在时为 null
+     */
     private static VerifiedAccount currentVerifiedAccount() {
         RequestAttributes request = RequestContextHolder.getRequestAttributes();
         Object identity = request == null ? null : request.getAttribute(VerifiedAccount.ATTRIBUTE,
@@ -104,6 +112,11 @@ public final class PlatformIdentityGuard {
         return identity instanceof VerifiedAccount account ? account : null;
     }
 
+    /**
+     * 获取已登录会话的用户上下文，未登录时返回 null。
+     *
+     * @return 用户上下文，未登录时为 null
+     */
     private static UserContext currentPlatformContext() {
         return StpUtil.isLogin() ? UserContextHolder.getContext() : null;
     }

@@ -55,6 +55,11 @@ public class DictItemCache {
     private final Map<String, List<DictItemDO>> local;
     private final RLock fillLock;
 
+    /**
+     * 创建字典项本地缓存并配置淘汰与失效策略。
+     *
+     * @param redis Redis 客户端
+     */
     public DictItemCache(RedissonClient redis) {
         String name = CacheConstants.DICT_KEY_PREFIX;
         entries = redis.getLocalCachedMap(LocalCachedMapOptions.<String, List<DictItemDO>>name(name)
@@ -138,12 +143,20 @@ public class DictItemCache {
         invalidate(this::clearEntries);
     }
 
+    /**
+     * 清空字典项本地缓存条目。
+     */
     private void clearEntries() {
         if (!entries.delete()) {
             entries.clearLocalCache();
         }
     }
 
+    /**
+     * 在事务提交后执行字典缓存失效，失败时记录待补偿标记。
+     *
+     * @param action 缓存失效动作
+     */
     private void invalidate(Runnable action) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             invalidateUnderLock(action);
@@ -154,6 +167,11 @@ public class DictItemCache {
             () -> invalidateUnderLock(() -> markPendingOnFailure(action))));
     }
 
+    /**
+     * 执行失效动作并累计失败补偿标记，仅首次失败记录告警。
+     *
+     * @param action 失效动作
+     */
     private void markPendingOnFailure(Runnable action) {
         try {
             action.run();
@@ -164,6 +182,11 @@ public class DictItemCache {
         }
     }
 
+    /**
+     * 在填充锁保护下执行缓存失效动作。
+     *
+     * @param action 失效动作
+     */
     private void invalidateUnderLock(Runnable action) {
         fillLock.lock();
         try {
@@ -173,6 +196,9 @@ public class DictItemCache {
         }
     }
 
+    /**
+     * 重试失败待补偿的字典缓存失效，成功后清除对应标记。
+     */
     @Scheduled(fixedDelay = 30, timeUnit = TimeUnit.SECONDS)
     void retryPendingInvalidation() {
         long pending = pendingInvalidation.get();

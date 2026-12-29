@@ -60,6 +60,11 @@ public class AppController
         return baseService.getSecret(id);
     }
 
+    /**
+     * 重置指定应用的访问密钥。
+     *
+     * @param id 应用 ID
+     */
     @Operation(summary = "重置密钥", description = "重置应用密钥")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @SaCheckPermission("open:app:resetSecret")

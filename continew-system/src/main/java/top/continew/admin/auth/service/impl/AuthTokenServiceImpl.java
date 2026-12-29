@@ -110,12 +110,35 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             refreshSession);
     }
 
+    /**
+     * 按是否签发刷新令牌分派登录结果签发流程。
+     *
+     * @param user 用户信息
+     * @param client 客户端配置
+     * @param tenantId 租户 ID
+     * @param request HTTP 请求
+     * @param response 响应对象
+     * @param issueRefreshToken 是否签发刷新令牌
+     * @return 登录响应
+     */
     private LoginResp issueInternal(UserDO user, ClientResp client, Long tenantId,
         HttpServletRequest request, HttpServletResponse response, boolean issueRefreshToken) {
         return this.issueInternal(user, client, tenantId, request, response, issueRefreshToken,
             null);
     }
 
+    /**
+     * 在指定租户上下文内签发登录结果，刷新场景沿用既有会话。
+     *
+     * @param user 用户信息
+     * @param client 客户端配置
+     * @param tenantId 租户 ID
+     * @param request HTTP 请求
+     * @param response 响应对象
+     * @param issueRefreshToken 是否签发刷新令牌
+     * @param refreshSession 既有刷新会话
+     * @return 登录响应
+     */
     private LoginResp issueInternal(UserDO user, ClientResp client, Long tenantId,
         HttpServletRequest request, HttpServletResponse response, boolean issueRefreshToken,
         RefreshSession refreshSession) {
@@ -163,6 +186,18 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             });
     }
 
+    /**
+     * 创建或复用会话并签发访问令牌与刷新令牌。
+     *
+     * @param user 用户信息
+     * @param client 客户端配置
+     * @param tenantId 租户 ID
+     * @param request HTTP 请求
+     * @param response 响应对象
+     * @param refreshSession 既有刷新会话
+     * @param securityVersion 安全策略版本
+     * @return 登录响应
+     */
     private LoginResp issueInTenant(UserDO user, ClientResp client, Long tenantId,
         HttpServletRequest request, HttpServletResponse response, RefreshSession refreshSession,
         AuthSecurityVersion securityVersion) {
@@ -299,6 +334,14 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             "auth.account.deptDisabled", refreshRequest);
     }
 
+    /**
+     * 重新校验客户端与用户状态并加载最新登录策略。
+     *
+     * @param authenticatedUser 已认证用户
+     * @param authenticatedClient 已认证客户端
+     * @param tenantId 租户 ID
+     * @return 登录状态快照
+     */
     private LoginState reloadLoginState(UserDO authenticatedUser, ClientResp authenticatedClient,
         Long tenantId) {
         ClientResp currentClient = clientService.getByClientId(authenticatedClient.getClientId());
@@ -324,6 +367,13 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         return new LoginState(currentUser.get(), currentClient);
     }
 
+    /**
+     * 判断客户端安全策略关键字段是否一致。
+     *
+     * @param expected 期望的客户端策略
+     * @param actual 实际的客户端策略
+     * @return 策略是否一致
+     */
     private boolean isSameSecurityPolicy(ClientResp expected, ClientResp actual) {
         return Objects.equals(expected.getClientType(), actual.getClientType())
             && Objects.equals(expected.getAuthType(), actual.getAuthType())
@@ -347,6 +397,12 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         return configuredTimeout;
     }
 
+    /**
+     * 计算距离过期时间的剩余秒数（向上取整），已过期时抛出未授权异常。
+     *
+     * @param expiresAt 过期时间戳（毫秒）
+     * @return 剩余秒数
+     */
     private long remainingSeconds(long expiresAt) {
         long remainingMillis = expiresAt - System.currentTimeMillis();
         if (remainingMillis <= 0) {
@@ -356,6 +412,13 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         return remainingMillis / 1000 + (remainingMillis % 1000 == 0 ? 0 : 1);
     }
 
+    /**
+     * 校验用户状态，不满足时按请求类型抛出业务或刷新令牌未授权异常。
+     *
+     * @param valid 校验是否通过
+     * @param messageKey 消息资源键
+     * @param refreshRequest 是否为刷新令牌请求
+     */
     private void requireUserState(boolean valid, String messageKey, boolean refreshRequest) {
         if (valid) {
             return;
@@ -367,6 +430,14 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         throw error;
     }
 
+    /**
+     * 在指定租户上下文中执行有返回值的动作。
+     *
+     * @param <T> 类型参数 T
+     * @param tenantId 租户 ID
+     * @param action 待执行动作
+     * @return 动作执行结果
+     */
     private <T> T executeInTenant(Long tenantId, Supplier<T> action) {
         AtomicReference<T> result = new AtomicReference<>();
         TenantUtils.execute(tenantId, () -> result.set(action.get()));

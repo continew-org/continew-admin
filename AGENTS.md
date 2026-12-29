@@ -155,7 +155,8 @@ Maven 多模块工程，根 `pom.xml` 用 `flatten-maven-plugin` 统一 `${revis
 | import 顺序 | 静态导入置顶，第三方组居中，JDK 平台组（java/javax/jakarta）收尾；组内按字典序（不含尾部分隔符比较，短前缀在前）、组间空行分隔（`CustomImportOrder` 强制，Spotless 不做排序） |
 | 大括号 | `if/else/for/while/do-while` 必须加大括号（`NeedBraces`） |
 | 空行 | 连续空行最多保留 1 行（`EmptyLineSeparator`） |
-| 类注释 | 必须包含 `@author` 与 `@since` 标签；公共方法需有 Javadoc |
+| 类注释 | 必须包含 `@author` 与 `@since` 标签 |
+| 方法注释 | 生产代码所有可见性的方法、构造方法（含 `private` 与紧凑构造方法）及注解字段必须有 Javadoc；测试源码豁免存在性检查，详见「Javadoc 门禁」 |
 | @since 取值 | 取当前形态首次发布的版本号（如 `5.0.0`），禁止日期；发布后新增的 public/protected 方法补方法级 `@since`，存量不补、private 不标；迁移或重加按"宁新勿旧"取最新版本 |
 | @author 署名 | 类级必填，创建者在前、实质贡献者按顺序追加；方法级禁止（第三方来源署名除外）；AI 辅助的类署使用者本人，AI 信息只进 commit trailer |
 | 重载方法 | 同一组重载必须相邻声明（`OverloadMethodsDeclarationOrder`） |
@@ -180,7 +181,13 @@ Maven 多模块工程，根 `pom.xml` 用 `flatten-maven-plugin` 统一 `${revis
 
 - 块注释平实概括一段动作，单行注释解释非显然约束；用代码里已有的词，不另造需要反推的概括；与相邻块注释同层概括，不重复下级注释。
 - 不为自解释代码逐行加注释，密度与周围代码一致。
-- 公共 API 用 Javadoc 写契约，实现内部只解释非显然决策。
+- Javadoc 写方法、构造方法与类型的契约（生产代码所有可见性方法与构造方法均需具备，见「Javadoc 门禁」）；实现内部只解释非显然决策，不写修复或变更叙事。
+
+### Javadoc 门禁
+
+- 生产代码（`src/main`）中所有可见性的方法、构造方法（含 `private`、`CTOR_DEF` 与紧凑构造方法 `COMPACT_CTOR_DEF`）及注解字段必须有 Javadoc，统一使用多行中文 Javadoc（禁止单行），描述基于实际代码，补齐 `@param`（含泛型参数）、非 `void` 的 `@return` 与必要的 `@throws`。
+- `MissingJavadocMethod` 豁免：标注 `@Override`、`@Test`、`@Before`、`@After`、`@BeforeClass`、`@AfterClass`、`@Parameterized`、`@Parameters`、`@Bean`、`@PostConstruct` 的方法，以及 `get*`、`set*`、`main` 方法。
+- 测试源码（`src/test`）通过 `style/ocn-suppressions.xml` 豁免 `MissingJavadocMethod` 存在性检查，其他 Checkstyle 规则与既有 Javadoc 的标签、格式校验保持启用。
 
 ### License Header
 

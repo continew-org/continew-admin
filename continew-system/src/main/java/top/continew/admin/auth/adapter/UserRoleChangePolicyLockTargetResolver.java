@@ -77,6 +77,12 @@ public class UserRoleChangePolicyLockTargetResolver implements RolePolicyLockTar
         throw new IllegalArgumentException("认证用户角色策略锁参数无效");
     }
 
+    /**
+     * 查询用户当前关联的角色 ID 列表。
+     *
+     * @param userId 用户 ID
+     * @return 角色 ID 列表
+     */
     private List<Long> listRoleIds(Long userId) {
         return userRoleMapper.selectList(Wrappers.<UserRoleDO>lambdaQuery()
             .select(UserRoleDO::getRoleId)
@@ -88,6 +94,12 @@ public class UserRoleChangePolicyLockTargetResolver implements RolePolicyLockTar
             .toList();
     }
 
+    /**
+     * 将目标角色 ID 中的非空项加入集合。
+     *
+     * @param roleIds 角色 ID 集合
+     * @param targetRoleIds 目标角色 ID 集合
+     */
     private void addRoleIds(Set<Long> roleIds, Collection<Long> targetRoleIds) {
         if (targetRoleIds == null) {
             return;

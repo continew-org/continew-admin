@@ -171,6 +171,11 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
         this.invalidateSessions(TenantContextHolder.getTenantId());
     }
 
+    /**
+     * 使指定租户下用户会话失效并调度上下文刷新任务。
+     *
+     * @param tenantId 租户 ID
+     */
     private void invalidateSessions(Long tenantId) {
         sessionInvalidationService.invalidateTenant(tenantId);
         // 刷新会话撤销只阻断续期，已签发 Access Token 须按用户踢出才会立即拒绝；
@@ -181,6 +186,13 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
         TransactionUtils.afterCommitEach(this.buildKickoutActions(userIds, taskIdsByUser));
     }
 
+    /**
+     * 为每个用户构建按锁串行执行的踢出动作。
+     *
+     * @param userIds 用户 ID 集合
+     * @param taskIdsByUser 按用户 ID 分组的任务 ID 列表
+     * @return 踢出动作列表
+     */
     private List<Runnable> buildKickoutActions(List<Long> userIds,
         Map<Long, List<Long>> taskIdsByUser) {
         List<Runnable> kickoutActions = new ArrayList<>(userIds.size());
@@ -192,6 +204,12 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
         return kickoutActions;
     }
 
+    /**
+     * 认领用户刷新任务并执行会话失效补偿。
+     *
+     * @param userId 用户 ID
+     * @param taskIds 任务 ID 列表
+     */
     private void kickoutClaimedUser(Long userId, List<Long> taskIds) {
         SessionRefreshTaskManager.ClaimLease lease = sessionRefreshTaskManager.claim(taskIds);
         if (lease == null || lease.isEmpty()) {
@@ -223,6 +241,13 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
         }
     }
 
+    /**
+     * 按需踢出用户并撤销其刷新令牌，返回失效结果。
+     *
+     * @param userId 用户 ID
+     * @param kickoutRequired 是否要求强制下线
+     * @return 会话失效结果
+     */
     private InvalidationResult invalidateSession(Long userId, boolean kickoutRequired) {
         boolean kickoutSucceeded = false;
         RuntimeException failure = null;
@@ -249,16 +274,35 @@ public class TenantDataApiForSystemImpl implements TenantDataApi {
     private record InvalidationResult(boolean kickoutSucceeded, RuntimeException failure) {
     }
 
+    /**
+     * 判断租约中是否仍有任务处于当前令牌的认领状态。
+     *
+     * @param lease 任务认领租约
+     * @return 是否存在有效认领任务
+     */
     private boolean hasActiveLease(SessionRefreshTaskManager.ClaimLease lease) {
         return lease.taskIds()
             .stream()
             .anyMatch(taskId -> sessionRefreshTaskManager.isClaimed(taskId, lease.token()));
     }
 
+    /**
+     * 判断任务是否仅要求撤销刷新会话。
+     *
+     * @param task 会话刷新任务
+     * @return 是否仅撤销刷新令牌
+     */
     private static boolean isRevokeOnly(SessionRefreshTaskDO task) {
         return task != null && Integer.valueOf(1).equals(task.getRevokeRequired());
     }
 
+    /**
+     * 记录租约内各任务的失败状态，并将记录异常作为附属异常保存。
+     *
+     * @param lease 任务认领租约
+     * @param failure 失败异常
+     * @param revokeRequired 撤销要求标识
+     */
     private void recordLeaseFailure(SessionRefreshTaskManager.ClaimLease lease,
         RuntimeException failure,
         boolean revokeRequired) {

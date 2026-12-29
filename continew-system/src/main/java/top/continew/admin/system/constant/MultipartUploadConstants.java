@@ -94,6 +94,9 @@ public class MultipartUploadConstants {
      */
     public static final long DEFAULT_EXPIRE_HOURS = 24;
 
+    /**
+     * 常量类禁止实例化。
+     */
     private MultipartUploadConstants() {
     }
 }

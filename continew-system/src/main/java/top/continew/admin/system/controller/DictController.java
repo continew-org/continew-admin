@@ -52,6 +52,11 @@ public class DictController
 
     private final DictItemCache itemCache;
 
+    /**
+     * 清理指定字典项的缓存。
+     *
+     * @param code 字典编码
+     */
     @Operation(summary = "清除缓存", description = "清除缓存")
     @SaCheckPermission("system:dict:clearCache")
     @DeleteMapping("/cache/{code}")

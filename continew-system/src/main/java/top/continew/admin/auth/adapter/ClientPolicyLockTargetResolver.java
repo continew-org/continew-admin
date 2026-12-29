@@ -56,6 +56,12 @@ public class ClientPolicyLockTargetResolver implements AuthPolicyLockTargetResol
         throw new IllegalArgumentException("认证客户端策略锁参数无效");
     }
 
+    /**
+     * 将客户端记录 ID 解析为认证策略锁目标。
+     *
+     * @param ids 客户端记录 ID 集合
+     * @return 客户端锁目标列表
+     */
     private Collection<AuthPolicyLockTarget> resolveClientIds(List<Long> ids) {
         return clientMapper
             .selectList(Wrappers.<ClientDO>lambdaQuery().select(ClientDO::getClientId)

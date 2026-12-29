@@ -34,6 +34,9 @@ public class SystemConstants {
      */
     public static final String ALL_PERMISSION = "*:*:*";
 
+    /**
+     * 常量类禁止实例化。
+     */
     private SystemConstants() {
     }
 }

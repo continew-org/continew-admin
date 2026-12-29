@@ -36,9 +36,19 @@ public final class AuthPolicyWriteLockContext {
 
     private static final ThreadLocal<LockedTargets> CURRENT = new ThreadLocal<>();
 
+    /**
+     * 工具类禁止实例化。
+     */
     private AuthPolicyWriteLockContext() {
     }
 
+    /**
+     * 写入当前线程的认证策略写锁上下文，并解析目标中的用户 ID。
+     *
+     * @param menuIds 菜单 ID 集合
+     * @param roleIds 角色 ID 集合
+     * @param targets 认证策略锁目标列表
+     */
     static void set(Collection<Long> menuIds,
         Collection<Long> roleIds,
         List<AuthPolicyLockTarget> targets) {
@@ -57,6 +67,9 @@ public final class AuthPolicyWriteLockContext {
             new LinkedHashSet<>(roleIds), userIds));
     }
 
+    /**
+     * 清除当前线程的认证策略写锁上下文。
+     */
     static void clear() {
         CURRENT.remove();
     }
@@ -127,6 +140,11 @@ public final class AuthPolicyWriteLockContext {
 
         private static final long serialVersionUID = 1L;
 
+        /**
+         * 创建认证策略锁目标变更异常。
+         *
+         * @param message 异常消息
+         */
         public AuthPolicyWriteLockTargetChangedException(String message) {
             super(message);
         }

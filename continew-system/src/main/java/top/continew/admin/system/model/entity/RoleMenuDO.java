@@ -47,6 +47,12 @@ public class RoleMenuDO implements Serializable {
      */
     private Long menuId;
 
+    /**
+     * 创建角色菜单关联实体。
+     *
+     * @param roleId 角色 ID
+     * @param menuId 菜单 ID
+     */
     public RoleMenuDO(Long roleId, Long menuId) {
         this.roleId = roleId;
         this.menuId = menuId;

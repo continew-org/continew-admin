@@ -93,6 +93,13 @@ public class CommonController {
             .build();
     }
 
+    /**
+     * 按字典编码查询字典项选项。
+     *
+     * @param code 字典编码
+     * @param locale 语言环境
+     * @return 字典项选项列表
+     */
     @Operation(summary = "查询字典", description = "查询字典列表")
     @Parameter(name = "code", description = "字典编码", example = "notice_type", in = ParameterIn.PATH)
     @GetMapping("/dict/{code}")
@@ -122,6 +129,11 @@ public class CommonController {
             .toList();
     }
 
+    /**
+     * 查询多租户功能是否开启。
+     *
+     * @return 是否开启多租户
+     */
     @TenantIgnore
     @SaIgnore
     @Operation(summary = "查询租户开启状态", description = "查询租户开启状态")

@@ -136,6 +136,12 @@ public class AuthServiceImpl implements AuthService {
         return BeanUtil.copyToList(routeTrees, RouteResp.class);
     }
 
+    /**
+     * 汇总当前用户可访问的路由菜单，超级管理员加载全部菜单。
+     *
+     * @param roles 角色上下文集合
+     * @return 路由菜单列表
+     */
     private List<MenuResp> listRouteMenus(Set<RoleContext> roles) {
         Set<MenuResp> menus = new LinkedHashSet<>();
         if (roles.stream()
@@ -148,6 +154,13 @@ public class AuthServiceImpl implements AuthService {
             .toList();
     }
 
+    /**
+     * 补齐路由菜单缺失的导航祖先，并提升不可用父级下的子菜单。
+     *
+     * @param routeMenus 路由菜单列表
+     * @param navigationOnlyIds 仅用于导航的菜单 ID 集合
+     * @return 补全后的路由菜单列表
+     */
     private List<MenuResp> completeRouteMenus(List<MenuResp> routeMenus,
         Set<Long> navigationOnlyIds) {
         Map<Long, MenuResp> menuMap = new LinkedHashMap<>();
@@ -177,6 +190,13 @@ public class AuthServiceImpl implements AuthService {
         return new ArrayList<>(menuMap.values());
     }
 
+    /**
+     * 判断缺失祖先是否可作为仅导航菜单补齐。
+     *
+     * @param ancestor 祖先菜单
+     * @param menuMap 按菜单 ID 映射的菜单信息
+     * @return 是否可补齐
+     */
     private static boolean isUsableAncestor(MenuDO ancestor,
         Map<Long, MenuResp> menuMap) {
         return ancestor != null && ancestor.getId() != null
@@ -185,6 +205,13 @@ public class AuthServiceImpl implements AuthService {
             && DisEnableStatusEnum.ENABLE.equals(ancestor.getStatus());
     }
 
+    /**
+     * 将缺失祖先复制为仅导航菜单并登记到集合。
+     *
+     * @param ancestor 祖先菜单
+     * @param menuMap 按菜单 ID 映射的菜单信息
+     * @param navigationOnlyIds 仅用于导航的菜单 ID 集合
+     */
     private static void addNavigationOnlyAncestor(MenuDO ancestor,
         Map<Long, MenuResp> menuMap,
         Set<Long> navigationOnlyIds) {
@@ -193,6 +220,12 @@ public class AuthServiceImpl implements AuthService {
         navigationOnlyIds.add(navigationOnly.getId());
     }
 
+    /**
+     * 将父级被排除的菜单提升到根级，避免路由树断裂。
+     *
+     * @param menuMap 按菜单 ID 映射的菜单信息
+     * @param excludedParentIds 需要提升子节点的父级 ID 集合
+     */
     private static void promoteOutOfScopeChildren(Map<Long, MenuResp> menuMap,
         Set<Long> excludedParentIds) {
         for (MenuResp menu : new ArrayList<>(menuMap.values())) {
@@ -204,6 +237,13 @@ public class AuthServiceImpl implements AuthService {
         }
     }
 
+    /**
+     * 记录尚未加载且非根级的父级菜单 ID。
+     *
+     * @param parentId 父级 ID
+     * @param menuMap 按菜单 ID 映射的菜单信息
+     * @param pendingParentIds 待补齐的父级菜单 ID 集合
+     */
     private static void collectMissingParentId(Long parentId,
         Map<Long, MenuResp> menuMap,
         Set<Long> pendingParentIds) {
@@ -214,6 +254,12 @@ public class AuthServiceImpl implements AuthService {
         pendingParentIds.add(parentId);
     }
 
+    /**
+     * 将祖先菜单转换为仅用于导航的菜单响应。
+     *
+     * @param ancestor 祖先菜单
+     * @return 仅导航菜单响应
+     */
     private static MenuResp toNavigationOnlyMenu(MenuDO ancestor) {
         MenuResp menu = new MenuResp();
         menu.setId(ancestor.getId());
@@ -229,6 +275,14 @@ public class AuthServiceImpl implements AuthService {
         return menu;
     }
 
+    /**
+     * 将菜单信息填充到路由树节点并标记是否仅导航。
+     *
+     * @param menu 菜单信息
+     * @param tree 权限树
+     * @param navigationOnlyIds 仅用于导航的菜单 ID 集合
+     * @param locale 语言环境
+     */
     private static void fillRouteTree(MenuResp menu,
         Tree<Long> tree,
         Set<Long> navigationOnlyIds,

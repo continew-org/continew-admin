@@ -36,6 +36,9 @@ public class TenantCacheConstants {
      */
     public static final String TENANT_KEY_PREFIX = "TENANT" + DELIMITER;
 
+    /**
+     * 常量类禁止实例化。
+     */
     private TenantCacheConstants() {
     }
 }

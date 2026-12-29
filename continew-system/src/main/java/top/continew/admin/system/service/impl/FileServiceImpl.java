@@ -286,6 +286,13 @@ public class FileServiceImpl
         return this.calcDirSize(dirFile, new HashSet<>());
     }
 
+    /**
+     * 递归统计目录大小并防止循环引用重复计算。
+     *
+     * @param dirFile 目录文件记录
+     * @param visitedIds 已访问 ID 集合
+     * @return 目录占用字节数
+     */
     private long calcDirSize(FileDO dirFile, Set<Long> visitedIds) {
         if (!visitedIds.add(dirFile.getId())) {
             return 0L;
@@ -329,6 +336,12 @@ public class FileServiceImpl
         return resp;
     }
 
+    /**
+     * 构造上传进度不存在的响应。
+     *
+     * @param uploadTaskId 上传任务 ID
+     * @return 上传进度响应
+     */
     private FileUploadProgressResp buildNotFoundUploadProgress(String uploadTaskId) {
         FileUploadProgressResp resp = new FileUploadProgressResp();
         resp.setUploadTaskId(uploadTaskId);
@@ -634,6 +647,11 @@ public class FileServiceImpl
         }
     }
 
+    /**
+     * 校验文件类型是否受支持，不支持时抛出业务异常。
+     *
+     * @param fileType 文件类型
+     */
     private void ensureSupportedFileType(FileTypeEnum fileType) {
         if (fileType == FileTypeEnum.UNKNOWN) {
             throw AdminMessages.business("system.file.unsupportedType", String
@@ -1000,6 +1018,12 @@ public class FileServiceImpl
         }
     }
 
+    /**
+     * 计算上传文件或本地文件的 SHA-256 摘要。
+     *
+     * @param file 上传文件或文件记录
+     * @return SHA-256 十六进制摘要
+     */
     private String calculateSha256(Object file) {
         try {
             if (file instanceof MultipartFile multipartFile) {
@@ -1013,6 +1037,13 @@ public class FileServiceImpl
         }
     }
 
+    /**
+     * 补齐上传结果的文件 URL 与缩略图处理标记。
+     *
+     * @param fileInfo 文件信息
+     * @param storage 存储配置
+     * @return 处理后的文件信息
+     */
     private FileInfo postProcessUploadResult(FileInfo fileInfo, StorageDO storage) {
         if (fileInfo.getMetadata() == null) {
             fileInfo.setMetadata(new HashMap<>());
@@ -1028,6 +1059,12 @@ public class FileServiceImpl
         return fileInfo;
     }
 
+    /**
+     * 规范化存储路径分隔符与前缀斜杠。
+     *
+     * @param path 存储路径
+     * @return 规范化后的路径
+     */
     private String normalizeStoragePath(String path) {
         return StoragePathUtils.normalize(path);
     }
@@ -1098,6 +1135,12 @@ public class FileServiceImpl
         RedisUtils.set(key, JSONUtil.toJsonStr(resp), FILE_UPLOAD_PROGRESS_EXPIRE);
     }
 
+    /**
+     * 判断上传进度是否已进入完成或失败终态。
+     *
+     * @param status 状态
+     * @return 是否为终态
+     */
     private boolean isFinalStatus(FileUploadProgressStatusEnum status) {
         return status == FileUploadProgressStatusEnum.COMPLETED
             || status == FileUploadProgressStatusEnum.FAILED;

@@ -208,6 +208,11 @@ public class UserProfileController {
         userSocialService.bind(authUser, UserContextHolder.getUserId());
     }
 
+    /**
+     * 解除当前用户指定来源的第三方账号绑定。
+     *
+     * @param source 第三方来源
+     */
     @Operation(summary = "解绑三方账号", description = "解绑三方账号")
     @Parameter(name = "source", description = "来源", example = "gitee", in = ParameterIn.PATH)
     @DeleteMapping("/social/{source}")

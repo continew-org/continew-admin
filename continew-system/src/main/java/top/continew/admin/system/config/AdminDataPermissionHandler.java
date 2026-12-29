@@ -77,6 +77,14 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
     private final Map<String, Optional<DataScopeResource>> annotationCache =
         new ConcurrentHashMap<>();
 
+    /**
+     * 创建数据权限处理器并构建默认与部门数据权限委派。
+     *
+     * @param userDataProvider 数据权限用户数据提供者
+     * @param dataResourceService 数据资源服务
+     * @param dataRuleService 数据规则服务
+     * @param dataRuleSqlBuilder 数据规则 SQL 构造器
+     */
     public AdminDataPermissionHandler(DataPermissionUserDataProvider userDataProvider,
         DataResourceService dataResourceService,
         DataRuleService dataRuleService,
@@ -290,6 +298,12 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         return new DataPermissionException(AdminMessages.text(key, args));
     }
 
+    /**
+     * 判断用户任一角色是否拥有全部数据权限。
+     *
+     * @param userContext 用户上下文
+     * @return 是否拥有全部数据范围
+     */
     private boolean hasAllDataScope(UserContext userContext) {
         return userContext.getRoles()
             .stream()
@@ -297,6 +311,13 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
             .anyMatch(DataScopeEnum.ALL::equals);
     }
 
+    /**
+     * 合并原始条件与过滤表达式，过滤表达式自动加括号。
+     *
+     * @param where 原始 SQL 条件表达式
+     * @param filter 过滤表达式
+     * @return 合并后的 SQL 表达式
+     */
     private Expression and(Expression where, Expression filter) {
         if (where == null) {
             return filter;
@@ -304,10 +325,22 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         return new AndExpression(where, this.parenthesized(filter));
     }
 
+    /**
+     * 将表达式包装为带括号的表达式列表。
+     *
+     * @param expression SQL 表达式
+     * @return 括号包裹后的表达式
+     */
     private Expression parenthesized(Expression expression) {
         return new ParenthesedExpressionList<Expression>(expression);
     }
 
+    /**
+     * 解析 SQL 条件表达式，解析失败时抛出数据权限异常。
+     *
+     * @param sql SQL 语句
+     * @return 解析后的表达式
+     */
     private Expression parse(String sql) {
         try {
             return CCJSqlParserUtil.parseCondExpression(sql);
@@ -316,11 +349,25 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         }
     }
 
+    /**
+     * 查询映射语句对应的数据权限注解，结果会被缓存。
+     *
+     * @param mappedStatementId MyBatis 映射语句标识
+     * @return 数据范围资源，不存在时为 null
+     */
     private DataScopeResource findAnnotation(String mappedStatementId) {
         return annotationCache.computeIfAbsent(mappedStatementId, this::loadAnnotation)
             .orElse(null);
     }
 
+    /**
+     * 根据旧版数据范围注解生成 SQL 表达式，部门资源支持自定义规则叠加。
+     *
+     * @param annotation 数据权限注解
+     * @param userContext 用户上下文
+     * @param mappedStatementId MyBatis 映射语句标识
+     * @return SQL 过滤表达式
+     */
     private Expression legacyScopeExpression(DataScopeResource annotation,
         UserContext userContext,
         String mappedStatementId) {
@@ -346,6 +393,13 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
         return new OrExpression(this.parenthesized(starter), this.parenthesized(custom));
     }
 
+    /**
+     * 生成部门字段的自定义角色数据规则表达式。
+     *
+     * @param annotation 数据权限注解
+     * @param userContext 用户上下文
+     * @return SQL 过滤表达式
+     */
     private Expression customDeptExpression(DataScopeResource annotation,
         UserContext userContext) {
         String roleIds = userContext.getRoles()
@@ -359,6 +413,12 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
             + " IN (SELECT dept_id FROM sys_role_dept WHERE role_id IN (" + roleIds + "))");
     }
 
+    /**
+     * 通过反射加载映射方法上的数据权限注解。
+     *
+     * @param mappedStatementId MyBatis 映射语句标识
+     * @return 数据范围资源可选值
+     */
     private Optional<DataScopeResource> loadAnnotation(String mappedStatementId) {
         int lastDot = mappedStatementId.lastIndexOf('.');
         if (lastDot < 0) {
@@ -392,6 +452,11 @@ public class AdminDataPermissionHandler implements DataPermissionHandler {
 
         private final DataPermissionUserDataProvider delegate;
 
+        /**
+         * 创建部门自身数据范围提供器并保存被委托提供者。
+         *
+         * @param delegate 被委托的数据权限提供者
+         */
         private DeptSelfScopeProvider(DataPermissionUserDataProvider delegate) {
             this.delegate = delegate;
         }

@@ -75,6 +75,12 @@ public class PackageMenuServiceImpl implements PackageMenuService {
         return baseMapper.insertBatch(packageMenus);
     }
 
+    /**
+     * 校验并规范化套餐菜单 ID，拒绝空值、重复或未知菜单。
+     *
+     * @param menuIds 菜单 ID 集合
+     * @return 去重排序后的菜单 ID 列表
+     */
     private List<Long> validateMenus(List<Long> menuIds) {
         if (CollUtil.isEmpty(menuIds)) {
             return List.of();

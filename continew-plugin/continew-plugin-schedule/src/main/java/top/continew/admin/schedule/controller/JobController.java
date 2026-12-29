@@ -63,6 +63,12 @@ public class JobController {
 
     private final JobService baseService;
 
+    /**
+     * 分页查询任务列表。
+     *
+     * @param query 查询条件
+     * @return 任务分页结果
+     */
     @Operation(summary = "分页查询任务列表", description = "分页查询任务列表")
     @SaCheckPermission("schedule:job:list")
     @GetMapping
@@ -70,6 +76,11 @@ public class JobController {
         return baseService.page(query);
     }
 
+    /**
+     * 创建任务，失败时抛出业务异常。
+     *
+     * @param req 请求参数
+     */
     @Operation(summary = "新增任务", description = "新增任务")
     @SaCheckPermission("schedule:job:create")
     @PostMapping
@@ -78,6 +89,12 @@ public class JobController {
         AdminMessages.check(!baseService.create(req), "schedule.job.createFailed");
     }
 
+    /**
+     * 更新任务，失败时抛出业务异常。
+     *
+     * @param req 请求参数
+     * @param id 任务 ID
+     */
     @Operation(summary = "修改任务", description = "修改任务")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @SaCheckPermission("schedule:job:update")
@@ -87,6 +104,12 @@ public class JobController {
         AdminMessages.check(!baseService.update(req, id), "schedule.job.updateFailed");
     }
 
+    /**
+     * 更新任务状态，失败时抛出业务异常。
+     *
+     * @param req 请求参数
+     * @param id 任务 ID
+     */
     @Operation(summary = "修改任务状态", description = "修改任务状态")
     @SaCheckPermission("schedule:job:update")
     @PatchMapping("/{id}/status")
@@ -94,6 +117,11 @@ public class JobController {
         AdminMessages.check(!baseService.updateStatus(req, id), "schedule.job.statusFailed");
     }
 
+    /**
+     * 删除指定任务，失败时抛出业务异常。
+     *
+     * @param id 任务 ID
+     */
     @Operation(summary = "删除任务", description = "删除任务")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @SaCheckPermission("schedule:job:delete")
@@ -117,6 +145,11 @@ public class JobController {
         AdminMessages.check(!baseService.trigger(req), "schedule.job.triggerFailed");
     }
 
+    /**
+     * 查询全部任务分组。
+     *
+     * @return 任务分组名称列表
+     */
     @Log(ignore = true)
     @Operation(summary = "查询任务分组列表", description = "查询任务分组列表")
     @SaCheckPermission("schedule:job:list")

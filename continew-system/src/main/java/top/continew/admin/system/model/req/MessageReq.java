@@ -70,6 +70,11 @@ public class MessageReq implements Serializable {
     @Schema(description = "跳转路径", example = "/user/profile")
     private String path;
 
+    /**
+     * 创建指定消息类型的消息请求。
+     *
+     * @param type 消息类型
+     */
     public MessageReq(MessageTypeEnum type) {
         this.type = type;
     }

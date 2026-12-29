@@ -48,6 +48,13 @@ public class FileRecycleController {
 
     private final FileRecycleService baseService;
 
+    /**
+     * 分页查询回收站文件。
+     *
+     * @param query 文件回收站查询条件
+     * @param pageQuery 分页查询参数
+     * @return 回收站文件分页结果
+     */
     @Operation(summary = "分页查询列表", description = "分页查询列表")
     @SaCheckPermission("system:fileRecycle:list")
     @GetMapping
@@ -55,6 +62,11 @@ public class FileRecycleController {
         return baseService.page(query, pageQuery);
     }
 
+    /**
+     * 恢复回收站中的指定文件。
+     *
+     * @param id 文件 ID
+     */
     @Operation(summary = "还原文件", description = "还原文件")
     @SaCheckPermission("system:fileRecycle:restore")
     @PutMapping("/restore/{id}")
@@ -62,6 +74,11 @@ public class FileRecycleController {
         baseService.restore(id);
     }
 
+    /**
+     * 彻底删除回收站中的指定文件。
+     *
+     * @param id 文件 ID
+     */
     @Operation(summary = "删除文件", description = "删除文件")
     @SaCheckPermission("system:fileRecycle:delete")
     @DeleteMapping("/{id}")
@@ -69,6 +86,9 @@ public class FileRecycleController {
         baseService.delete(id);
     }
 
+    /**
+     * 清空回收站。
+     */
     @Operation(summary = "清空回收站", description = "清空回收站")
     @SaCheckPermission("system:fileRecycle:clean")
     @DeleteMapping("/clean")

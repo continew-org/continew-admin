@@ -121,6 +121,9 @@ public class CrudApiPermissionPrefixCache {
         return "%s:%s".formatted(moduleName, resourceName);
     }
 
+    /**
+     * 工具类禁止实例化。
+     */
     private CrudApiPermissionPrefixCache() {
     }
 }

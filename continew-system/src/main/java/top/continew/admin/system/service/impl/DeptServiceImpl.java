@@ -344,6 +344,15 @@ public class DeptServiceImpl
             targetId)), "system.user.deptOutOfScope");
     }
 
+    /**
+     * 根据角色数据范围与自定义部门规则计算允许访问的部门 ID。
+     *
+     * @param userContext 用户上下文
+     * @param roles 角色上下文集合
+     * @param targets 目标部门列表
+     * @param targetIds 目标部门 ID 集合
+     * @return 允许访问的部门 ID 集合
+     */
     private Set<Long> resolveAllowedDeptIds(UserContext userContext,
         Set<RoleContext> roles,
         Collection<DeptDO> targets,
@@ -365,6 +374,14 @@ public class DeptServiceImpl
         return allowedDeptIds;
     }
 
+    /**
+     * 将单个角色的数据范围解析为允许部门集合并累加。
+     *
+     * @param allowedDeptIds 允许访问的部门 ID 集合
+     * @param dataScope 数据范围
+     * @param ownDeptId 当前用户所属部门 ID
+     * @param targets 目标部门列表
+     */
     private void addRoleDeptScope(Set<Long> allowedDeptIds,
         DataScopeEnum dataScope,
         Long ownDeptId,
@@ -381,6 +398,11 @@ public class DeptServiceImpl
         }
     }
 
+    /**
+     * 校验目标部门均处于启用状态。
+     *
+     * @param targets 目标部门列表
+     */
     private void checkTargetEnabled(Collection<DeptDO> targets) {
         AdminMessages.check(targets.stream()
             .anyMatch(target -> DisEnableStatusEnum.DISABLE.equals(target.getStatus())),
@@ -492,6 +514,12 @@ public class DeptServiceImpl
         return roles;
     }
 
+    /**
+     * 判断角色集合中是否存在全部数据范围。
+     *
+     * @param roles 角色上下文集合
+     * @return 是否包含全部数据范围
+     */
     private boolean hasAllDataScope(Set<RoleContext> roles) {
         return roles.stream().anyMatch(role -> DataScopeEnum.ALL.equals(role.getDataScope()));
     }
@@ -618,6 +646,12 @@ public class DeptServiceImpl
         return result;
     }
 
+    /**
+     * 将部门实体转换为仅导航的部门响应。
+     *
+     * @param dept 部门实体
+     * @return 仅导航部门响应
+     */
     private DeptResp toNavigationResp(DeptDO dept) {
         DeptResp resp = new DeptResp();
         resp.setId(dept.getId());
@@ -627,6 +661,12 @@ public class DeptServiceImpl
         return resp;
     }
 
+    /**
+     * 将部门实体转换为完整部门响应。
+     *
+     * @param dept 部门实体
+     * @return 部门响应
+     */
     private DeptResp toDeptResp(DeptDO dept) {
         DeptResp resp = new DeptResp();
         resp.setId(dept.getId());
@@ -656,6 +696,12 @@ public class DeptServiceImpl
         return roots;
     }
 
+    /**
+     * 加载允许范围内部门及其祖先的实体映射。
+     *
+     * @param allowedDeptIds 允许访问的部门 ID 集合
+     * @return 按部门 ID 映射的部门实体
+     */
     private Map<Long, DeptDO> loadDeptMap(Set<Long> allowedDeptIds) {
         if (allowedDeptIds == null) {
             return baseMapper.selectAllInternal()
@@ -665,6 +711,13 @@ public class DeptServiceImpl
         return this.loadDeptsWithAncestors(allowedDeptIds);
     }
 
+    /**
+     * 将部门实体映射转换为树节点，范围外节点标记为仅导航。
+     *
+     * @param deptMap 按部门 ID 映射的部门实体
+     * @param allowedDeptIds 允许访问的部门 ID 集合
+     * @return 部门树节点映射
+     */
     private Map<Long, DeptResp> toDeptTreeNodes(Map<Long, DeptDO> deptMap,
         Set<Long> allowedDeptIds) {
         Map<Long, DeptResp> nodes = new LinkedHashMap<>();
@@ -678,6 +731,12 @@ public class DeptServiceImpl
         return nodes;
     }
 
+    /**
+     * 按父级关系链接部门树节点并返回根节点列表。
+     *
+     * @param nodes 部门节点映射
+     * @return 部门树根节点列表
+     */
     private List<DeptResp> linkDeptTreeNodes(Map<Long, DeptResp> nodes) {
         List<DeptResp> roots = new ArrayList<>();
         for (DeptResp node : nodes.values()) {
@@ -721,6 +780,12 @@ public class DeptServiceImpl
         return deptMap;
     }
 
+    /**
+     * 解析逗号分隔的祖先 ID 串并写入目标集合，忽略损坏片段。
+     *
+     * @param ancestors 逗号分隔的祖先 ID 串
+     * @param target 目标 ID 集合
+     */
     private void collectAncestorIds(String ancestors, Set<Long> target) {
         if (ancestors == null) {
             return;
@@ -740,6 +805,11 @@ public class DeptServiceImpl
         }
     }
 
+    /**
+     * 按排序值与 ID 递归排列部门树节点。
+     *
+     * @param nodes 部门节点映射
+     */
     private void sortDeptTree(List<DeptResp> nodes) {
         nodes.sort(Comparator.comparing(DeptResp::getSort, Comparator.nullsLast(Integer::compareTo))
             .thenComparing(DeptResp::getId));
