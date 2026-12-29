@@ -433,7 +433,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
     /**
      * 在指定租户上下文中执行有返回值的动作。
      *
-     * @param <T> 类型参数 T
+     * @param <T> 动作返回值类型
      * @param tenantId 租户 ID
      * @param action 待执行动作
      * @return 动作执行结果

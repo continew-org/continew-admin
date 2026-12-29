@@ -49,7 +49,7 @@ import java.util.List;
 public class NoticePublishJob {
 
     /**
-     * 工具类禁止实例化。
+     * 禁止实例化该类。
      */
     private NoticePublishJob() {
     }

@@ -186,7 +186,7 @@ Maven 多模块工程，根 `pom.xml` 用 `flatten-maven-plugin` 统一 `${revis
 ### Javadoc 门禁
 
 - 生产代码（`src/main`）中所有可见性的方法、构造方法（含 `private`、`CTOR_DEF` 与紧凑构造方法 `COMPACT_CTOR_DEF`）及注解字段必须有 Javadoc，统一使用多行中文 Javadoc（禁止单行），描述基于实际代码，补齐 `@param`（含泛型参数）、非 `void` 的 `@return` 与必要的 `@throws`。
-- `MissingJavadocMethod` 豁免：标注 `@Override`、`@Test`、`@Before`、`@After`、`@BeforeClass`、`@AfterClass`、`@Parameterized`、`@Parameters`、`@Bean`、`@PostConstruct` 的方法，以及 `get*`、`set*`、`main` 方法。
+- `MissingJavadocMethod` 豁免：标注 `@Override`、`@Test`、`@Before`、`@After`、`@BeforeClass`、`@AfterClass`、`@Parameterized`、`@Parameters`、`@Bean`、`@PostConstruct` 的方法，以及方法名匹配 `^set[A-Z].*|^get[A-Z].*|^main$` 的方法（仅首字母大写的驼峰 getter/setter 与精确的 `main`）。
 - 测试源码（`src/test`）通过 `style/ocn-suppressions.xml` 豁免 `MissingJavadocMethod` 存在性检查，其他 Checkstyle 规则与既有 Javadoc 的标签、格式校验保持启用。
 
 ### License Header

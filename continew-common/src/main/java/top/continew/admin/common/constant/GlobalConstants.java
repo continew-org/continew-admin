@@ -52,7 +52,7 @@ public class GlobalConstants {
         public static final Integer YES = 1;
 
         /**
-         * 工具类禁止实例化。
+         * 常量类禁止实例化。
          */
         private Boolean() {
         }

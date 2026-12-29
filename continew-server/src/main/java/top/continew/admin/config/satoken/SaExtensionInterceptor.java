@@ -110,6 +110,7 @@ public class SaExtensionInterceptor extends SaInterceptor {
      * @param response 响应对象
      * @param handler 处理器
      * @return 是否放行请求
+     * @throws Exception 父类前置处理或会话校验抛出异常时原样抛出
      */
     private boolean doPreHandle(HttpServletRequest request,
         HttpServletResponse response,

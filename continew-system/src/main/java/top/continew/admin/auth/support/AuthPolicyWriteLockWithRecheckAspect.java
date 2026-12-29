@@ -180,6 +180,7 @@ public class AuthPolicyWriteLockWithRecheckAspect {
      * @param joinPoint 切点连接点
      * @param targets 锁目标集合
      * @return 目标方法返回值
+     * @throws Throwable 目标方法抛出异常或错误时原样抛出
      */
     private Object proceed(ProceedingJoinPoint joinPoint, LockTargets targets) throws Throwable {
         AuthPolicyWriteLockContext.set(targets.menuIds(), targets.roleIds(),

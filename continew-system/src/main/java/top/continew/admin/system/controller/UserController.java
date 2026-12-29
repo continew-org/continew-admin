@@ -107,6 +107,7 @@ public class UserController
      * 下载用户导入模板到响应流。
      *
      * @param response 响应对象
+     * @throws IOException 写入响应流失败时抛出
      */
     @Operation(summary = "下载导入模板", description = "下载导入模板")
     @SaCheckPermission("system:user:import")

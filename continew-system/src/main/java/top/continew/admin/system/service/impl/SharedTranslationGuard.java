@@ -36,7 +36,7 @@ import top.continew.admin.common.security.PlatformIdentityGuard;
 final class SharedTranslationGuard {
 
     /**
-     * 校验共享翻译访问权限，仅对平台令牌身份限制跨租户访问。
+     * 校验共享翻译访问权限，仅放行拦截器校验过的平台令牌身份并校验权限。
      *
      * @param translation 翻译文本
      * @param permission 权限标识
