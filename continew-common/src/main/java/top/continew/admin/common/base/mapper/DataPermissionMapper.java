@@ -64,5 +64,5 @@ public interface DataPermissionMapper<T> extends BaseMapper<T> {
      */
     @DataPermission
     @Override
-    int deleteById(@Param("id") Serializable id);
+    int deleteById(Serializable id);
 }

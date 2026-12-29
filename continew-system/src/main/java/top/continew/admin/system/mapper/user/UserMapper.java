@@ -79,7 +79,7 @@ public interface UserMapper extends DataPermissionMapper<UserDO> {
     @DataPermission
     @DataScopeResource(DataResourceConstants.USER)
     @Override
-    int deleteById(@Param("id") Serializable id);
+    int deleteById(Serializable id);
 
     /**
      * 根据租户查询用户 ID

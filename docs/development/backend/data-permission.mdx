@@ -187,7 +187,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 | `UserMapper.selectList(IPage, Wrapper)` | 是 | 数据范围 + 资源规则 |
 | `UserMapper.selectUserPage` / `selectUserList` | 是 | 联表查询，按 `tableAlias = "t1"` 定位主表 |
 | `UserRoleMapper.selectUserPage` | 是 | 角色成员分页，按 `tableAlias = "t2"` 定位 `sys_user` |
-| `UserMapper.deleteById` | 标注但运行不可用 | 已标注 `@DataPermission`，实际执行会在参数绑定阶段抛 `Parameter 'updateUser' not found`，不能视为已受保护；业务删除统一走 `deleteByIds`，也不在删除主路径上 |
+| `UserMapper.deleteById` | 是 | 数据范围 + 资源规则；单条逻辑删除按数据范围过滤，范围外 ID 返回 0，业务批量删除仍走 `deleteByIds` |
 | `selectById`、`selectCount`、`updateById` | 否 | 未标注；详情与更新需先用带数据权限的查询校验行范围。集成测试以未过滤基线精确比对 `selectCount`，避免把缺口误写成已保护 |
 | `deleteByIds` | 否 | 服务层批量删除使用该方法，既未标注也不进入拦截，属于 Starter 尚未覆盖的缺口 |
 | `selectByUsername`、`selectByPhone`、`selectByEmail` | 否 | 身份读取专用，不应叠加数据权限 |
@@ -267,7 +267,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 
 ## 使用现状
 
-`UserMapper` 的 `selectList`（含分页重载）、`selectUserPage`、`selectUserList` 与 `deleteById` 标注了 `@DataScopeResource(DataResourceConstants.USER)`，联表查询按 `t1` 别名过滤；`deleteById` 因框架参数绑定缺陷当前运行不可用，业务删除实际走未标注的 `deleteByIds`；SQL 层 `deleteByIds` 未进入数据范围拦截，操作层由 `UserServiceImpl.delete` 先以受保护的 `selectList` 校验选择集兜底，越界 ID 会按选择集缺失拒绝删除。详情与更新通过带数据范围过滤的查询校验行范围；登录、刷新令牌与个人中心等身份读取使用不带数据权限的 `selectById`。用户业务在分页、列表、详情、导出与个人中心出口调用 `DataFieldPermissionService`，角色成员分页响应不含注册字段策略的敏感字段、不经过字段策略出口，因此用户管理同时具备数据范围、数据规则与字段策略。`AppMapper` 只继承 `DataPermissionMapper`，登录态下的列表查询与单 ID 删除按角色数据范围过滤；带 `sign` 的开放接口调用由签名链路认证，不套用登录用户的数据范围。
+`UserMapper` 的 `selectList`（含分页重载）、`selectUserPage`、`selectUserList` 与 `deleteById` 标注了 `@DataScopeResource(DataResourceConstants.USER)`，联表查询按 `t1` 别名过滤；`deleteById` 按数据范围过滤，范围外 ID 不生效。业务批量删除实际走未标注的 `deleteByIds`；SQL 层 `deleteByIds` 未进入数据范围拦截，操作层由 `UserServiceImpl.delete` 先以受保护的 `selectList` 校验选择集兜底，越界 ID 会按选择集缺失拒绝删除。详情与更新通过带数据范围过滤的查询校验行范围；登录、刷新令牌与个人中心等身份读取使用不带数据权限的 `selectById`。用户业务在分页、列表、详情、导出与个人中心出口调用 `DataFieldPermissionService`，角色成员分页响应不含注册字段策略的敏感字段、不经过字段策略出口，因此用户管理同时具备数据范围、数据规则与字段策略。`AppMapper` 只继承 `DataPermissionMapper`，登录态下的列表查询与单 ID 删除按角色数据范围过滤；带 `sign` 的开放接口调用由签名链路认证，不套用登录用户的数据范围。
 
 `DeptMapper.selectList`（含分页重载）标注 `@DataPermission(deptId = "id")` 与 `@DataScopeResource(DataResourceConstants.DEPT)`，部门详情与列表按部门资源范围过滤，并为过滤后的结果补全最小导航祖先。`UserMapper.selectIdsByDeptId`、`countByDeptIds` 与 `DeptMapper` 的锁定/影响集查询不带数据权限注解，供登录初始化、完整性校验、策略锁目标与写入影响集使用；它们仍受租户行级隔离约束，不能用来替代业务读取。
 
@@ -312,7 +312,7 @@ dataFieldPermissionService.apply(DataResourceConstants.GOODS, list);
 | `DataFieldPermissionServiceImplTest` | 多角色字段策略合并、元数据默认值与系统字段只读、未登录/上下文缺失/资源缺失失败关闭 |
 | `UserServiceImplFieldPolicyTest` | 未传与显式 null、只读同值放行与改值拒绝、脱敏/隐藏写入拒绝、必填字段创建拒绝、导入字段约束与元数据缺失失败关闭 |
 | `DataPermissionEncryptedRuleIntegrationTest` | 库内确为密文；`EQ`、`NE`、`IN`、`NOT_IN` 真实密文命中；未登录、上下文缺失、资源停用失败关闭 |
-| `DataPermissionDeptScopeIntegrationTest` / `DataPermissionScopeIntegrationTest` | 五种范围中的 DEPT、DEPT_AND_CHILD、SELF、CUSTOM，多角色并集与联表分页 |
+| `DataPermissionDeptScopeIntegrationTest` / `DataPermissionScopeIntegrationTest` | 五种范围中的 DEPT、DEPT_AND_CHILD、SELF、CUSTOM，多角色并集、联表分页与单条删除的范围过滤 |
 | `DataPermissionDeptResourceIntegrationTest` | 部门资源以 `sys_dept.id` 过滤：DEPT/SELF 本部门、DEPT_AND_CHILD 子树、CUSTOM 取 `sys_role_dept`；内部查询保留租户边界且不套数据范围 |
 | `DeptManageableScopeIntegrationTest` | 目标部门校验对五种范围、超级管理员、租户管理员豁免与不存在部门的判定；三类树的可选节点与导航节点标记 |
 | `DeptServiceImplTest` | 目标部门校验、选树导航、创建/移动/禁用/删除边界、移动影响集越界整单拒绝、子树祖先重写与提交后会话刷新 |
