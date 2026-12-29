@@ -48,6 +48,9 @@ import java.util.List;
 @Slf4j
 public class NoticePublishJob {
 
+    /**
+     * 禁止实例化该类。
+     */
     private NoticePublishJob() {
     }
 

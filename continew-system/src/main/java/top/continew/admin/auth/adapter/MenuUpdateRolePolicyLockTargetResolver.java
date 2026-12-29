@@ -73,6 +73,12 @@ public class MenuUpdateRolePolicyLockTargetResolver
         return roleIds;
     }
 
+    /**
+     * 解析菜单更新策略锁所需的请求参数与菜单 ID。
+     *
+     * @param args 拦截器方法参数
+     * @return 菜单更新锁目标
+     */
     private UpdateTarget resolveTarget(Object[] args) {
         if (args == null || args.length < 2 || !(args[0] instanceof MenuReq req)
             || !(args[1] instanceof Long menuId)) {
@@ -81,6 +87,11 @@ public class MenuUpdateRolePolicyLockTargetResolver
         return new UpdateTarget(req, menuId);
     }
 
+    /**
+     * 列出需要联动刷新菜单权限的租户 ID。
+     *
+     * @return 租户 ID 列表
+     */
     private List<Long> listCleanupTenantIds() {
         if (!TenantContextHolder.isTenantEnabled()) {
             return List.of();

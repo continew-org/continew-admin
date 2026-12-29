@@ -29,6 +29,9 @@ import top.continew.starter.core.constant.StringConstants;
  */
 public final class StoragePathUtils {
 
+    /**
+     * 工具类禁止实例化。
+     */
     private StoragePathUtils() {
     }
 

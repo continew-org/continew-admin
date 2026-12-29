@@ -39,6 +39,9 @@ public class AuthConstants {
      */
     public static final String REFRESH_URI = "/auth/refresh";
 
+    /**
+     * 常量类禁止实例化。
+     */
     private AuthConstants() {
     }
 }

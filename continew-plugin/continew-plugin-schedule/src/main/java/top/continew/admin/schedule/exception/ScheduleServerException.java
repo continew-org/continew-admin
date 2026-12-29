@@ -26,10 +26,21 @@ import top.continew.starter.core.exception.BaseException;
  */
 public class ScheduleServerException extends BaseException {
 
+    /**
+     * 创建调度服务端异常。
+     *
+     * @param message 异常消息
+     */
     public ScheduleServerException(String message) {
         super(message);
     }
 
+    /**
+     * 创建带原因的调度服务端异常。
+     *
+     * @param message 异常消息
+     * @param cause 异常原因
+     */
     public ScheduleServerException(String message, Throwable cause) {
         super(message, cause);
     }

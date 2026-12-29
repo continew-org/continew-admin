@@ -38,6 +38,9 @@ import top.continew.starter.core.util.ExceptionUtils;
 @Slf4j
 public class SecureUtils {
 
+    /**
+     * 工具类禁止实例化。
+     */
     private SecureUtils() {
     }
 

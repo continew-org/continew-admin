@@ -43,6 +43,9 @@ public class PasswordExpiredException extends BusinessException {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    /**
+     * 创建密码已过期异常。
+     */
     public PasswordExpiredException() {
         super("密码已过期，请先修改密码");
     }

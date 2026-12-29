@@ -59,10 +59,25 @@ public class MessageLogDO implements Serializable {
      */
     private Boolean isDeleted;
 
+    /**
+     * 创建默认未删除的消息日志实体。
+     *
+     * @param messageId 消息 ID
+     * @param userId 用户 ID
+     * @param readTime 已读时间
+     */
     public MessageLogDO(Long messageId, Long userId, LocalDateTime readTime) {
         this(messageId, userId, readTime, Boolean.FALSE);
     }
 
+    /**
+     * 创建指定删除状态的消息日志实体。
+     *
+     * @param messageId 消息 ID
+     * @param userId 用户 ID
+     * @param readTime 已读时间
+     * @param isDeleted 是否已删除
+     */
     public MessageLogDO(Long messageId, Long userId, LocalDateTime readTime,
         Boolean isDeleted) {
         this.messageId = messageId;

@@ -149,6 +149,12 @@ public class AuthController {
         return userInfoResp;
     }
 
+    /**
+     * 查询当前用户的路由菜单树。
+     *
+     * @param locale 语言环境
+     * @return 路由树列表
+     */
     @Log(ignore = true)
     @Operation(summary = "获取路由信息", description = "获取登录用户的路由信息")
     @GetMapping("/user/route")

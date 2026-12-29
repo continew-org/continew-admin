@@ -177,6 +177,12 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
         });
     }
 
+    /**
+     * 将存储侧分片初始化结果转换为管理端响应。
+     *
+     * @param source 存储侧分片初始化响应
+     * @return 管理端分片初始化响应
+     */
     private MultipartUploadCreateResp toAdminInitResp(MultipartInitResp source) {
         MultipartUploadCreateResp target = new MultipartUploadCreateResp();
         target.setFileId(source.getFileId());
@@ -196,6 +202,12 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
         return target;
     }
 
+    /**
+     * 将存储侧分片上传结果转换为管理端响应。
+     *
+     * @param source 存储侧分片上传响应
+     * @return 管理端分片上传响应
+     */
     private MultipartUploadPartResp toAdminUploadResp(
         MultipartUploadResp source) {
         MultipartUploadPartResp target = new MultipartUploadPartResp();
@@ -253,6 +265,12 @@ public class MultipartUploadServiceImpl implements MultipartUploadService {
         }
     }
 
+    /**
+     * 统一存储路径分隔符并移除前缀斜杠。
+     *
+     * @param path 存储路径
+     * @return 规范化后的路径
+     */
     private String normalizeStoragePath(String path) {
         return StrUtil.removePrefix(path.replace("\\", StringConstants.SLASH)
             .replaceAll("/+", StringConstants.SLASH), StringConstants.SLASH);

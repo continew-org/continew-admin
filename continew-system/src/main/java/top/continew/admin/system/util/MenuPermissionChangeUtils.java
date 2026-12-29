@@ -30,6 +30,9 @@ import java.util.Objects;
  */
 public final class MenuPermissionChangeUtils {
 
+    /**
+     * 工具类禁止实例化。
+     */
     private MenuPermissionChangeUtils() {
     }
 

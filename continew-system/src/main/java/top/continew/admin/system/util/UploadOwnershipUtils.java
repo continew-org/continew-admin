@@ -44,6 +44,9 @@ public final class UploadOwnershipUtils {
     private static final long MULTIPART_OWNER_LOCK_WAIT_SECONDS = 5L;
     private static final String UNLOCK_FAILED_LOG = "释放分片归属锁失败: uploadId={}";
 
+    /**
+     * 工具类禁止实例化。
+     */
     private UploadOwnershipUtils() {
     }
 
@@ -246,6 +249,12 @@ public final class UploadOwnershipUtils {
         }
     }
 
+    /**
+     * 获取分片上传归属锁，等待超时或中断时抛出业务异常。
+     *
+     * @param uploadId 上传会话 ID
+     * @return 上传归属分布式锁
+     */
     private static RLock acquireMultipartOwnerLock(String uploadId) {
         RLock lock = RedisUtils.getClient()
             .getLock(buildMultipartOwnerKey(uploadId) + MULTIPART_OWNER_LOCK_SUFFIX);

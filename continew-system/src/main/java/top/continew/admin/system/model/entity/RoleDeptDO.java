@@ -47,6 +47,12 @@ public class RoleDeptDO implements Serializable {
      */
     private Long deptId;
 
+    /**
+     * 创建角色部门关联实体。
+     *
+     * @param roleId 角色 ID
+     * @param deptId 部门 ID
+     */
     public RoleDeptDO(Long roleId, Long deptId) {
         this.roleId = roleId;
         this.deptId = deptId;

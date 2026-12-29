@@ -114,6 +114,13 @@ public class UserContext implements Serializable {
      */
     private Long tenantId;
 
+    /**
+     * 创建用户上下文并写入权限、角色及密码过期天数。
+     *
+     * @param permissions 权限标识集合
+     * @param roles 角色上下文集合
+     * @param passwordExpirationDays 密码过期天数
+     */
     public UserContext(Set<String> permissions, Set<RoleContext> roles,
         Integer passwordExpirationDays) {
         this.permissions = permissions;

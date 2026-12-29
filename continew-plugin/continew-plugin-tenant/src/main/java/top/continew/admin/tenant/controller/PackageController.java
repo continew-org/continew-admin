@@ -66,6 +66,12 @@ public class PackageController extends
         super.preHandle(crudApi, args, targetMethod, targetClass);
     }
 
+    /**
+     * 查询套餐可选菜单树。
+     *
+     * @param isSimple 是否采用简单树结构
+     * @return 菜单树列表
+     */
     @Operation(summary = "查询租户套餐菜单", description = "查询租户套餐菜单树列表")
     @SaCheckPermission("tenant:package:list")
     @GetMapping("/menu/tree")

@@ -47,6 +47,11 @@ import java.util.List;
 public class DeptController
     extends BaseController<DeptService, DeptResp, DeptResp, DeptQuery, DeptReq> {
 
+    /**
+     * 查询用户分配时可选的部门树。
+     *
+     * @return 可管理部门树列表
+     */
     @Operation(summary = "查询目标组织树", description = "查询当前用户新增或移动部门时可选择的目标组织树")
     @SaCheckPermission(value = {"system:dept:create", "system:dept:update"}, mode = SaMode.OR)
     @GetMapping("/target/tree")

@@ -105,6 +105,11 @@ public class MessageServiceImpl implements MessageService {
         notifyUnreadCountAfterCommit(userId);
     }
 
+    /**
+     * 借助临时表固定候选消息并分批将用户全部消息标记为已读。
+     *
+     * @param userId 用户 ID
+     */
     private void readAllInBatches(Long userId) {
         // 用数据库临时表固定本轮初始快照的候选 ID，避免分批间新提交或延迟提交的消息进入本轮
         try (ReadCandidateTableScope ignored = new ReadCandidateTableScope(baseMapper)) {
@@ -126,11 +131,22 @@ public class MessageServiceImpl implements MessageService {
         }
     }
 
+    /**
+     * 获取当前生效的租户 ID，未启用或忽略租户时返回 null。
+     *
+     * @return 当前租户 ID，未启用时为 null
+     */
     private Long currentTenantId() {
         return TenantContextHolder.isTenantEnabled() && !TenantContextHolder.isIgnore()
             ? TenantContextHolder.getTenantId() : null;
     }
 
+    /**
+     * 分批锁定并标记目标消息为已读。
+     *
+     * @param userId 用户 ID
+     * @param targetIds 目标消息 ID 列表
+     */
     private void readUnreadInBatches(Long userId, List<Long> targetIds) {
         for (List<Long> batch : CollUtil.split(targetIds, MessageLogServiceImpl.BATCH_SIZE)) {
             List<Long> unreadIds = baseMapper.selectUnreadIdsByUserIdForUpdate(userId, batch);
@@ -175,6 +191,12 @@ public class MessageServiceImpl implements MessageService {
         TransactionUtils.afterCommit(() -> pushMessage(tenantId, recipients));
     }
 
+    /**
+     * 规范化消息接收人 ID 并去重。
+     *
+     * @param userIds 用户 ID 集合
+     * @return 规范化后的接收人列表
+     */
     private List<String> normalizeRecipients(List<String> userIds) {
         if (CollUtil.isEmpty(userIds)) {
             return List.of();
@@ -188,11 +210,23 @@ public class MessageServiceImpl implements MessageService {
             .toList();
     }
 
+    /**
+     * 将可解析为数字的接收人 ID 统一为规范数字字符串。
+     *
+     * @param userId 用户 ID
+     * @return 规范化接收人
+     */
     private String canonicalRecipient(String userId) {
         Long parsed = parseRecipientId(userId);
         return parsed == null ? userId : parsed.toString();
     }
 
+    /**
+     * 将接收人字符串解析为正整数 ID，非法值返回 null。
+     *
+     * @param userId 用户 ID
+     * @return 正整数 ID，非法时为 null
+     */
     private static Long parseRecipientId(String userId) {
         try {
             long parsed = Long.parseLong(userId);
@@ -202,6 +236,12 @@ public class MessageServiceImpl implements MessageService {
         }
     }
 
+    /**
+     * 在指定租户上下文内向接收人或全员推送新消息提醒。
+     *
+     * @param tenantId 租户 ID
+     * @param recipients 消息接收人列表
+     */
     private void pushMessage(Long tenantId, List<String> recipients) {
         Runnable push = () -> {
             if (CollUtil.isNotEmpty(recipients)) {
@@ -221,6 +261,11 @@ public class MessageServiceImpl implements MessageService {
         }
     }
 
+    /**
+     * 向指定用户的全部在线令牌推送新消息提醒。
+     *
+     * @param userId 用户 ID
+     */
     private void pushMessageToUser(String userId) {
         Object lockKey = pushLockKey(userId);
         UserPushLock pushLock = acquirePushLock(lockKey);
@@ -239,6 +284,9 @@ public class MessageServiceImpl implements MessageService {
         }
     }
 
+    /**
+     * 向全部在线用户推送新消息提醒。
+     */
     private void pushMessageToAll() {
         try {
             WebSocketUtils.sendMessage("1");
@@ -247,6 +295,12 @@ public class MessageServiceImpl implements MessageService {
         }
     }
 
+    /**
+     * 将接收人标识转换为推送锁键。
+     *
+     * @param userId 用户 ID
+     * @return 推送锁键
+     */
     private Object pushLockKey(String userId) {
         Long parsed = parseRecipientId(userId);
         return parsed == null ? userId : parsed;
@@ -276,6 +330,11 @@ public class MessageServiceImpl implements MessageService {
         notifyUnreadCountAfterCommit(userId);
     }
 
+    /**
+     * 在事务提交后推送用户最新未读消息数。
+     *
+     * @param userId 用户 ID
+     */
     private void notifyUnreadCountAfterCommit(Long userId) {
         TransactionUtils.afterCommit(() -> {
             UserPushLock pushLock = acquirePushLock(userId);
@@ -299,6 +358,12 @@ public class MessageServiceImpl implements MessageService {
         });
     }
 
+    /**
+     * 获取或复用用户推送锁并增加引用计数。
+     *
+     * @param key 推送锁键
+     * @return 用户推送锁
+     */
     private UserPushLock acquirePushLock(Object key) {
         return unreadPushLocks.compute(key, (k, existing) -> {
             UserPushLock lock = existing == null ? new UserPushLock() : existing;
@@ -307,6 +372,12 @@ public class MessageServiceImpl implements MessageService {
         });
     }
 
+    /**
+     * 释放用户推送锁引用，计数归零时移除。
+     *
+     * @param key 推送锁键
+     * @param lock 用户推送锁对象
+     */
     private void releasePushLock(Object key, UserPushLock lock) {
         unreadPushLocks.computeIfPresent(key, (k, existing) -> {
             if (existing != lock) {
@@ -317,6 +388,13 @@ public class MessageServiceImpl implements MessageService {
         });
     }
 
+    /**
+     * 静默推送未读数，发送异常仅记录告警。
+     *
+     * @param userId 用户 ID
+     * @param token 访问令牌
+     * @param unreadCount 未读数字符串
+     */
     private void sendUnreadCountQuietly(Long userId, String token, String unreadCount) {
         try {
             WebSocketUtils.sendMessageToAll(token, unreadCount);
@@ -334,6 +412,11 @@ public class MessageServiceImpl implements MessageService {
 
         private final MessageMapper baseMapper;
 
+        /**
+         * 创建已读候选临时表作用域，初始化时重建临时表。
+         *
+         * @param baseMapper 基础 Mapper
+         */
         private ReadCandidateTableScope(MessageMapper baseMapper) {
             this.baseMapper = baseMapper;
             baseMapper.dropReadCandidateTable();

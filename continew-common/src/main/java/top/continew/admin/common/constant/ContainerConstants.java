@@ -39,6 +39,9 @@ public class ContainerConstants {
      */
     public static final String USER_ROLE_NAME_LIST = "UserRoleNameList";
 
+    /**
+     * 常量类禁止实例化。
+     */
     private ContainerConstants() {
     }
 }

@@ -228,6 +228,7 @@
                 </dependencies>
                 <configuration>
                     <configLocation>${maven.multiModuleProjectDirectory}/style/ocn-checkstyle.xml</configLocation>
+                    <suppressionsLocation>${maven.multiModuleProjectDirectory}/style/ocn-suppressions.xml</suppressionsLocation>
                     <includeTestSourceDirectory>true</includeTestSourceDirectory>
                     <inputEncoding>UTF-8</inputEncoding>
                     <consoleOutput>true</consoleOutput>

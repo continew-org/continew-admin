@@ -160,6 +160,11 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
         };
     }
 
+    /**
+     * 获取当前登录用户的角色 ID 集合，未登录或上下文缺失时拒绝。
+     *
+     * @return 当前用户角色 ID 集合
+     */
     private Set<Long> requireCurrentRoleIds() {
         boolean login;
         try {
@@ -187,6 +192,12 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
             .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
+    /**
+     * 合并多个字段访问策略，按隐藏、脱敏、只读、可写优先级取最终策略。
+     *
+     * @param accesses 字段访问策略集合
+     * @return 合并后的访问策略
+     */
     private DataFieldAccessEnum mergeAccess(List<DataFieldAccessEnum> accesses) {
         if (accesses.stream().anyMatch(access -> access == DataFieldAccessEnum.HIDDEN)) {
             return DataFieldAccessEnum.HIDDEN;
@@ -200,6 +211,14 @@ public class DataFieldPermissionServiceImpl implements DataFieldPermissionServic
         return DataFieldAccessEnum.READ_WRITE;
     }
 
+    /**
+     * 按字段权限对响应对象执行脱敏或清空处理。
+     *
+     * @param item 待处理数据对象
+     * @param accessMap 按字段标识映射的访问策略
+     * @param fieldMap 按字段标识映射的字段定义
+     * @param maskByDefault 未配置字段是否默认脱敏
+     */
     private void applyItem(Object item,
         Map<String, DataFieldAccessEnum> accessMap,
         Map<String, DataResourceFieldDO> fieldMap,

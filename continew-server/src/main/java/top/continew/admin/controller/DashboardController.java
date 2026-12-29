@@ -53,6 +53,11 @@ public class DashboardController {
 
     private final DashboardService dashboardService;
 
+    /**
+     * 查询仪表盘公告列表。
+     *
+     * @return 仪表盘公告列表
+     */
     @Operation(summary = "查询公告列表", description = "查询公告列表")
     @GetMapping("/notice")
     public List<DashboardNoticeResp> listNotice() {
@@ -80,6 +85,12 @@ public class DashboardController {
         return dashboardService.getAnalysisGeo();
     }
 
+    /**
+     * 查询近 7 天或 30 天的访问趋势，其他天数直接拒绝。
+     *
+     * @param days 统计天数
+     * @return 访问趋势列表
+     */
     @Operation(summary = "查询访问趋势信息", description = "查询访问趋势信息")
     @Parameter(name = "days", description = "日期数", example = "30", in = ParameterIn.PATH)
     @GetMapping("/access/trend/{days}")

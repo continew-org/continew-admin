@@ -271,6 +271,11 @@ public class MenuServiceImpl
         return baseMapper.selectAncestorsByIds(menuIds);
     }
 
+    /**
+     * 调度菜单权限变更后的受影响角色用户上下文刷新。
+     *
+     * @param menuId 菜单 ID
+     */
     private void scheduleMenuPermissionRefresh(Long menuId) {
         List<Runnable> refreshActions = new ArrayList<>();
         for (Long cleanupTenantId : this.listCleanupTenantIds()) {
@@ -285,6 +290,13 @@ public class MenuServiceImpl
         TransactionUtils.afterCommitEach(refreshActions);
     }
 
+    /**
+     * 为受影响角色补充会话刷新动作。
+     *
+     * @param tenantId 租户 ID
+     * @param roleIds 角色 ID 集合
+     * @param refreshActions 刷新动作列表
+     */
     private void scheduleRoleRefreshAction(Long tenantId,
         Collection<Long> roleIds,
         List<Runnable> refreshActions) {
@@ -311,6 +323,9 @@ public class MenuServiceImpl
         }
     }
 
+    /**
+     * 在当前事务提交后清理全部角色菜单缓存。
+     */
     private void evictRoleMenusAfterCommit() {
         TransactionUtils
             .afterCommit(() -> CacheUtils.evictAll(CacheConstants.ROLE_MENU_KEY_PREFIX));
@@ -338,6 +353,12 @@ public class MenuServiceImpl
         return ancestorIds;
     }
 
+    /**
+     * 加载指定父级菜单的祖先链，缺失时抛出业务异常。
+     *
+     * @param parentId 父级 ID
+     * @return 菜单祖先链
+     */
     private List<MenuDO> loadAncestorChain(Long parentId) {
         List<MenuDO> chain = baseMapper.selectAncestorsById(parentId);
         AdminMessages.check(chain == null || chain.isEmpty(), "system.menu.parentUnavailable",
@@ -345,6 +366,15 @@ public class MenuServiceImpl
         return chain;
     }
 
+    /**
+     * 遍历祖先链收集合法祖先并检测循环与自引用。
+     *
+     * @param chain 菜单祖先链
+     * @param id 当前菜单 ID
+     * @param visited 已访问 ID 集合
+     * @param ancestorIds 祖先菜单 ID 列表
+     * @return 祖先链末端菜单
+     */
     private static MenuDO collectAncestorChain(List<MenuDO> chain,
         Long id,
         Set<Long> visited,
@@ -364,16 +394,35 @@ public class MenuServiceImpl
         return last;
     }
 
+    /**
+     * 判断菜单对象及其 ID 是否非空。
+     *
+     * @param menu 菜单信息
+     * @return 是否包含有效 ID
+     */
     private static boolean hasId(MenuDO menu) {
         return menu != null && menu.getId() != null;
     }
 
+    /**
+     * 校验当前菜单不能将自身设为父级。
+     *
+     * @param id 记录 ID
+     * @param menuId 父级菜单 ID
+     */
     private static void checkNotSelf(Long id, Long menuId) {
         if (id != null) {
             AdminMessages.check(ObjectUtil.equal(id, menuId), MENU_PARENT_INVALID_MESSAGE, id);
         }
     }
 
+    /**
+     * 校验祖先链末端父级，防止形成循环层级。
+     *
+     * @param last 祖先链末端菜单
+     * @param id 记录 ID
+     * @param visited 已访问 ID 集合
+     */
     private static void validateTerminalParent(MenuDO last, Long id, Set<Long> visited) {
         if (last == null) {
             return;

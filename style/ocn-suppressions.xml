@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
+    "https://checkstyle.org/dtds/suppressions_1_2.dtd">
+
+<suppressions>
+    <!-- 测试源码豁免 Javadoc 存在性检查，既有 Javadoc 标签与格式规则保持校验 -->
+    <suppress checks="MissingJavadocMethod" files="[\\/]src[\\/]test[\\/]"/>
+</suppressions>

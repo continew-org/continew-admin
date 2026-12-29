@@ -39,6 +39,9 @@ public class UserContextHolder {
     private static final TransmittableThreadLocal<UserExtraContext> EXTRA_CONTEXT_HOLDER =
         new TransmittableThreadLocal<>();
 
+    /**
+     * 工具类禁止实例化。
+     */
     private UserContextHolder() {
     }
 

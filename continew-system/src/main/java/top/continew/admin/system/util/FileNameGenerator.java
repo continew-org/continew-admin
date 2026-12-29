@@ -38,6 +38,9 @@ import top.continew.starter.core.constant.StringConstants;
  */
 public class FileNameGenerator {
 
+    /**
+     * 工具类禁止实例化。
+     */
     private FileNameGenerator() {
         // 工具类禁止实例化
     }

@@ -89,6 +89,9 @@ public class RegexConstants {
         + "|(?:[0-9A-Fa-f]{1,4}:){0,6}::(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4}"
         + ")$";
 
+    /**
+     * 常量类禁止实例化。
+     */
     private RegexConstants() {
     }
 }

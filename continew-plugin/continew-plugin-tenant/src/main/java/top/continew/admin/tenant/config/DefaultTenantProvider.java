@@ -84,6 +84,11 @@ public class DefaultTenantProvider implements TenantProvider {
         return context;
     }
 
+    /**
+     * 判断当前请求是否属于不依赖租户上下文的认证接口。
+     *
+     * @return 是否为租户无关认证请求
+     */
     private boolean isTenantIndependentAuthRequest() {
         HttpServletRequest request = ServletUtils.getRequest();
         // 权限、角色等异步加载任务不继承 Servlet Request。没有请求上下文不代表刷新或

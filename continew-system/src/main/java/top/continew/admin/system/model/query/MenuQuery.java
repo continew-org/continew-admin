@@ -55,6 +55,11 @@ public class MenuQuery implements Serializable {
     @Query(type = QueryType.EQ)
     private DisEnableStatusEnum status;
 
+    /**
+     * 创建按状态筛选的菜单查询条件。
+     *
+     * @param status 状态
+     */
     public MenuQuery(DisEnableStatusEnum status) {
         this.status = status;
     }

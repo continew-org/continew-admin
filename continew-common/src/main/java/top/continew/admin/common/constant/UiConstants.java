@@ -49,6 +49,9 @@ public class UiConstants {
      */
     public static final String COLOR_DEFAULT = "default";
 
+    /**
+     * 常量类禁止实例化。
+     */
     private UiConstants() {
     }
 }

@@ -34,6 +34,9 @@ public class JobConstants {
      */
     public static final String AUTH_TOKEN_HEADER = "Snail-Job-Auth";
 
+    /**
+     * 常量类禁止实例化。
+     */
     private JobConstants() {
     }
 }

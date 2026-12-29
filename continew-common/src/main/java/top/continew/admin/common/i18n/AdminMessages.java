@@ -193,6 +193,12 @@ public final class AdminMessages {
         return candidate instanceof Localized localized ? localized.detail().getCode() : null;
     }
 
+    /**
+     * 提取被包装的本地化异常候选，避免重复包装时丢失消息键。
+     *
+     * @param error 异常对象
+     * @return 可用的本地化异常
+     */
     private static Throwable localizedCandidate(Throwable error) {
         if (!(error instanceof Localized) && error.getCause() instanceof Localized
             && Objects.equals(error.getMessage(), error.getCause().getMessage())) {
@@ -201,12 +207,22 @@ public final class AdminMessages {
         return error;
     }
 
+    /**
+     * 解析当前请求语言环境，缺失时回退为简体中文。
+     *
+     * @return 当前语言环境
+     */
     private static Locale currentLocale() {
         LocaleContext context = LocaleContextHolder.getLocaleContext();
         Locale locale = context == null ? null : context.getLocale();
         return locale == null ? Locale.SIMPLIFIED_CHINESE : locale;
     }
 
+    /**
+     * 优先从当前 Web 应用上下文取消息源，否则回退到内置资源束。
+     *
+     * @return 消息源
+     */
     private static MessageSource currentSource() {
         if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
             MessageSource source =
@@ -218,6 +234,11 @@ public final class AdminMessages {
         return BUNDLES;
     }
 
+    /**
+     * 创建并配置内置消息资源束，加载国际化消息与校验提示。
+     *
+     * @return 消息资源束
+     */
     private static ResourceBundleMessageSource createBundles() {
         ResourceBundleMessageSource source = new ResourceBundleMessageSource();
         source.setBasenames("i18n/messages", "i18n/business", "ValidationMessages");
@@ -228,6 +249,11 @@ public final class AdminMessages {
 
     private interface Localized {
 
+        /**
+         * 返回异常对应的结构化错误详情。
+         *
+         * @return 错误详情
+         */
         Detail detail();
     }
 
@@ -236,6 +262,12 @@ public final class AdminMessages {
         @Serial
         private static final long serialVersionUID = 1L;
 
+        /**
+         * 创建错误详情，保留消息键与原始占位参数。
+         *
+         * @param key 消息资源键
+         * @param args 原始占位参数
+         */
         Detail(String key, Object[] args) {
             // ID、字节数及用户名必须原样插入，不能套用 MessageFormat 的数字分组或作为模板二次解析。
             super(new String[] {key},
@@ -243,10 +275,22 @@ public final class AdminMessages {
                     ? arg : String.valueOf(arg)).toArray());
         }
 
+        /**
+         * 以简体中文渲染稳定诊断文本。
+         *
+         * @return 诊断文本
+         */
         String diagnostic() {
             return render(BUNDLES, Locale.SIMPLIFIED_CHINESE);
         }
 
+        /**
+         * 按指定消息源与语言渲染提示，缺失时回退内置资源与通用错误文案。
+         *
+         * @param source 消息源
+         * @param locale 语言环境
+         * @return 渲染后的提示
+         */
         String render(MessageSource source, Locale locale) {
             String value = resolve(source, getCode(), getArguments(), locale);
             if (value != null) {
@@ -258,6 +302,15 @@ public final class AdminMessages {
                 : resolve(BUNDLES, "1", new Object[0], locale);
         }
 
+        /**
+         * 查找并渲染指定消息，消息不存在时返回 null。
+         *
+         * @param source 消息源
+         * @param code 消息键
+         * @param args 消息占位参数
+         * @param locale 语言环境
+         * @return 消息文本，不存在时为 null
+         */
         private String resolve(MessageSource source, String code, Object[] args, Locale locale) {
             try {
                 return source.getMessage(code, args, locale);
@@ -274,6 +327,11 @@ public final class AdminMessages {
         private static final long serialVersionUID = 1L;
         private final Detail detail;
 
+        /**
+         * 创建携带错误详情的业务异常。
+         *
+         * @param detail 错误详情
+         */
         Business(Detail detail) {
             super(detail.diagnostic());
             this.detail = detail;
@@ -292,6 +350,12 @@ public final class AdminMessages {
         private static final long serialVersionUID = 1L;
         private final Detail detail;
 
+        /**
+         * 创建携带稳定诊断与错误详情的请求错误异常。
+         *
+         * @param diagnostic 稳定诊断文本
+         * @param detail 错误详情
+         */
         BadRequest(String diagnostic, Detail detail) {
             super(diagnostic);
             this.detail = detail;
@@ -310,6 +374,12 @@ public final class AdminMessages {
         private static final long serialVersionUID = 1L;
         private final Detail detail;
 
+        /**
+         * 创建包装底层异常并保留错误详情的失败异常。
+         *
+         * @param cause 异常原因
+         * @param detail 错误详情
+         */
         Failure(Throwable cause, Detail detail) {
             super(detail.diagnostic(), cause);
             this.detail = detail;

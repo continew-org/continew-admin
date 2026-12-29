@@ -63,6 +63,14 @@ public class SessionRefreshTaskManager {
         return this.schedule(userIds, tenantId, SessionRefreshTaskTypeEnum.REFRESH);
     }
 
+    /**
+     * 为指定用户批量创建会话上下文刷新任务。
+     *
+     * @param userIds 用户 ID 集合
+     * @param tenantId 租户 ID
+     * @param taskType 任务类型
+     * @return 按用户分组的任务 ID 映射
+     */
     private Map<Long, List<Long>> schedule(Collection<Long> userIds,
         Long tenantId,
         SessionRefreshTaskTypeEnum taskType) {
@@ -150,6 +158,13 @@ public class SessionRefreshTaskManager {
         return this.claimInternal(distinctIds, now());
     }
 
+    /**
+     * 认领待处理的会话刷新任务并返回有效租约。
+     *
+     * @param taskIds 任务 ID 列表
+     * @param currentTime 当前时间
+     * @return 任务认领租约
+     */
     private ClaimLease claimInternal(List<Long> taskIds, LocalDateTime currentTime) {
         String claimToken = UUID.fastUUID().toString(true);
         LocalDateTime claimUntil = currentTime.plusSeconds(CLAIM_LEASE_SECONDS);
@@ -259,6 +274,11 @@ public class SessionRefreshTaskManager {
             revokeRequired ? 1 : 0);
     }
 
+    /**
+     * 获取去除纳秒的当前时间。
+     *
+     * @return 当前时间
+     */
     private static LocalDateTime now() {
         return LocalDateTime.now(GlobalConstants.DEFAULT_ZONE_ID).withNano(0);
     }
@@ -271,10 +291,20 @@ public class SessionRefreshTaskManager {
      */
     public record ClaimLease(String token, List<SessionRefreshTaskDO> tasks) {
 
+        /**
+         * 创建空的任务认领租约。
+         *
+         * @return 空租约
+         */
         public static ClaimLease empty() {
             return new ClaimLease(null, List.of());
         }
 
+        /**
+         * 判断租约是否不包含任何任务。
+         *
+         * @return 是否为空租约
+         */
         public boolean isEmpty() {
             return tasks == null || tasks.isEmpty();
         }

@@ -61,6 +61,13 @@ public class JobClient {
     private final String username;
     private final String password;
 
+    /**
+     * 创建任务调度客户端并校验连接凭据非空。
+     *
+     * @param url 任务调度中心地址
+     * @param username 任务调度中心用户名
+     * @param password 密码
+     */
     public JobClient(String url, String username, String password) {
         Assert.notBlank(url, "任务调度中心 URL 不能为空");
         Assert.notBlank(username, "任务调度中心用户名不能为空");

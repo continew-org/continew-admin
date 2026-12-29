@@ -43,6 +43,11 @@ public class NoticeUnreadCountResp implements Serializable {
     @Schema(description = "未读公告数量", example = "1")
     private Integer total;
 
+    /**
+     * 创建未读公告数量响应。
+     *
+     * @param total 未读数量
+     */
     public NoticeUnreadCountResp(Integer total) {
         this.total = total;
     }

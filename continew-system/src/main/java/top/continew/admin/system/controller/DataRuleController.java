@@ -56,6 +56,11 @@ public class DataRuleController {
     private final DataResourceService dataResourceService;
     private final DataRuleService dataRuleService;
 
+    /**
+     * 查询全部数据资源及其字段。
+     *
+     * @return 数据资源列表
+     */
     @Operation(summary = "查询数据资源列表", description = "查询数据资源及其可用字段")
     @SaCheckPermission("system:dataRule:list")
     @GetMapping("/system/data/resource")
@@ -63,6 +68,12 @@ public class DataRuleController {
         return dataResourceService.list();
     }
 
+    /**
+     * 查询指定资源下的数据规则列表。
+     *
+     * @param resourceId 资源 ID
+     * @return 数据规则列表
+     */
     @Operation(summary = "查询数据规则列表", description = "查询数据规则列表")
     @Parameter(name = "resourceId", description = "资源 ID", example = "1", in = ParameterIn.QUERY)
     @SaCheckPermission("system:dataRule:list")
@@ -80,6 +91,12 @@ public class DataRuleController {
         return dataRuleService.get(id);
     }
 
+    /**
+     * 创建数据规则并返回规则 ID。
+     *
+     * @param req 规则请求参数
+     * @return 新建规则 ID
+     */
     @Operation(summary = "新增数据规则", description = "新增数据规则")
     @SaCheckPermission("system:dataRule:create")
     @PostMapping("/system/data/rule")
@@ -87,6 +104,12 @@ public class DataRuleController {
         return dataRuleService.create(req);
     }
 
+    /**
+     * 更新指定数据规则。
+     *
+     * @param id 规则 ID
+     * @param req 规则请求参数
+     */
     @Operation(summary = "修改数据规则", description = "修改数据规则")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @SaCheckPermission("system:dataRule:update")
@@ -95,6 +118,11 @@ public class DataRuleController {
         dataRuleService.update(req, id);
     }
 
+    /**
+     * 批量删除数据规则。
+     *
+     * @param ids 规则 ID 集合
+     */
     @Operation(summary = "删除数据规则", description = "删除数据规则")
     @SaCheckPermission("system:dataRule:delete")
     @DeleteMapping("/system/data/rule")

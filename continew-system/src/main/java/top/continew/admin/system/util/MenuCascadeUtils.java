@@ -38,6 +38,9 @@ import java.util.Set;
  */
 public final class MenuCascadeUtils {
 
+    /**
+     * 工具类禁止实例化。
+     */
     private MenuCascadeUtils() {
     }
 
@@ -74,6 +77,15 @@ public final class MenuCascadeUtils {
         return List.copyOf(visited);
     }
 
+    /**
+     * 逐层查询菜单子节点并收集下一层需要展开的 ID。
+     *
+     * @param menuMapper 菜单 Mapper
+     * @param frontier 当前层级菜单 ID 列表
+     * @param visited 已访问 ID 集合
+     * @param parentById 菜单 ID 到父级 ID 的映射
+     * @return 下一层菜单 ID 列表
+     */
     private static List<Long> collectNextFrontier(MenuMapper menuMapper,
         List<Long> frontier,
         Set<Long> visited,
@@ -116,6 +128,13 @@ public final class MenuCascadeUtils {
         return collectAncestorIds(chain, menuId);
     }
 
+    /**
+     * 从祖先链解析指定菜单的全部祖先 ID 并检测循环。
+     *
+     * @param chain 菜单祖先链
+     * @param menuId 菜单 ID
+     * @return 祖先菜单 ID 列表
+     */
     private static List<Long> collectAncestorIds(List<MenuDO> chain, Long menuId) {
         LinkedHashSet<Long> ancestors = new LinkedHashSet<>();
         Set<Long> visited = new HashSet<>();
@@ -133,10 +152,23 @@ public final class MenuCascadeUtils {
         return List.copyOf(ancestors);
     }
 
+    /**
+     * 判断菜单实体是否包含有效 ID。
+     *
+     * @param menu 菜单信息
+     * @return 是否包含有效 ID
+     */
     private static boolean hasId(MenuDO menu) {
         return menu != null && menu.getId() != null;
     }
 
+    /**
+     * 记录已访问祖先，重复访问时抛出菜单循环异常。
+     *
+     * @param menuId 菜单 ID
+     * @param visited 已访问 ID 集合
+     * @param ancestors 祖先菜单 ID 集合
+     */
     private static void recordAncestor(Long menuId,
         Set<Long> visited,
         LinkedHashSet<Long> ancestors) {
@@ -146,6 +178,13 @@ public final class MenuCascadeUtils {
         ancestors.add(menuId);
     }
 
+    /**
+     * 补充祖先链末端菜单的父级祖先。
+     *
+     * @param last 祖先链末端菜单
+     * @param visited 已访问 ID 集合
+     * @param ancestors 祖先菜单 ID 集合
+     */
     private static void appendTerminalAncestor(MenuDO last,
         Set<Long> visited,
         LinkedHashSet<Long> ancestors) {
@@ -159,6 +198,12 @@ public final class MenuCascadeUtils {
         recordAncestor(parentId, visited, ancestors);
     }
 
+    /**
+     * 校验菜单父级关系不存在循环引用。
+     *
+     * @param menuIds 菜单 ID 集合
+     * @param parentById 菜单 ID 到父级 ID 的映射
+     */
     private static void checkNoCycle(Set<Long> menuIds, Map<Long, Long> parentById) {
         Set<Long> checked = new HashSet<>();
         for (Long menuId : menuIds) {

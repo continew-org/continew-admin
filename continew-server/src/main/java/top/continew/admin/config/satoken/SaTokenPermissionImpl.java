@@ -42,6 +42,11 @@ public class SaTokenPermissionImpl implements StpInterface {
         return new ArrayList<>(requireContext().getRoleCodes());
     }
 
+    /**
+     * 获取当前登录用户上下文，缺失时抛出数据权限上下文异常。
+     *
+     * @return 用户上下文
+     */
     private static UserContext requireContext() {
         UserContext userContext = UserContextHolder.getContext();
         if (userContext == null || userContext.getId() == null) {

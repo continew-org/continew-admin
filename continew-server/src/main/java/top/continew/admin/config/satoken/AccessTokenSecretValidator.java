@@ -52,6 +52,13 @@ public class AccessTokenSecretValidator {
         }
     }
 
+    /**
+     * 从配置读取密钥并校验最小长度，不满足时拒绝启动。
+     *
+     * @param propertyName 配置属性名
+     * @param displayName 密钥展示名称
+     * @return 密钥
+     */
     private String bindSecret(String propertyName, String displayName) {
         String secret = Binder.get(environment).bind(propertyName, String.class).orElse("");
         if (secret.length() < MIN_SECRET_LENGTH) {

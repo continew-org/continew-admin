@@ -51,6 +51,13 @@ public class RoleContext implements Serializable {
      */
     private DataScopeEnum dataScope;
 
+    /**
+     * 创建角色上下文，记录角色标识、编码与数据范围。
+     *
+     * @param id 角色 ID
+     * @param code 角色编码
+     * @param dataScope 数据范围
+     */
     public RoleContext(Long id, String code, DataScopeEnum dataScope) {
         this.id = id;
         this.code = code;

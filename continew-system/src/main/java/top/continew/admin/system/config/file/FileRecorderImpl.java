@@ -347,6 +347,14 @@ public class FileRecorderImpl implements FileRecorder {
         }
     }
 
+    /**
+     * 回滚分片上传会话，存储中止失败时保留 Redis 记录以便重试。
+     *
+     * @param uploadId 上传会话 ID
+     * @param initResp 分片上传初始化响应
+     * @param ownerCreated 是否由当前用户创建
+     * @param sessionKey 会话缓存键
+     */
     private void rollbackMultipartSession(String uploadId, MultipartInitResp initResp,
         boolean ownerCreated, String sessionKey) {
         // 先中止存储侧上传，失败时保留 Redis 会话与归属键，便于后续取消重试清理
@@ -369,6 +377,13 @@ public class FileRecorderImpl implements FileRecorder {
         }
     }
 
+    /**
+     * 静默中止存储侧分片上传，未配置存储时视为成功。
+     *
+     * @param uploadId 上传会话 ID
+     * @param initResp 分片上传初始化响应
+     * @return 是否中止成功或无需中止
+     */
     private boolean abortStorageQuietly(String uploadId, MultipartInitResp initResp) {
         if (fileStorageService == null || initResp == null || StrUtil.isBlank(initResp
             .getPlatform())) {
@@ -385,6 +400,12 @@ public class FileRecorderImpl implements FileRecorder {
         }
     }
 
+    /**
+     * 静默删除分片上传 Redis 键并记录失败日志。
+     *
+     * @param key 待删除的 Redis 键
+     * @param uploadId 上传会话 ID
+     */
     private void deleteRedisKeyQuietly(String key, String uploadId) {
         try {
             RedisUtils.delete(key);

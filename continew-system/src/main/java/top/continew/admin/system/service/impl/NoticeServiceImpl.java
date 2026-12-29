@@ -213,6 +213,11 @@ public class NoticeServiceImpl extends
         this.sendMessage(notice, noticeUsers);
     }
 
+    /**
+     * 重新发布已存在的公告并刷新接收人快照。
+     *
+     * @param notice 公告实体
+     */
     private void republishExisting(NoticeDO notice) {
         AdminMessages.reject(
             notice.getId() == null || baseMapper.selectById(notice.getId()) == null,
@@ -223,6 +228,12 @@ public class NoticeServiceImpl extends
         this.sendMessage(notice, noticeUsers);
     }
 
+    /**
+     * 将规范化后的公告接收人回写数据库与内存对象。
+     *
+     * @param notice 公告信息
+     * @param noticeUsers 公告接收人列表
+     */
     private void persistCanonicalRecipients(NoticeDO notice, List<String> noticeUsers) {
         if (!Objects.equals(noticeUsers, notice.getNoticeUsers())) {
             NoticeDO canonicalUsers = new NoticeDO();
@@ -233,6 +244,12 @@ public class NoticeServiceImpl extends
         }
     }
 
+    /**
+     * 按公告配置的通知方式生成并发送系统消息。
+     *
+     * @param notice 公告信息
+     * @param noticeUsers 公告接收人列表
+     */
     private void sendMessage(NoticeDO notice, List<String> noticeUsers) {
         List<Integer> noticeMethods = notice.getNoticeMethods();
         if (CollUtil.isNotEmpty(noticeMethods)
@@ -247,6 +264,13 @@ public class NoticeServiceImpl extends
         }
     }
 
+    /**
+     * 校验并规范化公告接收人，拒绝范围与接收人冲突。
+     *
+     * @param scope 公告范围
+     * @param noticeUsers 公告接收人列表
+     * @return 规范化后的接收人列表
+     */
     private List<String> validateNoticeRecipients(NoticeScopeEnum scope,
         List<String> noticeUsers) {
         if (NoticeScopeEnum.ALL.equals(scope)) {
@@ -269,6 +293,13 @@ public class NoticeServiceImpl extends
         return normalizedUsers;
     }
 
+    /**
+     * 规范化已存在公告的接收人列表。
+     *
+     * @param scope 公告范围
+     * @param noticeUsers 公告接收人列表
+     * @return 规范化后的接收人列表
+     */
     private List<String> normalizeExistingRecipients(NoticeScopeEnum scope,
         List<String> noticeUsers) {
         if (NoticeScopeEnum.ALL.equals(scope)) {
@@ -281,6 +312,12 @@ public class NoticeServiceImpl extends
         return canonicalizeRecipients(noticeUsers);
     }
 
+    /**
+     * 校验公告接收人 ID 并规范化为用户 ID 字符串列表。
+     *
+     * @param noticeUsers 公告接收人列表
+     * @return 规范化后的接收人列表
+     */
     private List<String> canonicalizeRecipients(List<String> noticeUsers) {
         AdminMessages.reject(CollUtil.isEmpty(noticeUsers), RECIPIENTS_INVALID_MSG);
         Set<Long> userIds = new LinkedHashSet<>();
@@ -296,6 +333,13 @@ public class NoticeServiceImpl extends
         return normalizedUsers;
     }
 
+    /**
+     * 判断两组公告接收人是否语义等价，允许数字格式差异。
+     *
+     * @param left 左侧集合
+     * @param right 右侧集合
+     * @return 接收人是否等价
+     */
     private boolean areRecipientsEquivalent(List<String> left, List<String> right) {
         return canonicalRecipientSet(left)
             .flatMap(leftCanonical -> canonicalRecipientSet(right)
@@ -303,6 +347,12 @@ public class NoticeServiceImpl extends
             .orElseGet(() -> ObjectUtil.isEmpty(CollUtil.disjunction(left, right)));
     }
 
+    /**
+     * 尝试将接收人列表转换为规范化集合，包含非法 ID 时返回空。
+     *
+     * @param noticeUsers 公告接收人列表
+     * @return 规范化接收人集合可选值
+     */
     private Optional<Set<String>> canonicalRecipientSet(List<String> noticeUsers) {
         if (CollUtil.isEmpty(noticeUsers)) {
             return Optional.of(Set.of());
@@ -318,6 +368,12 @@ public class NoticeServiceImpl extends
         return Optional.of(canonical);
     }
 
+    /**
+     * 将公告接收人文本解析为正整数用户 ID。
+     *
+     * @param noticeUser 公告接收人
+     * @return 正整数用户 ID，非法时为 null
+     */
     private static Long parseRecipientId(String noticeUser) {
         String userIdText = StrUtil.trim(noticeUser);
         if (StrUtil.isBlank(userIdText)) {
@@ -331,6 +387,11 @@ public class NoticeServiceImpl extends
         }
     }
 
+    /**
+     * 获取当前租户 ID，缺失时从租户配置解析默认租户。
+     *
+     * @return 当前租户 ID
+     */
     private Long currentTenantId() {
         Long tenantId = TenantContextHolder.getTenantId();
         if (tenantId != null) {
@@ -377,6 +438,13 @@ public class NoticeServiceImpl extends
         noticeLogService.add(List.of(userId), id);
     }
 
+    /**
+     * 查询用户可见的已发布公告，不可见时返回 null。
+     *
+     * @param id 公告 ID
+     * @param userId 用户 ID
+     * @return 可见公告实体，不可见时为 null
+     */
     private NoticeDO selectVisibleNotice(Long id, Long userId) {
         if (id == null || userId == null) {
             return null;
@@ -385,6 +453,13 @@ public class NoticeServiceImpl extends
         return isVisibleNotice(notice, userId) ? notice : null;
     }
 
+    /**
+     * 判断公告是否已发布且对该用户可见。
+     *
+     * @param notice 公告信息
+     * @param userId 用户 ID
+     * @return 公告是否可见
+     */
     private boolean isVisibleNotice(NoticeDO notice, Long userId) {
         if (notice == null || !NoticeStatusEnum.PUBLISHED.equals(notice.getStatus())) {
             return false;

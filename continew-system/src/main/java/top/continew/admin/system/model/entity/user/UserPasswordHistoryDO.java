@@ -64,6 +64,12 @@ public class UserPasswordHistoryDO implements Serializable {
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createTime;
 
+    /**
+     * 创建用户历史密码实体。
+     *
+     * @param userId 用户 ID
+     * @param password 密码
+     */
     public UserPasswordHistoryDO(Long userId, String password) {
         this.userId = userId;
         this.password = password;

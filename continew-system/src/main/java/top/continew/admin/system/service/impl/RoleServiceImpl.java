@@ -153,6 +153,11 @@ public class RoleServiceImpl
         super.update(req, id);
     }
 
+    /**
+     * 校验角色编码是否属于内置保留编码。
+     *
+     * @param code 角色编码
+     */
     private void checkCodeReserved(String code) {
         boolean reserved = ObjectUtil.equal(RoleCodeEnum.SUPER_ADMIN.getCode(), code)
             || ObjectUtil.equal(RoleCodeEnum.TENANT_ADMIN.getCode(), code);
@@ -288,6 +293,14 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 依次清理角色菜单缓存并刷新受影响用户上下文，合并保存两个阶段的异常。
+     *
+     * @param roleId 角色 ID
+     * @param targetUserIds 目标用户 ID 集合
+     * @param currentTenantId 当前租户 ID
+     * @param taskIdsByUser 按用户 ID 分组的任务 ID 列表
+     */
     private void evictRoleMenuCacheAndRefreshUsers(Long roleId,
         Collection<Long> targetUserIds,
         Long currentTenantId,
@@ -379,10 +392,22 @@ public class RoleServiceImpl
         this.updateUserContexts(userIds, tenantId, taskIdsByUser);
     }
 
+    /**
+     * 在当前租户下刷新指定用户的会话上下文。
+     *
+     * @param userIds 用户 ID 集合
+     */
     private void updateUserContexts(Collection<Long> userIds) {
         this.updateUserContexts(userIds, TenantContextHolder.getTenantId(), Map.of());
     }
 
+    /**
+     * 按租户隔离确认用户并批量刷新其会话上下文，失败时执行重试与补偿。
+     *
+     * @param userIds 用户 ID 集合
+     * @param currentTenantId 当前租户 ID
+     * @param taskIdsByUser 按用户 ID 分组的任务 ID 列表
+     */
     private void updateUserContexts(Collection<Long> userIds,
         Long currentTenantId,
         Map<Long, List<Long>> taskIdsByUser) {
@@ -416,6 +441,12 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 在任务已被其他实例认领时直接刷新用户会话快照，失败交由租约重试。
+     *
+     * @param userId 用户 ID
+     * @param tenantId 租户 ID
+     */
     private void refreshUnclaimedUserContext(Long userId, Long tenantId) {
         try {
             this.refreshUserContextFresh(userId, tenantId);
@@ -425,6 +456,12 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 认领本次刷新关联的全部任务，无可认领任务时返回空租约。
+     *
+     * @param taskIdsByUser 按用户 ID 分组的任务 ID 列表
+     * @return 任务认领租约
+     */
     private SessionRefreshTaskManager.ClaimLease claimSessionRefreshTasks(
         Map<Long, List<Long>> taskIdsByUser) {
         List<Long> allTaskIds = taskIdsByUser.values()
@@ -437,6 +474,12 @@ public class RoleServiceImpl
         return lease == null ? SessionRefreshTaskManager.ClaimLease.empty() : lease;
     }
 
+    /**
+     * 将未确认刷新的任务记录为失败并标记需失效补偿。
+     *
+     * @param confirmedUserIds 已确认刷新的用户 ID 集合
+     * @param lease 任务认领租约
+     */
     private void completeUnconfirmedSessionRefreshTasks(Collection<Long> confirmedUserIds,
         SessionRefreshTaskManager.ClaimLease lease) {
         if (lease.isEmpty()) {
@@ -450,12 +493,25 @@ public class RoleServiceImpl
         this.completeSessionRefreshTasks(unconfirmedTasks, lease.token());
     }
 
+    /**
+     * 过滤空值并去重用户 ID 列表。
+     *
+     * @param userIds 用户 ID 集合
+     * @return 规范化后的用户 ID 列表
+     */
     private static List<Long> normalizeUserIds(Collection<Long> userIds) {
         return CollUtil.isEmpty(userIds)
             ? Collections.emptyList()
             : userIds.stream().filter(Objects::nonNull).distinct().toList();
     }
 
+    /**
+     * 按租户归属过滤用户 ID，剔除历史越权或损坏关联。
+     *
+     * @param userIds 用户 ID 集合
+     * @param currentTenantId 当前租户 ID
+     * @return 属于当前租户的用户 ID 列表
+     */
     private List<Long> filterTenantUsers(List<Long> userIds, Long currentTenantId) {
         // 历史越权关联或损坏会话可能指向外租户用户，刷新与补偿前先按租户隔离表确认归属
         Set<Long> confirmedUserIds = new HashSet<>(
@@ -463,10 +519,22 @@ public class RoleServiceImpl
         return userIds.stream().filter(confirmedUserIds::contains).toList();
     }
 
+    /**
+     * 将空租户 ID 归一为默认租户 0。
+     *
+     * @param tenantId 租户 ID
+     * @return 规范化后的租户 ID
+     */
     private static Long normalizeTenantId(Long tenantId) {
         return tenantId == null ? 0L : tenantId;
     }
 
+    /**
+     * 清理任务映射中的空用户与空任务列表。
+     *
+     * @param taskIdsByUser 按用户 ID 分组的任务 ID 列表
+     * @return 规范化后的任务映射
+     */
     private static Map<Long, List<Long>> normalizeTaskIds(Map<Long, List<Long>> taskIdsByUser) {
         if (taskIdsByUser == null || taskIdsByUser.isEmpty()) {
             return Map.of();
@@ -481,6 +549,12 @@ public class RoleServiceImpl
         return normalized;
     }
 
+    /**
+     * 批量加载用户角色、权限与部门信息，供上下文刷新使用。
+     *
+     * @param userIds 用户 ID 集合
+     * @return 用户上下文刷新批次
+     */
     private RefreshBatch loadRefreshBatch(List<Long> userIds) {
         Map<Long, List<Long>> roleIdsByUser = userRoleService.listRoleIdsByUserIds(userIds);
         Map<Long, RoleDO> rolesById = this.loadRolesByIds(roleIdsByUser);
@@ -497,6 +571,12 @@ public class RoleServiceImpl
         return new RefreshBatch(roleIdsByUser, rolesById, permissionsByUser);
     }
 
+    /**
+     * 按用户角色映射批量查询角色实体。
+     *
+     * @param roleIdsByUser 按用户 ID 分组的角色 ID 列表
+     * @return 按角色 ID 映射的角色实体
+     */
     private Map<Long, RoleDO> loadRolesByIds(Map<Long, List<Long>> roleIdsByUser) {
         Set<Long> roleIds = new HashSet<>();
         roleIdsByUser.values().forEach(roleIds::addAll);
@@ -515,6 +595,13 @@ public class RoleServiceImpl
         return rolesById;
     }
 
+    /**
+     * 判断角色 ID 集合中是否包含超级管理员角色。
+     *
+     * @param roleIds 角色 ID 集合
+     * @param rolesById 按角色 ID 映射的角色实体
+     * @return 是否包含超级管理员角色
+     */
     private static boolean isSuperAdminRole(List<Long> roleIds, Map<Long, RoleDO> rolesById) {
         for (Long roleId : roleIds) {
             RoleDO role = rolesById.get(roleId);
@@ -526,6 +613,16 @@ public class RoleServiceImpl
         return false;
     }
 
+    /**
+     * 刷新单个用户上下文并在失败时重试，返回聚合异常。
+     *
+     * @param userId 用户 ID
+     * @param currentTenantId 当前租户 ID
+     * @param tasks 会话刷新任务列表
+     * @param claimToken 任务认领令牌
+     * @param aggregateFailure 已聚合的异常
+     * @return 聚合后的异常，全部成功时为 null
+     */
     private RuntimeException refreshUserWithRetry(Long userId,
         Long currentTenantId,
         List<SessionRefreshTaskDO> tasks,
@@ -542,6 +639,17 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 重试刷新用户上下文，再次失败时执行会话失效补偿。
+     *
+     * @param userId 用户 ID
+     * @param currentTenantId 当前租户 ID
+     * @param tasks 会话刷新任务列表
+     * @param claimToken 任务认领令牌
+     * @param firstFailure 首次异常
+     * @param aggregateFailure 已聚合的异常
+     * @return 聚合后的异常
+     */
     private RuntimeException retryRefreshOrCompensate(Long userId,
         Long currentTenantId,
         List<SessionRefreshTaskDO> tasks,
@@ -561,6 +669,13 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 合并聚合异常与新失败异常，保留原聚合异常。
+     *
+     * @param aggregateFailure 已聚合的异常
+     * @param failure 失败异常
+     * @return 合并后的异常
+     */
     private static RuntimeException mergeFailure(RuntimeException aggregateFailure,
         RuntimeException failure) {
         if (aggregateFailure == null) {
@@ -570,12 +685,25 @@ public class RoleServiceImpl
         return aggregateFailure;
     }
 
+    /**
+     * 将失败异常作为附属异常挂到主异常（同一实例时跳过）。
+     *
+     * @param primary 主异常
+     * @param failure 失败异常
+     */
     private static void addSuppressed(RuntimeException primary, RuntimeException failure) {
         if (primary != failure) {
             primary.addSuppressed(failure);
         }
     }
 
+    /**
+     * 在用户上下文锁内基于最新数据刷新会话快照。
+     *
+     * @param userId 用户 ID
+     * @param currentTenantId 当前租户 ID
+     * @return 刷新结果
+     */
     private RefreshOutcome refreshUserContextFresh(Long userId, Long currentTenantId) {
         RefreshOutcome[] outcome = {RefreshOutcome.NO_SESSION};
         userContextLock.execute(userId, () -> {
@@ -602,6 +730,15 @@ public class RoleServiceImpl
         return outcome[0];
     }
 
+    /**
+     * 将角色、权限与部门信息写入用户上下文。
+     *
+     * @param userContext 用户上下文
+     * @param userId 用户 ID
+     * @param refreshBatch 用户上下文刷新批次
+     * @param updateDept 是否刷新部门
+     * @param deptId 目标部门 ID
+     */
     private void applyUserContext(UserContext userContext,
         Long userId,
         RefreshBatch refreshBatch,
@@ -637,6 +774,14 @@ public class RoleServiceImpl
         UserContextHolder.updateSessionContext(userContext);
     }
 
+    /**
+     * 在用户上下文锁内执行刷新失败补偿，并记录补偿异常。
+     *
+     * @param userId 用户 ID
+     * @param tasks 会话刷新任务列表
+     * @param claimToken 任务认领令牌
+     * @param retryFailure 重试失败异常
+     */
     private void compensateFailedRefresh(Long userId,
         List<SessionRefreshTaskDO> tasks,
         String claimToken,
@@ -651,6 +796,14 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 标记任务需要补偿，踢出用户并撤销刷新令牌。
+     *
+     * @param userId 用户 ID
+     * @param tasks 会话刷新任务列表
+     * @param claimToken 任务认领令牌
+     * @param retryFailure 重试失败异常
+     */
     private void compensateFailedRefreshInLock(Long userId,
         List<SessionRefreshTaskDO> tasks,
         String claimToken,
@@ -684,6 +837,12 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 按当前认领令牌将任务标记为完成。
+     *
+     * @param tasks 会话刷新任务列表
+     * @param claimToken 任务认领令牌
+     */
     private void completeSessionRefreshTasks(Collection<SessionRefreshTaskDO> tasks,
         String claimToken) {
         if (CollUtil.isEmpty(tasks)) {
@@ -704,6 +863,13 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 逐个记录任务失败状态，单条失败不中断其余任务。
+     *
+     * @param tasks 会话刷新任务列表
+     * @param claimToken 任务认领令牌
+     * @param revokeRequired 撤销要求标识
+     */
     private void recordSessionRefreshTasksFailure(Collection<SessionRefreshTaskDO> tasks,
         String claimToken,
         boolean revokeRequired) {
@@ -737,6 +903,12 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 在任务所属租户上下文内重试补偿任务。
+     *
+     * @param task 会话刷新任务
+     * @param claimToken 任务认领令牌
+     */
     private void retryPendingSessionRefreshTaskInTenant(SessionRefreshTaskDO task,
         String claimToken) {
         Long tenantId = this.resolveTenantId(task);
@@ -750,6 +922,12 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 按任务类型分派重试逻辑（完成、撤销或刷新）。
+     *
+     * @param task 会话刷新任务
+     * @param claimToken 任务认领令牌
+     */
     private void retryPendingSessionRefreshTask(SessionRefreshTaskDO task, String claimToken) {
         Long tenantId = this.resolveTenantId(task);
         Long userId = task.getUserId();
@@ -779,6 +957,13 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 在用户锁内撤销刷新令牌并完成任务。
+     *
+     * @param task 会话刷新任务
+     * @param claimToken 任务认领令牌
+     * @param userId 用户 ID
+     */
     private void revokeSessionTask(SessionRefreshTaskDO task, String claimToken, Long userId) {
         try {
             userContextLock.execute(userId, () -> {
@@ -800,6 +985,13 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 在用户锁内踢出用户、撤销刷新令牌并记录失败状态。
+     *
+     * @param task 会话刷新任务
+     * @param claimToken 任务认领令牌
+     * @param userId 用户 ID
+     */
     private void invalidateSessionTask(SessionRefreshTaskDO task,
         String claimToken,
         Long userId) {
@@ -842,6 +1034,14 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 刷新用户上下文并完成当前补偿任务。
+     *
+     * @param task 会话刷新任务
+     * @param claimToken 任务认领令牌
+     * @param userId 用户 ID
+     * @param tenantId 租户 ID
+     */
     private void refreshAndCompletePending(SessionRefreshTaskDO task,
         String claimToken,
         Long userId,
@@ -850,6 +1050,15 @@ public class RoleServiceImpl
         this.completeSessionRefreshTasks(List.of(task), claimToken);
     }
 
+    /**
+     * 重试刷新补偿任务，仍失败时执行会话失效补偿。
+     *
+     * @param task 会话刷新任务
+     * @param claimToken 任务认领令牌
+     * @param tenantId 租户 ID
+     * @param userId 用户 ID
+     * @param firstFailure 首次异常
+     */
     private void retryPendingRefreshOrCompensate(SessionRefreshTaskDO task,
         String claimToken,
         Long tenantId,
@@ -864,18 +1073,44 @@ public class RoleServiceImpl
         }
     }
 
+    /**
+     * 判断任务是否仅需撤销刷新令牌。
+     *
+     * @param task 会话刷新任务
+     * @return 是否仅撤销刷新令牌
+     */
     private static boolean isRevokeOnly(SessionRefreshTaskDO task) {
         return task != null && Integer.valueOf(1).equals(task.getRevokeRequired());
     }
 
+    /**
+     * 判断任务是否要求执行会话失效补偿。
+     *
+     * @param task 会话刷新任务
+     * @return 是否需要会话失效
+     */
     private static boolean requiresInvalidation(SessionRefreshTaskDO task) {
         return task != null && Integer.valueOf(2).equals(task.getRevokeRequired());
     }
 
+    /**
+     * 解析任务所属租户 ID，空值归一为默认租户。
+     *
+     * @param task 会话刷新任务
+     * @return 任务租户 ID
+     */
     private Long resolveTenantId(SessionRefreshTaskDO task) {
         return normalizeTenantId(task.getTenantId());
     }
 
+    /**
+     * 记录补偿异常并补充日志上下文。
+     *
+     * @param retryFailure 重试失败异常
+     * @param userId 用户 ID
+     * @param action 待执行动作
+     * @param failure 失败异常
+     */
     private void recordCompensationFailure(RuntimeException retryFailure,
         Long userId,
         String action,
@@ -899,10 +1134,20 @@ public class RoleServiceImpl
 
     private record CompensationResult(boolean kickoutSucceeded, boolean revokeSucceeded) {
 
+        /**
+         * 判断踢出与撤销是否均成功。
+         *
+         * @return 是否全部成功
+         */
         boolean completed() {
             return kickoutSucceeded && revokeSucceeded;
         }
 
+        /**
+         * 判断踢出成功但刷新令牌撤销失败，需要重试撤销。
+         *
+         * @return 是否需要重试撤销
+         */
         boolean requiresRevokeRetry() {
             return kickoutSucceeded && !revokeSucceeded;
         }

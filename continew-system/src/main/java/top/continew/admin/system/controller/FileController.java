@@ -117,6 +117,12 @@ public class FileController
         return baseService.getUploadProgress(uploadTaskId);
     }
 
+    /**
+     * 创建目录并返回目录 ID，父路径为空时拒绝。
+     *
+     * @param req 目录创建请求
+     * @return 目录 ID 响应
+     */
     @Operation(summary = "创建文件夹", description = "创建文件夹")
     @SaCheckPermission("system:file:createDir")
     @PostMapping("/dir")
@@ -125,6 +131,12 @@ public class FileController
         return new IdResp<>(baseService.createDir(req));
     }
 
+    /**
+     * 统计指定目录占用的文件大小。
+     *
+     * @param id 目录 ID
+     * @return 目录大小统计响应
+     */
     @Operation(summary = "计算文件夹大小", description = "计算文件夹大小")
     @SaCheckPermission("system:file:calcDirSize")
     @GetMapping("/dir/{id}/size")
@@ -132,6 +144,11 @@ public class FileController
         return new FileDirCalcSizeResp(baseService.calcDirSize(id));
     }
 
+    /**
+     * 查询文件管理统计数据。
+     *
+     * @return 文件统计响应
+     */
     @Log(ignore = true)
     @Operation(summary = "查询文件资源统计", description = "查询文件资源统计")
     @SaCheckPermission("system:file:list")
@@ -140,6 +157,12 @@ public class FileController
         return baseService.statistics();
     }
 
+    /**
+     * 按文件哈希快速检查文件是否已存在并返回记录。
+     *
+     * @param fileHash 文件哈希值
+     * @return 已存在的文件响应
+     */
     @Log(ignore = true)
     @Operation(summary = "检测文件是否存在", description = "检测文件是否存在")
     @SaCheckPermission("system:file:check")

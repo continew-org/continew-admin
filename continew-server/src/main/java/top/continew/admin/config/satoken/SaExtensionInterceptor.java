@@ -65,6 +65,16 @@ public class SaExtensionInterceptor extends SaInterceptor {
     private final LoginPasswordProperties loginPasswordProperties;
     private final MessageSource messages;
 
+    /**
+     * 创建扩展认证拦截器并注入会话、活跃度与密码策略依赖。
+     *
+     * @param auth 基础认证函数
+     * @param accessSessionValidator 访问会话校验器
+     * @param sessionActivityService 会话活跃度服务
+     * @param clientPolicyCache 客户端策略缓存
+     * @param loginPasswordProperties 登录密码配置
+     * @param messages 消息源
+     */
     public SaExtensionInterceptor(SaParamFunction<Object> auth,
         AccessSessionValidator accessSessionValidator,
         SessionActivityService sessionActivityService,
@@ -93,6 +103,15 @@ public class SaExtensionInterceptor extends SaInterceptor {
         }
     }
 
+    /**
+     * 执行登录会话前置处理，绑定平台身份并按会话策略校验失效、活跃度与密码过期。
+     *
+     * @param request HTTP 请求
+     * @param response 响应对象
+     * @param handler 处理器
+     * @return 是否放行请求
+     * @throws Exception 父类前置处理或会话校验抛出异常时原样抛出
+     */
     private boolean doPreHandle(HttpServletRequest request,
         HttpServletResponse response,
         Object handler) throws Exception {
@@ -172,10 +191,21 @@ public class SaExtensionInterceptor extends SaInterceptor {
         return true;
     }
 
+    /**
+     * 读取当前令牌附带的租户 ID。
+     *
+     * @return 当前令牌租户 ID
+     */
     private Long currentTokenTenant() {
         return Convert.toLong(StpUtil.getExtra(StpUtil.getTokenValue(), "tenantId"));
     }
 
+    /**
+     * 将当前已登录用户与租户绑定到请求的已校验身份属性。
+     *
+     * @param request HTTP 请求
+     * @param tenantId 租户 ID
+     */
     private void bindAccount(HttpServletRequest request, Long tenantId) {
         Long userId = Convert.toLong(StpUtil.getLoginIdDefaultNull());
         if (userId == null) {
@@ -184,6 +214,12 @@ public class SaExtensionInterceptor extends SaInterceptor {
         request.setAttribute(VerifiedAccount.ATTRIBUTE, new VerifiedAccount(userId, tenantId));
     }
 
+    /**
+     * 将已知注销原因原文转换为当前语言提示。
+     *
+     * @param original 原始注销原因
+     * @return 本地化后的注销原因
+     */
     private String localizeInvalidReason(String original) {
         // Starter 的校验接口返回原文，仅其已知注销原因有对应资源。
         for (LogoutReasonEnum reason : LogoutReasonEnum.values()) {
@@ -194,10 +230,23 @@ public class SaExtensionInterceptor extends SaInterceptor {
         return original;
     }
 
+    /**
+     * 按当前语言解析消息，缺失时返回兜底文本。
+     *
+     * @param key 消息资源键
+     * @param fallback 兜底文本
+     * @return 本地化消息
+     */
     private String message(String key, String fallback) {
         return messages.getMessage(key, null, fallback, LocaleContextHolder.getLocale());
     }
 
+    /**
+     * 判断请求路径是否为登录、刷新或注销接口。
+     *
+     * @param request HTTP 请求
+     * @return 是否为认证接口请求
+     */
     private boolean isAuthRequest(HttpServletRequest request) {
         String requestUri = request.getRequestURI();
         String contextPath = request.getContextPath();

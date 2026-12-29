@@ -53,6 +53,13 @@ public class NoticeLogDO implements Serializable {
      */
     private LocalDateTime readTime;
 
+    /**
+     * 创建公告已读日志实体。
+     *
+     * @param noticeId 公告 ID
+     * @param userId 用户 ID
+     * @param readTime 已读时间
+     */
     public NoticeLogDO(Long noticeId, Long userId, LocalDateTime readTime) {
         this.noticeId = noticeId;
         this.userId = userId;

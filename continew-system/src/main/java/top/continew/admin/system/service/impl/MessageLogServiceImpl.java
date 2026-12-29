@@ -116,6 +116,13 @@ public class MessageLogServiceImpl implements MessageLogService {
         }
     }
 
+    /**
+     * 规范化消息 ID 列表，参数为空时返回空列表。
+     *
+     * @param messageIds 消息 ID 列表
+     * @param userId 用户 ID
+     * @return 去重后的消息 ID 列表
+     */
     private List<Long> normalizeIds(List<Long> messageIds, Long userId) {
         if (CollUtil.isEmpty(messageIds) || userId == null) {
             return List.of();
@@ -123,6 +130,13 @@ public class MessageLogServiceImpl implements MessageLogService {
         return messageIds.stream().filter(Objects::nonNull).distinct().toList();
     }
 
+    /**
+     * 查询指定用户在给定消息范围内的消息日志。
+     *
+     * @param messageIds 消息 ID 列表
+     * @param userId 用户 ID
+     * @return 消息日志列表
+     */
     private List<MessageLogDO> listLogs(List<Long> messageIds, Long userId) {
         return baseMapper.lambdaQuery()
             .in(MessageLogDO::getMessageId, messageIds)

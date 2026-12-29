@@ -51,6 +51,12 @@ public class JobLogController {
 
     private final JobLogService baseService;
 
+    /**
+     * 分页查询任务日志。
+     *
+     * @param query 查询条件
+     * @return 任务日志分页结果
+     */
     @Operation(summary = "分页查询任务日志列表", description = "分页查询任务日志列表")
     @SaCheckPermission("schedule:log:list")
     @GetMapping
@@ -58,6 +64,11 @@ public class JobLogController {
         return baseService.page(query);
     }
 
+    /**
+     * 停止指定任务日志对应的执行。
+     *
+     * @param id 任务日志 ID
+     */
     @Operation(summary = "停止任务", description = "停止任务")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @SaCheckPermission("schedule:log:stop")
@@ -66,6 +77,11 @@ public class JobLogController {
         baseService.stop(id);
     }
 
+    /**
+     * 重试指定任务日志对应的执行。
+     *
+     * @param id 任务日志 ID
+     */
     @Operation(summary = "重试任务", description = "重试任务")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @SaCheckPermission("schedule:log:retry")

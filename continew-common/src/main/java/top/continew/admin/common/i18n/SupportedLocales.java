@@ -73,11 +73,23 @@ public final class SupportedLocales {
         return bestMatch(parseWeights(acceptLanguage));
     }
 
+    /**
+     * 规范化语言标签，无法识别时回退为简体中文。
+     *
+     * @param value 语言标签
+     * @return 规范化的语言环境
+     */
     private static Locale normalizeOrChinese(String value) {
         Locale locale = normalize(value);
         return locale != null ? locale : Locale.SIMPLIFIED_CHINESE;
     }
 
+    /**
+     * 按语言权重选择最佳匹配语言，通配符仅覆盖无显式权重的语言。
+     *
+     * @param weights 语言权重映射
+     * @return 最匹配的语言环境
+     */
     private static Locale bestMatch(Map<Locale, Double> weights) {
         Locale best = Locale.SIMPLIFIED_CHINESE;
         double highest = 0;
@@ -112,6 +124,12 @@ public final class SupportedLocales {
             : primary;
     }
 
+    /**
+     * 解析 Accept-Language 请求头中的语言范围与权重。
+     *
+     * @param header 语言请求头
+     * @return 语言权重映射
+     */
     private static Map<Locale, Double> parseWeights(String header) {
         Map<Locale, Double> weights = new LinkedHashMap<>();
         Set<Locale> regional = new HashSet<>();
@@ -125,6 +143,13 @@ public final class SupportedLocales {
         return weights;
     }
 
+    /**
+     * 将单个语言范围的权重写入映射并记录区域语言。
+     *
+     * @param matcher 语言范围正则匹配器
+     * @param weights 语言权重映射
+     * @param regional 区域语言集合
+     */
     private static void addWeight(Matcher matcher, Map<Locale, Double> weights,
         Set<Locale> regional) {
         String tag = matcher.group(1);

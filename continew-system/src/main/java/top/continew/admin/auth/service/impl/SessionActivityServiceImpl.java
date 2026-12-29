@@ -257,10 +257,22 @@ public class SessionActivityServiceImpl implements SessionActivityService {
         return idleMillis > 0 ? Math.min(THROTTLE_MILLIS, idleMillis / 4) : THROTTLE_MILLIS;
     }
 
+    /**
+     * 构造会话活跃度缓存的完整键。
+     *
+     * @param sessionId 会话 ID
+     * @return 缓存键
+     */
     private String key(String sessionId) {
         return KEY_PREFIX + sessionId;
     }
 
+    /**
+     * 将缓存值解析为毫秒时间戳，无法解析时返回 null。
+     *
+     * @param value 缓存值
+     * @return 时间戳，无效时为 null
+     */
     private Long parse(Object value) {
         if (value == null) {
             return null;
@@ -275,6 +287,11 @@ public class SessionActivityServiceImpl implements SessionActivityService {
         }
     }
 
+    /**
+     * 清除超过陈旧阈值的会话活跃度记录。
+     *
+     * @param now 当前时间戳（毫秒）
+     */
     private void evictStale(long now) {
         lastWriteAt.entrySet().removeIf(entry -> now - entry.getValue() > STALE_MILLIS);
     }

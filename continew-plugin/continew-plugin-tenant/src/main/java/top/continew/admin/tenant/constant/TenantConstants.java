@@ -29,6 +29,9 @@ public class TenantConstants {
      */
     public static final String CODE_GENERATOR_KEY = "tenant-code";
 
+    /**
+     * 常量类禁止实例化。
+     */
     private TenantConstants() {
     }
 }

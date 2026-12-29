@@ -299,6 +299,13 @@ public class FileRecycleServiceImpl implements FileRecycleService {
         }
     }
 
+    /**
+     * 收集清空回收站时需要删除的存储路径，包含缩略图与原目录候选。
+     *
+     * @param storage 存储配置
+     * @param storageFiles 存储文件列表
+     * @return 待删除存储路径集合
+     */
     private Set<String> buildStorageDeletePaths(StorageDO storage, List<FileDO> storageFiles) {
         // 遗留原目录缩略图候选（库内形态 → 物理形态）
         Map<String, String> originalThCandidates = new HashMap<>();
@@ -327,6 +334,12 @@ public class FileRecycleServiceImpl implements FileRecycleService {
         return deletePaths;
     }
 
+    /**
+     * 按批删除存储侧文件，避免单次请求路径过多。
+     *
+     * @param storage 存储配置
+     * @param deletePaths 待删除的存储路径集合
+     */
     private void deleteStorageFiles(StorageDO storage, Set<String> deletePaths) {
         // 回收站清空可能涉及大量文件，按批提交删除，避免单次请求路径过多
         List<String> paths = new ArrayList<>(deletePaths);
@@ -337,6 +350,12 @@ public class FileRecycleServiceImpl implements FileRecycleService {
         }
     }
 
+    /**
+     * 规范化存储路径分隔符与前缀斜杠。
+     *
+     * @param path 存储路径
+     * @return 规范化后的路径
+     */
     private String normalizeStoragePath(String path) {
         return StoragePathUtils.normalize(path);
     }

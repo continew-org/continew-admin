@@ -68,6 +68,12 @@ public class UserMessageController {
     private final NoticeService noticeService;
     private final MessageService messageService;
 
+    /**
+     * 统计当前用户未读消息数量。
+     *
+     * @param detail 是否查询未读明细
+     * @return 未读消息统计
+     */
     @Log(ignore = true)
     @Operation(summary = "查询未读消息数量", description = "查询当前用户的未读消息数量")
     @Parameter(name = "detail", description = "是否查询详情", example = "true", in = ParameterIn.QUERY)
@@ -76,6 +82,13 @@ public class UserMessageController {
         return messageService.countUnreadByUserId(UserContextHolder.getUserId(), detail);
     }
 
+    /**
+     * 分页查询当前用户的消息列表。
+     *
+     * @param query 消息查询条件
+     * @param pageQuery 分页查询参数
+     * @return 消息分页结果
+     */
     @Operation(summary = "分页查询消息列表", description = "分页查询消息列表")
     @GetMapping
     public PageResp<MessageResp> page(@Valid MessageQuery query, @Valid PageQuery pageQuery) {
@@ -97,24 +110,42 @@ public class UserMessageController {
         return detail;
     }
 
+    /**
+     * 删除当前用户指定的消息。
+     *
+     * @param req 消息 ID 请求
+     */
     @Operation(summary = "删除消息", description = "删除消息")
     @DeleteMapping
     public void delete(@RequestBody @Valid IdsReq req) {
         messageService.delete(req.getIds(), UserContextHolder.getUserId());
     }
 
+    /**
+     * 将指定消息标记为已读。
+     *
+     * @param req 消息 ID 请求
+     */
     @Operation(summary = "消息标记为已读", description = "将消息标记为已读状态")
     @PatchMapping("/read")
     public void read(@RequestBody @Valid IdsReq req) {
         messageService.readMessage(req.getIds(), UserContextHolder.getUserId());
     }
 
+    /**
+     * 将当前用户全部消息标记为已读。
+     */
     @Operation(summary = "消息全部已读", description = "将所有消息标记为已读状态")
     @PatchMapping("/readAll")
     public void readAll() {
         messageService.readMessage(null, UserContextHolder.getUserId());
     }
 
+    /**
+     * 统计当前用户未读公告数量。
+     *
+     * @return 未读公告数量响应
+     */
     @Log(ignore = true)
     @Operation(summary = "查询未读公告数量", description = "查询当前用户的未读公告数量")
     @GetMapping("/notice/unread")
@@ -123,6 +154,12 @@ public class UserMessageController {
         return new NoticeUnreadCountResp(noticeService.listUnreadIdsByUserId(null, userId).size());
     }
 
+    /**
+     * 按通知方式查询当前用户未读公告 ID。
+     *
+     * @param method 通知方式
+     * @return 未读公告 ID 列表
+     */
     @Log(ignore = true)
     @Operation(summary = "查询未读公告", description = "查询当前用户的未读公告")
     @Parameter(name = "method", description = "通知方式", example = "LOGIN_POPUP",
@@ -133,6 +170,13 @@ public class UserMessageController {
             UserContextHolder.getUserId());
     }
 
+    /**
+     * 分页查询当前用户可见的公告列表。
+     *
+     * @param query 公告查询条件
+     * @param pageQuery 分页查询参数
+     * @return 公告分页结果
+     */
     @Operation(summary = "分页查询公告列表", description = "分页查询公告列表")
     @GetMapping("/notice")
     public BasePageResp<NoticeResp> pageNotice(@Valid NoticeQuery query,

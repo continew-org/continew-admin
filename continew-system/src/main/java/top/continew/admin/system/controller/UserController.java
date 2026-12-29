@@ -79,6 +79,11 @@ public class UserController
     private final DeptService deptService;
     private final DataFieldPermissionService dataFieldPermissionService;
 
+    /**
+     * 查询用户分配时可选的部门树。
+     *
+     * @return 可管理部门树列表
+     */
     @Operation(summary = "查询用户目标组织树", description = "查询当前用户新增或迁移用户时可选择的目标组织树")
     @SaCheckPermission(value = {"system:user:create", "system:user:update"}, mode = SaMode.OR)
     @GetMapping("/dept/tree")
@@ -86,6 +91,11 @@ public class UserController
         return deptService.listManageableDeptTree(DataResourceConstants.USER);
     }
 
+    /**
+     * 查询当前用户对用户资源的字段权限。
+     *
+     * @return 字段权限列表
+     */
     @Operation(summary = "查询用户字段权限", description = "查询当前主体在用户资源的有效字段权限")
     @SaCheckPermission(value = {"system:user:create", "system:user:update"}, mode = SaMode.OR)
     @GetMapping("/field/permission")
@@ -93,6 +103,12 @@ public class UserController
         return dataFieldPermissionService.listFieldPermissions(DataResourceConstants.USER);
     }
 
+    /**
+     * 下载用户导入模板到响应流。
+     *
+     * @param response 响应对象
+     * @throws IOException 写入响应流失败时抛出
+     */
     @Operation(summary = "下载导入模板", description = "下载导入模板")
     @SaCheckPermission("system:user:import")
     @GetMapping(value = "/import/template", produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
@@ -100,6 +116,12 @@ public class UserController
         baseService.downloadImportTemplate(response);
     }
 
+    /**
+     * 解析用户导入文件，文件为空时拒绝。
+     *
+     * @param file 导入文件
+     * @return 导入解析结果
+     */
     @Operation(summary = "解析导入数据", description = "解析导入数据")
     @SaCheckPermission("system:user:import")
     @PostMapping("/import/parse")
@@ -141,6 +163,12 @@ public class UserController
         baseService.resetPassword(req, id);
     }
 
+    /**
+     * 更新用户角色。
+     *
+     * @param req 用户角色请求
+     * @param id 用户 ID
+     */
     @Operation(summary = "分配角色", description = "为用户新增或移除角色")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @SaCheckPermission("system:user:updateRole")

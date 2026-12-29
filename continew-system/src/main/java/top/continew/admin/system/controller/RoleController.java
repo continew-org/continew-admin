@@ -79,6 +79,11 @@ public class RoleController
     private final DataRuleService dataRuleService;
     private final DeptService deptService;
 
+    /**
+     * 查询当前租户的部门树。
+     *
+     * @return 部门树列表
+     */
     @Operation(summary = "查询角色数据权限部门树", description = "查询角色数据权限配置可选的当前租户部门树")
     @SaCheckPermission("system:role:dataPermission")
     @GetMapping("/dept/tree")
@@ -94,6 +99,12 @@ public class RoleController
         return dataRuleService.getRolePermission(id);
     }
 
+    /**
+     * 更新指定角色的数据权限配置。
+     *
+     * @param id 角色 ID
+     * @param req 角色数据权限请求
+     */
     @Operation(summary = "修改数据权限", description = "修改角色数据范围、数据规则和字段权限")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @SaCheckPermission("system:role:dataPermission")
@@ -103,6 +114,11 @@ public class RoleController
         dataRuleService.updateRolePermission(id, req);
     }
 
+    /**
+     * 查询角色可分配的功能权限树。
+     *
+     * @return 权限树列表
+     */
     @Operation(summary = "查询角色权限树列表", description = "查询角色权限树列表")
     @SaCheckPermission("system:role:updatePermission")
     @GetMapping("/permission/tree")
@@ -111,6 +127,12 @@ public class RoleController
         return BeanUtil.copyToList(permissionTrees, RolePermissionResp.class);
     }
 
+    /**
+     * 更新指定角色的功能权限。
+     *
+     * @param id 角色 ID
+     * @param req 角色权限请求
+     */
     @Operation(summary = "修改权限", description = "修改角色的功能权限")
     @SaCheckPermission("system:role:updatePermission")
     @PutMapping("/{id}/permission")
@@ -119,6 +141,14 @@ public class RoleController
         baseService.updatePermission(id, req);
     }
 
+    /**
+     * 分页查询指定角色下的用户。
+     *
+     * @param id 角色 ID
+     * @param query 角色用户查询条件
+     * @param pageQuery 分页查询参数
+     * @return 角色用户分页结果
+     */
     @Operation(summary = "分页查询关联用户", description = "分页查询角色关联的用户列表")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @SaCheckPermission("system:role:list")
@@ -130,6 +160,12 @@ public class RoleController
         return userRoleService.pageUser(query, pageQuery);
     }
 
+    /**
+     * 将指定角色分配给多个用户。
+     *
+     * @param id 角色 ID
+     * @param userIds 用户 ID 列表
+     */
     @Operation(summary = "分配用户", description = "批量分配角色给用户")
     @SaCheckPermission("system:role:assign")
     @PostMapping("/{id}/user")
@@ -138,6 +174,11 @@ public class RoleController
         baseService.assignToUsers(id, userIds);
     }
 
+    /**
+     * 解除角色与用户关联。
+     *
+     * @param userRoleIds 用户角色关联 ID 列表
+     */
     @Operation(summary = "取消分配用户", description = "批量取消分配角色给用户")
     @SaCheckPermission("system:role:unassign")
     @DeleteMapping("/user")
@@ -146,6 +187,12 @@ public class RoleController
         userRoleService.deleteByIds(userRoleIds);
     }
 
+    /**
+     * 查询指定角色可见范围内的用户 ID。
+     *
+     * @param id 角色 ID
+     * @return 用户 ID 列表
+     */
     @Operation(summary = "查询关联用户ID", description = "查询角色关联的用户ID列表")
     @Parameter(name = "id", description = "ID", example = "1", in = ParameterIn.PATH)
     @SaCheckPermission("system:role:list")

@@ -72,6 +72,9 @@ public class CacheConstants {
      */
     public static final String DATA_IMPORT_KEY = "SYSTEM" + DELIMITER + "DATA_IMPORT" + DELIMITER;
 
+    /**
+     * 常量类禁止实例化。
+     */
     private CacheConstants() {
     }
 }

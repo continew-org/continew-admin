@@ -30,12 +30,38 @@ import top.continew.admin.system.model.resp.file.MultipartUploadPartResp;
  */
 public interface MultipartUploadService {
 
+    /**
+     * 初始化分片上传会话。
+     *
+     * @param req 分片上传初始化请求
+     * @return 分片上传初始化响应
+     */
     MultipartUploadCreateResp initMultipartUpload(MultipartUploadCreateReq req);
 
+    /**
+     * 上传单个分片。
+     *
+     * @param file 分片文件
+     * @param uploadId 上传会话 ID
+     * @param partNumber 分片序号
+     * @param path 对象存储路径
+     * @return 分片上传响应
+     */
     MultipartUploadPartResp uploadPart(MultipartFile file, String uploadId, Integer partNumber,
         String path);
 
+    /**
+     * 完成分片上传并返回文件记录。
+     *
+     * @param uploadId 上传会话 ID
+     * @return 完成的文件实体
+     */
     FileDO completeMultipartUpload(String uploadId);
 
+    /**
+     * 取消分片上传并清理会话。
+     *
+     * @param uploadId 上传会话 ID
+     */
     void cancelMultipartUpload(String uploadId);
 }

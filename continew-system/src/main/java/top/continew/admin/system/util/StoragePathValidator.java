@@ -46,6 +46,9 @@ public class StoragePathValidator {
     private static final Pattern OS_ABSOLUTE_PATH_PATTERN =
         Pattern.compile("^/?[a-zA-Z]:.*", Pattern.DOTALL);
 
+    /**
+     * 工具类禁止实例化。
+     */
     private StoragePathValidator() {
     }
 

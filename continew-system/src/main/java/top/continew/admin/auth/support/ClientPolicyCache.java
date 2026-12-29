@@ -83,6 +83,11 @@ public class ClientPolicyCache {
         return this.snapshot();
     }
 
+    /**
+     * 获取客户端策略快照，过期时从数据库重新加载。
+     *
+     * @return 客户端策略映射
+     */
     private Map<String, ClientPolicy> snapshot() {
         long now = System.currentTimeMillis();
         Snapshot current = this.snapshotRef.get();
@@ -108,6 +113,11 @@ public class ClientPolicyCache {
         }
     }
 
+    /**
+     * 加载全部客户端并构建会话策略映射。
+     *
+     * @return 客户端策略映射
+     */
     private Map<String, ClientPolicy> load() {
         List<ClientDO> clients = clientMapper.selectList(new LambdaQueryWrapper<ClientDO>()
             .select(ClientDO::getClientId,

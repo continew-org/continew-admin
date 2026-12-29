@@ -59,6 +59,13 @@ public class GlobalSpringDocResponseService extends GenericResponseService {
 
     private final PropertyResolverUtils propertyResolverUtils;
 
+    /**
+     * 创建统一响应包装服务，登记 OpenAPI 操作服务并保存属性解析工具。
+     *
+     * @param operationService OpenAPI 操作服务
+     * @param springDocConfigProperties SpringDoc 配置属性
+     * @param propertyResolverUtils 属性解析工具
+     */
     public GlobalSpringDocResponseService(OperationService operationService,
         SpringDocConfigProperties springDocConfigProperties,
         PropertyResolverUtils propertyResolverUtils) {

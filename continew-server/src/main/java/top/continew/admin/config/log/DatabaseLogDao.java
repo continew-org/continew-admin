@@ -146,6 +146,12 @@ public class DatabaseLogDao implements LogDao {
             : TenantResolution.of(parsedTenantId);
     }
 
+    /**
+     * 解析租户请求头中的非负租户 ID，无效值返回 null。
+     *
+     * @param tenantId 租户 ID
+     * @return 租户 ID，无效时为 null
+     */
     private Long parseTenantIdHeader(String tenantId) {
         String value = StrUtil.trim(tenantId);
         if (StrUtil.isBlank(value) || !StrUtil.isNumeric(value)) {
@@ -155,6 +161,12 @@ public class DatabaseLogDao implements LogDao {
         return parsed == null || parsed < 0 ? null : parsed;
     }
 
+    /**
+     * 从 Authorization 请求头提取令牌，兼容配置的令牌前缀。
+     *
+     * @param authorization Authorization 请求头
+     * @return 提取出的令牌文本
+     */
     private String extractToken(String authorization) {
         String value = StrUtil.trim(authorization);
         String tokenPrefix = StrUtil.trim(SaManager.getConfig().getTokenPrefix());
@@ -358,10 +370,22 @@ public class DatabaseLogDao implements LogDao {
 
     private record TenantResolution(Long tenantId, boolean skip, String reason) {
 
+        /**
+         * 创建正常解析的租户解析结果。
+         *
+         * @param tenantId 租户 ID
+         * @return 租户解析结果
+         */
         private static TenantResolution of(Long tenantId) {
             return new TenantResolution(tenantId, false, null);
         }
 
+        /**
+         * 创建跳过租户解析的结果并记录原因。
+         *
+         * @param reason 原因文本
+         * @return 租户解析结果
+         */
         private static TenantResolution skip(String reason) {
             return new TenantResolution(null, true, reason);
         }

@@ -56,6 +56,9 @@ import java.lang.reflect.Method;
 public class MenuController
     extends BaseController<MenuService, MenuResp, MenuResp, MenuQuery, MenuReq> {
 
+    /**
+     * 清理全部角色菜单缓存。
+     */
     @Operation(summary = "清除缓存", description = "清除缓存")
     @SaCheckPermission("system:menu:clearCache")
     @DeleteMapping("/cache")

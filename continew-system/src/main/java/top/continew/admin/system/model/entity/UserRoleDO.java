@@ -54,6 +54,12 @@ public class UserRoleDO implements Serializable {
      */
     private Long roleId;
 
+    /**
+     * 创建用户角色关联实体。
+     *
+     * @param userId 用户 ID
+     * @param roleId 角色 ID
+     */
     public UserRoleDO(Long userId, Long roleId) {
         this.userId = userId;
         this.roleId = roleId;

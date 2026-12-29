@@ -34,6 +34,9 @@ public final class DataResourceConstants {
      */
     public static final String DEPT = "system.dept";
 
+    /**
+     * 常量类禁止实例化。
+     */
     private DataResourceConstants() {
     }
 }

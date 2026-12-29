@@ -369,11 +369,24 @@ public class TenantServiceImpl extends
             .toList();
     }
 
+    /**
+     * 在指定租户上下文内使全部会话失效。
+     *
+     * @param tenantId 租户 ID
+     */
     private void invalidateSessions(Long tenantId) {
         TenantUtils.execute(tenantId,
             () -> tenantDataApiMap.forEach((key, value) -> value.invalidateSessions()));
     }
 
+    /**
+     * 为受影响角色用户补充会话上下文刷新动作。
+     *
+     * @param actions 待执行动作列表
+     * @param scheduledRoles 已调度刷新的租户角色集合
+     * @param tenantId 租户 ID
+     * @param roleId 角色 ID
+     */
     private void addRoleRefreshAction(List<Runnable> actions,
         Set<TenantRole> scheduledRoles,
         Long tenantId,
