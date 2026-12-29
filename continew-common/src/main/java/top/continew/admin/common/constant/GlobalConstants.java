@@ -59,7 +59,7 @@ public class GlobalConstants {
     }
 
     /**
-     * 工具类禁止实例化。
+     * 常量类禁止实例化。
      */
     private GlobalConstants() {
     }
