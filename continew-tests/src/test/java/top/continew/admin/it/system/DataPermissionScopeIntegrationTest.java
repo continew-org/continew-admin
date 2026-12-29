@@ -17,7 +17,6 @@
 package top.continew.admin.it.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cn.dev33.satoken.SaManager;
 import cn.dev33.satoken.context.SaTokenContext;
@@ -26,7 +25,6 @@ import cn.dev33.satoken.context.mock.SaTokenContextMockUtil;
 import cn.dev33.satoken.stp.StpUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import org.apache.ibatis.binding.BindingException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
@@ -43,6 +41,7 @@ import top.continew.admin.system.model.entity.user.UserDO;
 import top.continew.admin.system.model.resp.user.UserDetailResp;
 import top.continew.starter.extension.tenant.util.TenantUtils;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -51,9 +50,10 @@ import java.util.concurrent.atomic.AtomicReference;
  * 数据权限范围、多角色并集与 Mapper 拦截边界集成测试。
  *
  * <p>
- * 覆盖 DEPT_AND_CHILD 子树、CUSTOM 角色部门子查询、多角色并集，以及带表别名的联表分页查询
- * （selectUserPage）。selectById/selectCount 等未标注数据权限的方法单独断言其未被过滤，作为
- * 框架拦截范围缺口记录，不视为已保护。
+ * 覆盖 DEPT_AND_CHILD 子树、CUSTOM 角色部门子查询、多角色并集、带表别名的联表分页查询
+ * （selectUserPage）与标注 {@link top.continew.starter.extension.datapermission.annotation.DataPermission}
+ * 的单条删除。selectById/selectCount 等未标注数据权限的
+ * 方法单独断言其未被过滤，作为框架拦截范围缺口记录，不视为已保护。
  * </p>
  *
  * @author Charles7c
@@ -177,19 +177,36 @@ class DataPermissionScopeIntegrationTest extends BaseIntegrationTest {
             .doesNotContain(rootUserId);
     }
 
-    @Disabled("Starter deleteById 参数绑定缺陷修复后，改为断言范围内删除成功、范围外拒绝")
     @Test
-    void annotatedSingleDeleteIsNotRuntimeUsable() {
+    void annotatedSingleDeleteRespectsScope() {
         loginWithRoles(parentUserId, PARENT_DEPT_ID,
-            new RoleContext(selfRoleId, SELF_ROLE_CODE, DataScopeEnum.SELF));
+            new RoleContext(parentRoleId, PARENT_ROLE_CODE, DataScopeEnum.DEPT_AND_CHILD));
+        jdbcTemplate.update(
+            "UPDATE sys_user SET update_user = 42, update_time = '2020-01-01 00:00:00' WHERE id = ?",
+            childUserId);
 
-        assertThatThrownBy(() -> TenantUtils.execute(DEFAULT_TENANT_ID,
-            () -> userMapper.deleteById(rootUserId)))
-            .hasRootCauseInstanceOf(BindingException.class)
-            .hasRootCauseMessage("Parameter 'updateUser' not found. Available parameters are "
-                + "[id, param1]");
+        AtomicReference<Integer> inScopeDeletedRef = new AtomicReference<>();
+        AtomicReference<Integer> outOfScopeDeletedRef = new AtomicReference<>();
+        TenantUtils.execute(DEFAULT_TENANT_ID, () -> {
+            inScopeDeletedRef.set(userMapper.deleteById(childUserId));
+            outOfScopeDeletedRef.set(userMapper.deleteById(rootUserId));
+        });
+
+        assertThat(inScopeDeletedRef.get()).as("范围内单条删除生效").isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject(
-            "SELECT deleted FROM sys_user WHERE id = ?", Integer.class, rootUserId)).isZero();
+            "SELECT deleted FROM sys_user WHERE id = ?", Long.class, childUserId))
+            .isEqualTo(childUserId);
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT update_user FROM sys_user WHERE id = ?", Long.class, childUserId))
+            .as("重写 deleteById 不走实体包装与删除自动填充，不刷新 update_user")
+            .isEqualTo(42L);
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT update_time FROM sys_user WHERE id = ?", LocalDateTime.class, childUserId))
+            .as("重写 deleteById 不走实体包装与删除自动填充，不刷新 update_time")
+            .isEqualTo(LocalDateTime.of(2020, 1, 1, 0, 0, 0));
+        assertThat(outOfScopeDeletedRef.get()).as("范围外单条删除被数据范围过滤").isZero();
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT deleted FROM sys_user WHERE id = ?", Long.class, rootUserId)).isZero();
     }
 
     /**

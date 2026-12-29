@@ -35,10 +35,10 @@ import java.util.List;
  * 数据权限 Mapper 拦截范围契约测试。
  *
  * <p>
- * 只把已接入 {@link DataPermission} 的方法视为受保护：用户 Mapper 的列表查询（含联表分页）与
- * 角色成员分页已标注；单 ID 删除虽已标注，但参数绑定阶段失败，运行不可用，不计入已覆盖。
- * selectById、selectCount、updateById、deleteByIds、身份读取与唯一字段冲突探测均未标注，
- * 不计入已覆盖范围。服务层删除使用 deleteByIds，因此批量删除的拦截缺口需由 Starter 补齐。
+ * 只把已接入 {@link DataPermission} 的方法视为受保护：用户 Mapper 的列表查询（含联表分页）、
+ * 单 ID 删除与角色成员分页已标注。selectById、selectCount、updateById、deleteByIds、身份读取与
+ * 唯一字段冲突探测均未标注，不计入已覆盖范围。服务层批量删除使用 deleteByIds，因此批量删除的
+ * 拦截缺口需由 Starter 补齐。
  * </p>
  *
  * @author Charles7c
